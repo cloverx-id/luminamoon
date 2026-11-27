@@ -9,6 +9,7 @@ import warnings
 from ._attention_dispatch import AttentionBackend
 from ._compat import BaseModule, _HAS_TORCH, _is_torch_compiling, nn, torch
 from ._latent_attention import SlotCrossAttention
+from ._moe_ops import _batch_invariant_moe
 from .norm import RaNorm
 
 
@@ -381,7 +382,7 @@ def assert_causal_no_leak(
     try:
         if fn_mod is not None:
             fn_mod.eval()
-        with torch.no_grad():
+        with torch.no_grad(), _batch_invariant_moe():
             out1 = _extract_first_tensor(fn(sample_input))
             out2 = _extract_first_tensor(fn(perturbed))
     finally:

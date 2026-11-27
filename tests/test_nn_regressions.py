@@ -136,3 +136,33 @@ def test_two_tier_memory_and_directive_gate_causal_defaults_and_cold_start() -> 
     slot_ca = SlotCrossAttention(dim=32, num_heads=4, num_terminals=4, slots_per_terminal=2, attention_backend="ra").eval()
     s_empty = slot_ca(torch.randn(2, 4, 32), torch.empty(2, 0, 32))
     assert s_empty.shape == (2, 8, 32) and torch.all(s_empty == 0.0)
+
+
+def test_assert_causal_no_leak_batch_invariant_ramoe_no_false_positive() -> None:
+    from luminamoon.nn._moe_ops import _is_batch_invariant_moe
+
+    torch.manual_seed(42)
+    attn = LatentKVAttention(dim=64, num_heads=4, kv_latent_dim=32, bias_mode="linear", attention_backend="ra").eval()
+    moe = RaMoE(in_features=64, hidden_features=128, num_experts=4, top_k=2, num_shared_experts=1).eval()
+
+    def causal_moe_block(inp: torch.Tensor) -> torch.Tensor:
+        h = inp + attn(inp)[0]
+        return h + moe(h)
+
+    # Small M (<= 256 per-token bmm path) and large M (> 256 fixed-M expert path) must both be bit-exact 0.0.
+    x_small = torch.randn(1, 24, 64)
+    assert assert_causal_no_leak(causal_moe_block, x_small, atol=0.0) == 0.0
+    assert not _is_batch_invariant_moe()
+
+    x_large = torch.randn(1, 280, 64)
+    assert assert_causal_no_leak(causal_moe_block, x_large, atol=0.0) == 0.0
+    assert not _is_batch_invariant_moe()
+
+    # Genuine future-token leak on top of RaMoE must still be caught and reset the thread-local flag.
+    with pytest.raises(RuntimeError, match="Causal future-token leakage detected"):
+        assert_causal_no_leak(
+            lambda inp: (lambda y: y + 1e-4 * y.mean(dim=1, keepdim=True))(causal_moe_block(inp)),
+            x_small,
+            atol=0.0,
+        )
+    assert not _is_batch_invariant_moe()

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any, Optional, Tuple
+from contextlib import contextmanager
+import threading
+from typing import Any, Iterator, Optional, Tuple
 
 from ._compat import _is_torch_compiling, torch
 from ._simd_ops import _cpu_ra_gated_packed
@@ -10,6 +12,24 @@ from .activation import ra_glu, ra_swiglu
 
 # Small-batch token count threshold for zero-sync batched GEMM decode (B=1..4, L=1).
 SMALL_BATCH_DECODE_MAX_TOKENS = 4
+# Cap for per-token bmm under batch-invariant MoE checks; larger M uses fixed-M expert evaluation.
+_BATCH_INVARIANT_BMM_MAX_TOKENS = 256
+_MOE_TLS = threading.local()
+
+
+def _is_batch_invariant_moe() -> bool:
+    return int(getattr(_MOE_TLS, "depth", 0)) > 0
+
+
+@contextmanager
+def _batch_invariant_moe() -> Iterator[None]:
+    # Re-entrant thread-local guard preventing variable-M BLAS/cuBLAS tiling noise during causal probes.
+    depth = int(getattr(_MOE_TLS, "depth", 0))
+    _MOE_TLS.depth = depth + 1
+    try:
+        yield
+    finally:
+        _MOE_TLS.depth = depth
 
 
 def _can_use_grouped_mm(x: Any, w_gate_up: Any, w_down: Any) -> bool:

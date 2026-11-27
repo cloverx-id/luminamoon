@@ -7,7 +7,9 @@ from ._compat import BaseModule, _HAS_NUMPY, _HAS_TORCH, _as_numpy, _is_torch_co
 from ._custom_ops import _HAS_CUSTOM_OP, compiled_moe_grouped_gemm, compiled_ra_gated_packed
 from ._moe_ops import (
     SMALL_BATCH_DECODE_MAX_TOKENS,
+    _BATCH_INVARIANT_BMM_MAX_TOKENS,
     _can_use_grouped_mm,
+    _is_batch_invariant_moe,
     _small_batch_routed_forward,
     _sort_routing_indices,
 )
@@ -309,7 +311,8 @@ class RaMoE(BaseModule):
             amp_cast = x_2d.is_cuda and x_2d.dtype in (torch.bfloat16, torch.float16) and self.w_gate_up.dtype == torch.float32
             w_gu = self.w_gate_up.to(x_2d.dtype) if amp_cast else self.w_gate_up
             w_dn = self.w_down.to(x_2d.dtype) if amp_cast else self.w_down
-            if M <= SMALL_BATCH_DECODE_MAX_TOKENS and x.device.type != "meta":
+            batch_inv = _is_batch_invariant_moe() and not _is_torch_compiling()
+            if (M <= SMALL_BATCH_DECODE_MAX_TOKENS or (batch_inv and M <= _BATCH_INVARIANT_BMM_MAX_TOKENS)) and x.device.type != "meta":
                 out_2d = _small_batch_routed_forward(
                     x_2d,
                     top_indices,
@@ -329,7 +332,7 @@ class RaMoE(BaseModule):
                     and can_use_triton_grouped_gemm(x_2d, w_gu)
                     and w_dn.dtype == x_2d.dtype
                 )
-                if (_is_torch_compiling() and not can_compile_triton_moe) or x.device.type == "meta":
+                if (_is_torch_compiling() and not can_compile_triton_moe) or x.device.type == "meta" or batch_inv:
                     out_2d = torch.zeros((M, self.out_features), device=x.device, dtype=x.dtype)
                     for e_idx in range(self.num_experts):
                         mask = top_indices == e_idx
