@@ -3,7 +3,7 @@
 <p align="left">
   <a href="https://doi.org/10.5281/zenodo.23973325"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.23973325.svg" alt="DOI"></a>
   <a href="https://pypi.org/project/luminamoon/"><img src="https://img.shields.io/pypi/v/luminamoon.svg?color=4f46e5" alt="PyPI version"></a>
-  <a href="https://pypi.org/project/luminamoon/#history"><img src="https://img.shields.io/pypi/v/luminamoon.svg?include_prereleases&label=pre-release&color=8b5cf6" alt="PyPI pre-release"></a>
+  <a href="https://github.com/cloverx-id/luminamoon/releases"><img src="https://img.shields.io/github/v/release/cloverx-id/luminamoon?include_prereleases&label=pre-release&color=8b5cf6" alt="Pre-release"></a>
   <a href="https://github.com/cloverx-id/luminamoon/actions/workflows/ci.yml"><img src="https://github.com/cloverx-id/luminamoon/actions/workflows/ci.yml/badge.svg" alt="CI Status"></a>
   <a href="eval/LSO_Eval.pdf"><img src="https://img.shields.io/badge/Eval_Docs-PDF-b31b1b" alt="Eval Docs"></a>
   <a href="https://cloverx-id.github.io/luminamoon/"><img src="https://img.shields.io/badge/docs-GitHub_Pages-06b6d4" alt="Documentation"></a>
