@@ -371,7 +371,8 @@ class DistanceDecayBias(BaseModule):
         active_slopes = self.slopes.to(device=device, dtype=torch.float32)
         log_bias = -torch.log((1.0 + active_slopes * raw_dist).clamp(min=1e-8)) if self.mode == "rational" else -active_slopes * raw_dist
         if self.hub_size > 0:
-            hub_bias = -self.hub_penalty.to(device=device, dtype=torch.float32).expand(1, self.num_heads, seq_len, self.hub_size)
+            hub_pen: Any = self.hub_penalty
+            hub_bias = -hub_pen.to(device=device, dtype=torch.float32).expand(1, self.num_heads, seq_len, self.hub_size)
             log_bias = torch.cat((hub_bias, log_bias[:, :, :, self.hub_size :]), dim=-1)
         out = log_bias.clamp(min=-10.0, max=0.0).to(dtype=dtype)
         if use_cache and cache_key is not None:

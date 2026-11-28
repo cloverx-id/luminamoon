@@ -385,10 +385,11 @@ def triton_ra_norm(
     if n_rows == 0:
         return (y, inv_denom) if return_inv_denom else y
 
-    w_t, b_t = (weight if weight is not None else x), (bias if bias is not None else x)
+    has_w, has_b = weight is not None, bias is not None
+    w_t, b_t = (weight if has_w else x), (bias if has_b else x)
     ck_key = (
         "nf", _dev_idx(x.device), D, float(eps), x.dtype, w_t.dtype, b_t.dtype,
-        bool(return_inv_denom), _int_spec(n_rows), _ptr_aligned(x, y, w_t, b_t, inv_denom),
+        has_w, has_b, bool(return_inv_denom), _int_spec(n_rows), _ptr_aligned(x, y, w_t, b_t, inv_denom),
     )
     _launch_ck_autotuned(
         _ra_norm_fwd_kernel, _CK_CACHE, ck_key, x.device,
@@ -396,7 +397,7 @@ def triton_ra_norm(
         lambda meta: (triton.cdiv(n_rows, meta["ROWS_PER_CTA"]),),
         "ROWS_PER_CTA", (x, y, w_t, b_t, inv_denom, n_rows),
         dict(
-            D=D, eps=float(eps), HAS_WEIGHT=weight is not None, HAS_BIAS=bias is not None,
+            D=D, eps=float(eps), HAS_WEIGHT=has_w, HAS_BIAS=has_b,
             STORE_INV_DENOM=bool(return_inv_denom), EVEN_D=EVEN_D,
             IS_FP16=(x.dtype == torch.float16), BLOCK_SIZE=BLOCK_SIZE, enable_fp_fusion=True,
         ),

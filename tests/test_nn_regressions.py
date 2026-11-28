@@ -166,3 +166,49 @@ def test_assert_causal_no_leak_batch_invariant_ramoe_no_false_positive() -> None
             atol=0.0,
         )
     assert not _is_batch_invariant_moe()
+
+
+def test_triton_ra_norm_cache_key_separates_weight_and_bias_flags(monkeypatch: pytest.MonkeyPatch) -> None:
+    import types
+    import luminamoon.nn.kernels.norm_act as norm_act
+
+    class _CudaFlagTensor(torch.Tensor):
+        @property
+        def is_cuda(self) -> bool:
+            return True
+
+    captured: list[tuple[tuple[object, ...], bool, bool]] = []
+
+    def _capture_launch(_fn, _cache, key, _device, _grid_fn, _meta_grid_fn, _key_name, _args, kwargs):
+        captured.append((key, bool(kwargs["HAS_WEIGHT"]), bool(kwargs["HAS_BIAS"])))
+
+    monkeypatch.setattr(norm_act, "HAS_TRITON", True)
+    monkeypatch.setattr(
+        norm_act,
+        "triton",
+        types.SimpleNamespace(
+            next_power_of_2=lambda n: 1 << (int(n) - 1).bit_length(),
+            cdiv=lambda a, b: (a + b - 1) // b,
+        ),
+    )
+    monkeypatch.setattr(norm_act, "_dev_idx", lambda _dev: 0)
+    monkeypatch.setattr(norm_act, "_launch_ck_autotuned", _capture_launch)
+
+    x = torch.Tensor._make_subclass(_CudaFlagTensor, torch.randn(4, 16, dtype=torch.float32))
+    w = torch.ones(16, dtype=torch.float32)
+    b = torch.zeros(16, dtype=torch.float32)
+
+    combos = [(None, None), (w, None), (None, b), (w, b)]
+    for weight_arg, bias_arg in combos:
+        out = norm_act.triton_ra_norm(x, weight=weight_arg, bias=bias_arg)
+        assert out is not None and out.shape == (4, 16)
+
+    assert len(captured) == 4
+    keys = [entry[0] for entry in captured]
+    assert len(set(keys)) == 4
+    assert [(entry[1], entry[2]) for entry in captured] == [
+        (False, False),
+        (True, False),
+        (False, True),
+        (True, True),
+    ]
