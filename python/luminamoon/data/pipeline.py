@@ -318,18 +318,17 @@ class ResumablePipeline:
                     break
             return drained
 
-        completed_normally = False
         try:
             while True:
                 item = q.get()
                 if item is sentinel:
-                    completed_normally = True
                     break
                 if isinstance(item, tuple) and len(item) == 2 and item[0] is error_tag:
                     raise item[1]
                 batch_data, bid = item
                 with self._state_lock:
                     self._active_batch_id = bid
+                    self._batch_prev_state.pop(bid, None)
                     post = self._batch_post_state.pop(bid, None)
                     if post is not None:
                         self._consumed_row, self._consumed_samples = post
@@ -340,10 +339,6 @@ class ResumablePipeline:
             if thread.is_alive():
                 thread.join(timeout=2.0)
             unconsumed.extend(_drain_unconsumed())
-            if not completed_normally and (self._effective_deduplicator is not None or self.tracker is not None):
-                with self._state_lock:
-                    uncommitted = [bid for bid in self._batch_prev_state if bid > self._last_committed_bid]
-                unconsumed.extend(uncommitted)
             if unconsumed:
                 self._rollback_unconsumed(unconsumed)
 
@@ -396,6 +391,7 @@ class ResumablePipeline:
                 self.tracker.load_state_dict(state["tracker"])
             dedup = self._effective_deduplicator
             if dedup is not None and state.get("dedup"):
+                dedup.rollback()
                 dedup.load_state_dict(state["dedup"])
 
 
