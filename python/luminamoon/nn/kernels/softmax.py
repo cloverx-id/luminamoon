@@ -26,7 +26,8 @@ elif HAS_TRITON:
 
         s = tl.load(row_scores + cols, mask=mask, other=-float("inf")).to(tl.float32)
 
-        max_s = tl.max(s, axis=0)
+        s_safe = tl.where(s == s, s, -float("inf"))
+        max_s = tl.max(s_safe, axis=0)
         finite = mask & (s > -float("inf")) & (s < float("inf"))
         delta = tl.where(finite, tl.where(s == max_s, 0.0, max_s - s), float("inf"))
 
@@ -64,7 +65,8 @@ elif HAS_TRITON:
         p = tl.load(out_ptr + offset + cols, mask=mask, other=0.0).to(tl.float32)
         g = tl.load(grad_out_ptr + offset + cols, mask=mask, other=0.0).to(tl.float32)
 
-        max_s = tl.max(s, axis=0)
+        s_safe = tl.where(s == s, s, -float("inf"))
+        max_s = tl.max(s_safe, axis=0)
         finite = mask & (s > -float("inf")) & (s < float("inf"))
         is_max = (s == max_s) & finite
         first_max_col = tl.min(tl.where(is_max, cols, N), axis=0)

@@ -11,13 +11,7 @@ from .helpers import dataloader_cpu_isa, suggest_closest_matches
 from .masker import PIIMasker
 from .minhash import MinHashDeduplicator
 from .quality import QualityFilter
-from .serialization import (
-    serialize_table_to_bytes,
-    serialize_to_arrow_ipc,
-    serialize_to_csv,
-    serialize_to_jsonl,
-    serialize_to_parquet,
-)
+from .serialization import serialize_table_to_bytes
 from .string_tensor import RustStringTensor, StringTensor
 from .tracker import StateTracker
 
@@ -37,9 +31,5 @@ __all__ = [
     "fused_pipeline_process_batch",
     "fused_pipeline_process_batch_indexed",
     "serialize_table_to_bytes",
-    "serialize_to_arrow_ipc",
-    "serialize_to_csv",
-    "serialize_to_jsonl",
-    "serialize_to_parquet",
     "suggest_closest_matches",
 ]

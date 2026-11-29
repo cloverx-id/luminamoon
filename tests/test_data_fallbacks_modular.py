@@ -24,10 +24,6 @@ from luminamoon.data.fallbacks import (
     fused_pipeline_process_batch,
     fused_pipeline_process_batch_indexed,
     serialize_table_to_bytes,
-    serialize_to_arrow_ipc,
-    serialize_to_csv,
-    serialize_to_jsonl,
-    serialize_to_parquet,
     suggest_closest_matches,
 )
 
@@ -166,26 +162,13 @@ def test_fallback_helpers() -> None:
 
 
 def test_fallback_serialization() -> None:
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        jsonl_path = str(Path(tmp_dir) / "test.jsonl")
-        csv_path = str(Path(tmp_dir) / "test.csv")
-
-        strings = ["record_1", "record_2"]
-        n_jsonl = serialize_to_jsonl(strings, jsonl_path)
-        assert n_jsonl == 2
-        assert Path(jsonl_path).is_file()
-
-        n_csv = serialize_to_csv(strings, csv_path)
-        assert n_csv == 2
-        assert Path(csv_path).is_file()
-
-        jsonl_bytes = serialize_table_to_bytes({"text": ["a", "b"], "n": [1, 2]}, format="jsonl")
-        assert b'"text":"a"' in jsonl_bytes and b'"text":"b"' in jsonl_bytes
-        try:
-            serialize_table_to_bytes({"text": ["a"]}, format="invalid_fmt")
-            raise AssertionError("Expected ValueError for invalid format")
-        except ValueError:
-            pass
+    jsonl_bytes = serialize_table_to_bytes({"text": ["a", "b"], "n": [1, 2]}, format="jsonl")
+    assert b'"text":"a"' in jsonl_bytes and b'"text":"b"' in jsonl_bytes
+    try:
+        serialize_table_to_bytes({"text": ["a"]}, format="invalid_fmt")
+        raise AssertionError("Expected ValueError for invalid format")
+    except ValueError:
+        pass
 
 
 def test_fallback_parity_regressions() -> None:

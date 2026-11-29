@@ -185,7 +185,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "fp32_upcast_emulation"
+          "bf16_mode": "fp32_upcast_emulation",
+          "sha256": "5f951d55b7c9f11446a5c1850d793915efc2f76c576f166962e7a8b5347f2776"
         },
         "sm_80": {
           "platform": "cuda",
@@ -198,7 +199,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "ca60594bd1cffd20c120261609f503bcd59695a54bd464902eea00dbbc88b1e4"
         },
         "sm_86": {
           "platform": "cuda",
@@ -211,7 +213,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "678cdd86f2594dd7f79da47c0388ce16cd64fdce55a243086c7b4ad67ca6a34c"
         },
         "sm_89": {
           "platform": "cuda",
@@ -224,7 +227,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware_fp8"
+          "bf16_mode": "native_hardware_fp8",
+          "sha256": "2c12790b3bed6273602c6730bac77cc5f1708165f6f7e3c2764919ba51b33b7e"
         },
         "sm_90": {
           "platform": "cuda",
@@ -237,7 +241,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tma_wgmma"
+          "bf16_mode": "native_tma_wgmma",
+          "sha256": "885cf0af92132bd623fc5678e41cffaa9305671bdecd25152a2ba5bde91f0517"
         },
         "sm_100": {
           "platform": "cuda",
@@ -250,7 +255,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_clc_tma2"
+          "bf16_mode": "native_tmem_clc_tma2",
+          "sha256": "6fca5728e69300b17ed981b96e2b9e07a36bff1cd948067a07d43efd708cf2dd"
         },
         "sm_103": {
           "platform": "cuda",
@@ -263,7 +269,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_ultra_nvlink5"
+          "bf16_mode": "native_tmem_ultra_nvlink5",
+          "sha256": "adbf5f3a671eb61121c6bccf050edeeb40daf3ec9134071d4caa5553e82b58cd"
         },
         "sm_120": {
           "platform": "cuda",
@@ -276,7 +283,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_blackwell_client_no_tmem"
+          "bf16_mode": "native_blackwell_client_no_tmem",
+          "sha256": "186d330c75bb3ec65672bdf816e0318468353d2879b7d40003eeb88d90d5c695"
         },
         "gfx908": {
           "platform": "rocm",
@@ -289,7 +297,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna1_wave64"
+          "bf16_mode": "native_cdna1_wave64",
+          "sha256": "14152aef994c6f2b16899302ebdbdd4171915ebc8f8015e3ee7f83d98f0699e4"
         },
         "gfx90a": {
           "platform": "rocm",
@@ -302,7 +311,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna2_packed_fp32_wave64"
+          "bf16_mode": "native_cdna2_packed_fp32_wave64",
+          "sha256": "a6b5500d540f9e1c6ca5a9d3120025bc05c97f69f867fd0737a57d888ebc750f"
         },
         "gfx942": {
           "platform": "rocm",
@@ -315,7 +325,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna3_xgmi_uma_wave64"
+          "bf16_mode": "native_cdna3_xgmi_uma_wave64",
+          "sha256": "61202f1b3a96558a92a0892f4d65fc962444e941e6f7f35a0c77c6f358df81c4"
         },
         "gfx1100": {
           "platform": "rocm",
@@ -328,7 +339,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_wave32"
+          "bf16_mode": "native_rdna3_wave32",
+          "sha256": "501cf16f99dab50733cb622a153b5387d8de48c26fb78ced50e6fb040cbfa276"
         },
         "gfx1103": {
           "platform": "rocm",
@@ -341,7 +353,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_apu_wave32"
+          "bf16_mode": "native_rdna3_apu_wave32",
+          "sha256": "6ccf4bfc7675a8df5142d2f3defe5f690656ff01998e61197e6c6fb887cca703"
         }
       }
     },
@@ -507,7 +520,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "fp32_upcast_emulation"
+          "bf16_mode": "fp32_upcast_emulation",
+          "sha256": "8dac64dbd55986e9921f06ad46e088e9453c24a869530a8ca0ea4dbafcc5d117"
         },
         "sm_80": {
           "platform": "cuda",
@@ -520,7 +534,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "d6c70d9e70c27275af3146a8abcdb2fc79acd81f2e90ee54dd3f0a685b4a5a72"
         },
         "sm_86": {
           "platform": "cuda",
@@ -533,7 +548,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "b4dba9964187cd4c7fcc6bf12363bee29ff15c3e02c4b562b842333b3ffe8bff"
         },
         "sm_89": {
           "platform": "cuda",
@@ -546,7 +562,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware_fp8"
+          "bf16_mode": "native_hardware_fp8",
+          "sha256": "e3140e95cbebede66a9db3c70ced241bc6baef1a5d7abd20962c9135555f002e"
         },
         "sm_90": {
           "platform": "cuda",
@@ -559,7 +576,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tma_wgmma"
+          "bf16_mode": "native_tma_wgmma",
+          "sha256": "bf0fd977f60626a9c35157025492da166eb0e27fdd9b3c3cd1905b1b4eab0cc5"
         },
         "sm_100": {
           "platform": "cuda",
@@ -572,7 +590,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_clc_tma2"
+          "bf16_mode": "native_tmem_clc_tma2",
+          "sha256": "9e7ecfe3b53ce6b30ad8d0f346e2504487ef5608d8977e19114e64bb66cae2b2"
         },
         "sm_103": {
           "platform": "cuda",
@@ -585,7 +604,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_ultra_nvlink5"
+          "bf16_mode": "native_tmem_ultra_nvlink5",
+          "sha256": "263523c7c439a547726e06253340aa915307c017cf90bfd8d831d33db2c33b1a"
         },
         "sm_120": {
           "platform": "cuda",
@@ -598,7 +618,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_blackwell_client_no_tmem"
+          "bf16_mode": "native_blackwell_client_no_tmem",
+          "sha256": "a50af72fae3d7b92e4c90e9024e7cfc880d64b57c254b0154c845acf9d62281d"
         },
         "gfx908": {
           "platform": "rocm",
@@ -611,7 +632,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna1_wave64"
+          "bf16_mode": "native_cdna1_wave64",
+          "sha256": "882390332f30a853ca0a680a9c73beca6d0190be2f4bc30bfcb7d6b24ccb641e"
         },
         "gfx90a": {
           "platform": "rocm",
@@ -624,7 +646,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna2_packed_fp32_wave64"
+          "bf16_mode": "native_cdna2_packed_fp32_wave64",
+          "sha256": "308be37a4f1cbe9a187002bc089c2b19238848928a25c4858d037aa08379598a"
         },
         "gfx942": {
           "platform": "rocm",
@@ -637,7 +660,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna3_xgmi_uma_wave64"
+          "bf16_mode": "native_cdna3_xgmi_uma_wave64",
+          "sha256": "e7bcb3002a51afb679cc109d2dd3a2945b846e0affa6c8874f96250f4b5c2998"
         },
         "gfx1100": {
           "platform": "rocm",
@@ -650,7 +674,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_wave32"
+          "bf16_mode": "native_rdna3_wave32",
+          "sha256": "d9dd119e2fc1f965a481c8cb0f09ba88b3ee9a85512661b8b95abc42afdf9beb"
         },
         "gfx1103": {
           "platform": "rocm",
@@ -663,7 +688,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_apu_wave32"
+          "bf16_mode": "native_rdna3_apu_wave32",
+          "sha256": "58ea19a8d05ad4d2a8a2e8657032b7d571882ce98d62bbe585dad01e9990ee6e"
         }
       }
     },
@@ -797,7 +823,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "fp32_upcast_emulation"
+          "bf16_mode": "fp32_upcast_emulation",
+          "sha256": "3e833d4ffeedd368657f276de3938363ec6827457164755687dc829320f886eb"
         },
         "sm_80": {
           "platform": "cuda",
@@ -810,7 +837,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "93fbfb0cd9349528ee2bdbecf2fa893edfb300790564a67b55eebcfa0796c0a2"
         },
         "sm_86": {
           "platform": "cuda",
@@ -823,7 +851,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "b1e43262cce22c451ecc9277a57516e7abb393b952516ad462dc1ce3eecfd269"
         },
         "sm_89": {
           "platform": "cuda",
@@ -836,7 +865,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware_fp8"
+          "bf16_mode": "native_hardware_fp8",
+          "sha256": "65522b0c41c9696130ba8652cb262c62fff3f8a84faa89fa18cf67568550049d"
         },
         "sm_90": {
           "platform": "cuda",
@@ -849,7 +879,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tma_wgmma"
+          "bf16_mode": "native_tma_wgmma",
+          "sha256": "f1a5ea2c15a0597a9d30bf32e776bc5128bf68f4e29683934052c43beddf88c1"
         },
         "sm_100": {
           "platform": "cuda",
@@ -862,7 +893,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_clc_tma2"
+          "bf16_mode": "native_tmem_clc_tma2",
+          "sha256": "185774c77e82ecc43d3e46aba772dff94c8f8a2a24fdc617624d530566449873"
         },
         "sm_103": {
           "platform": "cuda",
@@ -875,7 +907,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_ultra_nvlink5"
+          "bf16_mode": "native_tmem_ultra_nvlink5",
+          "sha256": "425d4cefc158f05efd0ac51964e85f84ed5d6d53669960321c8d3fa2f92869fd"
         },
         "sm_120": {
           "platform": "cuda",
@@ -888,7 +921,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_blackwell_client_no_tmem"
+          "bf16_mode": "native_blackwell_client_no_tmem",
+          "sha256": "e44ae8f63db34d2e91c824bfe237141ed50930a5c283a02337bf6691e3332640"
         },
         "gfx908": {
           "platform": "rocm",
@@ -901,7 +935,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna1_wave64"
+          "bf16_mode": "native_cdna1_wave64",
+          "sha256": "7f477f063690f916e627f62751f4c8517e2b13f6853a526cfcdcf095c644bd45"
         },
         "gfx90a": {
           "platform": "rocm",
@@ -914,7 +949,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna2_packed_fp32_wave64"
+          "bf16_mode": "native_cdna2_packed_fp32_wave64",
+          "sha256": "b0e56c7161d7a67f5e8227dc73ec795b694f8057596069a94adf3f295fb63d8b"
         },
         "gfx942": {
           "platform": "rocm",
@@ -927,7 +963,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna3_xgmi_uma_wave64"
+          "bf16_mode": "native_cdna3_xgmi_uma_wave64",
+          "sha256": "bd18a6556bc3148a89baa9ed35fc83f4ff44dc89bbd36f8975d4d8e5afdde69e"
         },
         "gfx1100": {
           "platform": "rocm",
@@ -940,7 +977,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_wave32"
+          "bf16_mode": "native_rdna3_wave32",
+          "sha256": "4d152a9f4ef2be77a4770b41dfdb6ed4797b8f9bc1358ef348761e11da380230"
         },
         "gfx1103": {
           "platform": "rocm",
@@ -953,7 +991,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_apu_wave32"
+          "bf16_mode": "native_rdna3_apu_wave32",
+          "sha256": "c69fdd3fb7728f1a0ff3439f4f0c0488e9d2c5673aeb3cdefb924852a6a1b2e1"
         }
       }
     },
@@ -1131,7 +1170,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "fp32_upcast_emulation"
+          "bf16_mode": "fp32_upcast_emulation",
+          "sha256": "c993a968608e39642e14d1934843d06cc42975967a6b7a13de74b9d7ef4be192"
         },
         "sm_80": {
           "platform": "cuda",
@@ -1144,7 +1184,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "e8aa0470e77e3e927aab5ac89cb8474b9af39a5720e2a7eacfdffbae3d0c4e01"
         },
         "sm_86": {
           "platform": "cuda",
@@ -1157,7 +1198,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "4fda3e758546a8c42c97eaa200f2aec3c4799b8a79165e21afbca0566fabfc79"
         },
         "sm_89": {
           "platform": "cuda",
@@ -1170,7 +1212,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware_fp8"
+          "bf16_mode": "native_hardware_fp8",
+          "sha256": "87d79fc4bddcaf8f1d370812b6dc9253c016cfaa745517cb906921bdb05e39dd"
         },
         "sm_90": {
           "platform": "cuda",
@@ -1183,7 +1226,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tma_wgmma"
+          "bf16_mode": "native_tma_wgmma",
+          "sha256": "ca321c4837588df72b77d7c28c3654d979356962d4478daf60d1429f8ba2c3ab"
         },
         "sm_100": {
           "platform": "cuda",
@@ -1196,7 +1240,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_clc_tma2"
+          "bf16_mode": "native_tmem_clc_tma2",
+          "sha256": "7c8abe42015e81e84425e07cf0d7dff10397f9c042421f53a42340930ae24d16"
         },
         "sm_103": {
           "platform": "cuda",
@@ -1209,7 +1254,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_ultra_nvlink5"
+          "bf16_mode": "native_tmem_ultra_nvlink5",
+          "sha256": "ce9ae1549ea34512bde806141e190133c9e650f4166a64b587ed907621ef2030"
         },
         "sm_120": {
           "platform": "cuda",
@@ -1222,7 +1268,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_blackwell_client_no_tmem"
+          "bf16_mode": "native_blackwell_client_no_tmem",
+          "sha256": "25a19f2baded47f533e38594ac30424c7bfe206e65b58c6c7c93980a1320161d"
         },
         "gfx908": {
           "platform": "rocm",
@@ -1235,7 +1282,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna1_wave64"
+          "bf16_mode": "native_cdna1_wave64",
+          "sha256": "2af39cee68a72ec57cf5239445b4c82f783ace6169177b60b22f9db83fefcbb3"
         },
         "gfx90a": {
           "platform": "rocm",
@@ -1248,7 +1296,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna2_packed_fp32_wave64"
+          "bf16_mode": "native_cdna2_packed_fp32_wave64",
+          "sha256": "b2acd3324cf62b3885e423934cc71ee54fe258bef3adb2475593dd5eb8858a85"
         },
         "gfx942": {
           "platform": "rocm",
@@ -1261,7 +1310,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna3_xgmi_uma_wave64"
+          "bf16_mode": "native_cdna3_xgmi_uma_wave64",
+          "sha256": "d357ecb85e531f7649d09b3232fb871f0ecc53538ba301ff277942e20060ad79"
         },
         "gfx1100": {
           "platform": "rocm",
@@ -1274,7 +1324,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_wave32"
+          "bf16_mode": "native_rdna3_wave32",
+          "sha256": "0d7b2085e7c9cbeffc4728e44f43245f59c0d420db344acf0864ec380e44776c"
         },
         "gfx1103": {
           "platform": "rocm",
@@ -1287,7 +1338,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_apu_wave32"
+          "bf16_mode": "native_rdna3_apu_wave32",
+          "sha256": "2a3d78e6fbd598d71343b5458cfef164760b3be3e880e4bdc14716e2a5272a64"
         }
       }
     },
@@ -1428,7 +1480,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "fp32_upcast_emulation"
+          "bf16_mode": "fp32_upcast_emulation",
+          "sha256": "ffc038d013b13b5017841ece6c40857ad3b93c78788b352958980c55cc233e6e"
         },
         "sm_80": {
           "platform": "cuda",
@@ -1441,7 +1494,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "8bf3d663147ccdc9b2a8d90a8e0f27982da766f544bcdec3b820604d17f1a50d"
         },
         "sm_86": {
           "platform": "cuda",
@@ -1454,7 +1508,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "441b25be04dcf045c427f8e4201fc32f8948371465ec63b6497f460c4bc0d42a"
         },
         "sm_89": {
           "platform": "cuda",
@@ -1467,7 +1522,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware_fp8"
+          "bf16_mode": "native_hardware_fp8",
+          "sha256": "85bd17a52e6127244e8666e4b050e2b883dce66380715f096e56cc10ede38d35"
         },
         "sm_90": {
           "platform": "cuda",
@@ -1480,7 +1536,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tma_wgmma"
+          "bf16_mode": "native_tma_wgmma",
+          "sha256": "52736bd0c024e0a7a9ab397ee837f612bd2e441d987753742be38db766697975"
         },
         "sm_100": {
           "platform": "cuda",
@@ -1493,7 +1550,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_clc_tma2"
+          "bf16_mode": "native_tmem_clc_tma2",
+          "sha256": "7f2fb196b7d109ab943c1906535899226540c2ee28d0d66b68b27a79ca9931b2"
         },
         "sm_103": {
           "platform": "cuda",
@@ -1506,7 +1564,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_ultra_nvlink5"
+          "bf16_mode": "native_tmem_ultra_nvlink5",
+          "sha256": "2ad1a38d763fbf10676a6091a598ad6a9eb422104d67d5d19f8ec5b10b6dde2c"
         },
         "sm_120": {
           "platform": "cuda",
@@ -1519,7 +1578,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_blackwell_client_no_tmem"
+          "bf16_mode": "native_blackwell_client_no_tmem",
+          "sha256": "88f7d0cd5067fbc5d2929d1de7340cc0c80fca6a06e9e4817b8e02e7e4288f10"
         },
         "gfx908": {
           "platform": "rocm",
@@ -1532,7 +1592,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna1_wave64"
+          "bf16_mode": "native_cdna1_wave64",
+          "sha256": "46be3aa60c8e2e830c17b664b0997effbbf56f4e1c9b2ffdbbebe476ecb52902"
         },
         "gfx90a": {
           "platform": "rocm",
@@ -1545,7 +1606,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna2_packed_fp32_wave64"
+          "bf16_mode": "native_cdna2_packed_fp32_wave64",
+          "sha256": "b6e55357cf134b4edf934fd624a6bdc9aba700fb984358f401d7275e096f5b44"
         },
         "gfx942": {
           "platform": "rocm",
@@ -1558,7 +1620,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna3_xgmi_uma_wave64"
+          "bf16_mode": "native_cdna3_xgmi_uma_wave64",
+          "sha256": "9a03508256a0a2d06cdb77c38a1d57ac87873148fc97a7b285910339a02bb77c"
         },
         "gfx1100": {
           "platform": "rocm",
@@ -1571,7 +1634,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_wave32"
+          "bf16_mode": "native_rdna3_wave32",
+          "sha256": "6c0aab2a283640b27f3dd29980e36170427e719367f46f82f4fb1b00380e388d"
         },
         "gfx1103": {
           "platform": "rocm",
@@ -1584,7 +1648,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_apu_wave32"
+          "bf16_mode": "native_rdna3_apu_wave32",
+          "sha256": "e56d08376ddf531b75ac5b580ae707deb6ae577741137b1caaa55bafc8b885b2"
         }
       }
     },
@@ -1691,7 +1756,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "fp32_upcast_emulation"
+          "bf16_mode": "fp32_upcast_emulation",
+          "sha256": "bf8d1e9a804b83a2a1498f015fe925c33a525f02c2237deb96816b216db96b62"
         },
         "sm_80": {
           "platform": "cuda",
@@ -1704,7 +1770,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "58d9bd9f85aa1931f34a40bccdf4d795747318e735f8397bf0a76d115bbde019"
         },
         "sm_86": {
           "platform": "cuda",
@@ -1717,7 +1784,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "3695b414ee39586113d11e04e6e458b6517828d59e36f79b68a0b7c19f3955cf"
         },
         "sm_89": {
           "platform": "cuda",
@@ -1730,7 +1798,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware_fp8"
+          "bf16_mode": "native_hardware_fp8",
+          "sha256": "1145f455b9ba8c54d27fe34de78d756db1e0eddd713516e8793e78d15f19e143"
         },
         "sm_90": {
           "platform": "cuda",
@@ -1743,7 +1812,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tma_wgmma"
+          "bf16_mode": "native_tma_wgmma",
+          "sha256": "0105ea11294e1ee4e5174eaa5bd0173e10b2862e64aa3b549eff844656b499c4"
         },
         "sm_100": {
           "platform": "cuda",
@@ -1756,7 +1826,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_clc_tma2"
+          "bf16_mode": "native_tmem_clc_tma2",
+          "sha256": "7fdee10f71b267ba35ceb249509a0a2cdd7728429bf78f0fb3dc74006dcf96ec"
         },
         "sm_103": {
           "platform": "cuda",
@@ -1769,7 +1840,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_ultra_nvlink5"
+          "bf16_mode": "native_tmem_ultra_nvlink5",
+          "sha256": "1027493a41cdca52cbd357d7d748ebf0302cef333aad18aa2bcd0d63dd1d4440"
         },
         "sm_120": {
           "platform": "cuda",
@@ -1782,7 +1854,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_blackwell_client_no_tmem"
+          "bf16_mode": "native_blackwell_client_no_tmem",
+          "sha256": "11a1349586b92f56998b19637e7fffdab2eb8204c8b5619ca3dd29b266c6e326"
         },
         "gfx908": {
           "platform": "rocm",
@@ -1795,7 +1868,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna1_wave64"
+          "bf16_mode": "native_cdna1_wave64",
+          "sha256": "47e3c3241558ec7ea8acd133c1d3977083fd59040ba5a48a7dfd20b100efc156"
         },
         "gfx90a": {
           "platform": "rocm",
@@ -1808,7 +1882,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna2_packed_fp32_wave64"
+          "bf16_mode": "native_cdna2_packed_fp32_wave64",
+          "sha256": "4eb1fb79bcf4dbe5bc6202508bffb90f6c4b40a30c3c2c4576183569941046fe"
         },
         "gfx942": {
           "platform": "rocm",
@@ -1821,7 +1896,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna3_xgmi_uma_wave64"
+          "bf16_mode": "native_cdna3_xgmi_uma_wave64",
+          "sha256": "767f4a34560e86eeaa4873cd5c86fa3f5827b4415e3105c89548917905ab43de"
         },
         "gfx1100": {
           "platform": "rocm",
@@ -1834,7 +1910,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_wave32"
+          "bf16_mode": "native_rdna3_wave32",
+          "sha256": "ebf10fe98b352c323e2dee45f67f7bc204ece12e3aa4c4ad3facee3e147971a8"
         },
         "gfx1103": {
           "platform": "rocm",
@@ -1847,7 +1924,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_apu_wave32"
+          "bf16_mode": "native_rdna3_apu_wave32",
+          "sha256": "a47b9c1f250c30fafa38ce1b879da490c632ad9e991ae219ef0f9c89d68ad2d6"
         }
       }
     },
@@ -2000,7 +2078,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "fp32_upcast_emulation"
+          "bf16_mode": "fp32_upcast_emulation",
+          "sha256": "7d635d2f543860c1021a3e9f04039edc4e2c60b3746cf5b0aa3bbbfa3e74f174"
         },
         "sm_80": {
           "platform": "cuda",
@@ -2013,7 +2092,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "a4ded4ce68f434b577cdd232f061e2d132a59cf01ad92c0ed8ae96720ec41fce"
         },
         "sm_86": {
           "platform": "cuda",
@@ -2026,7 +2106,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "ae53eca9be32ea0aab1d015cc06934ebac9911042ffeaf02fbc6dda3147fa2e6"
         },
         "sm_89": {
           "platform": "cuda",
@@ -2039,7 +2120,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware_fp8"
+          "bf16_mode": "native_hardware_fp8",
+          "sha256": "b69da734f4c304054e89c3bf8af1d99a6bea61edda6565b0956121a3621681d6"
         },
         "sm_90": {
           "platform": "cuda",
@@ -2052,7 +2134,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tma_wgmma"
+          "bf16_mode": "native_tma_wgmma",
+          "sha256": "450ca38ce9857407d7c22dcffa8424a738f1983624413e6a33c30916fc6f4d62"
         },
         "sm_100": {
           "platform": "cuda",
@@ -2065,7 +2148,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_clc_tma2"
+          "bf16_mode": "native_tmem_clc_tma2",
+          "sha256": "e2afab673f81201e9c89429d5e12f963bacfe9acd7dc449794e9d522e4ec7097"
         },
         "sm_103": {
           "platform": "cuda",
@@ -2078,7 +2162,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_ultra_nvlink5"
+          "bf16_mode": "native_tmem_ultra_nvlink5",
+          "sha256": "9759a4f089f2dec1b2208d169706222e67272f37b5abc9af1c4dd2d701c3881d"
         },
         "sm_120": {
           "platform": "cuda",
@@ -2091,7 +2176,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_blackwell_client_no_tmem"
+          "bf16_mode": "native_blackwell_client_no_tmem",
+          "sha256": "167677d6a9d799ed678da7cbfa145cc13cf2e553b9e0cc8741684fb554dd7da1"
         },
         "gfx908": {
           "platform": "rocm",
@@ -2104,7 +2190,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna1_wave64"
+          "bf16_mode": "native_cdna1_wave64",
+          "sha256": "182c7fedb2095ad31f4c6650a74cb203f9fc570febd5c92518d9513d38f8b671"
         },
         "gfx90a": {
           "platform": "rocm",
@@ -2117,7 +2204,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna2_packed_fp32_wave64"
+          "bf16_mode": "native_cdna2_packed_fp32_wave64",
+          "sha256": "328bdafe975e8ba3f64c31b4e23e6f1ebe72f352d4e6375952050646e4546407"
         },
         "gfx942": {
           "platform": "rocm",
@@ -2130,7 +2218,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna3_xgmi_uma_wave64"
+          "bf16_mode": "native_cdna3_xgmi_uma_wave64",
+          "sha256": "c4e2b117ec5ea1e48cc8275a2696dfa97607bf4b943d7924c406c9616696662b"
         },
         "gfx1100": {
           "platform": "rocm",
@@ -2143,7 +2232,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_wave32"
+          "bf16_mode": "native_rdna3_wave32",
+          "sha256": "3f1281db0f8fa066ce7e99da81bf6d0c7de3094558e3dfc3fec41e0a3a12429e"
         },
         "gfx1103": {
           "platform": "rocm",
@@ -2156,7 +2246,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_apu_wave32"
+          "bf16_mode": "native_rdna3_apu_wave32",
+          "sha256": "976ed0b7e0d8325320dc287a39a08d2d200bfa701533643b938912f8779e8559"
         }
       }
     },
@@ -2309,7 +2400,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "fp32_upcast_emulation"
+          "bf16_mode": "fp32_upcast_emulation",
+          "sha256": "35761268b481cb7e899be7b845c2ed245422f0f5e7bb0ce3c45abf48ff8675d3"
         },
         "sm_80": {
           "platform": "cuda",
@@ -2322,7 +2414,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "66800a2bcd73f01f41641ed21a90a207c218140644486a3d6bdd8fb14ef06bd2"
         },
         "sm_86": {
           "platform": "cuda",
@@ -2335,7 +2428,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "78fc535a830f0fd4077cd719440507f3e66cd9b2e0f25e9ed8a2769da58f6148"
         },
         "sm_89": {
           "platform": "cuda",
@@ -2348,7 +2442,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware_fp8"
+          "bf16_mode": "native_hardware_fp8",
+          "sha256": "42c74de3a4ac30fc674aed5ebd11f24d5687e0200aadeac88fa2020db6237b2b"
         },
         "sm_90": {
           "platform": "cuda",
@@ -2361,7 +2456,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tma_wgmma"
+          "bf16_mode": "native_tma_wgmma",
+          "sha256": "44847611280e91b14e4ec4fcae8f76e2b99df0a38770cd861c115a06ef228577"
         },
         "sm_100": {
           "platform": "cuda",
@@ -2374,7 +2470,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_clc_tma2"
+          "bf16_mode": "native_tmem_clc_tma2",
+          "sha256": "9f78dd916ce6b9f5ec5fbcf218a2395aaa9f297cf4a202db296465a50a8e49b3"
         },
         "sm_103": {
           "platform": "cuda",
@@ -2387,7 +2484,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_ultra_nvlink5"
+          "bf16_mode": "native_tmem_ultra_nvlink5",
+          "sha256": "1d25461283785fe435dac8fdb0f961d19441d2dcaf85ec3190fa202b77caadbd"
         },
         "sm_120": {
           "platform": "cuda",
@@ -2400,7 +2498,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_blackwell_client_no_tmem"
+          "bf16_mode": "native_blackwell_client_no_tmem",
+          "sha256": "70674e10cf997b1f69e143b5fd1c90ff79bbdcaae40fafa792f8a0cbb55b9262"
         },
         "gfx908": {
           "platform": "rocm",
@@ -2413,7 +2512,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna1_wave64"
+          "bf16_mode": "native_cdna1_wave64",
+          "sha256": "5a63849a452c5fe8a1b69361e5dcfd6638f25f4e2a999eebe7fa05678233e1d4"
         },
         "gfx90a": {
           "platform": "rocm",
@@ -2426,7 +2526,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna2_packed_fp32_wave64"
+          "bf16_mode": "native_cdna2_packed_fp32_wave64",
+          "sha256": "297307936efb9b410aa16901e2b641e37a4cc7e4f5809677ed6a0234a5363fba"
         },
         "gfx942": {
           "platform": "rocm",
@@ -2439,7 +2540,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna3_xgmi_uma_wave64"
+          "bf16_mode": "native_cdna3_xgmi_uma_wave64",
+          "sha256": "3a156b78a79982a36d229057358a562effb60b4147b720b24a9774864f094fa0"
         },
         "gfx1100": {
           "platform": "rocm",
@@ -2452,7 +2554,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_wave32"
+          "bf16_mode": "native_rdna3_wave32",
+          "sha256": "4bd7b948be15a0b04dca149d0cddf4ac41552013709700f86c4aa72d1f7e5954"
         },
         "gfx1103": {
           "platform": "rocm",
@@ -2465,7 +2568,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_apu_wave32"
+          "bf16_mode": "native_rdna3_apu_wave32",
+          "sha256": "694a04d55735a611d97e17c3bb75a7c9e98b81df8f526bc809f0e860171fa92b"
         }
       }
     },
@@ -2606,7 +2710,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "fp32_upcast_emulation"
+          "bf16_mode": "fp32_upcast_emulation",
+          "sha256": "f9240eb72168b8b251ba8616b3449df3a20e80be212451581012fef0b14cfdb0"
         },
         "sm_80": {
           "platform": "cuda",
@@ -2619,7 +2724,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "8f6119547647509b88adc4313b63b2428f8d8ce240b5ca931286e3d71e337bd1"
         },
         "sm_86": {
           "platform": "cuda",
@@ -2632,7 +2738,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "e636dcb1cfd2bcfef1360a8ba6524baed7156184fbc62835d8220210d0d5a27e"
         },
         "sm_89": {
           "platform": "cuda",
@@ -2645,7 +2752,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware_fp8"
+          "bf16_mode": "native_hardware_fp8",
+          "sha256": "b00ee28c500c4351db8341723e7427bf92ac9d1a2001cfa28de63ca5c90699ae"
         },
         "sm_90": {
           "platform": "cuda",
@@ -2658,7 +2766,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tma_wgmma"
+          "bf16_mode": "native_tma_wgmma",
+          "sha256": "72259f502076a7a48932426d74e4e6838d78f4e005a5f520e1767d87e1a2bbb1"
         },
         "sm_100": {
           "platform": "cuda",
@@ -2671,7 +2780,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_clc_tma2"
+          "bf16_mode": "native_tmem_clc_tma2",
+          "sha256": "61a853dfe1aeae7320d4d7f1507c73d480f0d7045d6324fb18855c0fe12faf78"
         },
         "sm_103": {
           "platform": "cuda",
@@ -2684,7 +2794,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_ultra_nvlink5"
+          "bf16_mode": "native_tmem_ultra_nvlink5",
+          "sha256": "b99e9fa9b6cd4ee776bf6021313669f5c7e5ee8e8e08ea2514abe28c66e175fd"
         },
         "sm_120": {
           "platform": "cuda",
@@ -2697,7 +2808,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_blackwell_client_no_tmem"
+          "bf16_mode": "native_blackwell_client_no_tmem",
+          "sha256": "dcbfe923fa5bc742d1afaa92d308093819ff191684489ffd81d0189ca0285fb9"
         },
         "gfx908": {
           "platform": "rocm",
@@ -2710,7 +2822,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna1_wave64"
+          "bf16_mode": "native_cdna1_wave64",
+          "sha256": "54e57b89a04c007adee82b449144e81fe553cf635463e30c79dc5a94a1dc2fcc"
         },
         "gfx90a": {
           "platform": "rocm",
@@ -2723,7 +2836,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna2_packed_fp32_wave64"
+          "bf16_mode": "native_cdna2_packed_fp32_wave64",
+          "sha256": "ce3fc7e07b564adfa7c0e10f2be50520e24a6140e35ac9bf0fcae6be87009e87"
         },
         "gfx942": {
           "platform": "rocm",
@@ -2736,7 +2850,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna3_xgmi_uma_wave64"
+          "bf16_mode": "native_cdna3_xgmi_uma_wave64",
+          "sha256": "3e9daff5cbe0a7547e902ba642bcb1af80dfddaf04ee3eb1b94a0790db9be9f7"
         },
         "gfx1100": {
           "platform": "rocm",
@@ -2749,7 +2864,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_wave32"
+          "bf16_mode": "native_rdna3_wave32",
+          "sha256": "569c9c307a33c9f9b228075bad6bbc8e2dae999eaf353ff3ac69bb2754dc08a3"
         },
         "gfx1103": {
           "platform": "rocm",
@@ -2762,7 +2878,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_apu_wave32"
+          "bf16_mode": "native_rdna3_apu_wave32",
+          "sha256": "773e55172b3826d0f22c2ad3e2bca88bc0e1d1ed91a4b8397f18c8f6b03c3778"
         }
       }
     },
@@ -2930,7 +3047,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "fp32_upcast_emulation"
+          "bf16_mode": "fp32_upcast_emulation",
+          "sha256": "1051e53b0798b4282ec84a23912d8ac2c9ad1b315d1078f5d3fb292d58e22939"
         },
         "sm_80": {
           "platform": "cuda",
@@ -2943,7 +3061,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "fb39d904df7f7bf6732d8dd342e7de987b95bb363d4ea418ca52909c2e267b1f"
         },
         "sm_86": {
           "platform": "cuda",
@@ -2956,7 +3075,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "8ca8a9648d2ad4a2a86d9c4bceaf7e5373b57dbb61def756aa524f2e876ae375"
         },
         "sm_89": {
           "platform": "cuda",
@@ -2969,7 +3089,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware_fp8"
+          "bf16_mode": "native_hardware_fp8",
+          "sha256": "4a66e41ef7991bd9fc1b1bc26fda3a11a90ffebfb3b654c5d6d5eef756fd241e"
         },
         "sm_90": {
           "platform": "cuda",
@@ -2982,7 +3103,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tma_wgmma"
+          "bf16_mode": "native_tma_wgmma",
+          "sha256": "d935c8e9dd64da69834f656cc3630ff31320d4fceb2eee64747add0a4ecba926"
         },
         "sm_100": {
           "platform": "cuda",
@@ -2995,7 +3117,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_clc_tma2"
+          "bf16_mode": "native_tmem_clc_tma2",
+          "sha256": "ef9f29c7823e4c40e1b3aa2b328e19a7938017c35146914f80334c22c326f033"
         },
         "sm_103": {
           "platform": "cuda",
@@ -3008,7 +3131,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_ultra_nvlink5"
+          "bf16_mode": "native_tmem_ultra_nvlink5",
+          "sha256": "f9f77a3a54e04f726749a442faf3344ea0ad362daf6e3b8f95975f1001d55c58"
         },
         "sm_120": {
           "platform": "cuda",
@@ -3021,7 +3145,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_blackwell_client_no_tmem"
+          "bf16_mode": "native_blackwell_client_no_tmem",
+          "sha256": "06e332d14f5c51af5d072c0c8c379989b0f5f427cea20e201017334557d5c347"
         },
         "gfx908": {
           "platform": "rocm",
@@ -3034,7 +3159,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna1_wave64"
+          "bf16_mode": "native_cdna1_wave64",
+          "sha256": "0983f3526d32daebdaabcdf9620aefe733b973510f4de5ec785fbea20b960644"
         },
         "gfx90a": {
           "platform": "rocm",
@@ -3047,7 +3173,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna2_packed_fp32_wave64"
+          "bf16_mode": "native_cdna2_packed_fp32_wave64",
+          "sha256": "dfbda3fb10afa14d31ba1337df485b896f8e56d945bb975689abb3a3267b7ac9"
         },
         "gfx942": {
           "platform": "rocm",
@@ -3060,7 +3187,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna3_xgmi_uma_wave64"
+          "bf16_mode": "native_cdna3_xgmi_uma_wave64",
+          "sha256": "42317843b14a0863df3d759cd66918c23d3e45040a3f9deb664bc59cff344a8a"
         },
         "gfx1100": {
           "platform": "rocm",
@@ -3073,7 +3201,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_wave32"
+          "bf16_mode": "native_rdna3_wave32",
+          "sha256": "1ad1791eda8909ca998a2f3493421e78a0292205dd828c1ec5c4afab8711cdc2"
         },
         "gfx1103": {
           "platform": "rocm",
@@ -3086,7 +3215,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_apu_wave32"
+          "bf16_mode": "native_rdna3_apu_wave32",
+          "sha256": "c5c6e65606ac90acce9bc9283780f81e207212cb560dc5d252403a1d70975568"
         }
       }
     },
@@ -3252,7 +3382,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "fp32_upcast_emulation"
+          "bf16_mode": "fp32_upcast_emulation",
+          "sha256": "b98043e16c88f9370f62a19f42d1fb3741df11c6972df9fd649cf68fa8f9660c"
         },
         "sm_80": {
           "platform": "cuda",
@@ -3265,7 +3396,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "56b12807bc38e3bab8adb74d34ebfbd417bbab00cc42240402199d8f0b8a12f8"
         },
         "sm_86": {
           "platform": "cuda",
@@ -3278,7 +3410,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "95a756743b4890acd3ad6a56038c587435fa336397c8947a5576a0063aa3f0cd"
         },
         "sm_89": {
           "platform": "cuda",
@@ -3291,7 +3424,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware_fp8"
+          "bf16_mode": "native_hardware_fp8",
+          "sha256": "8a2c195bb4842282fef2b3b8673ddab2327e83c06b4836b7c9f22737fe09e0a6"
         },
         "sm_90": {
           "platform": "cuda",
@@ -3304,7 +3438,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tma_wgmma"
+          "bf16_mode": "native_tma_wgmma",
+          "sha256": "2e985e5001be2bbcb4ceacd1c7b5b36c1bf12177559b286374909a2773b53699"
         },
         "sm_100": {
           "platform": "cuda",
@@ -3317,7 +3452,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_clc_tma2"
+          "bf16_mode": "native_tmem_clc_tma2",
+          "sha256": "74819245e1a98c14eee92b04fd4f12afcb017ca6a8f5c47a9df7ae7ddaf7e393"
         },
         "sm_103": {
           "platform": "cuda",
@@ -3330,7 +3466,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_ultra_nvlink5"
+          "bf16_mode": "native_tmem_ultra_nvlink5",
+          "sha256": "72993daf718ea4b7dc9fc26b4a822ec2af72edd7ebe0d2254053e26f8eb451a8"
         },
         "sm_120": {
           "platform": "cuda",
@@ -3343,7 +3480,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_blackwell_client_no_tmem"
+          "bf16_mode": "native_blackwell_client_no_tmem",
+          "sha256": "13671dfc701944affd8e53264d6d7d95cdc80ea3f5ecccceda29981ee182db3c"
         },
         "gfx908": {
           "platform": "rocm",
@@ -3356,7 +3494,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna1_wave64"
+          "bf16_mode": "native_cdna1_wave64",
+          "sha256": "6d51a439a80ac6927245a6e1478a3705233957bbb9807579bb3ac7d505a195c3"
         },
         "gfx90a": {
           "platform": "rocm",
@@ -3369,7 +3508,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna2_packed_fp32_wave64"
+          "bf16_mode": "native_cdna2_packed_fp32_wave64",
+          "sha256": "ffd9ade520b6d05dc07767d36398fdb59d7fd607509482fc4e8017e48536a5ad"
         },
         "gfx942": {
           "platform": "rocm",
@@ -3382,7 +3522,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna3_xgmi_uma_wave64"
+          "bf16_mode": "native_cdna3_xgmi_uma_wave64",
+          "sha256": "a8bdc02d5f95de2188e736d052b03a067cf156881e9c2093f730c2c967100962"
         },
         "gfx1100": {
           "platform": "rocm",
@@ -3395,7 +3536,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_wave32"
+          "bf16_mode": "native_rdna3_wave32",
+          "sha256": "9436fe3462cbf61181277bd01c366ad2c52648b700c9956c63e3601930fada54"
         },
         "gfx1103": {
           "platform": "rocm",
@@ -3408,7 +3550,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_apu_wave32"
+          "bf16_mode": "native_rdna3_apu_wave32",
+          "sha256": "daf6144a2417e5eee609692e5b08bf5339040fa4a69b61cd8e4f9e41e9376713"
         }
       }
     },
@@ -3542,7 +3685,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "fp32_upcast_emulation"
+          "bf16_mode": "fp32_upcast_emulation",
+          "sha256": "3ea487fa5fa8117fe9881dff2874f852a9c56640dc066ba6d676230cb2a52a06"
         },
         "sm_80": {
           "platform": "cuda",
@@ -3555,7 +3699,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "ad40e8410eebacdc9a629b35aa2fa27ebb9959c58a735a6eb44900842acf935b"
         },
         "sm_86": {
           "platform": "cuda",
@@ -3568,7 +3713,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "b55526c2ccba6469944593ac78e82fd17957dd6de6b83a5be3822d901e6c34d8"
         },
         "sm_89": {
           "platform": "cuda",
@@ -3581,7 +3727,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware_fp8"
+          "bf16_mode": "native_hardware_fp8",
+          "sha256": "cea32fc69ddd306ada2513c3c93230fa44c1e6404b8cbfabdf158b794a423bfc"
         },
         "sm_90": {
           "platform": "cuda",
@@ -3594,7 +3741,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tma_wgmma"
+          "bf16_mode": "native_tma_wgmma",
+          "sha256": "33eb8906833bb52a94ef35cfb0bce7e2b5b7e1e133e00e484999e49d0d1d3757"
         },
         "sm_100": {
           "platform": "cuda",
@@ -3607,7 +3755,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_clc_tma2"
+          "bf16_mode": "native_tmem_clc_tma2",
+          "sha256": "cf11cee7b04ace18566889554840771c20f074ef415969a785e3a712169922cb"
         },
         "sm_103": {
           "platform": "cuda",
@@ -3620,7 +3769,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_ultra_nvlink5"
+          "bf16_mode": "native_tmem_ultra_nvlink5",
+          "sha256": "24168f1c3470726439e0aba81aecd49c86d6d8b160e7d91fa917b1e9d05f8e86"
         },
         "sm_120": {
           "platform": "cuda",
@@ -3633,7 +3783,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_blackwell_client_no_tmem"
+          "bf16_mode": "native_blackwell_client_no_tmem",
+          "sha256": "08fe255c4a5e3a0a8b2ae1a10e97fa83e6aa4c583d33e94d7d72fc6c44f1710b"
         },
         "gfx908": {
           "platform": "rocm",
@@ -3646,7 +3797,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna1_wave64"
+          "bf16_mode": "native_cdna1_wave64",
+          "sha256": "6e5dd99694e0e3df08d200434f78542eab1d57bc34bb4dfae08b756e1a317e4e"
         },
         "gfx90a": {
           "platform": "rocm",
@@ -3659,7 +3811,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna2_packed_fp32_wave64"
+          "bf16_mode": "native_cdna2_packed_fp32_wave64",
+          "sha256": "4504b6483476e004c41bb5a1f821a8e602fec87085352689e65f143a5ab39175"
         },
         "gfx942": {
           "platform": "rocm",
@@ -3672,7 +3825,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna3_xgmi_uma_wave64"
+          "bf16_mode": "native_cdna3_xgmi_uma_wave64",
+          "sha256": "8bc2c7a280d4f9b2205c68b7af32bdda0baa29c796001d4e7b7957b1628fb0fd"
         },
         "gfx1100": {
           "platform": "rocm",
@@ -3685,7 +3839,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_wave32"
+          "bf16_mode": "native_rdna3_wave32",
+          "sha256": "df5acc318149805df5146216a913759015095ec53e699a33d186fa326da774be"
         },
         "gfx1103": {
           "platform": "rocm",
@@ -3698,7 +3853,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_apu_wave32"
+          "bf16_mode": "native_rdna3_apu_wave32",
+          "sha256": "59fc62c440a4ca2a60433ff32c1420f69ff12d17054d94eb71b1affbdabaee29"
         }
       }
     },
@@ -3876,7 +4032,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "fp32_upcast_emulation"
+          "bf16_mode": "fp32_upcast_emulation",
+          "sha256": "3b3a0da4745fca83228022ec1c4bf1320d6287547b9385e31a713495270ccd5a"
         },
         "sm_80": {
           "platform": "cuda",
@@ -3889,7 +4046,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "a5336fe7558edbca1b0b07d349aab5e5cad608b952ab9c7e50c8790a69146aae"
         },
         "sm_86": {
           "platform": "cuda",
@@ -3902,7 +4060,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "4c3b877a3c4585cfff77bf81a76c10162cf4616557b5c054f1c0f9e7315c2812"
         },
         "sm_89": {
           "platform": "cuda",
@@ -3915,7 +4074,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware_fp8"
+          "bf16_mode": "native_hardware_fp8",
+          "sha256": "0654d4c03acc10b90ee1676148824bc28bc78bdf209120c9902747baa1a0761c"
         },
         "sm_90": {
           "platform": "cuda",
@@ -3928,7 +4088,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tma_wgmma"
+          "bf16_mode": "native_tma_wgmma",
+          "sha256": "b7c4a0240b63c8117f1d2971c7c2c908250d18a09866ac51f5234a03943a15e7"
         },
         "sm_100": {
           "platform": "cuda",
@@ -3941,7 +4102,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_clc_tma2"
+          "bf16_mode": "native_tmem_clc_tma2",
+          "sha256": "accd86d54ad594aa81af2331f1a7272b68c0a1d88ac7918a766b064ae819074d"
         },
         "sm_103": {
           "platform": "cuda",
@@ -3954,7 +4116,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_ultra_nvlink5"
+          "bf16_mode": "native_tmem_ultra_nvlink5",
+          "sha256": "bd0512559783be05a02d02d38e1dfcd94b2422268fb8c6f36dd91ae766797f3a"
         },
         "sm_120": {
           "platform": "cuda",
@@ -3967,7 +4130,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_blackwell_client_no_tmem"
+          "bf16_mode": "native_blackwell_client_no_tmem",
+          "sha256": "05b4d963ccf246569375ea53ea36f420896fd19c1f4229700d9a74a983dd9021"
         },
         "gfx908": {
           "platform": "rocm",
@@ -3980,7 +4144,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna1_wave64"
+          "bf16_mode": "native_cdna1_wave64",
+          "sha256": "fc17272435880c81364107f42710eb2b25b464f36249474366ee781c3fe71c82"
         },
         "gfx90a": {
           "platform": "rocm",
@@ -3993,7 +4158,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna2_packed_fp32_wave64"
+          "bf16_mode": "native_cdna2_packed_fp32_wave64",
+          "sha256": "6db209351c4c1874806f5f43de8f9af79ed04602091bb4a553cde95cd6d09279"
         },
         "gfx942": {
           "platform": "rocm",
@@ -4006,7 +4172,8 @@
           "num_warps": 4,
           "block_threads": 256,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna3_xgmi_uma_wave64"
+          "bf16_mode": "native_cdna3_xgmi_uma_wave64",
+          "sha256": "ca5d58345901833df9e178241ece564b6c8fcaac05aec959a910e24970d45714"
         },
         "gfx1100": {
           "platform": "rocm",
@@ -4019,7 +4186,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_wave32"
+          "bf16_mode": "native_rdna3_wave32",
+          "sha256": "34f62a17829ea634e76e27fbdf9b7a9cf5bfce85f9b8083883efe3580588475b"
         },
         "gfx1103": {
           "platform": "rocm",
@@ -4032,7 +4200,8 @@
           "num_warps": 4,
           "block_threads": 128,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_apu_wave32"
+          "bf16_mode": "native_rdna3_apu_wave32",
+          "sha256": "1c15f8e8aa036c09ff6d5846f16d305bacb507adb257cef2827c75245daf73d2"
         }
       }
     },
@@ -4118,7 +4287,8 @@
           "num_warps": 1,
           "block_threads": 32,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "fp32_upcast_emulation"
+          "bf16_mode": "fp32_upcast_emulation",
+          "sha256": "c9307b489b4825053f01d05c7b7e834f2fce7558cb90081c104af0771636b1d1"
         },
         "sm_80": {
           "platform": "cuda",
@@ -4131,7 +4301,8 @@
           "num_warps": 1,
           "block_threads": 32,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "938d287537c9d622e2d6406a454d1a8e3da1764cc7f263831d29dd46b03f0d99"
         },
         "sm_86": {
           "platform": "cuda",
@@ -4144,7 +4315,8 @@
           "num_warps": 1,
           "block_threads": 32,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware"
+          "bf16_mode": "native_hardware",
+          "sha256": "f92bd9e12f001c7536190bd294b88daf2d93a8c877d90917d0f94cb3ebed46bf"
         },
         "sm_89": {
           "platform": "cuda",
@@ -4157,7 +4329,8 @@
           "num_warps": 1,
           "block_threads": 32,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_hardware_fp8"
+          "bf16_mode": "native_hardware_fp8",
+          "sha256": "8b9640890997fe07061861c46d70d56b1e8c495f5177923686be939439b681d9"
         },
         "sm_90": {
           "platform": "cuda",
@@ -4170,7 +4343,8 @@
           "num_warps": 1,
           "block_threads": 32,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tma_wgmma"
+          "bf16_mode": "native_tma_wgmma",
+          "sha256": "77988860aad9efd747bd2c770d6b4afeb76afda5743a7d0a2c761f01558af913"
         },
         "sm_100": {
           "platform": "cuda",
@@ -4183,7 +4357,8 @@
           "num_warps": 1,
           "block_threads": 32,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_clc_tma2"
+          "bf16_mode": "native_tmem_clc_tma2",
+          "sha256": "4c9e3cc254bc0443734459392610a829bca142d12bc619e9d68d63aa2737eb39"
         },
         "sm_103": {
           "platform": "cuda",
@@ -4196,7 +4371,8 @@
           "num_warps": 1,
           "block_threads": 32,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_tmem_ultra_nvlink5"
+          "bf16_mode": "native_tmem_ultra_nvlink5",
+          "sha256": "dc69e795908e67a307abca46afaf8f92d864ddc1a507910fa3d20897553327ff"
         },
         "sm_120": {
           "platform": "cuda",
@@ -4209,7 +4385,8 @@
           "num_warps": 1,
           "block_threads": 32,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_blackwell_client_no_tmem"
+          "bf16_mode": "native_blackwell_client_no_tmem",
+          "sha256": "ec9951900219f5de605b9aadbc9817fcbb648b174731ff5ea49fe753695489ad"
         },
         "gfx908": {
           "platform": "rocm",
@@ -4222,7 +4399,8 @@
           "num_warps": 1,
           "block_threads": 64,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna1_wave64"
+          "bf16_mode": "native_cdna1_wave64",
+          "sha256": "d07e1b116dcbbf05c09fbf400767ba2ee1fe9e09a2524628b99d83c0eac9c885"
         },
         "gfx90a": {
           "platform": "rocm",
@@ -4235,7 +4413,8 @@
           "num_warps": 1,
           "block_threads": 64,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna2_packed_fp32_wave64"
+          "bf16_mode": "native_cdna2_packed_fp32_wave64",
+          "sha256": "dba56669e4a71b9fc6879e42c878e134c61e90107529767b0443bbd337249b7c"
         },
         "gfx942": {
           "platform": "rocm",
@@ -4248,7 +4427,8 @@
           "num_warps": 1,
           "block_threads": 64,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_cdna3_xgmi_uma_wave64"
+          "bf16_mode": "native_cdna3_xgmi_uma_wave64",
+          "sha256": "f18559611a6d4776015de26740eb77f726790712655e2806398446c8b018d71a"
         },
         "gfx1100": {
           "platform": "rocm",
@@ -4261,7 +4441,8 @@
           "num_warps": 1,
           "block_threads": 32,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_wave32"
+          "bf16_mode": "native_rdna3_wave32",
+          "sha256": "76e6672e1ba68dd519c23bd2578f233a945718888749702838c65900f06e06d3"
         },
         "gfx1103": {
           "platform": "rocm",
@@ -4274,7 +4455,8 @@
           "num_warps": 1,
           "block_threads": 32,
           "num_trailing_scratch_ptrs": 2,
-          "bf16_mode": "native_rdna3_apu_wave32"
+          "bf16_mode": "native_rdna3_apu_wave32",
+          "sha256": "58245fa52def1168ba45f949d6980938f055eb044dfbef79b302b37764cc4c04"
         }
       }
     }

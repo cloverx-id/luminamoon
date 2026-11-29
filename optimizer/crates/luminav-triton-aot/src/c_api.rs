@@ -1,6 +1,7 @@
 use std::ffi::{c_char, c_int, c_uint};
 use std::ptr;
 
+use crate::buffer_pool::validate_host_f32_buffers;
 use crate::{DeviceStepPtrs, TritonAotEngine, TritonAotError};
 use luminav_core::{
     BoundType, BufferMode, DTypeMode, LuminaVConfig, MasterWeightMode, ScratchBuffer,
@@ -234,6 +235,26 @@ pub unsafe extern "C" fn luminav_triton_step_f32_ex(
         Ok(cfg) => cfg,
         Err(code) => return code,
     };
+    let byte_len = num_elements.saturating_mul(std::mem::size_of::<f32>());
+    let regions = [
+        (param as usize, byte_len, true),
+        (grad as usize, byte_len, false),
+        (exp_avg as usize, byte_len, true),
+        (scratch as usize, 6 * std::mem::size_of::<f32>(), true),
+        if config.buffer.is_dual_state() {
+            (exp_avg_sq as usize, byte_len, true)
+        } else {
+            (0, 0, false)
+        },
+        if !master_param.is_null() {
+            (master_param as usize, byte_len, true)
+        } else {
+            (0, 0, false)
+        },
+    ];
+    if !validate_host_f32_buffers(num_elements, &regions) {
+        return -1;
+    }
 
     let engine_ref = unsafe { &mut *engine };
     let param_slice = unsafe { std::slice::from_raw_parts_mut(param, num_elements) };

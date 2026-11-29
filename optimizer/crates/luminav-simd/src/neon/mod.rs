@@ -113,17 +113,6 @@ pub unsafe fn stochastic_round_bf16_weyl_neon(
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
 #[inline]
-pub unsafe fn stochastic_round_bf16_neon(
-    p: float32x4_t,
-    v_seed: uint32x4_t,
-    v_offsets: uint32x4_t,
-) -> float32x4_t {
-    stochastic_round_bf16_weyl_neon(p, v_seed, v_offsets, vdupq_n_u32(0))
-}
-
-#[cfg(target_arch = "aarch64")]
-#[target_feature(enable = "neon")]
-#[inline]
 pub unsafe fn round_to_nearest_bf16_neon(p: float32x4_t) -> float32x4_t {
     let p_u = vreinterpretq_u32_f32(p);
     let abs_u = vandq_u32(p_u, vdupq_n_u32(0x7FFF_FFFF));
@@ -194,17 +183,6 @@ pub unsafe fn stochastic_round_fp16_weyl_neon(
         }
         vld1q_f32(lanes.as_ptr())
     }
-}
-
-#[cfg(target_arch = "aarch64")]
-#[target_feature(enable = "neon")]
-#[inline]
-pub unsafe fn stochastic_round_fp16_neon(
-    v_val: float32x4_t,
-    v_seed: uint32x4_t,
-    v_offsets: uint32x4_t,
-) -> float32x4_t {
-    stochastic_round_fp16_weyl_neon(v_val, v_seed, v_offsets, vdupq_n_u32(0))
 }
 
 #[cfg(target_arch = "aarch64")]

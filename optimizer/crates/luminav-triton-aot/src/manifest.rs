@@ -49,6 +49,8 @@ pub struct TargetBinaryConfig {
     pub arch: String,
     pub family: String,
     pub binary_path: String,
+    #[serde(default)]
+    pub sha256: Option<String>,
     pub shared_memory_bytes: u32,
     pub num_registers: u32,
     pub warp_size: u32,

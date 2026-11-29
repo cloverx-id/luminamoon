@@ -17,7 +17,8 @@ unsafe fn find_max_and_idx_avx2(scores: &[f32], eff_len: usize) -> (f32, i64) {
     let mut max_vec = _mm256_set1_ps(f32::NEG_INFINITY);
     for c in 0..chunks {
         let v = _mm256_loadu_ps(scores.as_ptr().add(c * 8));
-        max_vec = _mm256_max_ps(max_vec, v);
+        // Put incoming vector first so NaN lanes yield the finite/previous accumulator (matches scalar `s > max_val`).
+        max_vec = _mm256_max_ps(v, max_vec);
     }
     let lo128 = _mm256_castps256_ps128(max_vec);
     let hi128 = _mm256_extractf128_ps::<1>(max_vec);

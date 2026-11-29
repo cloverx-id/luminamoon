@@ -5,6 +5,7 @@ pub mod c_api;
 pub mod cuda_driver;
 pub mod hip_driver;
 pub mod manifest;
+pub mod sha256;
 mod step;
 
 use std::collections::HashMap;
@@ -30,6 +31,28 @@ pub use manifest::{
 use luminav_core::LuminaError;
 
 pub type LoadedKernel = (Vec<u8>, KernelMetadata, TargetBinaryConfig);
+
+pub fn verify_artifact_sha256(
+    path: &str,
+    bytes: &[u8],
+    expected_sha: Option<&str>,
+) -> Result<(), TritonAotError> {
+    let expected = expected_sha
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| TritonAotError::ArtifactChecksumMissing {
+            path: path.to_string(),
+        })?;
+    let actual = sha256::sha256_hex(bytes);
+    if !sha256::constant_time_eq_hex(&actual, expected) {
+        return Err(TritonAotError::ArtifactChecksumMismatch {
+            path: path.to_string(),
+            expected: expected.to_string(),
+            actual,
+        });
+    }
+    Ok(())
+}
 
 pub fn is_synthetic_stub_binary(bytes: &[u8]) -> bool {
     const ELF64_TEXT_OFFSET: usize = 64;
@@ -67,6 +90,16 @@ pub enum TritonAotError {
 
     #[error("AOT artifact '{path}' is a synthetic stub container without compiled GPU ISA")]
     StubBinaryNotExecutable { path: String },
+
+    #[error("AOT artifact '{path}' is missing a required SHA-256 digest in manifest")]
+    ArtifactChecksumMissing { path: String },
+
+    #[error("AOT artifact '{path}' SHA-256 mismatch (expected {expected}, got {actual})")]
+    ArtifactChecksumMismatch {
+        path: String,
+        expected: String,
+        actual: String,
+    },
 
     #[error("AOT kernel '{kernel}' does not match runtime configuration: {detail}")]
     UnsupportedRuntimeConfig { kernel: String, detail: String },
@@ -152,31 +185,40 @@ fn resolve_default_artifact_root() -> PathBuf {
     if let Ok(dir) = std::env::var("LUMINAV_AOT_ARTIFACT_DIR") {
         return PathBuf::from(dir);
     }
-    const REL_CANDIDATES: &[&str] = &[
+    // Check executable-relative locations before CWD, and never load bare `./artifacts`
+    // from an untrusted current working directory.
+    const EXE_REL_CANDIDATES: &[&str] = &[
         ".",
         "optimizer/crates/luminav-triton-aot",
         "crates/luminav-triton-aot",
         "../luminav-triton-aot",
         "../../optimizer/crates/luminav-triton-aot",
     ];
-    let mut bases = Vec::new();
-    if let Ok(cwd) = std::env::current_dir() {
-        bases.push(cwd);
-    }
+    const CWD_REL_CANDIDATES: &[&str] = &[
+        "optimizer/crates/luminav-triton-aot",
+        "crates/luminav-triton-aot",
+        "../luminav-triton-aot",
+        "../../optimizer/crates/luminav-triton-aot",
+    ];
     if let Ok(exe) = std::env::current_exe()
         && let Some(parent) = exe.parent()
     {
-        bases.push(parent.to_path_buf());
-    }
-    for base in bases {
-        for rel in REL_CANDIDATES {
-            let cand = base.join(rel);
+        for rel in EXE_REL_CANDIDATES {
+            let cand = parent.join(rel);
             if cand.join("artifacts").is_dir() {
                 return cand;
             }
         }
     }
-    PathBuf::from(".")
+    if let Ok(cwd) = std::env::current_dir() {
+        for rel in CWD_REL_CANDIDATES {
+            let cand = cwd.join(rel);
+            if cand.join("artifacts").is_dir() {
+                return cand;
+            }
+        }
+    }
+    PathBuf::from("optimizer/crates/luminav-triton-aot")
 }
 
 impl TritonAotEngine {
@@ -286,6 +328,11 @@ impl TritonAotEngine {
                 path: full_path.display().to_string(),
             });
         }
+        verify_artifact_sha256(
+            &full_path.display().to_string(),
+            &bytes,
+            target_cfg.sha256.as_deref(),
+        )?;
         let entry = (bytes, meta, target_cfg);
         self.binary_cache
             .insert(kernel_name.to_string(), entry.clone());

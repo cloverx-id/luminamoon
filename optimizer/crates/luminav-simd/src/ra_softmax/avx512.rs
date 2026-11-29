@@ -6,7 +6,8 @@ unsafe fn find_max_and_idx_avx512(scores: &[f32], eff_len: usize) -> (f32, i64) 
     let mut max_vec = _mm512_set1_ps(f32::NEG_INFINITY);
     for c in 0..chunks {
         let v = _mm512_loadu_ps(scores.as_ptr().add(c * 16));
-        max_vec = _mm512_max_ps(max_vec, v);
+        // Put incoming vector first so NaN lanes yield the finite/previous accumulator (matches scalar `s > max_val`).
+        max_vec = _mm512_max_ps(v, max_vec);
     }
     let mut max_val = _mm512_reduce_max_ps(max_vec);
     for &s in &scores[chunks * 16..eff_len] {
