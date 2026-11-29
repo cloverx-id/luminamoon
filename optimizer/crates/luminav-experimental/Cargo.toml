@@ -1,0 +1,11 @@
+[package]
+name = "luminav-experimental"
+description = "Isolated opt-in experimental Rust kernels (nn, optimizer, data) for rapid testing without affecting default release wheels"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]

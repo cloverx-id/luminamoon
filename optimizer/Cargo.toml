@@ -15,6 +15,7 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 default = []
+experimental = ["dep:luminav-experimental"]
 cubecl = ["luminav-dispatch/cubecl"]
 cubecl-wgpu = ["cubecl", "luminav-dispatch/cubecl-wgpu"]
 cubecl-vulkan = ["cubecl", "luminav-dispatch/cubecl-vulkan"]
@@ -28,6 +29,7 @@ luminav-core = { path = "crates/luminav-core" }
 luminav-simd = { path = "crates/luminav-simd" }
 luminav-triton-aot = { path = "crates/luminav-triton-aot" }
 luminav-dispatch = { path = "crates/luminav-dispatch" }
+luminav-experimental = { path = "crates/luminav-experimental", optional = true }
 luminamoon-dataloader = { path = "../data" }
 pyo3.workspace = true
 rayon.workspace = true

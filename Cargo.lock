@@ -2618,6 +2618,7 @@ dependencies = [
  "luminamoon-dataloader",
  "luminav-core",
  "luminav-dispatch",
+ "luminav-experimental",
  "luminav-simd",
  "luminav-triton-aot",
  "pyo3",
@@ -2650,6 +2651,10 @@ dependencies = [
  "luminav-triton-aot",
  "thiserror 2.0.21",
 ]
+
+[[package]]
+name = "luminav-experimental"
+version = "2.0.0-rc.1"
 
 [[package]]
 name = "luminav-simd"
