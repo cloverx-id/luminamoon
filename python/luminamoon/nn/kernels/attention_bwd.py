@@ -5,7 +5,7 @@ import math
 from typing import TYPE_CHECKING, Any, Optional, Tuple
 
 from ._base import HAS_FDIV_APPROX, HAS_TRITON, _HAS_TORCH, _dev_idx, _int_spec, _launch_attn_bwd_cached, _ptr_aligned, tl, torch, triton
-from .attention_fwd import _compute_causal_valid, _compute_decay_bias
+from .attention_fwd import _attn_seq_bucket, _compute_causal_valid, _compute_decay_bias
 
 if TYPE_CHECKING:
     _flash_ra_attn_bwd_preprocess_kernel: Any = None
@@ -164,17 +164,18 @@ elif HAS_TRITON:
 
     @triton.autotune(
         configs=_ATTN_BWD_DQ_CONFIGS,
-        key=["N_Q", "N_K", "HEAD_DIM", "IS_CAUSAL", "HAS_DOC_IDS", "HAS_DECAY_BIAS", "HAS_HUB"],
+        key=["N_Q_BUCKET", "N_K_BUCKET", "HEAD_DIM", "IS_CAUSAL", "HAS_DOC_IDS", "HAS_DECAY_BIAS", "HAS_HUB"],
     )
     @triton.jit
     def _flash_ra_attn_bwd_dq_kernel(
         q_ptr, k_ptr, v_ptr, do_ptr, dq_ptr, m_ptr, l_ptr, m_idx_ptr, d_ptr, c_ptr, doc_ids_ptr,
-        bias_slopes_ptr, hub_penalty_ptr,
+        bias_slopes_ptr, hub_penalty_ptr, block_mask_ptr,
         stride_qb, stride_qh, stride_qn, stride_kb, stride_kh, stride_kn,
         stride_vb, stride_vh, stride_vn, stride_dob, stride_doh, stride_don, stride_db,
-        H_Q, N_Q, N_K, hub_size, q_offset,
+        H_Q, N_Q, N_K, hub_size, q_offset, n_q_blk, n_k_blk, N_Q_BUCKET, N_K_BUCKET,
         sm_scale: tl.constexpr, ra_scale: tl.constexpr, IS_CAUSAL: tl.constexpr, HAS_DOC_IDS: tl.constexpr,
         HAS_DECAY_BIAS: tl.constexpr, HAS_HUB: tl.constexpr, BIAS_IS_RATIONAL: tl.constexpr, CHECK_HUB_Q: tl.constexpr,
+        USE_BLOCK_MASK: tl.constexpr,
         HEAD_DIM: tl.constexpr, BLOCK_D: tl.constexpr, EVEN_D: tl.constexpr, GROUP_SIZE: tl.constexpr,
         USE_APPROX_DIV: tl.constexpr, BLOCK_M: tl.constexpr, BLOCK_N: tl.constexpr,
     ):
@@ -193,6 +194,7 @@ elif HAS_TRITON:
         dq_base = dq_ptr + bh_q.to(tl.int64) * (N_Q * HEAD_DIM)
         doc_base = doc_ids_ptr + b * stride_db
         stat_offset = bh_q.to(tl.int64) * N_Q
+        bm_base = block_mask_ptr + bh_q.to(tl.int64) * (n_q_blk * n_k_blk)
 
         s_h = tl.load(bias_slopes_ptr + h_q).to(tl.float32) if HAS_DECAY_BIAS else 0.0
         h_pen = tl.load(hub_penalty_ptr + h_q).to(tl.float32) if (HAS_DECAY_BIAS and HAS_HUB) else 0.0
@@ -233,21 +235,47 @@ elif HAS_TRITON:
         run_loops = (tl.max(doc_m, axis=0) > 0) if HAS_DOC_IDS else True
         if run_loops:
             for start_n in range(0, hi_full, BLOCK_N):
-                c_acc, dq_acc = _ra_bwd_dq_step(
-                    q, do, k_base, v_base, stride_kn, stride_vn, doc_base, doc_m, offs_m, offs_d, mask_m, mask_d,
-                    start_n, N_K, qk_scale, ra_scale, s_h, h_pen, hub_size, q_offset, m_scaled, coeff_i, d_i, c_acc, dq_acc,
-                    BLOCK_N=BLOCK_N, EVEN_D=EVEN_D, MASK_N=False, MASK_CAUSAL=False,
-                    HAS_DOC_IDS=HAS_DOC_IDS, HAS_DECAY_BIAS=HAS_DECAY_BIAS, HAS_HUB=HAS_HUB,
-                    BIAS_IS_RATIONAL=BIAS_IS_RATIONAL, CHECK_HUB_Q=CHECK_HUB_Q, USE_APPROX_DIV=USE_APPROX_DIV,
-                )
+                if USE_BLOCK_MASK:
+                    k_blk = start_n // 64
+                    if BLOCK_M == 64:
+                        tile_active = tl.load(bm_base + start_m * n_k_blk + k_blk) != 0
+                    else:
+                        q_blk0 = start_m * 2
+                        q_blk1 = q_blk0 + 1
+                        a0 = tl.load(bm_base + q_blk0 * n_k_blk + k_blk) != 0
+                        a1 = tl.load(bm_base + q_blk1 * n_k_blk + k_blk, mask=(q_blk1 < n_q_blk), other=0) != 0
+                        tile_active = a0 | a1
+                else:
+                    tile_active = True
+                if tile_active:
+                    c_acc, dq_acc = _ra_bwd_dq_step(
+                        q, do, k_base, v_base, stride_kn, stride_vn, doc_base, doc_m, offs_m, offs_d, mask_m, mask_d,
+                        start_n, N_K, qk_scale, ra_scale, s_h, h_pen, hub_size, q_offset, m_scaled, coeff_i, d_i, c_acc, dq_acc,
+                        BLOCK_N=BLOCK_N, EVEN_D=EVEN_D, MASK_N=False, MASK_CAUSAL=False,
+                        HAS_DOC_IDS=HAS_DOC_IDS, HAS_DECAY_BIAS=HAS_DECAY_BIAS, HAS_HUB=HAS_HUB,
+                        BIAS_IS_RATIONAL=BIAS_IS_RATIONAL, CHECK_HUB_Q=CHECK_HUB_Q, USE_APPROX_DIV=USE_APPROX_DIV,
+                    )
             for start_n in range(hi_full, hi, BLOCK_N):
-                c_acc, dq_acc = _ra_bwd_dq_step(
-                    q, do, k_base, v_base, stride_kn, stride_vn, doc_base, doc_m, offs_m, offs_d, mask_m, mask_d,
-                    start_n, N_K, qk_scale, ra_scale, s_h, h_pen, hub_size, q_offset, m_scaled, coeff_i, d_i, c_acc, dq_acc,
-                    BLOCK_N=BLOCK_N, EVEN_D=EVEN_D, MASK_N=True, MASK_CAUSAL=IS_CAUSAL,
-                    HAS_DOC_IDS=HAS_DOC_IDS, HAS_DECAY_BIAS=HAS_DECAY_BIAS, HAS_HUB=HAS_HUB,
-                    BIAS_IS_RATIONAL=BIAS_IS_RATIONAL, CHECK_HUB_Q=CHECK_HUB_Q, USE_APPROX_DIV=USE_APPROX_DIV,
-                )
+                if USE_BLOCK_MASK:
+                    k_blk = start_n // 64
+                    if BLOCK_M == 64:
+                        tile_active = tl.load(bm_base + start_m * n_k_blk + k_blk) != 0
+                    else:
+                        q_blk0 = start_m * 2
+                        q_blk1 = q_blk0 + 1
+                        a0 = tl.load(bm_base + q_blk0 * n_k_blk + k_blk) != 0
+                        a1 = tl.load(bm_base + q_blk1 * n_k_blk + k_blk, mask=(q_blk1 < n_q_blk), other=0) != 0
+                        tile_active = a0 | a1
+                else:
+                    tile_active = True
+                if tile_active:
+                    c_acc, dq_acc = _ra_bwd_dq_step(
+                        q, do, k_base, v_base, stride_kn, stride_vn, doc_base, doc_m, offs_m, offs_d, mask_m, mask_d,
+                        start_n, N_K, qk_scale, ra_scale, s_h, h_pen, hub_size, q_offset, m_scaled, coeff_i, d_i, c_acc, dq_acc,
+                        BLOCK_N=BLOCK_N, EVEN_D=EVEN_D, MASK_N=True, MASK_CAUSAL=IS_CAUSAL,
+                        HAS_DOC_IDS=HAS_DOC_IDS, HAS_DECAY_BIAS=HAS_DECAY_BIAS, HAS_HUB=HAS_HUB,
+                        BIAS_IS_RATIONAL=BIAS_IS_RATIONAL, CHECK_HUB_Q=CHECK_HUB_Q, USE_APPROX_DIV=USE_APPROX_DIV,
+                    )
 
         tl.store(c_ptr + stat_offset + offs_m, c_acc, mask=mask_m)
 
@@ -354,17 +382,18 @@ elif HAS_TRITON:
 
     @triton.autotune(
         configs=_ATTN_BWD_DKDV_CONFIGS,
-        key=["N_Q", "N_K", "HEAD_DIM", "IS_CAUSAL", "HAS_DOC_IDS", "HAS_DECAY_BIAS", "HAS_HUB"],
+        key=["N_Q_BUCKET", "N_K_BUCKET", "HEAD_DIM", "IS_CAUSAL", "HAS_DOC_IDS", "HAS_DECAY_BIAS", "HAS_HUB"],
     )
     @triton.jit
     def _flash_ra_attn_bwd_dkdv_kernel(
         q_ptr, k_ptr, v_ptr, do_ptr, dk_ptr, dv_ptr, m_ptr, l_ptr, m_idx_ptr, d_ptr, c_ptr, doc_ids_ptr,
-        bias_slopes_ptr, hub_penalty_ptr,
+        bias_slopes_ptr, hub_penalty_ptr, block_mask_ptr,
         stride_qb, stride_qh, stride_qn, stride_kb, stride_kh, stride_kn,
         stride_vb, stride_vh, stride_vn, stride_dob, stride_doh, stride_don, stride_db,
-        H_Q, N_Q, N_K, hub_size, q_offset,
+        H_Q, N_Q, N_K, hub_size, q_offset, n_q_blk, n_k_blk, N_Q_BUCKET, N_K_BUCKET,
         sm_scale: tl.constexpr, ra_scale: tl.constexpr, IS_CAUSAL: tl.constexpr, HAS_DOC_IDS: tl.constexpr,
         HAS_DECAY_BIAS: tl.constexpr, HAS_HUB: tl.constexpr, BIAS_IS_RATIONAL: tl.constexpr, CHECK_HUB_Q: tl.constexpr,
+        USE_BLOCK_MASK: tl.constexpr,
         HEAD_DIM: tl.constexpr, BLOCK_D: tl.constexpr, EVEN_D: tl.constexpr, GROUP_SIZE: tl.constexpr,
         USE_APPROX_DIV: tl.constexpr, BLOCK_M: tl.constexpr, BLOCK_N: tl.constexpr,
     ):
@@ -383,6 +412,7 @@ elif HAS_TRITON:
         dv_base = dv_ptr + bh_q.to(tl.int64) * (N_K * HEAD_DIM)
         doc_base = doc_ids_ptr + b * stride_db
         stat_offset = bh_q.to(tl.int64) * N_Q
+        bm_base = block_mask_ptr + bh_q.to(tl.int64) * (n_q_blk * n_k_blk)
 
         s_h = tl.load(bias_slopes_ptr + h_q).to(tl.float32) if HAS_DECAY_BIAS else 0.0
         h_pen = tl.load(hub_penalty_ptr + h_q).to(tl.float32) if (HAS_DECAY_BIAS and HAS_HUB) else 0.0
@@ -431,35 +461,74 @@ elif HAS_TRITON:
         if run_loops:
             if IS_CAUSAL:
                 for start_m in range(lo, diag_end, BLOCK_M):
+                    if USE_BLOCK_MASK:
+                        q_blk = start_m // 64
+                        if BLOCK_N == 64:
+                            tile_active = tl.load(bm_base + q_blk * n_k_blk + start_n) != 0
+                        else:
+                            k_blk0 = start_n * 2
+                            k_blk1 = k_blk0 + 1
+                            a0 = tl.load(bm_base + q_blk * n_k_blk + k_blk0) != 0
+                            a1 = tl.load(bm_base + q_blk * n_k_blk + k_blk1, mask=(k_blk1 < n_k_blk), other=0) != 0
+                            tile_active = a0 | a1
+                    else:
+                        tile_active = True
+                    if tile_active:
+                        dk_acc, dv_acc = _ra_bwd_dkdv_step(
+                            k, v, q_base, do_base, stride_qn, stride_don, doc_base, doc_n,
+                            m_ptr, l_ptr, m_idx_ptr, d_ptr, c_ptr, stat_offset,
+                            offs_n, offs_d, mask_n, mask_d, start_m, N_Q, N_K,
+                            sm_scale, ra_scale, qk_scale, s_h, h_pen, hub_size, q_offset, dk_acc, dv_acc,
+                            BLOCK_M=BLOCK_M, EVEN_D=EVEN_D, MASK_M=True, MASK_CAUSAL=True,
+                            HAS_DOC_IDS=HAS_DOC_IDS, HAS_DECAY_BIAS=HAS_DECAY_BIAS, HAS_HUB=HAS_HUB,
+                            BIAS_IS_RATIONAL=BIAS_IS_RATIONAL, CHECK_HUB_Q=CHECK_HUB_Q, USE_APPROX_DIV=USE_APPROX_DIV,
+                        )
+            for start_m in range(bulk_start, bulk_end, BLOCK_M):
+                if USE_BLOCK_MASK:
+                    q_blk = start_m // 64
+                    if BLOCK_N == 64:
+                        tile_active = tl.load(bm_base + q_blk * n_k_blk + start_n) != 0
+                    else:
+                        k_blk0 = start_n * 2
+                        k_blk1 = k_blk0 + 1
+                        a0 = tl.load(bm_base + q_blk * n_k_blk + k_blk0) != 0
+                        a1 = tl.load(bm_base + q_blk * n_k_blk + k_blk1, mask=(k_blk1 < n_k_blk), other=0) != 0
+                        tile_active = a0 | a1
+                else:
+                    tile_active = True
+                if tile_active:
                     dk_acc, dv_acc = _ra_bwd_dkdv_step(
                         k, v, q_base, do_base, stride_qn, stride_don, doc_base, doc_n,
                         m_ptr, l_ptr, m_idx_ptr, d_ptr, c_ptr, stat_offset,
                         offs_n, offs_d, mask_n, mask_d, start_m, N_Q, N_K,
                         sm_scale, ra_scale, qk_scale, s_h, h_pen, hub_size, q_offset, dk_acc, dv_acc,
-                        BLOCK_M=BLOCK_M, EVEN_D=EVEN_D, MASK_M=True, MASK_CAUSAL=True,
+                        BLOCK_M=BLOCK_M, EVEN_D=EVEN_D, MASK_M=False, MASK_CAUSAL=False,
                         HAS_DOC_IDS=HAS_DOC_IDS, HAS_DECAY_BIAS=HAS_DECAY_BIAS, HAS_HUB=HAS_HUB,
                         BIAS_IS_RATIONAL=BIAS_IS_RATIONAL, CHECK_HUB_Q=CHECK_HUB_Q, USE_APPROX_DIV=USE_APPROX_DIV,
                     )
-            for start_m in range(bulk_start, bulk_end, BLOCK_M):
-                dk_acc, dv_acc = _ra_bwd_dkdv_step(
-                    k, v, q_base, do_base, stride_qn, stride_don, doc_base, doc_n,
-                    m_ptr, l_ptr, m_idx_ptr, d_ptr, c_ptr, stat_offset,
-                    offs_n, offs_d, mask_n, mask_d, start_m, N_Q, N_K,
-                    sm_scale, ra_scale, qk_scale, s_h, h_pen, hub_size, q_offset, dk_acc, dv_acc,
-                    BLOCK_M=BLOCK_M, EVEN_D=EVEN_D, MASK_M=False, MASK_CAUSAL=False,
-                    HAS_DOC_IDS=HAS_DOC_IDS, HAS_DECAY_BIAS=HAS_DECAY_BIAS, HAS_HUB=HAS_HUB,
-                    BIAS_IS_RATIONAL=BIAS_IS_RATIONAL, CHECK_HUB_Q=CHECK_HUB_Q, USE_APPROX_DIV=USE_APPROX_DIV,
-                )
             for start_m in range(tail_start, N_Q, BLOCK_M):
-                dk_acc, dv_acc = _ra_bwd_dkdv_step(
-                    k, v, q_base, do_base, stride_qn, stride_don, doc_base, doc_n,
-                    m_ptr, l_ptr, m_idx_ptr, d_ptr, c_ptr, stat_offset,
-                    offs_n, offs_d, mask_n, mask_d, start_m, N_Q, N_K,
-                    sm_scale, ra_scale, qk_scale, s_h, h_pen, hub_size, q_offset, dk_acc, dv_acc,
-                    BLOCK_M=BLOCK_M, EVEN_D=EVEN_D, MASK_M=True, MASK_CAUSAL=False,
-                    HAS_DOC_IDS=HAS_DOC_IDS, HAS_DECAY_BIAS=HAS_DECAY_BIAS, HAS_HUB=HAS_HUB,
-                    BIAS_IS_RATIONAL=BIAS_IS_RATIONAL, CHECK_HUB_Q=CHECK_HUB_Q, USE_APPROX_DIV=USE_APPROX_DIV,
-                )
+                if USE_BLOCK_MASK:
+                    q_blk = start_m // 64
+                    if BLOCK_N == 64:
+                        tile_active = tl.load(bm_base + q_blk * n_k_blk + start_n) != 0
+                    else:
+                        k_blk0 = start_n * 2
+                        k_blk1 = k_blk0 + 1
+                        a0 = tl.load(bm_base + q_blk * n_k_blk + k_blk0) != 0
+                        a1 = tl.load(bm_base + q_blk * n_k_blk + k_blk1, mask=(k_blk1 < n_k_blk), other=0) != 0
+                        tile_active = a0 | a1
+                else:
+                    tile_active = True
+                if tile_active:
+                    dk_acc, dv_acc = _ra_bwd_dkdv_step(
+                        k, v, q_base, do_base, stride_qn, stride_don, doc_base, doc_n,
+                        m_ptr, l_ptr, m_idx_ptr, d_ptr, c_ptr, stat_offset,
+                        offs_n, offs_d, mask_n, mask_d, start_m, N_Q, N_K,
+                        sm_scale, ra_scale, qk_scale, s_h, h_pen, hub_size, q_offset, dk_acc, dv_acc,
+                        BLOCK_M=BLOCK_M, EVEN_D=EVEN_D, MASK_M=True, MASK_CAUSAL=False,
+                        HAS_DOC_IDS=HAS_DOC_IDS, HAS_DECAY_BIAS=HAS_DECAY_BIAS, HAS_HUB=HAS_HUB,
+                        BIAS_IS_RATIONAL=BIAS_IS_RATIONAL, CHECK_HUB_Q=CHECK_HUB_Q, USE_APPROX_DIV=USE_APPROX_DIV,
+                    )
 
         tl.store(dk_base + offs_n[:, None] * HEAD_DIM + offs_d[None, :], dk_acc, mask=kv_mask)
         tl.store(dv_base + offs_n[:, None] * HEAD_DIM + offs_d[None, :], dv_acc, mask=kv_mask)
@@ -479,6 +548,7 @@ def triton_flash_ra_attention_backward(
     doc_ids: Optional[Any] = None, *, bias_slopes: Optional[Any] = None,
     hub_penalty: Optional[Any] = None, bias_mode: Optional[str] = None,
     hub_size: int = 0, q_offset: int = 0, check_hub_q: bool = False,
+    block_mask: Optional[Any] = None,
 ) -> Optional[Tuple[Any, Any, Any]]:
     """Dispatches fused tiled Rational Attention backward pass to Triton SRAM kernels."""
     if not (
@@ -562,6 +632,19 @@ def triton_flash_ra_attention_backward(
     dk_buf = torch.empty((B, H, N_K, D), device=k_c.device, dtype=k_c.dtype)
     dv_buf = torch.empty((B, H, N_K, D), device=v_c.device, dtype=v_c.dtype)
 
+    n_q_blk = triton.cdiv(N_Q, 64)
+    n_k_blk = triton.cdiv(N_K, 64)
+    use_bm = (
+        block_mask is not None
+        and isinstance(block_mask, torch.Tensor)
+        and block_mask.device == q_c.device
+        and block_mask.dtype == torch.uint8
+        and block_mask.shape == (B, H, n_q_blk, n_k_blk)
+    )
+    bm_c = (block_mask if block_mask.is_contiguous() else block_mask.contiguous()) if use_bm else q_c
+    nq_bucket = _attn_seq_bucket(N_Q)
+    nk_bucket = _attn_seq_bucket(N_K)
+
     strides = (
         q_c.stride(0), q_c.stride(1), q_c.stride(2),
         k_c.stride(0), k_c.stride(1), k_c.stride(2),
@@ -573,24 +656,26 @@ def triton_flash_ra_attention_backward(
         sm_scale=float(sm_scale), ra_scale=float(ra_scale), IS_CAUSAL=bool(is_causal),
         HAS_DOC_IDS=has_doc, HAS_DECAY_BIAS=has_decay, HAS_HUB=has_hub,
         BIAS_IS_RATIONAL=bias_is_rational, CHECK_HUB_Q=bool(check_hub_q and has_hub),
+        USE_BLOCK_MASK=use_bm,
         HEAD_DIM=D, BLOCK_D=BLOCK_D, EVEN_D=EVEN_D, GROUP_SIZE=GROUP_SIZE,
         USE_APPROX_DIV=HAS_FDIV_APPROX, enable_fp_fusion=True,
     )
-    int_spec = tuple(_int_spec(v) for v in (*strides, H, N_Q, N_K, hub_sz, int(q_offset)))
-    ptr_ok = _ptr_aligned(q_c, k_c, v_c, do_c, dq, dk_buf, dv_buf, m_c, l_c, m_idx_c, d_vec, c_vec, doc_c, slopes_c, hub_pen_c)
+    tail_ints = (H, N_Q, N_K, hub_sz, int(q_offset), n_q_blk, n_k_blk, nq_bucket, nk_bucket)
+    int_spec = tuple(_int_spec(v) for v in (*strides, *tail_ints))
+    ptr_ok = _ptr_aligned(q_c, k_c, v_c, do_c, dq, dk_buf, dv_buf, m_c, l_c, m_idx_c, d_vec, c_vec, doc_c, slopes_c, hub_pen_c, bm_c)
     cfg_key = (
-        _dev_idx(q_c.device), N_Q, N_K, D, bool(is_causal), has_doc, has_decay, has_hub, bias_is_rational,
-        bool(check_hub_q and has_hub), GROUP_SIZE, float(sm_scale), float(ra_scale),
+        _dev_idx(q_c.device), nq_bucket, nk_bucket, D, bool(is_causal), has_doc, has_decay, has_hub, bias_is_rational,
+        bool(check_hub_q and has_hub), use_bm, GROUP_SIZE, float(sm_scale), float(ra_scale),
         q_c.dtype, m_c.dtype, l_c.dtype, m_idx_c.dtype, ptr_ok, int_spec,
     )
     _launch_attn_bwd_cached(
         _flash_ra_attn_bwd_dq_kernel, _ATTN_BWD_DQ_CFG_CACHE, cfg_key, B * H, N_Q, "BLOCK_M",
-        (q_c, k_c, v_c, do_c, dq, m_c, l_c, m_idx_c, d_vec, c_vec, doc_c, slopes_c, hub_pen_c, *strides, H, N_Q, N_K, hub_sz, int(q_offset)),
+        (q_c, k_c, v_c, do_c, dq, m_c, l_c, m_idx_c, d_vec, c_vec, doc_c, slopes_c, hub_pen_c, bm_c, *strides, *tail_ints),
         shared_kw, dev=q_c.device,
     )
     _launch_attn_bwd_cached(
         _flash_ra_attn_bwd_dkdv_kernel, _ATTN_BWD_DKDV_CFG_CACHE, cfg_key, B * H, N_K, "BLOCK_N",
-        (q_c, k_c, v_c, do_c, dk_buf, dv_buf, m_c, l_c, m_idx_c, d_vec, c_vec, doc_c, slopes_c, hub_pen_c, *strides, H, N_Q, N_K, hub_sz, int(q_offset)),
+        (q_c, k_c, v_c, do_c, dk_buf, dv_buf, m_c, l_c, m_idx_c, d_vec, c_vec, doc_c, slopes_c, hub_pen_c, bm_c, *strides, *tail_ints),
         shared_kw, dev=q_c.device,
     )
     if GROUP_SIZE == 1:

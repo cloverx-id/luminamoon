@@ -31,6 +31,7 @@ if _HAS_TORCH:
             ra_scale: float,
         ) -> Any:
             with torch.no_grad():
+                # Keep block-sparsity bitmask opt-in at the kernel API to preserve Triton software pipelining.
                 triton_res = triton_flash_ra_attention(
                     q,
                     k,
@@ -44,11 +45,16 @@ if _HAS_TORCH:
                     hub_size=hub_size,
                     q_offset=q_offset,
                     check_hub_q=check_hub_q,
+                    return_block_mask=False,
                 )
                 if triton_res is None:
                     raise RuntimeError("Triton fused bias Rational Attention forward kernel could not be launched.")
-                out, m, l, m_idx = triton_res
-                ctx.save_for_backward(q, k, v, out, m, l, m_idx, bias_slopes, hub_penalty)
+                if len(triton_res) == 5:
+                    out, m, l, m_idx, block_mask = triton_res
+                else:
+                    out, m, l, m_idx = triton_res
+                    block_mask = None
+                ctx.save_for_backward(q, k, v, out, m, l, m_idx, bias_slopes, hub_penalty, block_mask)
                 ctx.bias_mode = bias_mode
                 ctx.hub_size = int(hub_size)
                 ctx.q_offset = int(q_offset)
@@ -61,7 +67,7 @@ if _HAS_TORCH:
         @staticmethod
         def backward(ctx: Any, grad_out: Any) -> Tuple[Any, ...]:  # type: ignore[override]
             with torch.no_grad():
-                q, k, v, out, m, l, m_idx, bias_slopes, hub_penalty = ctx.saved_tensors
+                q, k, v, out, m, l, m_idx, bias_slopes, hub_penalty, block_mask = ctx.saved_tensors
                 triton_bwd = triton_flash_ra_attention_backward(
                     grad_out,
                     q,
@@ -80,6 +86,7 @@ if _HAS_TORCH:
                     hub_size=ctx.hub_size,
                     q_offset=ctx.q_offset,
                     check_hub_q=ctx.check_hub_q,
+                    block_mask=block_mask,
                 )
                 if triton_bwd is None:
                     raise RuntimeError("Triton fused bias Rational Attention backward kernel could not be launched.")

@@ -149,17 +149,26 @@ if _HAS_TORCH:
                     and attn_mask is None
                     and (doc_ids is not None or _should_prefer_triton_attn(B, H, N_Q, N_K, q_chunk_size))
                 ):
+                    # Keep block-sparsity bitmask opt-in at the kernel API: internal L4 measurements show
+                    # conditional skipping stalls Triton num_stages pipelining (-24..30%) on dense tiles.
                     triton_res = triton_flash_ra_attention(
-                        q, k, v, is_causal=is_causal, sm_scale=sm_scale, ra_scale=ra_scale, doc_ids=doc_ids
+                        q, k, v, is_causal=is_causal, sm_scale=sm_scale, ra_scale=ra_scale,
+                        doc_ids=doc_ids, return_block_mask=False,
                     )
                     if triton_res is not None:
-                        out, m, l, m_idx = triton_res
-                        if doc_ids is not None:
-                            ctx.save_for_backward(q, k, v, out, m, l, m_idx, doc_ids)
-                            ctx.has_doc_ids = True
+                        if len(triton_res) == 5:
+                            out, m, l, m_idx, block_mask = triton_res
                         else:
-                            ctx.save_for_backward(q, k, v, out, m, l, m_idx)
-                            ctx.has_doc_ids = False
+                            out, m, l, m_idx = triton_res
+                            block_mask = None
+                        ctx.has_doc_ids = doc_ids is not None
+                        ctx.has_block_mask = block_mask is not None
+                        saved = [q, k, v, out, m, l, m_idx]
+                        if doc_ids is not None:
+                            saved.append(doc_ids)
+                        if block_mask is not None:
+                            saved.append(block_mask)
+                        ctx.save_for_backward(*saved)
                         ctx.mode = "triton_sram"
                         ctx.used_triton = True
                         ctx.is_causal = is_causal
@@ -331,14 +340,19 @@ if _HAS_TORCH:
                     return dq, dk, dv, None, None, None, None, None, None
 
                 if ctx.used_triton:
+                    saved = ctx.saved_tensors
+                    q, k, v, out, m, l, m_idx = saved[:7]
+                    idx = 7
                     if getattr(ctx, "has_doc_ids", False):
-                        q, k, v, out, m, l, m_idx, doc_ids = ctx.saved_tensors
+                        doc_ids = saved[idx]
+                        idx += 1
                     else:
-                        q, k, v, out, m, l, m_idx = ctx.saved_tensors
                         doc_ids = None
+                    block_mask = saved[idx] if getattr(ctx, "has_block_mask", False) else None
                     triton_bwd = triton_flash_ra_attention_backward(
                         grad_out, q, k, v, out, m, l, m_idx,
-                        is_causal=ctx.is_causal, sm_scale=ctx.sm_scale, ra_scale=ctx.ra_scale, doc_ids=doc_ids,
+                        is_causal=ctx.is_causal, sm_scale=ctx.sm_scale, ra_scale=ctx.ra_scale,
+                        doc_ids=doc_ids, block_mask=block_mask,
                     )
                     if triton_bwd is not None:
                         dq, dk, dv = triton_bwd
