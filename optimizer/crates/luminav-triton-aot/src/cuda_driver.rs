@@ -150,17 +150,23 @@ unsafe impl Sync for CudaDriver {}
 
 impl Drop for CudaDriver {
     fn drop(&mut self) {
-        unsafe { let _ = (self.cu_ctx_set_current)(self.context); }
+        unsafe {
+            let _ = (self.cu_ctx_set_current)(self.context);
+        }
         if let Ok(cache) = self.module_cache.get_mut() {
             for &(mod_addr, _) in cache.values() {
                 if mod_addr != 0 {
-                    unsafe { let _ = (self.cu_module_unload)(mod_addr as CUmodule); }
+                    unsafe {
+                        let _ = (self.cu_module_unload)(mod_addr as CUmodule);
+                    }
                 }
             }
             cache.clear();
         }
         if let Some(release_fn) = self.cu_primary_ctx_release {
-            unsafe { let _ = release_fn(self.device); }
+            unsafe {
+                let _ = release_fn(self.device);
+            }
         }
     }
 }
@@ -213,24 +219,16 @@ impl CudaDriver {
             let mut dev: CUdevice = 0;
             check_cu("cuDeviceGet", cu_device_get(&mut dev, 0))?;
 
-            let mut major: c_int = 0;
-            let mut minor: c_int = 0;
-            check_cu(
-                "cuDeviceGetAttribute",
-                cu_device_get_attribute(
-                    &mut major,
-                    CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR,
-                    dev,
-                ),
-            )?;
-            check_cu(
-                "cuDeviceGetAttribute",
-                cu_device_get_attribute(
-                    &mut minor,
-                    CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR,
-                    dev,
-                ),
-            )?;
+            let (mut major, mut minor): (c_int, c_int) = (0, 0);
+            for (dst, attr) in [
+                (&mut major, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR),
+                (&mut minor, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR),
+            ] {
+                check_cu(
+                    "cuDeviceGetAttribute",
+                    cu_device_get_attribute(dst, attr, dev),
+                )?;
+            }
 
             let arch_tag = resolve_cuda_cubin_arch(major, minor, SUPPORTED_CUDA_ARCHS)
                 .ok_or(CudaDriverError::UnsupportedArch(major, minor))?;

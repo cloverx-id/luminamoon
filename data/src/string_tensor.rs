@@ -76,18 +76,12 @@ impl StringView16 {
             let len = (self.len as usize).min(Self::INLINE_CAPACITY);
             std::str::from_utf8(&self.data[..len]).unwrap_or("")
         } else {
-            let buf_idx = u32::from_le_bytes([
-                self.data[4],
-                self.data[5],
-                self.data[6],
-                self.data[7],
-            ]) as usize;
-            let offset = u32::from_le_bytes([
-                self.data[8],
-                self.data[9],
-                self.data[10],
-                self.data[11],
-            ]) as usize;
+            let buf_idx =
+                u32::from_le_bytes([self.data[4], self.data[5], self.data[6], self.data[7]])
+                    as usize;
+            let offset =
+                u32::from_le_bytes([self.data[8], self.data[9], self.data[10], self.data[11]])
+                    as usize;
             let len = self.len as usize;
             if let Some(pool) = buffers.get(buf_idx)
                 && let Some(end) = offset.checked_add(len)

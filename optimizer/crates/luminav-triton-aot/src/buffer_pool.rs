@@ -212,3 +212,33 @@ impl DeviceStagingPool {
         self.param.release(driver);
     }
 }
+
+pub(crate) fn validate_host_f32_buffers(
+    num_elements: usize,
+    regions: &[(usize, usize, bool)],
+) -> bool {
+    let Some(byte_len) = num_elements.checked_mul(std::mem::size_of::<f32>()) else {
+        return false;
+    };
+    if byte_len > isize::MAX as usize {
+        return false;
+    }
+    for (i, &(a_start, a_len, a_mut)) in regions.iter().enumerate() {
+        if a_start == 0 && a_len == 0 {
+            continue;
+        }
+        if a_start % std::mem::align_of::<f32>() != 0 || a_start.checked_add(a_len).is_none() {
+            return false;
+        }
+        let a_end = a_start + a_len;
+        for &(b_start, b_len, b_mut) in &regions[(i + 1)..] {
+            if b_len == 0 || a_len == 0 || (!a_mut && !b_mut) {
+                continue;
+            }
+            if a_start < b_start.saturating_add(b_len) && b_start < a_end {
+                return false;
+            }
+        }
+    }
+    true
+}

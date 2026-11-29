@@ -1,6 +1,7 @@
 use rayon::prelude::*;
 
-use crate::ra::{ra_glu_slice, ra_norm_terms_scalar, ra_swiglu_slice};
+use crate::common::ra_norm_terms_scalar;
+use crate::ra::{ra_glu_slice, ra_swiglu_slice};
 
 const PARALLEL_ELEM_THRESHOLD: usize = 32_768;
 
@@ -54,7 +55,7 @@ unsafe fn ra_tanh_bwd_chunk_avx2(grad_out: &[f32], input: &[f32], dx: &mut [f32]
         let off = c * 8;
         let g = _mm256_loadu_ps(grad_out.as_ptr().add(off));
         let x = _mm256_loadu_ps(input.as_ptr().add(off));
-        let (ub, ua, _) = crate::ra::ra_norm_terms_avx2(x, b_vec, one_vec, inf_vec, sign_mask);
+        let (ub, ua, _) = crate::common::ra_norm_terms_avx2(x, b_vec, one_vec, inf_vec, sign_mask);
         let dn = _mm256_fmadd_ps(ua, ua, _mm256_mul_ps(ub, _mm256_add_ps(ub, ua)));
         let inv_dn = _mm256_div_ps(one_vec, dn);
         let ub2 = _mm256_mul_ps(ub, ub);
@@ -97,7 +98,7 @@ unsafe fn ra_swiglu_bwd_chunk_avx2(
         let z = _mm256_loadu_ps(gate.as_ptr().add(off));
         let u = _mm256_loadu_ps(up.as_ptr().add(off));
 
-        let (ub, ua, uz) = crate::ra::ra_norm_terms_avx2(z, b_vec, one_vec, inf_vec, sign_mask);
+        let (ub, ua, uz) = crate::common::ra_norm_terms_avx2(z, b_vec, one_vec, inf_vec, sign_mask);
         let ub2 = _mm256_mul_ps(ub, ub);
         let ua2 = _mm256_mul_ps(ua, ua);
         let dn = _mm256_fmadd_ps(ub, _mm256_add_ps(ub, ua), ua2);
@@ -155,7 +156,7 @@ unsafe fn ra_glu_bwd_chunk_avx2(
         let g = _mm256_loadu_ps(grad_out.as_ptr().add(off));
         let z = _mm256_loadu_ps(gate.as_ptr().add(off));
         let u = _mm256_loadu_ps(up.as_ptr().add(off));
-        let (ub, ua, uz) = crate::ra::ra_norm_terms_avx2(z, b_vec, one_vec, inf_vec, sign_mask);
+        let (ub, ua, uz) = crate::common::ra_norm_terms_avx2(z, b_vec, one_vec, inf_vec, sign_mask);
         let ub_plus_ua = _mm256_add_ps(ub, ua);
         let dn = _mm256_fmadd_ps(ua, ua, _mm256_mul_ps(ub, ub_plus_ua));
         let inv_dn = _mm256_div_ps(one_vec, dn);

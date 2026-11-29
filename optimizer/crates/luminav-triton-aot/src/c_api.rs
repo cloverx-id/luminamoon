@@ -1,6 +1,7 @@
 use std::ffi::{c_char, c_int, c_uint};
 use std::ptr;
 
+use crate::buffer_pool::validate_host_f32_buffers;
 use crate::{DeviceStepPtrs, TritonAotEngine, TritonAotError};
 use luminav_core::{
     BoundType, BufferMode, DTypeMode, LuminaVConfig, MasterWeightMode, ScratchBuffer,
@@ -148,8 +149,20 @@ pub unsafe extern "C" fn luminav_triton_supports_config(
         return 0;
     }
     let Ok(cfg) = build_c_api_config(
-        1e-3, 0.9, 0.999, 1e-8, 0.0, 0.8, 0.3,
-        buffer_mode, cautious, bound_mode, 0.05, has_master != 0, true, 1337,
+        1e-3,
+        0.9,
+        0.999,
+        1e-8,
+        0.0,
+        0.8,
+        0.3,
+        buffer_mode,
+        cautious,
+        bound_mode,
+        0.05,
+        has_master != 0,
+        true,
+        1337,
     ) else {
         return 0;
     };
@@ -162,36 +175,6 @@ pub unsafe extern "C" fn luminav_triton_supports_config(
         )
     };
     c_int::from(ok)
-}
-
-fn validate_host_f32_buffers(
-    num_elements: usize,
-    regions: &[(usize, usize, bool)],
-) -> bool {
-    let Some(byte_len) = num_elements.checked_mul(std::mem::size_of::<f32>()) else {
-        return false;
-    };
-    if byte_len > isize::MAX as usize {
-        return false;
-    }
-    for (i, &(a_start, a_len, a_mut)) in regions.iter().enumerate() {
-        if a_start == 0 && a_len == 0 {
-            continue;
-        }
-        if a_start % std::mem::align_of::<f32>() != 0 || a_start.checked_add(a_len).is_none() {
-            return false;
-        }
-        let a_end = a_start + a_len;
-        for &(b_start, b_len, b_mut) in &regions[(i + 1)..] {
-            if b_len == 0 || a_len == 0 || (!a_mut && !b_mut) {
-                continue;
-            }
-            if a_start < b_start.saturating_add(b_len) && b_start < a_end {
-                return false;
-            }
-        }
-    }
-    true
 }
 
 /// Executes a host-memory FP32 optimization step with explicit `param_index` and optional CPU fallback.
@@ -234,9 +217,20 @@ pub unsafe extern "C" fn luminav_triton_step_f32_ex(
         return -1;
     }
     let config = match build_c_api_config(
-        lr, beta1, beta2, eps, weight_decay, tau, lam,
-        buffer_mode, cautious, bound_mode, bound_ratio,
-        !master_param.is_null(), !exp_avg_sq.is_null(), seed,
+        lr,
+        beta1,
+        beta2,
+        eps,
+        weight_decay,
+        tau,
+        lam,
+        buffer_mode,
+        cautious,
+        bound_mode,
+        bound_ratio,
+        !master_param.is_null(),
+        !exp_avg_sq.is_null(),
+        seed,
     ) {
         Ok(cfg) => cfg,
         Err(code) => return code,
@@ -247,8 +241,16 @@ pub unsafe extern "C" fn luminav_triton_step_f32_ex(
         (grad as usize, byte_len, false),
         (exp_avg as usize, byte_len, true),
         (scratch as usize, 6 * std::mem::size_of::<f32>(), true),
-        if config.buffer.is_dual_state() { (exp_avg_sq as usize, byte_len, true) } else { (0, 0, false) },
-        if !master_param.is_null() { (master_param as usize, byte_len, true) } else { (0, 0, false) },
+        if config.buffer.is_dual_state() {
+            (exp_avg_sq as usize, byte_len, true)
+        } else {
+            (0, 0, false)
+        },
+        if !master_param.is_null() {
+            (master_param as usize, byte_len, true)
+        } else {
+            (0, 0, false)
+        },
     ];
     if !validate_host_f32_buffers(num_elements, &regions) {
         return -1;

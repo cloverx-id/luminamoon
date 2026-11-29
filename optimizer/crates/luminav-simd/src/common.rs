@@ -146,3 +146,41 @@ impl TdclmParams {
         }
     }
 }
+
+#[inline(always)]
+pub(crate) fn ra_norm_terms_scalar(x: f32, b: f32) -> (f32, f32, f32) {
+    let abs_x = x.abs();
+    if abs_x.is_infinite() {
+        return (0.0_f32, 1.0_f32, 1.0_f32.copysign(x));
+    }
+    let inv_m = 1.0_f32 / b.max(abs_x);
+    (b * inv_m, abs_x * inv_m, x * inv_m)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+#[inline]
+pub(crate) unsafe fn ra_norm_terms_avx2(
+    z: std::arch::x86_64::__m256,
+    b_vec: std::arch::x86_64::__m256,
+    one_vec: std::arch::x86_64::__m256,
+    inf_vec: std::arch::x86_64::__m256,
+    sign_mask: std::arch::x86_64::__m256,
+) -> (
+    std::arch::x86_64::__m256,
+    std::arch::x86_64::__m256,
+    std::arch::x86_64::__m256,
+) {
+    use std::arch::x86_64::*;
+    let abs_z = _mm256_andnot_ps(sign_mask, z);
+    let is_inf = _mm256_cmp_ps::<_CMP_EQ_OQ>(abs_z, inf_vec);
+    let inv_m = _mm256_div_ps(one_vec, _mm256_max_ps(b_vec, abs_z));
+    let ub = _mm256_mul_ps(b_vec, inv_m);
+    let ua = _mm256_blendv_ps(_mm256_mul_ps(abs_z, inv_m), one_vec, is_inf);
+    let sign_one = _mm256_or_ps(_mm256_and_ps(z, sign_mask), one_vec);
+    (
+        ub,
+        ua,
+        _mm256_blendv_ps(_mm256_mul_ps(z, inv_m), sign_one, is_inf),
+    )
+}
