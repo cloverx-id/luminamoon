@@ -184,6 +184,8 @@ def build_contiguous_buckets(opt: Any, force_rebuild: bool = False) -> None:
                         "flat_mp": flat_mp,
                         "flat_scratches": flat_scratches,
                         "slices": slices_meta,
+                        "param_ids": frozenset(id(item[0]) for item in slices_meta),
+                        "group_param_ids_sig": tuple(id(p) for p in group.get("params", [])),
                     }
                 )
     gc.collect()
@@ -303,44 +305,63 @@ def step_fused_buckets(
     buf_count = group["buffer"]
     master_mode = master_weight_code(group["master_weights"])
     group_buckets = [b for b in getattr(opt, "_fused_buckets", []) if b.get("group") is group]
-    bucket_param_ids = {id(p) for b in group_buckets for p, *_ in b.get("slices", [])}
     params_list = group.get("params", [])
-    has_unbucketed = any(
-        isinstance(p, torch.Tensor)
-        and p.numel() > 0
-        and id(p) not in bucket_param_ids
-        and (
-            p.requires_grad
-            or p.grad is not None
-            or _has_explicit_grad(grads, p, group_param_offset + i)
-        )
-        for i, p in enumerate(params_list)
-    )
-    if has_unbucketed and any(
-        isinstance(p, torch.Tensor)
-        and p.numel() > 0
-        and id(p) not in bucket_param_ids
-        and not p.requires_grad
-        and p.grad is None
-        and _has_explicit_grad(grads, p, group_param_offset + i)
-        for i, p in enumerate(params_list)
-    ):
-        return False
-    if (
-        not group_buckets
-        or has_unbucketed
-        or any(
-            b.get("buf_count", buf_count) != buf_count or int(b.get("master_mode", master_mode)) != master_mode
+
+    # Fast-path topology check when every parameter in the group is already bucketed and unchanged.
+    total_bucketed = sum(len(b["slices"]) for b in group_buckets)
+    fast_topology_ok = (
+        bool(group_buckets)
+        and total_bucketed == len(params_list)
+        and all(
+            b.get("buf_count", buf_count) == buf_count
+            and int(b.get("master_mode", master_mode)) == master_mode
             for b in group_buckets
         )
-    ):
-        sync_or_rebuild_fused_buckets(opt)
-        group_buckets = [b for b in getattr(opt, "_fused_buckets", []) if b.get("group") is group]
+        and tuple(id(p) for p in params_list) == group_buckets[0].get("group_param_ids_sig")
+    )
+
+    if not fast_topology_ok:
+        bucket_param_ids = set().union(*(b.get("param_ids", ()) for b in group_buckets)) if group_buckets else set()
+        has_unbucketed = any(
+            isinstance(p, torch.Tensor)
+            and p.numel() > 0
+            and id(p) not in bucket_param_ids
+            and (
+                p.requires_grad
+                or p.grad is not None
+                or _has_explicit_grad(grads, p, group_param_offset + i)
+            )
+            for i, p in enumerate(params_list)
+        )
+        if has_unbucketed and any(
+            isinstance(p, torch.Tensor)
+            and p.numel() > 0
+            and id(p) not in bucket_param_ids
+            and not p.requires_grad
+            and p.grad is None
+            and _has_explicit_grad(grads, p, group_param_offset + i)
+            for i, p in enumerate(params_list)
+        ):
+            return False
+        if (
+            not group_buckets
+            or has_unbucketed
+            or any(
+                b.get("buf_count", buf_count) != buf_count or int(b.get("master_mode", master_mode)) != master_mode
+                for b in group_buckets
+            )
+        ):
+            sync_or_rebuild_fused_buckets(opt)
+            group_buckets = [b for b in getattr(opt, "_fused_buckets", []) if b.get("group") is group]
     if not group_buckets:
         return False
 
     is_compiling = _is_torch_compiling()
     dual = is_dual_buffer(buf_count)
+    grads_is_none = grads is None
+    grads_is_seq = isinstance(grads, (list, tuple))
+    grads_is_dict = isinstance(grads, dict)
+    grads_len = len(grads) if grads_is_seq else 0
 
     for bucket in group_buckets:
         active_p: List[Any] = []
@@ -352,6 +373,7 @@ def step_fused_buckets(
         active_steps: List[int] = []
         active_idx: List[int] = []
         compiling_sync_pairs: List[Tuple[Any, Any]] = []
+        bucket_dt = bucket["dtype"]
 
         for p, p_slice, m_slice, v_slice, mp_slice, sc_slice, p_ptr, st, param_idx in bucket["slices"]:
             if p.data_ptr() != p_ptr:
@@ -361,28 +383,34 @@ def step_fused_buckets(
                 else:
                     p.data = p_slice
 
-            g = None
-            global_grad_idx = group_param_offset + param_idx
-            if grads is not None:
-                if isinstance(grads, (list, tuple)) and global_grad_idx < len(grads):
+            if grads_is_none:
+                g = p.grad
+            else:
+                g = None
+                global_grad_idx = group_param_offset + param_idx
+                if grads_is_seq and global_grad_idx < grads_len:
                     g = grads[global_grad_idx]
-                elif isinstance(grads, dict):
+                elif grads_is_dict:
                     try:
                         g = grads.get(p)
                     except TypeError:
                         g = grads.get(id(p))
-            if g is None:
-                g = p.grad
+                if g is None:
+                    g = p.grad
             if g is None:
                 continue
-            if getattr(g, "is_sparse", False):
+            if g.is_sparse:
                 raise RuntimeError("LuminaV does not support sparse gradients.")
-            _validate_supported_dtype(g, "grad")
-            if not _is_contiguous(g):
+            if g.dtype != bucket_dt:
+                _validate_supported_dtype(g, "grad")
+            if not g.is_contiguous():
                 g = _make_contiguous(g)
 
             curr_step = st.get("step", 0)
-            step_val = int(curr_step.item() if hasattr(curr_step, "item") else curr_step) + 1
+            if type(curr_step) is int:
+                step_val = curr_step + 1
+            else:
+                step_val = int(curr_step.item() if hasattr(curr_step, "item") else curr_step) + 1
             st["step"] = step_val
 
             active_p.append(p_slice)

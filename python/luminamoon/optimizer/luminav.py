@@ -7,13 +7,8 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple, Un
 from . import constants as _c
 from .autotune import _UNSET, _UnsetType, apply_tuning_to_defaults
 from .backends import (
-    benchmark_backends as _benchmark_backends,
-    dispatch_cpu_batch,
-    prewarm_all_configs,
-    probe_all_backends,
-    resolve_auto_execution,
-    step_gpu_group,
-    step_numpy_group,
+    benchmark_backends as _benchmark_backends, dispatch_cpu_batch, prewarm_all_configs,
+    probe_all_backends, resolve_auto_execution, step_gpu_group, step_numpy_group,
 )
 from .buckets import build_contiguous_buckets, step_fused_buckets, sync_or_rebuild_fused_buckets
 from .config import (
@@ -264,11 +259,15 @@ class LuminaV(OptimizerBase, metaclass=_LuminaVMeta):
                 prewarm_all_configs(self)
 
     def attach_in_backward(
-        self, *, clear_grad: bool = True, enabled: bool = True, pre_resolve_execution: bool = True,
+        self, *, clear_grad: bool = True, enabled: bool = True,
+        pre_resolve_execution: bool = True, warn: bool = True,
     ) -> InBackwardController:
         """Attach in-backward stepping hooks so each parameter updates during backward."""
         from .in_backward import attach_in_backward as _attach_in_backward
-        return _attach_in_backward(self, clear_grad=clear_grad, enabled=enabled, pre_resolve_execution=pre_resolve_execution)
+        return _attach_in_backward(
+            self, clear_grad=clear_grad, enabled=enabled,
+            pre_resolve_execution=pre_resolve_execution, warn=warn,
+        )
 
     def zero_grad(self, set_to_none: bool = True) -> None:
         if not getattr(self, "_is_torch_mode", False):
@@ -341,6 +340,10 @@ class LuminaV(OptimizerBase, metaclass=_LuminaVMeta):
                     loss = closure()
             else:
                 loss = closure()
+
+        ctrl = getattr(self, "_in_backward_controller", None)
+        if ctrl is not None and grads is None and hasattr(ctrl, "warn_if_double_step"):
+            ctrl.warn_if_double_step(self.param_groups)
 
         group_param_offset = 0
         for group in self.param_groups:
