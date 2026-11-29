@@ -22,14 +22,12 @@ optimizer = LuminaV(model.parameters(), buffer="T1")
 
 ### Technical Comparison
 
-| Characteristic | Dual-Buffer CLM (`buffer=2`) | Single-Buffer TD-CLM (`buffer=1`) |
-| :--- | :--- | :--- |
-| **State Buffers** | Maintains both `exp_avg` ($m$) and `exp_avg_sq` ($v$). | Maintains only `exp_avg` ($m$). |
-| **Memory Footprint** | Identical to AdamW ($2 \times$ parameter size). | **50% state memory savings** ($1 \times$ parameter size). |
-| **Scaling Mechanism** | Computes $\sigma _ t = \sqrt{v_t} \cdot c_1 + c_2$ with two-step lookahead bias correction ($\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}$) and Padé $[13/6]$ $\tanh$ bounding. | Computes Triangle-Defect Envelope $\mathcal{E} _ t = \beta_1^2 \lvert m _ {t-1} \rvert + (1-\beta_1^2)\lvert g_t \rvert + \lambda \lvert d_t \rvert + \epsilon _ {\text{eff}}$ via the Triangle Inequality with $\lvert u_t \rvert < 1$. |
-| **Typical Use Case** | Pre-training Transformers, large foundation models, and Vision models (ViT/CNN) where second-moment variance tracking is used. | LLM fine-tuning (LoRA / Full), memory-constrained GPUs, edge hardware, and single-buffer training. |
-
-For tanh-free execution (**Triangle Family / T-Family**), set `buffer="T2"` (2-buffer state with gradient-momentum residual $d_t = g_t - m _ {t-1}$ and Triangle Inequality envelope $\mathcal{E} _ t^{(\text{T2})} = w_1 \lvert m _ {t-1}\rvert + w_2 \lvert g_t\rvert + 0.5\lambda \lvert d_t\rvert + 0.5\lambda \sigma_t + \epsilon _ {\text{eff}}$) or `buffer="T1"` (1-buffer state with Triangle-Defect denominator $\mathcal{E} _ t^{(\text{T1})}$ and rational update bounds).
+| Characteristic | Dual-Buffer CLM (`buffer=2`) | Single-Buffer TD-CLM (`buffer=1`) | 2-Buffer Triangle (`buffer="T2"`) | 1-Buffer Triangle (`buffer="T1"`) |
+| :--- | :--- | :--- | :--- | :--- |
+| **State Buffers** | `exp_avg` ($m$) and `exp_avg_sq` ($v$). | `exp_avg` ($m$) only. | `exp_avg` ($m$) and `exp_avg_sq` ($v$). | `exp_avg` ($m$) only. |
+| **Memory Footprint** | Same as AdamW ($2\times$ parameter size). | **50% state memory savings** ($1\times$ parameter size). | Same as AdamW ($2\times$ parameter size). | **50% state memory savings** ($1\times$ parameter size). |
+| **Scaling & Bounds** | $\sigma _ t = \sqrt{v_t}\cdot c_1 + c_2$ with two-step lookahead ($\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}$) and Padé $[13/6]$ $\tanh$ bounding. | Triangle-Defect Envelope $\mathcal{E} _ t = w_1 \lvert m _ {t-1}\rvert + w_2 \lvert g_t\rvert + \lambda\lvert d_t\rvert + \epsilon _ {\text{eff}}$ with Padé $[13/6]$ $\tanh$ bounding. | `tanh`-free envelope $\mathcal{E} _ t^{(\text{T2})} = w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert + 0.5\lambda\lvert d_t\rvert + 0.5\lambda\sigma_t + \epsilon _ {\text{eff}}$ and rational bounds. | `tanh`-free and `sqrt`-free Triangle-Defect envelope $\mathcal{E} _ t^{(\text{T1})}$ and rational bounds. |
+| **Typical Use Case** | General pre-training (Transformers, ViT, CNN) with second-moment variance tracking. | Memory-constrained fine-tuning (LoRA/Full) and single-buffer training. | `tanh`-free 2-buffer pre-training with wider rational bound headroom. | `tanh`-free, `sqrt`-free single-buffer training on memory-constrained hardware. |
 
 ### Hyperparameter Behavior Notes
 
@@ -113,10 +111,10 @@ optimizer = LuminaV(
 Bounds each element independently using a hyperbolic tangent envelope (or rational update bounds in Triangle Family `T1`/`T2`), with configurable floor radius $f = \mathrm{bound} _ {\text{floor}}$ (default `1e-2`):
 
 $$
-B_i = \mathrm{bound} _ {\text{ratio}} \cdot \sqrt{\theta_i^2 + f^2}, \qquad \Delta\theta_i = B_i \cdot \tanh\left(\frac{\Delta\theta_i}{B_i}\right)
+B_i = \mathrm{bound} _ {\text{ratio}} \cdot \sqrt{\theta_i^2 + f^2}, \qquad \Delta\theta_i = B_i \cdot \tanh\left(\frac{s_i}{B_i}\right)
 $$
 
-Limits sparse outliers and large gradients in embedding layers. When fine-tuning zero-initialized adapters (such as LoRA $B = 0$), $f$ controls the initial per-step bound $\mathrm{bound} _ {\text{ratio}} \cdot f$; increase `bound_floor` (or disable `bound=False` on adapter groups) if early adapter steps feel overly capped.
+where $s_i$ is the pre-bound scaled update step. Limits sparse outliers and large gradients in embedding layers. When fine-tuning zero-initialized adapters (such as LoRA $B = 0$), $f$ controls the initial per-step bound $\mathrm{bound} _ {\text{ratio}} \cdot f$; increase `bound_floor` (or disable `bound=False` on adapter groups) if early adapter steps feel overly capped.
 
 #### 2. Radial Bounding (`bound_type="radial"`)
 Bounds the update vector norm relative to the parameter $L_2$ norm (AGC-style relative norm clipping):
@@ -172,8 +170,8 @@ optimizer = LuminaV(
     - **Workload Guidance**: Contiguous fusion is designed for **Vision and Image models** (CNN, ViT, ConvNeXt) with many small fragmented layers. It is **not recommended for Large Language Models (LLMs)** or distributed FSDP sharding, where individual matrix blocks are already large enough to saturate the GPU and contiguous coalescing increases transient peak memory overhead.
 
 2. **Bounded Bucket Chunking (`bucket_cap_mb=500.0`)**:
-    - Automatically partitions large parameter collections into deterministic bucket chunks capped at `bucket_cap_mb` (default 500 MB). Huge individual layers exceeding `bucket_cap_mb` (e.g. giant vocabulary embedding matrices) are isolated into dedicated single-tensor buckets.
-    - **Sequential In-Place Migration**: Parameter storage is copied into the contiguous chunk slice-by-slice with immediate source buffer dereferencing (`del old_data`) and garbage collection (`gc.collect()`). Peak transient initialization memory overhead is constrained to at most $\le 500\text{ MB}$.
+    - Automatically partitions large parameter collections into deterministic bucket chunks capped at `bucket_cap_mb` (default 500 MB). Large individual layers exceeding `bucket_cap_mb` (e.g. large vocabulary embedding matrices) are isolated into dedicated single-tensor buckets.
+    - **Sequential In-Place Migration**: Parameter storage is copied into the contiguous chunk slice-by-slice with immediate source buffer dereferencing (`del old_data`) and garbage collection (`gc.collect()`). Peak transient initialization memory overhead stays at or below `bucket_cap_mb` (default 500 MB).
 
 3. **Triton JIT Pre-Warmup (`prewarm_jit=True`)**:
     - Pre-compiles active Triton launch kernels during optimizer `__init__` using 64-element dummy buffers (`lr=0.0`) across Step 1 (two-pass) and Step 2+ (fused single-pass + post-step EMA) paths.
@@ -198,7 +196,7 @@ checkpoint = {
 }
 torch.save(checkpoint, "checkpoint.pt")
 
-loaded_checkpoint = torch.load("checkpoint.pt")
+loaded_checkpoint = torch.load("checkpoint.pt", weights_only=True)
 model.load_state_dict(loaded_checkpoint["model_state"])
 optimizer.load_state_dict(loaded_checkpoint["optimizer_state"])
 ```
@@ -319,12 +317,12 @@ collate_fn = create_resumable_collate(
 
 ## 11. Fuzzy Deduplication & PII Sanitization (`MinHashDeduplicator` & `PIIMasker`)
 
-Beyond exact 128-bit `XXH3-128` hashing, `luminamoon.data` provides single-hash universal MinHash LSH for near-duplicate filtering and code-safe PII redaction:
+Beyond exact 128-bit `XXH3-128` hashing, `luminamoon.data` provides double-hashed MinHash LSH (adapted from Kirsch-Mitzenmacher) for near-duplicate filtering and code-safe PII redaction:
 
 ```python
 from luminamoon.data import MinHashDeduplicator, PIIMasker, jaccard_similarity
 
-# 1. Fuzzy near-duplicate shingling with Kirsch-Mitzenmacher universal MinHash LSH
+# 1. Fuzzy near-duplicate shingling with double-hashed MinHash LSH (adapted from Kirsch-Mitzenmacher)
 minhash = MinHashDeduplicator(threshold=0.8, k_shingle=5, num_perm=64)
 doc_a = "Numerical optimization library with SIMD vectorization."
 doc_b = "Numerical optimization library with AVX vectorization."

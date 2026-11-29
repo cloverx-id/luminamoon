@@ -41,11 +41,8 @@ pip install --pre "luminamoon[data]"
 # NumPy 2.x standard
 pip install --pre "luminamoon[numpy]"
 
-# Core ML stack (NumPy + PyTorch + Triton GPU)
+# Complete stack (NumPy + PyTorch + Triton GPU + Apache Arrow & Polars)
 pip install --pre "luminamoon[all]"
-
-# Core ML stack + Apache Arrow & Polars Data Engine extras
-pip install --pre "luminamoon[all,data]"
 ```
 
 ### 3. Compiling from Source
@@ -305,11 +302,11 @@ from datasets import load_dataset
 from tokenizers import Tokenizer
 from luminamoon.data import FusedPipeline, DataPipeline
 
-# A. Clean and filter raw text, then zero-copy export to Arrow / Polars via PyCapsule
+# A. Clean and filter raw text, then export Arrow Utf8View buffers via PyCapsule (no Python string boxing)
 cleaner = FusedPipeline(trim_whitespace=True, normalize_newlines=True, min_chars=32, min_entropy=2.5)
 st = cleaner(["  Clean sample document for training.\r\n", "   ", "Another curated corpus paragraph."])
 
-pa_arr = pa.array(st)              # Zero-copy Arrow Utf8View (__arrow_c_array__)
+pa_arr = pa.array(st)              # Arrow Utf8View PyCapsule (__arrow_c_array__)
 pl_series = pl.from_arrow(pa_arr)  # Direct Polars Series (or call st.to_polars())
 
 # B. Stream Parquet / HuggingFace records into Best-Fit packed batches for PyTorch

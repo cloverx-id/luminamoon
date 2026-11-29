@@ -13,7 +13,7 @@ Class and function signatures, parameter tables, public methods, and validation 
 
 > **Pre-Release Notice (`v2.0.0rc1`)**: This release is a **Release Candidate (`rc1`)** prior to `2.0.0` GA. While the core structure is nearing completion, **public APIs, argument names, and defaults may still change across `2.0.0rc*` builds** without a deprecation window. The full `5–8` minor-release stability contract below takes effect starting from **`2.0.0` GA**.
 
-The **LuminaMoon 2.0** public API aims to keep public APIs stable across the `2.x.y` release line once `2.0.0` GA ships. Breaking changes to documented public signatures, default behaviors, or return contracts are avoided across minor and patch updates.
+The **LuminaMoon 2.0** public API aims to remain stable across the `2.x.y` release line once `2.0.0` GA ships. Breaking changes to documented public signatures, default behaviors, or return contracts are avoided across minor and patch updates.
 
 ### Deprecation Window (`5–8` Minor Releases, Effective at `2.0.0` GA)
 
@@ -104,8 +104,8 @@ optimizer = LuminaV(
 | `prewarm_jit` | `bool` | `True` | `True`, `False` | Pre-compiles Triton launch kernels during initialization before the first training step. |
 | `ema_decay` | `float \| str` | `"auto"` | `"auto"` or float $(0.0, 1.0)$ | EMA tracking coefficient for mask and bounding. `"auto"` sets `0.95` (`buffer=1`, `"T1"`) or `0.80` (`buffer=2`, `"T2"`). |
 | `fsdp_sync` | `bool` | `False` | `True`, `False` | Enables global sync across distributed GPU ranks (FSDP1, FSDP2/`DTensor`, HSDP, DDP). |
-| `seed` | `int` | `1337` | `0 <= seed <= 4294967295` | Base seed for deterministic MurmurHash3 + 3D Weyl-Kronecker stochastic rounding. |
-| `tuning` | `AutoTune \| dict \| None` | `None` | `AutoTune(model[, loss_fn=...])`, dict, `None` | Overrides default hyperparameters (`lr`, `betas`, `weight_decay`, `cautious_weight_decay`, `variance_type`, `momentum_type`, `buffer`, `master_weights`, `stochastic_rounding`, `bound_ratio`, `fuse_tensors`, `prewarm_jit`) without clobbering explicit user arguments, and saves resolved settings under `state_dict()["luminav_tuning"]`. |
+| `seed` | `int` | `1337` | $0 \le \text{seed} \le 4294967295$ | Base seed for deterministic MurmurHash3 + 3D Weyl-Kronecker stochastic rounding. |
+| `tuning` | `AutoTune \| dict \| None` | `None` | `AutoTune(model[, loss_fn=...])`, dict, `None` | Overrides default hyperparameters (`lr`, `betas`, `weight_decay`, `cautious_weight_decay`, `variance_type`, `buffer`, `stochastic_rounding`, `bound_type`, `bound_ratio`, `bound_floor`, `master_weights`, `execution`, `fuse_tensors`, `fused_single_pass`, `prewarm_jit`) without clobbering explicit user arguments, and saves resolved settings under `state_dict()["luminav_tuning"]`. |
 
 ### 3. Optimizer Public Methods & `AutoTune`
 
@@ -334,7 +334,7 @@ ring = TokenRingBuffer(
 | `ra_softmax(scores, dim=-1, scale=0.0625)` | Cayley-Padé rational softmax with compact support ($\Delta < 1 / \mathrm{scale}$). |
 | `LinearCrossEntropy(in_features=None, vocab_size=None, *, bias=False, ignore_index=-100, reduction="mean", label_smoothing=0.0, logit_scale=1.0, chunk_size=None, save_logits=False)` / `linear_cross_entropy(...)` | Chunked fused linear projection + cross-entropy loss (`save_logits=True` trades memory for faster backward). |
 | `RaMoE(in_features, hidden_features=None, out_features=None, num_experts=8, top_k=2, *, num_shared_experts=0, expert_type="ra_swiglu", b=1.0, ra_scale=0.0625, router_logit_bound=None, bias=False, aux_loss_coef=0.01, return_aux_loss=False)` / `permute_tokens_by_expert(...)` | Packed 3D-weight Mixture-of-Experts with grouped GEMM and optional `router_logit_bound` (via `ra_tanh`). |
-| `QRoPE(head_dim=32, max_seq_len=4096, base=10000.0, freq_ratio=0.6180339887498949)` / `qrope(...)` | PyTorch Double-Quaternion Rotary Position Embedding ($\mathrm{Spin}(4)$ rotation on 4-element head blocks, `head_dim % 4 == 0`), with fused Triton CUDA kernels (`apply_qk` single-launch QK path) and float32 CPU Rust SIMD. |
+| `QRoPE(head_dim=32, max_seq_len=4096, base=10000.0, freq_ratio=0.6180339887498949)` / `qrope(...)` | PyTorch Double-Quaternion Rotary Position Embedding ($\mathrm{Spin}(4)$ rotation on 4-element head blocks, `head_dim % 4 == 0`), with fused Triton CUDA kernels (`apply_qk` single-launch QK path) and a Rayon-parallelized float32 CPU Rust path. |
 | `DistanceDecayBias(num_heads=8, hub_size=0, ..., mode="linear" \| "rational", learnable=False)` / `Sinusoidal3DEmbedding(dim, theta=10000.0)` | PyTorch additive per-head distance decay bias (with optional prefix hub damping and bounded LRU caching) and 3D `(z, y, x)` sinusoidal coordinate embeddings. |
 | `LatentKVAttention(dim, num_heads=8, head_dim=None, kv_latent_dim=None, hub_size=0, ..., bias_mode="linear", attention_backend="auto", attention_fn=None, cache_mode="latent")` | PyTorch low-rank Key-Value (KV) latent attention with `QK-RaNorm`, full `QRoPE` after up-projection, `DistanceDecayBias`, incremental `"latent"` or `"kv"` caching, and GPU shared-memory (SRAM) bias/hub fusion on Triton `"ra"` (`torch.library.custom_op`) or compiled CUDA `"flex"`. |
 | `SlotCrossAttention(dim, num_heads=8, num_terminals=16, slots_per_terminal=4, attention_backend="auto", attention_fn=None)` / `use_attention_backend(backend)` / `get_attention_backend()` | PyTorch slot cross-attention with Feature-wise Linear Modulation (FiLM), returning zeros on empty `context_states`, and thread-safe `ContextVar` helpers for `"auto"` attention backend selection (`"sdpa"` = Scaled Dot-Product Attention, `"ra"`, `"flash"`, `"cudnn"`, `"fa3"`, `"flex"`). |

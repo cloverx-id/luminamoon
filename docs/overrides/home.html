@@ -100,7 +100,7 @@
             <span class="lm-pillar-index">02</span>
           </div>
           <h3>Ra-Family Layers</h3>
-          <p>Algebraic rational normalization, gated FFNs, compact-support attention, VRAM-bounded chunked cross-entropy, and sparse MoE layers without exp or sqrt.</p>
+          <p>Algebraic rational normalization, gated FFNs, compact-support attention, and sparse MoE layers without per-element exp or sqrt, alongside VRAM-bounded chunked cross-entropy.</p>
           <div class="lm-pillar-foot">
             <span class="lm-pillar-tag">PyTorch / Triton</span>
             <span class="lm-arrow">Explore &rarr;</span>
@@ -119,7 +119,7 @@
             <span class="lm-pillar-index">03</span>
           </div>
           <h3>Streaming Data Engine</h3>
-          <p>Parallel Rust SIMD text cleaning, XXH3-128 WAL and MinHash deduplication, zero-copy Arrow PyCapsule strings, Best-Fit packing, and crash-safe checkpoints.</p>
+          <p>Parallel Rust SIMD text cleaning, XXH3-128 WAL and MinHash deduplication, Arrow Utf8View PyCapsule strings, Best-Fit packing, and crash-safe checkpoints.</p>
           <div class="lm-pillar-foot">
             <span class="lm-pillar-tag">Arrow &middot; Polars &middot; WAL</span>
             <span class="lm-arrow">Explore &rarr;</span>
@@ -164,7 +164,7 @@
             </div>
           </div>
 
-          <a class="lm-inline-link" href="en/01_getting_started/#ecosystem-integrations-works-alongside-your-stack">
+          <a class="lm-inline-link" href="en/01_getting_started/#framework-integrations-works-alongside-your-stack">
             Read full integration guide &rarr;
           </a>
         </div>
@@ -202,20 +202,21 @@ trainer <span class="tok-op">=</span> <span class="tok-cls">Trainer</span>(
 <pre><code><span class="tok-kw">import</span> torch
 <span class="tok-kw">from</span> torch.distributed.fsdp <span class="tok-kw">import</span> fully_shard
 <span class="tok-kw">from</span> luminamoon <span class="tok-kw">import</span> <span class="tok-cls">LuminaV</span>
-<span class="tok-kw">from</span> luminamoon.nn <span class="tok-kw">import</span> <span class="tok-cls">RaNorm</span>, <span class="tok-cls">RaSwiGLU</span>, <span class="tok-cls">RaAttention</span>, <span class="tok-cls">LinearCrossEntropy</span>
+<span class="tok-kw">from</span> luminamoon.nn <span class="tok-kw">import</span> <span class="tok-cls">LinearCrossEntropy</span>
 
-<span class="tok-cm"># Drop Ra-Family layers directly into any PyTorch nn.Module</span>
+<span class="tok-cm"># Run under torchrun (with torch.distributed initialized)</span>
 <span class="tok-fn">fully_shard</span>(model)                     <span class="tok-cm"># PyTorch FSDP2 (DTensor dim-0)</span>
 model <span class="tok-op">=</span> torch.<span class="tok-fn">compile</span>(model)
 loss_fn <span class="tok-op">=</span> <span class="tok-cls">LinearCrossEntropy</span>(in_features<span class="tok-op">=</span><span class="tok-num">512</span>, vocab_size<span class="tok-op">=</span><span class="tok-num">50304</span>)
-opt <span class="tok-op">=</span> <span class="tok-cls">LuminaV</span>(model.<span class="tok-fn">parameters</span>(), lr<span class="tok-op">=</span><span class="tok-num">3e-4</span>, buffer<span class="tok-op">=</span><span class="tok-str">"T1"</span>, fsdp_sync<span class="tok-op">=</span><span class="tok-kw">True</span>)</code></pre>
+params <span class="tok-op">=</span> [<span class="tok-op">*</span>model.<span class="tok-fn">parameters</span>(), <span class="tok-op">*</span>loss_fn.<span class="tok-fn">parameters</span>()]
+opt <span class="tok-op">=</span> <span class="tok-cls">LuminaV</span>(params, lr<span class="tok-op">=</span><span class="tok-num">3e-4</span>, buffer<span class="tok-op">=</span><span class="tok-str">"T1"</span>, fsdp_sync<span class="tok-op">=</span><span class="tok-kw">True</span>)</code></pre>
           </div>
 
           <div class="lm-code-panel" id="lm-panel-arrow" role="tabpanel" aria-labelledby="lm-tab-arrow" data-panel="arrow" hidden>
 <pre><code><span class="tok-kw">import</span> pyarrow <span class="tok-kw">as</span> pa, polars <span class="tok-kw">as</span> pl
 <span class="tok-kw">from</span> luminamoon.data <span class="tok-kw">import</span> <span class="tok-cls">FusedPipeline</span>, <span class="tok-cls">DataPipeline</span>
 
-<span class="tok-cm"># Zero-copy Arrow Utf8View PyCapsule export into PyArrow / Polars</span>
+<span class="tok-cm"># Arrow Utf8View PyCapsule export into PyArrow / Polars (no Python string boxing)</span>
 st <span class="tok-op">=</span> <span class="tok-cls">FusedPipeline</span>(min_chars<span class="tok-op">=</span><span class="tok-num">32</span>, min_entropy<span class="tok-op">=</span><span class="tok-num">2.5</span>)(raw_texts)
 pa_arr <span class="tok-op">=</span> pa.<span class="tok-fn">array</span>(st)
 pl_series <span class="tok-op">=</span> pl.<span class="tok-fn">from_arrow</span>(pa_arr)

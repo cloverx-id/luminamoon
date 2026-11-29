@@ -25,7 +25,7 @@
 
 When `hf_image_struct = True` (default in `serialize_to_parquet`), binary columns (`DataValue::Bytes`) are encoded as an Arrow `StructArray` with 64-bit offsets:
 
-$$\text{Struct}\langle\text{bytes}: \text{LargeBinary},\ \text{path}: \text{LargeUtf8}\rangle$$
+$\displaystyle \text{Struct}\langle\text{bytes}: \text{LargeBinary},\ \text{path}: \text{LargeUtf8}\rangle$
 
 This matches the standard HuggingFace Dataset Viewer image/audio schema, enabling inline previews on `huggingface.co` without post-processing.
 

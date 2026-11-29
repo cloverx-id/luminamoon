@@ -44,7 +44,7 @@ Workspace-wide crate versions and compatibility notes (including `arrow-*` / `pa
 | [`data/src/string_tensor.rs`](../src/string_tensor.rs) | Dual-layout container for Arrow `Utf8View`-aligned `StringView16`, `__arrow_c_array__` PyCapsule, and GPU contiguous offsets/payload buffers. | Verified |
 | [`data/src/postprocess.rs`](../src/postprocess.rs) | Rayon parallel UTF-8 validation, SIMD `\r` detection, JSON dotted-path extraction, and whitespace normalization. | Verified |
 | [`data/src/serialize.rs`](../src/serialize.rs) | 64-bit columnar serializers (`LargeUtf8`/`LargeBinary`) for Apache Arrow IPC, Parquet (ZSTD), and NDJSON (`DataValue`). | Verified |
-| [`data/src/py_bridge/`](../src/py_bridge/mod.rs) | `PyO3 0.30.1` (`abi3t`) bindings split across `mod.rs`, `state.rs`, `text.rs`, and `pipeline.rs`. | Verified |
+| [`data/src/py_bridge/`](../src/py_bridge/mod.rs) | `PyO3 0.30.1` (`abi3t`) bindings split across `mod.rs`, `state.rs`, `text.rs`, `pipeline.rs`, and `wal.rs`. | Verified |
 | [`python/luminamoon/data/`](../../python/luminamoon/data/__init__.py) | Modular Python package (`loader.py`, `_sources.py`, `packing.py`, `fused.py`, `cleaner.py`, `quality.py`, `dedup.py`, `minhash.py`, `masker.py`, `string_tensor.py`, `checkpoint.py`, `collate.py`, `pipeline.py`, `ring_buffer.py`, `serialization.py`, and `fallbacks/`). | Verified |
 
 ### 3.2. Verification Commands

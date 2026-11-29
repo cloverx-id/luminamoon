@@ -128,7 +128,7 @@
 .nn-svg-diagram {
   display: block;
   width: 100%;
-  min-width: 720px;
+  min-width: 960px;
   height: auto;
   font-family: var(--md-text-font);
 }
