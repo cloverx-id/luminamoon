@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import copy
+import gc
+import threading
+import time
 import warnings
 
 import numpy as np
@@ -267,3 +270,122 @@ def test_in_backward_rejects_sparse_grad_and_works_with_aot_eager_compile() -> N
             assert ctrl.finish_step() == ctrl.num_hooks
         for p_ref, p_ib in zip(model_ref.parameters(), model_ib.parameters()):
             assert torch.equal(p_ref.detach(), p_ib.detach())
+
+
+def test_in_backward_unretained_controller_stays_active_and_cleans_up_on_gc() -> None:
+    model = _make_mlp(hidden=16, depth=2)
+    params = list(model.parameters())
+    before = [p.detach().clone() for p in params]
+
+    opt = LuminaV(params, lr=1e-2, buffer="t2", execution="eager")
+    # Intentionally discard the returned controller reference.
+    opt.attach_in_backward(clear_grad=True)
+    gc.collect()
+
+    model(torch.randn(4, 16)).pow(2).mean().backward()
+    assert all(p.grad is None for p in params)
+    assert any(not torch.equal(b, p.detach()) for b, p in zip(before, params))
+
+    # Dropping the optimizer must clean up registered hooks via weakref.finalize.
+    del opt
+    gc.collect()
+    for p in params:
+        hooks = getattr(p, "_post_accumulate_grad_hooks", None)
+        assert not hooks
+
+    after_gc = [p.detach().clone() for p in params]
+    model(torch.randn(4, 16)).pow(2).mean().backward()
+    assert all(p.grad is not None for p in params)
+    for b, p in zip(after_gc, params):
+        assert torch.equal(b, p.detach())
+
+
+def test_in_backward_concurrent_hooks_serialize_active_auto_exec(monkeypatch: pytest.MonkeyPatch) -> None:
+    import luminamoon.optimizer.in_backward as ib_mod
+
+    p1 = nn.Parameter(torch.randn(16))
+    p2 = nn.Parameter(torch.randn(16))
+    opt = LuminaV([p1, p2], lr=1e-2, buffer="t2", execution="auto")
+    monkeypatch.setattr(ib_mod, "resolve_auto_execution", lambda _o, _g: "eager")
+
+    ctrl = opt.attach_in_backward(clear_grad=True)
+    observed: list[object] = []
+    orig_dispatch = opt._dispatch_cpu_batch
+
+    def slow_dispatch(*args, **kwargs):
+        observed.append(opt._active_auto_exec)
+        time.sleep(0.02)
+        assert opt._active_auto_exec == "eager"
+        return orig_dispatch(*args, **kwargs)
+
+    monkeypatch.setattr(opt, "_dispatch_cpu_batch", slow_dispatch)
+
+    try:
+        p1.grad = torch.ones_like(p1)
+        p2.grad = torch.ones_like(p2)
+        h1 = next(iter(p1._post_accumulate_grad_hooks.values()))  # type: ignore[union-attr]
+        h2 = next(iter(p2._post_accumulate_grad_hooks.values()))  # type: ignore[union-attr]
+
+        errors: list[BaseException] = []
+
+        def run_hook(fn, param):
+            try:
+                fn(param)
+            except BaseException as exc:
+                errors.append(exc)
+
+        t1 = threading.Thread(target=run_hook, args=(h1, p1))
+        t2 = threading.Thread(target=run_hook, args=(h2, p2))
+        t1.start()
+        t2.start()
+        t1.join()
+        t2.join()
+
+        assert not errors
+        assert observed == ["eager", "eager"]
+        assert opt._active_auto_exec is None
+        assert ctrl.finish_step() == 2
+        assert ctrl.total_param_steps == 2
+    finally:
+        ctrl.detach()
+
+
+def test_in_backward_invalidates_auto_exec_on_config_or_determinism_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import luminamoon.optimizer.in_backward as ib_mod
+
+    model = _make_mlp(hidden=16, depth=2)
+    opt = LuminaV(model.parameters(), lr=1e-3, buffer="t2", execution="auto")
+
+    calls: list[tuple[str, bool]] = []
+
+    def fake_resolve(_opt, group):
+        det = bool(torch.are_deterministic_algorithms_enabled())
+        calls.append((str(group["momentum_type"]), det))
+        return "eager" if (det or group["momentum_type"] == "rpm") else "simd"
+
+    monkeypatch.setattr(ib_mod, "resolve_auto_execution", fake_resolve)
+    seen_execs: list[object] = []
+    orig_dispatch = opt._dispatch_cpu_batch
+
+    def record_dispatch(*args, **kwargs):
+        seen_execs.append(opt._active_auto_exec)
+        return orig_dispatch(*args, **kwargs)
+
+    monkeypatch.setattr(opt, "_dispatch_cpu_batch", record_dispatch)
+
+    ctrl = opt.attach_in_backward(clear_grad=True)
+    prev_det = torch.are_deterministic_algorithms_enabled()
+    try:
+        assert calls[-1] == ("standard", prev_det)
+        seen_execs.clear()
+
+        opt.param_groups[0]["momentum_type"] = "rpm"
+        torch.use_deterministic_algorithms(True)
+        model(torch.randn(4, 16)).pow(2).mean().backward()
+        assert ctrl.finish_step() == ctrl.num_hooks
+        assert seen_execs and all(ex == "eager" for ex in seen_execs)
+    finally:
+        torch.use_deterministic_algorithms(prev_det)
+        ctrl.detach()
