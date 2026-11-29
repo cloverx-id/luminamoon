@@ -222,6 +222,12 @@ if _HAS_TORCH:
             f_params = tuple(p for p in (*block.norm_p.parameters(), *block.drift_ffn.parameters()) if p.requires_grad)
             a_params = tuple(p for p in (*block.norm_q.parameters(), *block.kick_attn.parameters()) if p.requires_grad)
             all_params = tuple(block.parameters())
+            if dq_next is None and dp_next is None:
+                return (None, None, None, None) + (None,) * len(all_params)
+            # Replace omitted output gradients with zeros so torch.autograd.grad
+            # does not treat None as ones_like and tensor additions do not raise TypeError.
+            dq_curr = torch.zeros_like(q_next) if dq_next is None else dq_next
+            dp_curr = torch.zeros_like(p_next) if dp_next is None else dp_next
             # Populate grad_map on demand to skip per-layer zeros_like allocations.
             grad_map: dict[int, Any] = {}
 
@@ -232,13 +238,13 @@ if _HAS_TORCH:
                 with torch.enable_grad(), _autocast_ctx(ctx.autocast_state):
                     f2 = half_dt * block._run_drift_ffn(block.norm_p(p_next_req))
                 if f2.requires_grad:
-                    grads_f2 = torch.autograd.grad(f2, (p_next_req,) + f_params, dq_next, allow_unused=True)
-                    dp_next_total = dp_next + grads_f2[0] if grads_f2[0] is not None else dp_next
+                    grads_f2 = torch.autograd.grad(f2, (p_next_req,) + f_params, dq_curr, allow_unused=True)
+                    dp_next_total = dp_curr + grads_f2[0] if grads_f2[0] is not None else dp_curr
                     for pr, g in zip(f_params, grads_f2[1:]):
                         if g is not None:
                             grad_map[id(pr)] = g
                 else:
-                    dp_next_total = dp_next
+                    dp_next_total = dp_curr
 
                 with torch.no_grad():
                     q_half = q_next - f2.detach()
@@ -252,13 +258,13 @@ if _HAS_TORCH:
                     a_scaled = block.dt * a_out
                 if a_scaled.requires_grad:
                     grads_a = torch.autograd.grad(a_scaled, (q_half_req,) + a_params, dp_next_total, allow_unused=True)
-                    dq_half_total = dq_next + grads_a[0] if grads_a[0] is not None else dq_next
+                    dq_half_total = dq_curr + grads_a[0] if grads_a[0] is not None else dq_curr
                     for pr, g in zip(a_params, grads_a[1:]):
                         if g is not None:
                             prev = grad_map.get(id(pr))
                             grad_map[id(pr)] = g if prev is None else (prev + g)
                 else:
-                    dq_half_total = dq_next
+                    dq_half_total = dq_curr
 
                 with torch.no_grad():
                     p_in = p_next - a_scaled.detach()

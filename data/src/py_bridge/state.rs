@@ -262,9 +262,11 @@ impl PyStreamDeduplicator {
                 let count = hashes.len();
                 py.detach(|| {
                     let mut state = self.inner.lock();
+                    let had_preexisting = state.dedup.committed_len() > 0;
                     state.dedup.import_committed_hashes(hashes);
                     state.pending_wal_hashes.clear();
-                    state.wal_target = Some(target);
+                    // Force a full rewrite on the next save_wal(target) if RAM already held hashes not in target.
+                    state.wal_target = if had_preexisting { None } else { Some(target) };
                 });
                 Ok(count)
             }

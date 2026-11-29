@@ -135,11 +135,8 @@ class QRoPE(BaseModule):
     """
 
     def __init__(
-        self,
-        head_dim: int = 32,
-        max_seq_len: int = 4096,
-        base: float = 10000.0,
-        freq_ratio: float = 0.6180339887498949,
+        self, head_dim: int = 32, max_seq_len: int = 4096,
+        base: float = 10000.0, freq_ratio: float = 0.6180339887498949,
     ) -> None:
         super().__init__()
         if not _HAS_TORCH:
@@ -151,68 +148,72 @@ class QRoPE(BaseModule):
         if base <= 1.0:
             raise ValueError(f"base must be > 1.0, got {base}.")
 
-        self.head_dim = int(head_dim)
-        self.num_quaternions = self.head_dim // 4
-        self.base = float(base)
-        self.freq_ratio = float(freq_ratio)
-
-        theta_l = 1.0 / (
-            self.base ** (torch.arange(0, self.num_quaternions, dtype=torch.float32) / self.num_quaternions)
-        )
-        theta_r = theta_l * self.freq_ratio
+        self.head_dim, self.num_quaternions = int(head_dim), int(head_dim) // 4
+        self.base, self.freq_ratio = float(base), float(freq_ratio)
+        theta_l = 1.0 / (self.base ** (torch.arange(0, self.num_quaternions, dtype=torch.float32) / self.num_quaternions))
         self.register_buffer("theta_l", theta_l, persistent=False)
-        self.register_buffer("theta_r", theta_r, persistent=False)
-
+        self.register_buffer("theta_r", theta_l * self.freq_ratio, persistent=False)
         self._cached_len = 0
         self._cache_lock = threading.Lock()
-        self.register_buffer("cos_l", torch.empty(0), persistent=False)
-        self.register_buffer("sin_l", torch.empty(0), persistent=False)
-        self.register_buffer("cos_r", torch.empty(0), persistent=False)
-        self.register_buffer("sin_r", torch.empty(0), persistent=False)
+        for name in ("cos_l", "sin_l", "cos_r", "sin_r"):
+            self.register_buffer(name, torch.empty(0), persistent=False)
         self._build_cache(max_seq_len, device=theta_l.device)
+
+    def _build_cache_unlocked(self, seq_len: int, device: Any) -> None:
+        req = int(seq_len)
+        if req <= self._cached_len and self.cos_l.device == device:
+            return
+        target_len = max(req, max(1, self._cached_len * 2)) if req > self._cached_len else max(1, self._cached_len)
+        idx = torch.arange(target_len, device=device, dtype=torch.float32)
+        theta_l_t: Any = self.theta_l
+        theta_r_t: Any = self.theta_r
+        half_l = torch.outer(idx, theta_l_t.to(device=device)) * 0.5
+        half_r = torch.outer(idx, theta_r_t.to(device=device)) * 0.5
+        self.cos_l = torch.cos(half_l)
+        self.sin_l = torch.sin(half_l) * _INV_SQRT3
+        self.cos_r = torch.cos(half_r)
+        self.sin_r = torch.sin(half_r) * _INV_SQRT2
+        self._cached_len = target_len
 
     def _build_cache(self, seq_len: int, device: Any) -> None:
         with self._cache_lock:
-            req = int(seq_len)
-            if req <= self._cached_len and self.cos_l.device == device:
-                return
-            target_len = max(req, max(1, self._cached_len * 2)) if req > self._cached_len else max(1, self._cached_len)
-            idx = torch.arange(target_len, device=device, dtype=torch.float32)
-            theta_l_t: Any = self.theta_l
-            theta_r_t: Any = self.theta_r
-            half_l = torch.outer(idx, theta_l_t.to(device=device)) * 0.5
-            half_r = torch.outer(idx, theta_r_t.to(device=device)) * 0.5
-            self.cos_l = torch.cos(half_l)
-            self.sin_l = torch.sin(half_l) * _INV_SQRT3
-            self.cos_r = torch.cos(half_r)
-            self.sin_r = torch.sin(half_r) * _INV_SQRT2
-            self._cached_len = target_len
+            self._build_cache_unlocked(seq_len, device)
+
+    def _lookup_trig_unlocked(self, seq_len: int, device: Any, offset: Any, max_p: int) -> tuple[Any, Any, Any, Any]:
+        if isinstance(offset, torch.Tensor):
+            needed = max(self._cached_len, seq_len, max_p + 1)
+            if needed > self._cached_len or self.cos_l.device != device:
+                self._build_cache_unlocked(needed, device=device)
+            return (
+                self.cos_l.index_select(0, offset),
+                self.sin_l.index_select(0, offset),
+                self.cos_r.index_select(0, offset),
+                self.sin_r.index_select(0, offset),
+            )
+        needed = offset + seq_len
+        if needed > self._cached_len or self.cos_l.device != device:
+            self._build_cache_unlocked(needed, device=device)
+        return self.cos_l[offset:needed], self.sin_l[offset:needed], self.cos_r[offset:needed], self.sin_r[offset:needed]
 
     def _lookup_trig(self, seq_len: int, device: Any, offset: Any) -> tuple[Any, Any, Any, Any]:
+        compiling = _is_torch_compiling()
+        max_p = -1
+        norm_offset: Any = offset
         if isinstance(offset, torch.Tensor):
             pos = offset.reshape(-1).to(device=device, dtype=torch.long)
             if pos.shape[0] != seq_len:
                 raise ValueError(f"Tensor offset must have length matching seq_len ({seq_len}), got {tuple(offset.shape)}.")
-            needed = max(self._cached_len, seq_len)
-            if not _is_torch_compiling() and pos.numel() > 0:
+            if not compiling and pos.numel() > 0:
                 min_p, max_p = int(pos.min().item()), int(pos.max().item())
                 if min_p < 0:
                     raise ValueError(f"Tensor offset values must be >= 0, got min={min_p}.")
-                needed = max(needed, max_p + 1)
-            if needed > self._cached_len or self.cos_l.device != device:
-                self._build_cache(needed, device=device)
-            return (
-                self.cos_l.index_select(0, pos),
-                self.sin_l.index_select(0, pos),
-                self.cos_r.index_select(0, pos),
-                self.sin_r.index_select(0, pos),
-            )
-        if offset < 0:
+            norm_offset = pos
+        elif offset < 0:
             raise ValueError(f"offset must be >= 0, got {offset}.")
-        needed = offset + seq_len
-        if needed > self._cached_len or self.cos_l.device != device:
-            self._build_cache(needed, device=device)
-        return self.cos_l[offset:needed], self.sin_l[offset:needed], self.cos_r[offset:needed], self.sin_r[offset:needed]
+        if compiling:
+            return self._lookup_trig_unlocked(seq_len, device, norm_offset, max_p)
+        with self._cache_lock:
+            return self._lookup_trig_unlocked(seq_len, device, norm_offset, max_p)
 
     def forward(self, x: Any, offset: Any = 0) -> Any:
         if x.ndim != 4 or x.shape[-1] != self.head_dim:
@@ -368,13 +369,7 @@ class DistanceDecayBias(BaseModule):
                         raw_dist = raw_dist.clone()
                 with self._cache_lock:
                     self._lru_put(self._dist_cache, dist_key, raw_dist)
-        active_slopes = self.slopes.to(device=device, dtype=torch.float32)
-        log_bias = -torch.log((1.0 + active_slopes * raw_dist).clamp(min=1e-8)) if self.mode == "rational" else -active_slopes * raw_dist
-        if self.hub_size > 0:
-            hub_pen: Any = self.hub_penalty
-            hub_bias = -hub_pen.to(device=device, dtype=torch.float32).expand(1, self.num_heads, seq_len, self.hub_size)
-            log_bias = torch.cat((hub_bias, log_bias[:, :, :, self.hub_size :]), dim=-1)
-        out = log_bias.clamp(min=-10.0, max=0.0).to(dtype=dtype)
+        out = self._apply_decay_and_hub(raw_dist, seq_len, device, dtype)
         if use_cache and cache_key is not None:
             if out.is_inference():
                 with torch.inference_mode(False):
@@ -383,11 +378,30 @@ class DistanceDecayBias(BaseModule):
                 self._lru_put(self._bias_cache, cache_key, out)
         return out
 
-    def extra_repr(self) -> str:
-        return (
-            f"num_heads={self.num_heads}, hub_size={self.hub_size}, "
-            f"mode={self.mode!r}, learnable={self.learnable}"
+    def _apply_decay_and_hub(self, raw_dist: Any, seq_len: int, device: Any, dtype: Any) -> Any:
+        active_slopes = self.slopes.to(device=device, dtype=torch.float32)
+        log_bias = (
+            -torch.log((1.0 + active_slopes * raw_dist).clamp(min=1e-8))
+            if self.mode == "rational"
+            else -active_slopes * raw_dist
         )
+        if self.hub_size > 0:
+            hub_pen: Any = self.hub_penalty
+            hub_bias = -hub_pen.to(device=device, dtype=torch.float32).expand(1, self.num_heads, seq_len, self.hub_size)
+            log_bias = torch.cat((hub_bias, log_bias[:, :, :, self.hub_size :]), dim=-1)
+        return log_bias.clamp(min=-10.0, max=0.0).to(dtype=dtype)
+
+    def bias_for_positions(self, q_positions: Any, total_len: int, device: Any, dtype: Any) -> Any:
+        """Compute distance-decay and hub bias for static-cache query positions."""
+        if total_len < self.hub_size:
+            raise ValueError(f"total_len ({total_len}) must be >= hub_size ({self.hub_size}).")
+        pos_q = q_positions.reshape(-1).to(device=device, dtype=torch.float32).unsqueeze(1) - float(self.hub_size)
+        pos_k = torch.arange(0, total_len, device=device, dtype=torch.float32).unsqueeze(0) - float(self.hub_size)
+        raw_dist = (pos_q - pos_k).clamp(min=0.0).view(1, 1, pos_q.shape[0], total_len)
+        return self._apply_decay_and_hub(raw_dist, pos_q.shape[0], device, dtype)
+
+    def extra_repr(self) -> str:
+        return f"num_heads={self.num_heads}, hub_size={self.hub_size}, mode={self.mode!r}, learnable={self.learnable}"
 
 
 class Sinusoidal3DEmbedding(BaseModule):

@@ -163,9 +163,11 @@ class StreamDeduplicator:
         n = valid_body_len // _HASH_WIDTH
         parsed = [int.from_bytes(body[i * _HASH_WIDTH : (i + 1) * _HASH_WIDTH], "little") for i in range(n)]
         with self._lock:
+            had_preexisting = len(self._seen) > 0
             self._seen.update(parsed)
             self._pending_wal.clear()
-            self._wal_target = p
+            # Force a full rewrite on the next save_wal(p) if RAM already held hashes not in p.
+            self._wal_target = None if had_preexisting else p
         return n
 
     def truncate_wal(self, path: str, max_count: int) -> int:

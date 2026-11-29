@@ -93,6 +93,7 @@ elif HAS_TRITON:
         configs=_CE_CHUNK_CONFIGS,
         key=["V"],
         prune_configs_by={"early_config_prune": _prune_ce_configs},
+        restore_value=["z_ptr"],
     )
     @triton.jit
     def _fused_ce_chunk_bwd_inplace_kernel(
