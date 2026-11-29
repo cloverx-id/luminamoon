@@ -129,3 +129,7 @@ def __getattr__(name: str):
     if hint is not None:
         raise AttributeError(f"luminamoon.nn.{name}: {hint}")
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted(__all__)

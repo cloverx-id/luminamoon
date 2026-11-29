@@ -35,7 +35,17 @@ def _build_pyarrow_table(pairs: list[tuple[str, list[Any]]], hf_image_struct: bo
                 names=["bytes", "path"],
             )
         elif has_bytes:
-            arr = pa.array([bytes(v) if isinstance(v, (bytes, bytearray)) else None for v in vals], type=pa.binary())
+            cleaned_bytes: list[bytes | None] = []
+            for v in vals:
+                if v is None:
+                    cleaned_bytes.append(None)
+                elif isinstance(v, (bytes, bytearray)):
+                    cleaned_bytes.append(bytes(v))
+                else:
+                    raise TypeError(
+                        f"Column '{name}' mixes binary data with incompatible type {type(v).__name__}."
+                    )
+            arr = pa.array(cleaned_bytes, type=pa.binary())
         else:
             arr = pa.array(vals)
         arrays.append(arr)
@@ -56,13 +66,17 @@ def serialize_table_to_bytes(
                 return "0x" + bytes(v).hex()
             if isinstance(v, float) and not math.isfinite(v):
                 return None
+            if isinstance(v, dict):
+                return {str(dk): _json_safe(dv) for dk, dv in v.items()}
+            if isinstance(v, (list, tuple)):
+                return [_json_safe(elem) for elem in v]
             return v
 
         num_rows = len(pairs[0][1])
         lines: list[str] = []
         for idx in range(num_rows):
             row = {name: _json_safe(vals[idx]) for name, vals in pairs}
-            lines.append(json.dumps(row, separators=(",", ":"), ensure_ascii=False))
+            lines.append(json.dumps(row, separators=(",", ":"), ensure_ascii=False, allow_nan=False))
         return ("\n".join(lines) + ("\n" if lines else "")).encode("utf-8")
 
     if fmt in ("parquet",) or fmt.endswith((".parquet", ".pq")):

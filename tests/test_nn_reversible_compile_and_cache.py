@@ -13,10 +13,6 @@ if str(ROOT_PYTHON) not in sys.path:
         sys.path.append(str(ROOT_PYTHON))
 
 torch = pytest.importorskip("torch")
-import torch.nn as nn
-import torch.nn.functional as F
-
-import luminamoon.nn as lnn
 from luminamoon.nn import (
     DistanceDecayBias,
     LatentKVAttention,

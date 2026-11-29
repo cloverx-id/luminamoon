@@ -227,7 +227,10 @@ pub(crate) fn validate_host_f32_buffers(
         if a_start == 0 && a_len == 0 {
             continue;
         }
-        if a_start % std::mem::align_of::<f32>() != 0 || a_start.checked_add(a_len).is_none() {
+        if a_start == 0
+            || a_start % std::mem::align_of::<f32>() != 0
+            || a_start.checked_add(a_len).is_none()
+        {
             return false;
         }
         let a_end = a_start + a_len;

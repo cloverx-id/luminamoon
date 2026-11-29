@@ -62,8 +62,10 @@ ___
 Import:
   from luminamoon import AutoTune, LuminaV
   from luminamoon.optimizer import (
-      AutoTune, LuminaV, BufferMode, BoundType, MomentumType, VarianceType,
-      MasterWeights, ExecutionMode, MATH_VERSION, get_math_version,
+      AutoTune, LuminaV, InBackwardController, attach_in_backward,
+      BufferMode, BoundType, MomentumType, VarianceType,
+      MasterWeights, ExecutionMode, MemoryPriority, ModelProfile, TuneStrategy,
+      MATH_VERSION, get_math_version,
   )
 
 Constructor Signature:
@@ -138,11 +140,12 @@ Master Weights Matrix (for BF16 / FP16 parameters):
 
 LuminaV Methods & Attributes:
   - opt.step(closure=None, grads=None) -> Optional[float]
+  - opt.attach_in_backward(*, clear_grad=True, enabled=True, pre_resolve_execution=True) -> InBackwardController
   - opt.zero_grad(set_to_none=True) -> None
   - opt.add_param_group(param_group: dict) -> None
   - opt.state_dict() -> dict / opt.load_state_dict(state_dict: dict) -> None
   - opt.last_backend -> Optional[str] / opt.resolved_execution -> Optional[str] / opt.tuning_info -> Optional[dict]
-  - AutoTune(model, *, loss_fn=None, optimizer_cls=None, tune_params=None) -> tune.for_optimizer(cls) / tune.build(cls, params)
+  - AutoTune(model_or_params, *, loss_fn=None, optimizer_cls=None, tune_params=None) -> tune.for_optimizer(cls) / tune.build(cls, params)
   - LuminaV.detect_hardware() -> dict / LuminaV.probe_backends(*, force=False) -> dict
   - LuminaV.benchmark_backends(params, *, steps=7, measure_last=2, max_memory_mb=128.0, use_cache=False) -> dict
   - LuminaV.get_math_version() -> str  (returns "2.0.0"; also available as LuminaV.MATH_VERSION)

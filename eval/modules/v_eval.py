@@ -2,21 +2,21 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import torch
 import torch.nn as nn
 from torch import Tensor
 
 from .v_eval_optimizers import (
-    FP32MasterOptimizerWrapper,
-    SimpleLion,
-    VEVAL_CONTENDER_NAMES,
-    VISION_NO_DECAY_KEYWORDS,
-    VISION_NORM_MODULE_TYPES,
-    _CUSTOM_NORM_CLASS_KEYWORDS,
-    build_veval_optimizer,
-    split_vision_parameter_groups,
+    FP32MasterOptimizerWrapper as FP32MasterOptimizerWrapper,
+    SimpleLion as SimpleLion,
+    VEVAL_CONTENDER_NAMES as VEVAL_CONTENDER_NAMES,
+    VISION_NO_DECAY_KEYWORDS as VISION_NO_DECAY_KEYWORDS,
+    VISION_NORM_MODULE_TYPES as VISION_NORM_MODULE_TYPES,
+    _CUSTOM_NORM_CLASS_KEYWORDS as _CUSTOM_NORM_CLASS_KEYWORDS,
+    build_veval_optimizer as build_veval_optimizer,
+    split_vision_parameter_groups as split_vision_parameter_groups,
 )
 
 

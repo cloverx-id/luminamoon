@@ -68,7 +68,10 @@ class ResumablePipeline:
         self._batch_id = 0
         self._active_batch_id = 0
         self._last_committed_bid = 0
+        self._consumed_row = self._current_row
+        self._consumed_samples = self._emitted_samples
         self._batch_prev_state: dict[int, tuple[int, int, int]] = {}
+        self._batch_post_state: dict[int, tuple[int, int]] = {}
 
     @property
     def start_coordinate(self) -> StreamCoordinate | None:
@@ -95,6 +98,10 @@ class ResumablePipeline:
             self._emitted_samples += len(buffer)
             if self.prefetch_batches > 0:
                 self._batch_prev_state[bid] = (prev_row, prev_bid, prev_emitted)
+                self._batch_post_state[bid] = (self._current_row, self._emitted_samples)
+            else:
+                self._consumed_row = self._current_row
+                self._consumed_samples = self._emitted_samples
             if self.tracker:
                 self.tracker.update(
                     shard_id=self._current_shard,
@@ -233,6 +240,7 @@ class ResumablePipeline:
             min_prev: tuple[int, int, int] | None = None
             for bid in sorted(set(unconsumed_bids)):
                 prev = self._batch_prev_state.pop(bid, None)
+                self._batch_post_state.pop(bid, None)
                 if prev is not None and (min_prev is None or prev[1] < min_prev[1]):
                     min_prev = prev
                 if self.tracker is not None:
@@ -244,6 +252,10 @@ class ResumablePipeline:
                     dedup.rollback(batch_id=bid)
             if min_prev is not None and min_prev[1] < self._batch_id:
                 self._current_row, self._batch_id, self._emitted_samples = min_prev
+                if self._active_batch_id > self._batch_id:
+                    self._active_batch_id = self._batch_id
+                    self._consumed_row = self._current_row
+                    self._consumed_samples = self._emitted_samples
 
     def __iter__(self) -> Iterator[list[str] | StringTensor]:
         if self.prefetch_batches <= 0:
@@ -317,6 +329,9 @@ class ResumablePipeline:
                 with self._state_lock:
                     self._active_batch_id = bid
                     self._batch_prev_state.pop(bid, None)
+                    post = self._batch_post_state.pop(bid, None)
+                    if post is not None:
+                        self._consumed_row, self._consumed_samples = post
                 yield batch_data
         finally:
             stop_event.set()
@@ -340,16 +355,20 @@ class ResumablePipeline:
                 self.tracker.commit_up_to(target_bid)
             for k in [k for k in self._batch_prev_state if k <= target_bid]:
                 del self._batch_prev_state[k]
+            for k in [k for k in self._batch_post_state if k <= target_bid]:
+                del self._batch_post_state[k]
             self._last_committed_bid = target_bid
 
     def state_dict(self) -> dict[str, Any]:
         """Return a serializable snapshot compatible with PyTorch Stateful / DCP."""
         with self._state_lock:
             dedup = self._effective_deduplicator
+            cur_row = self._consumed_row if self.prefetch_batches > 0 else self._current_row
+            emitted = self._consumed_samples if self.prefetch_batches > 0 else self._emitted_samples
             return {
                 "current_shard": self._current_shard,
-                "current_row": self._current_row,
-                "emitted_samples": self._emitted_samples,
+                "current_row": cur_row,
+                "emitted_samples": emitted,
                 "active_batch_id": self._active_batch_id,
                 "tracker": self.tracker.state_dict() if self.tracker is not None else None,
                 "dedup": dedup.state_dict() if dedup is not None else None,
@@ -361,14 +380,20 @@ class ResumablePipeline:
             self._current_shard = int(state.get("current_shard", 0))
             self._current_row = int(state.get("current_row", 0))
             self._emitted_samples = int(state.get("emitted_samples", 0))
+            self._consumed_row = self._current_row
+            self._consumed_samples = self._emitted_samples
             self._active_batch_id = int(state.get("active_batch_id", 0))
             self._batch_id = self._active_batch_id
             self._last_committed_bid = self._active_batch_id
+            self._batch_prev_state.clear()
+            self._batch_post_state.clear()
             if self.tracker is not None and state.get("tracker"):
                 self.tracker.load_state_dict(state["tracker"])
             dedup = self._effective_deduplicator
-            if dedup is not None and state.get("dedup"):
-                dedup.load_state_dict(state["dedup"])
+            if dedup is not None:
+                dedup.clear_staged()
+                if state.get("dedup"):
+                    dedup.load_state_dict(state["dedup"])
 
 
 __all__ = ["ResumablePipeline"]

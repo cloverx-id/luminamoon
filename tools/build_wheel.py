@@ -109,7 +109,9 @@ def _sanitize_wheel_privacy(wheel_path: Path, root_dir: Path) -> None:
     except Exception as exc:
         if temp_zip_path.exists():
             temp_zip_path.unlink()
-        print(f"[PRIVACY WARNING] Could not sanitize wheel metadata: {exc}")
+        if wheel_path.exists():
+            wheel_path.unlink()
+        raise RuntimeError(f"Failed to sanitize wheel metadata for {wheel_path.name}: {exc}") from exc
 
 
 def _compute_source_fingerprint(root_dir: Path) -> str:
@@ -189,7 +191,7 @@ def _find_matching_wheel(out_dir: Path) -> Path | None:
     wheels = [
         p
         for p in out_dir.glob("luminamoon-*.whl")
-        if "py3-none-any" not in p.name  
+        if "py3-none-any" not in p.name
     ]
     if not wheels:
         return None
@@ -252,10 +254,11 @@ def build_wheel(
         remap_flags.append(f"--remap-path-prefix={cargo_home}=/cargo")
         home_dir = Path.home().resolve()
         remap_flags.append(f"--remap-path-prefix={home_dir}=/home")
+        raw_rustflags = build_env.pop("RUSTFLAGS", "")
         if "CARGO_ENCODED_RUSTFLAGS" in build_env and build_env["CARGO_ENCODED_RUSTFLAGS"]:
             base_flags = build_env["CARGO_ENCODED_RUSTFLAGS"].split("\x1f")
         else:
-            base_flags = build_env.pop("RUSTFLAGS", "").split()
+            base_flags = raw_rustflags.split()
         build_env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join([*base_flags, *remap_flags])
 
         try:

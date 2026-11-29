@@ -3,7 +3,7 @@ use std::sync::{Mutex, OnceLock};
 use luminav_core::{BufferMode, ExecutionMode, LuminaVConfig, TensorViewMut};
 #[cfg(feature = "cubecl")]
 use luminav_cubecl::CubeClLuminaEngine;
-use luminav_triton_aot::TritonAotEngine;
+use luminav_triton_aot::{TritonAotEngine, TritonAotError};
 
 use crate::error::DispatchError;
 
@@ -85,10 +85,20 @@ impl LuminaEngine for LuminaDispatcher {
         match config.execution {
             ExecutionMode::Auto => {
                 if n >= GPU_DISPATCH_THRESHOLD {
-                    if let Some(triton_engine) = &mut self.triton_engine
-                        && triton_engine.step(view, config, step, param_index).is_ok()
-                    {
-                        return Ok(());
+                    if let Some(triton_engine) = &mut self.triton_engine {
+                        match triton_engine.step(view, config, step, param_index) {
+                            Ok(()) => return Ok(()),
+                            Err(err)
+                                if matches!(
+                                    err,
+                                    TritonAotError::ArtifactChecksumMissing { .. }
+                                        | TritonAotError::ArtifactChecksumMismatch { .. }
+                                ) =>
+                            {
+                                return Err(DispatchError::TritonAot(err));
+                            }
+                            Err(_) => {}
+                        }
                     }
 
                     #[cfg(feature = "cubecl")]

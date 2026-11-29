@@ -161,14 +161,17 @@ def _linear_ce_forward_impl(
         valid_c = (t_c != ignore_index) & (t_c >= 0) & (t_c < V)
         safe_t = torch.where(valid_c, t_c, 0).to(torch.long)
 
-        lse_c = torch.where(valid_c, torch.logsumexp(z_work, dim=-1), 0.0)
+        max_z = z_work.amax(dim=-1)
+        z_shifted = z_work - max_z.unsqueeze(-1)
+        lse_shifted = torch.logsumexp(z_shifted, dim=-1)
+        lse_c = torch.where(valid_c, max_z + lse_shifted, 0.0)
         z_target = z_work.gather(dim=-1, index=safe_t.unsqueeze(-1)).squeeze(-1)
 
         if label_smoothing > 0.0:
-            s_c = z_work.sum(dim=-1)
-            loss_c = lse_c - (1.0 - label_smoothing) * z_target - (label_smoothing / V) * s_c
+            mean_shifted = z_shifted.mean(dim=-1)
+            loss_c = lse_shifted - (1.0 - label_smoothing) * (z_target - max_z) - label_smoothing * mean_shifted
         else:
-            loss_c = lse_c - z_target
+            loss_c = lse_shifted - (z_target - max_z)
 
         losses_1d[start:end] = torch.where(valid_c, loss_c, 0.0)
         lse_1d[start:end] = lse_c

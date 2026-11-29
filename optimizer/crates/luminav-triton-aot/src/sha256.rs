@@ -69,9 +69,9 @@ pub fn sha256_hex(data: &[u8]) -> String {
     if pad_len == 128 {
         compress(&mut state, tail[64..128].try_into().unwrap());
     }
+    use std::fmt::Write;
     let mut out = String::with_capacity(64);
     for word in state {
-        use std::fmt::Write;
         let _ = write!(&mut out, "{word:08x}");
     }
     out
