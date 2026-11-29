@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 import json
 import math
-from typing import Any, Optional, Sequence
+from typing import Any
 
 
 def _normalize_columns(columns: Any) -> list[tuple[str, list[Any]]]:
