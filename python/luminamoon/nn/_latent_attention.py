@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import threading
 from typing import Any, Callable, Literal, Optional, Tuple
 
 from ._attention_dispatch import (
@@ -15,6 +16,17 @@ from ._attention_bias_ops import can_use_triton_ra_fused_bias, ra_attention_fuse
 from ._compat import BaseModule, _HAS_TORCH, _is_torch_compiling, nn, torch
 from .norm import RaNorm
 from .position import DistanceDecayBias, QRoPE
+
+
+def _merge_attn_mask(base_mask: Optional[Any], user_mask: Optional[Any]) -> Optional[Any]:
+    if user_mask is None:
+        return base_mask
+    if base_mask is None:
+        return user_mask
+    if getattr(user_mask, "dtype", None) == torch.bool:
+        neg_inf = torch.full((), float("-inf"), device=base_mask.device, dtype=base_mask.dtype)
+        return torch.where(user_mask.to(device=base_mask.device), base_mask, neg_inf)
+    return base_mask + user_mask.to(device=base_mask.device, dtype=base_mask.dtype)
 
 
 class LatentKVAttention(BaseModule):
@@ -94,6 +106,7 @@ class LatentKVAttention(BaseModule):
             if bias_mode != "none"
             else None
         )
+        self._mask_cache_lock = threading.Lock()
         self._mask_cache: dict[tuple[Any, ...], Any] = {}
 
     def _build_causal_mask(
@@ -146,13 +159,17 @@ class LatentKVAttention(BaseModule):
             k_buf.index_copy_(2, pos, k_cur)
             v_buf.index_copy_(2, pos, v_cur)
             resolved_backend, resolved_fn = resolve_attention_backend(self.attention_backend, self.attention_fn)
+            effective_mask = attn_mask
+            if self.distance_bias is not None:
+                pos_bias = self.distance_bias.bias_for_positions(pos, int(k_buf.shape[2]), k_buf.device, q.dtype)
+                effective_mask = _merge_attn_mask(pos_bias, attn_mask)
             attn_out = dispatch_attention(
                 resolved_backend,
                 resolved_fn,
                 q,
                 k_buf,
                 v_buf,
-                attn_mask=attn_mask,
+                attn_mask=effective_mask,
                 is_causal=False,
                 scale=self.scale,
             )
@@ -191,7 +208,8 @@ class LatentKVAttention(BaseModule):
         resolved_backend, resolved_fn = resolve_attention_backend(self.attention_backend, self.attention_fn)
         apply_causal = not (has_past and seq_len == 1)
         if (
-            resolved_backend == "ra"
+            attn_mask is None
+            and resolved_backend == "ra"
             and resolved_fn is None
             and (self.distance_bias is not None or self.hub_size > 0)
             and can_use_triton_ra_fused_bias(q, k, v, self.distance_bias, hub_size=self.hub_size)
@@ -207,7 +225,7 @@ class LatentKVAttention(BaseModule):
                 is_causal=apply_causal,
                 scale=self.scale,
             )
-        elif resolved_backend == "flex" and resolved_fn is None:
+        elif attn_mask is None and resolved_backend == "flex" and resolved_fn is None:
             attn_out = dispatch_attention(
                 "flex",
                 None,
@@ -226,16 +244,16 @@ class LatentKVAttention(BaseModule):
             )
         else:
             use_causal_flag = False
-            full_mask: Optional[Any] = None
+            base_mask: Optional[Any] = None
 
-            if self.distance_bias is None and self.hub_size == 0 and not has_past:
+            if self.distance_bias is None and self.hub_size == 0 and not has_past and attn_mask is None:
                 # Keep attn_mask=None so FlashAttention and cuDNN fast paths remain eligible.
                 use_causal_flag = True
             elif self.distance_bias is None and has_past and seq_len == 1:
                 # Single-token decode attends to all cached prefix keys without future masking.
                 use_causal_flag = False
             elif self.distance_bias is not None and has_past and seq_len == 1:
-                full_mask = self.distance_bias(
+                base_mask = self.distance_bias(
                     seq_len=seq_len,
                     num_all=num_all,
                     device=x.device,
@@ -255,8 +273,9 @@ class LatentKVAttention(BaseModule):
                         else (0, 0)
                     )
                     mask_key = (int(seq_len), int(num_all), str(x.device), q.dtype, bool(is_dense_with_hub), bool(has_past), b_ver)
-                    full_mask = self._mask_cache.get(mask_key)
-                if full_mask is None:
+                    with self._mask_cache_lock:
+                        base_mask = self._mask_cache.get(mask_key)
+                if base_mask is None:
                     causal = self._build_causal_mask(seq_len, num_all, x.device, q.dtype, is_dense_with_hub, has_past)
                     if self.distance_bias is not None:
                         decay = self.distance_bias(
@@ -267,18 +286,20 @@ class LatentKVAttention(BaseModule):
                             is_dense_with_hub=is_dense_with_hub,
                             has_past_kv=has_past,
                         )
-                        full_mask = decay + causal
+                        base_mask = decay + causal
                     else:
-                        full_mask = causal
+                        base_mask = causal
                     if can_cache_mask and mask_key is not None:
                         # Clone as a normal tensor so cached masks created under inference_mode remain autograd-safe.
-                        if full_mask.is_inference():
+                        if base_mask.is_inference():
                             with torch.inference_mode(False):
-                                full_mask = full_mask.clone()
-                        if len(self._mask_cache) >= 16:
-                            self._mask_cache.clear()
-                        self._mask_cache[mask_key] = full_mask
+                                base_mask = base_mask.clone()
+                        with self._mask_cache_lock:
+                            if len(self._mask_cache) >= 16:
+                                self._mask_cache.clear()
+                            self._mask_cache[mask_key] = base_mask
 
+            full_mask = _merge_attn_mask(base_mask, attn_mask)
             attn_out = dispatch_attention(
                 resolved_backend,
                 resolved_fn,

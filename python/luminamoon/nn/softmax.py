@@ -24,7 +24,8 @@ def _ra_softmax_chunk_fwd(s_chunk: Any, dim: int, scale: float) -> Any:
     orig_dtype = s_chunk.dtype
     s_f32 = s_chunk.to(torch.float32) if orig_dtype in (torch.float16, torch.bfloat16) else s_chunk
     finite = torch.isfinite(s_f32)
-    max_s = s_f32.max(dim=dim, keepdim=True)[0]
+    s_safe = torch.where(torch.isnan(s_f32), float("-inf"), s_f32)
+    max_s = s_safe.max(dim=dim, keepdim=True)[0]
     delta = torch.where(finite, torch.where(s_f32 == max_s, 0.0, max_s - s_f32), float("inf"))
     u = delta * scale
     u.mul_(-1.0).add_(1.0).clamp_(min=0.0)
@@ -46,7 +47,8 @@ def _ra_softmax_chunk_bwd(s_chunk: Any, p_chunk: Any, g_chunk: Any, dim: int, sc
     g_f32 = g_chunk.to(torch.float32) if orig_dtype in (torch.float16, torch.bfloat16) else g_chunk
 
     finite = torch.isfinite(s_f32)
-    max_s, max_idx = s_f32.max(dim=dim, keepdim=True)
+    s_safe = torch.where(torch.isnan(s_f32), float("-inf"), s_f32)
+    max_s, max_idx = s_safe.max(dim=dim, keepdim=True)
     delta = torch.where(finite, torch.where(s_f32 == max_s, 0.0, max_s - s_f32), float("inf"))
     u = delta * scale
     active = finite & (u < 1.0)
@@ -199,7 +201,8 @@ def _ra_softmax_compile_friendly(scores: Any, dim: int, scale: float) -> Any:
     orig_dtype = scores.dtype
     s = scores.to(torch.float32) if orig_dtype in (torch.float16, torch.bfloat16) else scores
     finite = torch.isfinite(s)
-    max_s = s.max(dim=dim, keepdim=True)[0]
+    s_safe = torch.where(torch.isnan(s), float("-inf"), s)
+    max_s = s_safe.max(dim=dim, keepdim=True)[0]
     u = (max_s - s) * scale
     active = finite & (u < 1.0)
     safe_u = torch.where(active, u, torch.zeros_like(u))
@@ -253,7 +256,8 @@ def ra_softmax(scores: Any, dim: int = -1, scale: float = 0.0625) -> Any:
         orig_dtype = scores.dtype
         s_work = scores.astype(np.float32) if orig_dtype == np.float16 else scores
         finite = np.isfinite(s_work)
-        max_scores = np.max(s_work, axis=dim, keepdims=True)
+        s_safe = np.where(np.isnan(s_work), -np.inf, s_work)
+        max_scores = np.max(s_safe, axis=dim, keepdims=True)
         delta = np.where(finite, np.where(s_work == max_scores, 0.0, max_scores - s_work), np.inf)
         u = delta * scale
         q = np.where(finite, np.maximum(1.0 - u, 0.0) / (1.0 + u), 0.0)

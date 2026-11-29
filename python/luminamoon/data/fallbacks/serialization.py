@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 import json
 import math
-from typing import Any, Optional, Sequence
+from typing import Any
 
 
 def _normalize_columns(columns: Any) -> list[tuple[str, list[Any]]]:
@@ -35,7 +35,17 @@ def _build_pyarrow_table(pairs: list[tuple[str, list[Any]]], hf_image_struct: bo
                 names=["bytes", "path"],
             )
         elif has_bytes:
-            arr = pa.array([bytes(v) if isinstance(v, (bytes, bytearray)) else None for v in vals], type=pa.binary())
+            cleaned_bytes: list[bytes | None] = []
+            for v in vals:
+                if v is None:
+                    cleaned_bytes.append(None)
+                elif isinstance(v, (bytes, bytearray)):
+                    cleaned_bytes.append(bytes(v))
+                else:
+                    raise TypeError(
+                        f"Column '{name}' mixes binary data with incompatible type {type(v).__name__}."
+                    )
+            arr = pa.array(cleaned_bytes, type=pa.binary())
         else:
             arr = pa.array(vals)
         arrays.append(arr)
@@ -56,13 +66,17 @@ def serialize_table_to_bytes(
                 return "0x" + bytes(v).hex()
             if isinstance(v, float) and not math.isfinite(v):
                 return None
+            if isinstance(v, dict):
+                return {str(dk): _json_safe(dv) for dk, dv in v.items()}
+            if isinstance(v, (list, tuple)):
+                return [_json_safe(elem) for elem in v]
             return v
 
         num_rows = len(pairs[0][1])
         lines: list[str] = []
         for idx in range(num_rows):
             row = {name: _json_safe(vals[idx]) for name, vals in pairs}
-            lines.append(json.dumps(row, separators=(",", ":"), ensure_ascii=False))
+            lines.append(json.dumps(row, separators=(",", ":"), ensure_ascii=False, allow_nan=False))
         return ("\n".join(lines) + ("\n" if lines else "")).encode("utf-8")
 
     if fmt in ("parquet",) or fmt.endswith((".parquet", ".pq")):
@@ -103,81 +117,4 @@ def serialize_table_to_bytes(
     )
 
 
-def serialize_to_jsonl(strings: Sequence[str], path: str, column: str = "text") -> int:
-    with open(path, "w", encoding="utf-8") as f:
-        for s in strings:
-            f.write(json.dumps({column: s}, ensure_ascii=False) + "\n")
-    return len(strings)
-
-
-def serialize_to_parquet(
-    strings: Sequence[str],
-    path: str,
-    column: str = "text",
-    image_bytes: Optional[Sequence[Optional[bytes]]] = None,
-    image_paths: Optional[Sequence[Optional[str]]] = None,
-) -> int:
-    import pyarrow as pa
-    import pyarrow.parquet as pq
-
-    arrays = [pa.array(strings, type=pa.string())]
-    names = [column]
-    if image_bytes is not None or image_paths is not None:
-        n = len(strings)
-        ib = list(image_bytes) if image_bytes is not None else [None] * n
-        ip = list(image_paths) if image_paths is not None else [None] * n
-        img_struct = pa.StructArray.from_arrays(
-            [pa.array(ib, type=pa.binary()), pa.array(ip, type=pa.string())],
-            names=["bytes", "path"],
-        )
-        arrays.append(img_struct)
-        names.append("image")
-    table = pa.Table.from_arrays(arrays, names=names)
-    pq.write_table(table, path, compression="zstd")
-    return len(strings)
-
-
-def serialize_to_arrow_ipc(
-    strings: Sequence[str],
-    path: str,
-    column: str = "text",
-    image_bytes: Optional[Sequence[Optional[bytes]]] = None,
-    image_paths: Optional[Sequence[Optional[str]]] = None,
-) -> int:
-    import pyarrow as pa
-    import pyarrow.feather as feather
-
-    arrays = [pa.array(strings, type=pa.string())]
-    names = [column]
-    if image_bytes is not None or image_paths is not None:
-        n = len(strings)
-        ib = list(image_bytes) if image_bytes is not None else [None] * n
-        ip = list(image_paths) if image_paths is not None else [None] * n
-        img_struct = pa.StructArray.from_arrays(
-            [pa.array(ib, type=pa.binary()), pa.array(ip, type=pa.string())],
-            names=["bytes", "path"],
-        )
-        arrays.append(img_struct)
-        names.append("image")
-    table = pa.Table.from_arrays(arrays, names=names)
-    feather.write_feather(table, path)
-    return len(strings)
-
-
-def serialize_to_csv(strings: Sequence[str], path: str, column: str = "text") -> int:
-    import csv
-
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f)
-        writer.writerow([column])
-        for s in strings:
-            writer.writerow([s])
-    return len(strings)
-
-__all__ = [
-    "serialize_table_to_bytes",
-    "serialize_to_arrow_ipc",
-    "serialize_to_csv",
-    "serialize_to_jsonl",
-    "serialize_to_parquet",
-]
+__all__ = ["serialize_table_to_bytes"]

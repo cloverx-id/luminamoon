@@ -38,8 +38,14 @@ def _int_spec(v: int) -> int:
     return 0 if iv == 1 else (1 if (iv & 15) == 0 else 2)
 
 
-def _ptr_aligned(*tensors: Any) -> bool:
-    return all((t.data_ptr() & 15) == 0 for t in tensors)
+def _ptr_aligned(*tensors: Any) -> int:
+    # Encode per-pointer 16-byte alignment as a bitmask so distinct alignment
+    # patterns do not collide on the same CompiledKernel cache entry.
+    mask = 0
+    for i, t in enumerate(tensors):
+        if (t.data_ptr() & 15) == 0:
+            mask |= 1 << i
+    return mask
 
 
 def _store_ck(cache: OrderedDict[Any, Any], key: Any, val: Any) -> None:

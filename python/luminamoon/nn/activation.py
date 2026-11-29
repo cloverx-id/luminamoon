@@ -29,18 +29,33 @@ def _validate_positive_b(b: float) -> float:
 
 def _ra_norm_terms_torch(z: Any, b: float) -> Tuple[Any, Any, Any, Any]:
     abs_z = z.abs()
+    is_inf = torch.isinf(z)
     inv_m = 1.0 / torch.clamp(abs_z, min=b)
     ub = b * inv_m
-    ua = abs_z * inv_m
-    uz = z * inv_m
+    ua = torch.where(is_inf, 1.0, abs_z * inv_m)
+    uz = torch.where(is_inf, torch.sign(z), z * inv_m)
     inv_dn = 1.0 / (ub * (ub + ua) + ua * ua)
     return ub, ua, uz, inv_dn
 
 
 def _ra_tanh_torch_stable(x: Any, b: float) -> Any:
     x_w = x.to(torch.float32) if x.dtype in (torch.float16, torch.bfloat16) else x
-    ub, ua, uz, inv_dn = _ra_norm_terms_torch(x_w, b)
-    return (b * (ub + ua) * uz * inv_dn).to(x.dtype)
+    abs_x = x_w.abs()
+    # Mask saturated magnitudes relative to b so torch.compile backward avoids 0 * inf = NaN.
+    is_sat = torch.isinf(x_w) | ((abs_x > 1e18) & (b < abs_x * 1e-9))
+    x_safe = torch.where(is_sat, torch.zeros_like(x_w), x_w)
+    ub, ua, uz, inv_dn = _ra_norm_terms_torch(x_safe, b)
+    core = b * (ub + ua) * uz * inv_dn
+    return torch.where(is_sat, torch.sign(x_w) * b, core).to(x.dtype)
+
+
+def _ra_gelu_torch_stable(x: Any) -> Any:
+    x_w = x.to(torch.float32) if x.dtype in (torch.float16, torch.bfloat16) else x
+    z = _SQRT_2_OVER_PI * x_w
+    ub, ua, uz, inv_dn = _ra_norm_terms_torch(z, 1.0)
+    q = 0.5 * (ub * ub) * inv_dn
+    out = torch.where(x_w >= 0.0, x_w * (1.0 - q), (0.5 / _SQRT_2_OVER_PI) * ub * uz * inv_dn)
+    return out.to(x.dtype)
 
 
 def _pos_ra_gate_torch(z: Any, b: float) -> Any:
@@ -164,10 +179,7 @@ if _HAS_TORCH and torch is not None:
         def forward(ctx: Any, x: Any) -> Any:
             ctx.save_for_backward(x)
             out = triton_ra_gelu(x)
-            if out is not None:
-                return out
-            x_w = x.to(torch.float32) if x.dtype in (torch.float16, torch.bfloat16) else x
-            return (x_w * _pos_ra_gate_torch(_SQRT_2_OVER_PI * x_w, 1.0)).to(x.dtype)
+            return out if out is not None else _ra_gelu_torch_stable(x)
 
         @staticmethod
         def backward(ctx: Any, grad_out: Any) -> Tuple[Any]:  # type: ignore[override]
@@ -226,21 +238,20 @@ def ra_tanh(x: Any, b: float = 1.0) -> Any:
             return out
 
         x_w = x.astype(np.float32, copy=False) if x.dtype == np.float16 else x
-        abs_x = np.abs(x_w)
-        inv_m = 1.0 / np.maximum(b, abs_x)
-        ub = b * inv_m
-        ua = abs_x * inv_m
-        uz = x_w * inv_m
-        res = (b * (ub + ua) * uz) / (ub * (ub + ua) + ua * ua)
-        return res.astype(x.dtype, copy=False) if x.dtype == np.float16 else res
+        is_inf = np.isinf(x_w)
+        x_safe = np.where(is_inf, 0.0, x_w).astype(x_w.dtype, copy=False)
+        abs_x, inv_m = np.abs(x_safe), 1.0 / np.maximum(b, np.abs(x_safe))
+        ub, ua, uz = b * inv_m, abs_x * inv_m, x_safe * inv_m
+        res = np.where(is_inf, np.sign(x_w) * b, (b * (ub + ua) * uz) / (ub * (ub + ua) + ua * ua))
+        return res.astype(x.dtype, copy=False) if np.issubdtype(x.dtype, np.floating) else res
 
     if isinstance(x, (int, float)):
         xf = float(x)
+        if math.isinf(xf):
+            return b if xf > 0.0 else -b
         abs_x = abs(xf)
         inv_m = 1.0 / max(b, abs_x)
-        ub = b * inv_m
-        ua = abs_x * inv_m
-        uz = xf * inv_m
+        ub, ua, uz = b * inv_m, abs_x * inv_m, xf * inv_m
         return (b * (ub + ua) * uz) / (ub * (ub + ua) + ua * ua)
 
     raise TypeError(f"ra_tanh expects torch.Tensor, numpy.ndarray, or float, got {type(x)}")
@@ -270,16 +281,19 @@ def ra_gelu(x: Any) -> Any:
                 triton_out = triton_ra_gelu(x)
                 if triton_out is not None:
                     return triton_out
-        x_w = x.to(torch.float32) if x.dtype in (torch.float16, torch.bfloat16) else x
-        return (x_w * _pos_ra_gate_torch(_SQRT_2_OVER_PI * x_w, 1.0)).to(x.dtype)
+        return _ra_gelu_torch_stable(x)
+    if _HAS_NUMPY and isinstance(x, np.ndarray):
+        is_neg_inf = np.isneginf(x)
+        x_safe = np.where(is_neg_inf, 0.0, x).astype(x.dtype, copy=False)
+        res = np.where(is_neg_inf, 0.0, x_safe * pos_ra_gate(_SQRT_2_OVER_PI * x_safe, b=1.0))
+        return res.astype(x.dtype, copy=False) if np.issubdtype(x.dtype, np.floating) else res
+    if isinstance(x, (int, float)) and math.isinf(float(x)) and float(x) < 0.0:
+        return 0.0
     return x * pos_ra_gate(_SQRT_2_OVER_PI * x, b=1.0)
 
 
 class RaGELU(BaseModule):
     """Rational GELU module."""
-
-    def __init__(self) -> None:
-        super().__init__()
 
     def forward(self, x: Any) -> Any:
         return ra_gelu(x)
@@ -289,24 +303,23 @@ def pos_ra_gate(z: Any, b: float = 1.0) -> Any:
     """Strictly positive rational gate on (0, 1), cancellation-free across all z."""
     b_val = _validate_positive_b(b)
     if _HAS_TORCH and isinstance(z, torch.Tensor):
-        if z.dtype in (torch.float16, torch.bfloat16):
-            return _pos_ra_gate_torch(z.to(torch.float32), b_val).to(z.dtype)
-        return _pos_ra_gate_torch(z, b_val)
+        return _pos_ra_gate_torch(z.to(torch.float32), b_val).to(z.dtype) if z.dtype in (torch.float16, torch.bfloat16) else _pos_ra_gate_torch(z, b_val)
     if _HAS_NUMPY and isinstance(z, np.ndarray):
         z_w = z.astype(np.float32, copy=False) if z.dtype == np.float16 else z
-        abs_z = np.abs(z_w)
+        is_inf = np.isinf(z_w)
+        z_safe = np.where(is_inf, 0.0, z_w).astype(z_w.dtype, copy=False)
+        abs_z = np.abs(z_safe)
         inv_m = 1.0 / np.maximum(b_val, abs_z)
-        ub = b_val * inv_m
-        ua = abs_z * inv_m
+        ub, ua = b_val * inv_m, abs_z * inv_m
         q = (0.5 * ub * ub) / (ub * (ub + ua) + ua * ua)
-        res = np.where(z_w >= 0.0, 1.0 - q, q)
-        return res.astype(z.dtype, copy=False) if z.dtype == np.float16 else res
+        res = np.where(is_inf, np.where(z_w > 0.0, 1.0, 0.0), np.where(z_w >= 0.0, 1.0 - q, q))
+        return res.astype(z.dtype, copy=False) if np.issubdtype(z.dtype, np.floating) else res
     if isinstance(z, (int, float)):
         zf = float(z)
-        abs_z = abs(zf)
-        inv_m = 1.0 / max(b_val, abs_z)
-        ub = b_val * inv_m
-        ua = abs_z * inv_m
+        if math.isinf(zf):
+            return 1.0 if zf > 0.0 else 0.0
+        inv_m = 1.0 / max(b_val, abs(zf))
+        ub, ua = b_val * inv_m, abs(zf) * inv_m
         q = (0.5 * ub * ub) / (ub * (ub + ua) + ua * ua)
         return (1.0 - q) if zf >= 0.0 else q
     raise TypeError(f"pos_ra_gate expects torch.Tensor, numpy.ndarray, or float, got {type(z)}")

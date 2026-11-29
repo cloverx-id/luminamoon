@@ -126,17 +126,6 @@ pub unsafe fn stochastic_round_bf16_weyl_avx512(
 
 #[cfg(target_arch = "x86_64")]
 #[inline]
-#[target_feature(enable = "avx512f,avx512dq,avx512bw,avx512vl,fma")]
-pub unsafe fn stochastic_round_bf16_avx512(
-    p: __m512,
-    v_seed: __m512i,
-    v_offsets: __m512i,
-) -> __m512 {
-    stochastic_round_bf16_weyl_avx512(p, v_seed, v_offsets, _mm512_setzero_si512())
-}
-
-#[cfg(target_arch = "x86_64")]
-#[inline]
 #[target_feature(enable = "avx512f")]
 pub unsafe fn round_to_nearest_bf16_avx512(p: __m512) -> __m512 {
     let p_int = _mm512_castps_si512(p);
@@ -209,17 +198,6 @@ pub unsafe fn stochastic_round_fp16_weyl_avx512(
         }
         _mm512_loadu_ps(lanes.as_ptr())
     }
-}
-
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx512f,avx512dq,avx512bw,avx512vl,fma")]
-#[inline]
-pub unsafe fn stochastic_round_fp16_avx512(
-    v_val: __m512,
-    v_seed: __m512i,
-    v_offsets: __m512i,
-) -> __m512 {
-    stochastic_round_fp16_weyl_avx512(v_val, v_seed, v_offsets, _mm512_setzero_si512())
 }
 
 #[cfg(target_arch = "x86_64")]

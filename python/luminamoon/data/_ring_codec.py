@@ -26,6 +26,8 @@ def encode_text_to_tokens(tokenizer: Any, eos_token_id: int | None, text: str) -
             encoded = res["input_ids"] if isinstance(res, Mapping) and "input_ids" in res else res
         else:
             raise TypeError(f"Unsupported tokenizer object: {type(tokenizer)}")
+        if hasattr(encoded, "ids") and not isinstance(encoded, (list, tuple)):
+            encoded = encoded.ids
         toks = [int(t) for t in encoded]
     else:
         toks = list(text.encode("utf-8", errors="replace"))

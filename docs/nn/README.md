@@ -235,18 +235,18 @@ flowchart TB
         SPLIT --> STACK --> MERGE
     end
 
-    subgraph OUT["3. Chunk Memory and Readout"]
-        SLOT["SlotCrossAttention (Chunk -> Slots)"]
+    subgraph OUT["3. Readout and Next-Chunk Causal Memory"]
+        ROLL["ResidualRollout -> RaNorm (Current Chunk)"]
+        SLOT["SlotCrossAttention (Past Chunk -> Slots)"]
         MEM["TwoTierMemory (L1 + Multi-Head L2)"]
         GATE["DirectiveGate"]
-        ROLL["ResidualRollout -> RaNorm"]
-        SLOT --> MEM --> GATE
-        GATE -. "gated context" .-> ROLL
+        NEXT["Next-Chunk Conditioning (CausalMemoryTap)"]
+        SLOT --> MEM --> GATE --> NEXT
     end
 
     CAT --> SPLIT
-    MERGE --> SLOT
     MERGE --> ROLL
+    MERGE -. "past chunk only" .-> SLOT
 ```
 
 **Single `ReversibleDKDBlock` Step (Drift-Kick-Drift; total length $L = H + S$ when prefixed by `OrthogonalHub`)**

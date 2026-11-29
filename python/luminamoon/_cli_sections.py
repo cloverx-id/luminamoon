@@ -18,6 +18,7 @@ Import:
       LatentKVAttention, SlotCrossAttention, use_attention_backend, get_attention_backend,
       ReversibleDKDBlock, ReversibleDKDStack, resolve_selective_reversible,
       ResidualRollout, OrthogonalHub, DirectiveGate, TwoTierMemory,
+      CausalMemoryTap, assert_causal_no_leak,
   )
 
 Modules & Functional APIs:
@@ -79,6 +80,8 @@ PyTorch-Only Position, Latent Attention, Reversible Blocks & Memory (`luminamoon
   OrthogonalHub(hub_size=128, dim=512, use_context_gate=False, ...)          SO(H) prefix hub via float32 Cayley transform with eval caching.
   DirectiveGate(dim, init_logit_scale=4.0, ...)                              Pre-norm cosine gating and FiLM modulation over chunk summaries.
   TwoTierMemory(dim, max_l1=16, max_l2=32, num_heads=4, ...)                 Differentiable L1 leading slots, multi-head L2 selector, `encode_keys`.
+  CausalMemoryTap(dim, num_heads=4, max_l1=2, max_l2=4, ...)                 Past-chunk causal memory tap (`TwoTierMemory` + `DirectiveGate` + `SlotCrossAttention`).
+  assert_causal_no_leak(fn, sample_input, *, atol=0.0, token_dim=1, ...)     Check earlier outputs stay unchanged when perturbing the last token.
 """
 
 _DATA_SECTION = """\
@@ -110,7 +113,8 @@ Core Classes & Functions:
   TokenBatch(input_ids, labels, doc_ids, position_ids, cu_seqlens,           Packed LM batch (`doc_ids` for `RaAttention`, `causal_doc_mask()` for dense
              attention_mask, source_refs)                                    attention, `as_xy()`, `.to(device)`).
   SequencePacker(*, batch_size=4, seq_len=2048, mode="best_fit",             Low-level document packer (`"best_fit"`, `"concat"`, `"pad"`).
-                 pack_window=64, pad_token_id=0, ignore_index=-100)
+                 pack_window=64, pad_token_id=0, ignore_index=-100,
+                 drop_last=False, device=None, non_blocking=True)
   FusedPipeline(*, trim_whitespace=True, normalize_newlines=True,            Single-pass Rust Rayon text cleaning, quality filtering, and
                 min_byte_len=None, max_byte_len=None,                        128-bit exact deduplication returning `StringTensor`.
                 truncate_over_max=False, json_extract_key=None,
@@ -157,7 +161,7 @@ ___
   LuminaV.get_capabilities()                          Use `LuminaV.detect_hardware()`.
   nn: PosRaGLU / pos_ra_glu                           Use `RaSwiGLU` / `ra_swiglu` (or `RaGLU` / `ra_glu` for hard-bounded gates).
   nn: TriGLU / RaEMA / ra_ema                         Removed in v2.0.0; use `RaSwiGLU` / `RaGLU` and `RaAttention`.
-  nn: L1Norm / RationalMoE / FusedLinearCE            Use `RaNorm`, `RaMoE`, and `LinearCrossEntropy`.
+  nn: L1Norm / RationalMoE / FusedLinearCrossEntropy  Use `RaNorm`, `RaMoE`, and `LinearCrossEntropy`.
 """
 
 __all__ = ["_NN_SECTION", "_DATA_SECTION", "_MIGRATION_SECTION"]

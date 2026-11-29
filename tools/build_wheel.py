@@ -20,7 +20,7 @@ def _b64_sha256(data: bytes) -> str:
 
 
 def _sanitize_wheel_privacy(wheel_path: Path, root_dir: Path) -> None:
-    """Scrubs local workstation user paths from wheel metadata, SBOMs, and binaries dynamically."""
+    """Scrub local workstation paths from wheel .dist-info metadata and remove SBOMs."""
     if os.environ.get("CI") or os.environ.get("GITHUB_ACTIONS"):
         return
 
@@ -30,36 +30,14 @@ def _sanitize_wheel_privacy(wheel_path: Path, root_dir: Path) -> None:
     current_user = getpass.getuser()
     user_home = Path.home()
 
-    # Dynamically find the user profile folder name from the filesystem hierarchy
     user_folder_name: str | None = None
     for p in root_dir.parents:
         if p.parent and p.parent.name in ("Users", "home"):
             user_folder_name = p.name
             break
 
-    scrub_targets: list[bytes] = []
-    for candidate in (current_user, user_folder_name):
-        if candidate and len(candidate) > 2:
-            cb = candidate.encode("utf-8")
-            if cb not in scrub_targets:
-                scrub_targets.append(cb)
-
     neutral_replacement = b"/workspace/luminamoon"
-    replacement_str = "runner"
-
-    patterns_to_scrub: list[tuple[bytes, bytes]] = []
-    for user_bytes in scrub_targets:
-        # For equal-length replacement in binary objects
-        rep = (
-            replacement_str.encode("utf-8")[: len(user_bytes)]
-            if len(user_bytes) <= len(replacement_str)
-            else (replacement_str * (len(user_bytes) // len(replacement_str) + 1)).encode(
-                "utf-8"
-            )[: len(user_bytes)]
-        )
-        patterns_to_scrub.append((user_bytes, rep))
-
-    patterns_to_scrub.extend([
+    patterns_to_scrub: list[tuple[bytes, bytes]] = [
         (root_dir.as_posix().encode("utf-8"), neutral_replacement),
         (str(root_dir).encode("utf-8"), neutral_replacement),
         (user_home.as_posix().encode("utf-8"), neutral_replacement),
@@ -68,7 +46,15 @@ def _sanitize_wheel_privacy(wheel_path: Path, root_dir: Path) -> None:
         (str(user_home).replace("\\", "\\\\").encode("utf-8"), neutral_replacement),
         (urllib.parse.quote(root_dir.as_posix()).encode("utf-8"), neutral_replacement),
         (urllib.parse.quote(user_home.as_posix()).encode("utf-8"), neutral_replacement),
-    ])
+    ]
+    # Only replace path-delimited user segments so common usernames cannot corrupt identifiers.
+    for candidate in (current_user, user_folder_name):
+        if candidate and len(candidate) > 2:
+            for prefix in ("/Users/", "/home/", "\\Users\\", "\\\\Users\\\\"):
+                pat = f"{prefix}{candidate}".encode("utf-8")
+                rep = f"{prefix}runner".encode("utf-8")
+                if (pat, rep) not in patterns_to_scrub:
+                    patterns_to_scrub.append((pat, rep))
 
     modified_any = False
     temp_fd, temp_zip = tempfile.mkstemp(suffix=".whl")
@@ -77,7 +63,7 @@ def _sanitize_wheel_privacy(wheel_path: Path, root_dir: Path) -> None:
 
     try:
         record_filename: str | None = None
-        entries_data: dict[str, bytes] = {}
+        entries_info: list[tuple[zipfile.ZipInfo, bytes]] = []
 
         with zipfile.ZipFile(wheel_path, "r") as src_zf:
             for item in src_zf.infolist():
@@ -90,33 +76,30 @@ def _sanitize_wheel_privacy(wheel_path: Path, root_dir: Path) -> None:
                     record_filename = item.filename
                     continue
 
-                # Never modify compiled executable binaries (ELF .so, Mach-O, Windows PE)
-                # to prevent corrupting binary relocation tables and causing SIGSEGV.
-                if item.filename.endswith((".so", ".pyd", ".dylib", ".dll")):
-                    entries_data[item.filename] = data
-                    continue
+                # Restrict scrubbing to .dist-info metadata files so source code
+                # and compiled binaries are never mutated.
+                if ".dist-info/" in item.filename and not item.filename.endswith((".so", ".pyd", ".dylib", ".dll")):
+                    for pat, rep in patterns_to_scrub:
+                        if pat and pat in data:
+                            data = data.replace(pat, rep)
+                            modified_any = True
 
-                # Scrub text metadata and SBOMs
-                for pat, rep in patterns_to_scrub:
-                    if pat and pat in data:
-                        data = data.replace(pat, rep)
-                        modified_any = True
-
-                entries_data[item.filename] = data
+                entries_info.append((item, data))
 
         if modified_any and record_filename:
-            # Recompute RECORD entries
+            entries_by_name = {info.filename: data for info, data in entries_info}
             record_lines: list[str] = []
-            for fname in sorted(entries_data.keys()):
-                fdata = entries_data[fname]
+            for fname in sorted(entries_by_name.keys()):
+                fdata = entries_by_name[fname]
                 hash_str = f"sha256={_b64_sha256(fdata)}"
                 record_lines.append(f"{fname},{hash_str},{len(fdata)}")
             record_lines.append(f"{record_filename},,")
-            entries_data[record_filename] = "\n".join(record_lines).encode("utf-8")
+            record_bytes = "\n".join(record_lines).encode("utf-8")
 
             with zipfile.ZipFile(temp_zip_path, "w", compression=zipfile.ZIP_DEFLATED) as dst_zf:
-                for fname, fdata in entries_data.items():
-                    dst_zf.writestr(fname, fdata)
+                for info, fdata in entries_info:
+                    dst_zf.writestr(info, fdata)
+                dst_zf.writestr(record_filename, record_bytes)
 
             shutil.move(str(temp_zip_path), str(wheel_path))
             print(f"[PRIVACY] Sanitized local user paths from {wheel_path.name}")
@@ -126,7 +109,9 @@ def _sanitize_wheel_privacy(wheel_path: Path, root_dir: Path) -> None:
     except Exception as exc:
         if temp_zip_path.exists():
             temp_zip_path.unlink()
-        print(f"[PRIVACY WARNING] Could not sanitize wheel metadata: {exc}")
+        if wheel_path.exists():
+            wheel_path.unlink()
+        raise RuntimeError(f"Failed to sanitize wheel metadata for {wheel_path.name}: {exc}") from exc
 
 
 def _compute_source_fingerprint(root_dir: Path) -> str:
@@ -206,7 +191,7 @@ def _find_matching_wheel(out_dir: Path) -> Path | None:
     wheels = [
         p
         for p in out_dir.glob("luminamoon-*.whl")
-        if "py3-none-any" not in p.name  
+        if "py3-none-any" not in p.name
     ]
     if not wheels:
         return None
@@ -269,10 +254,11 @@ def build_wheel(
         remap_flags.append(f"--remap-path-prefix={cargo_home}=/cargo")
         home_dir = Path.home().resolve()
         remap_flags.append(f"--remap-path-prefix={home_dir}=/home")
+        raw_rustflags = build_env.pop("RUSTFLAGS", "")
         if "CARGO_ENCODED_RUSTFLAGS" in build_env and build_env["CARGO_ENCODED_RUSTFLAGS"]:
             base_flags = build_env["CARGO_ENCODED_RUSTFLAGS"].split("\x1f")
         else:
-            base_flags = build_env.pop("RUSTFLAGS", "").split()
+            base_flags = raw_rustflags.split()
         build_env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join([*base_flags, *remap_flags])
 
         try:

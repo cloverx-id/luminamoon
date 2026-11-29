@@ -89,6 +89,31 @@ scaler.step(optimizer)
 scaler.update()
 ```
 
+### In-Backward Parameter Stepping (Opt-In)
+
+On PyTorch >= 2.1, `optimizer.attach_in_backward()` (`luminamoon.optimizer.InBackwardController`) registers `Tensor.register_post_accumulate_grad_hook` callbacks so each trainable leaf parameter runs its `LuminaV` update as soon as its gradient finishes accumulating during `loss.backward()`, then sets `param.grad = None` when `clear_grad=True`. This lowers peak live gradient memory without changing `MATH_VERSION = "2.0.0"` update math.
+
+```python
+optimizer = LuminaV(model.parameters(), lr=3e-4, buffer="t2")
+scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=1, gamma=0.95)
+ctrl = optimizer.attach_in_backward(clear_grad=True)
+
+try:
+    for micro in range(accum_steps - 1):
+        with ctrl.accumulate():
+            (criterion(model(x), y) / accum_steps).backward()
+    (criterion(model(x), y) / accum_steps).backward()
+    ctrl.finish_step()  # Synchronizes PyTorch LR schedulers without optimizer.step()
+    scheduler.step()
+finally:
+    ctrl.detach()
+```
+
+Notes and limits:
+- Requires PyTorch >= 2.1 autograd parameters (standalone NumPy mode raises a `RuntimeError`).
+- Global gradient norm clipping (`clip_grad_norm_`) needs all parameter gradients at once and does not pair with `clear_grad=True`; use `LuminaV`'s per-parameter `bound=True`, `cautious=True`, or `variance_type="rtv"` instead.
+- Call `ctrl.refresh()` after calling `optimizer.add_param_group(...)` or unfreezing parameters (`requires_grad_(True)`).
+
 ---
 
 ## 3. Parameter Update Bounding

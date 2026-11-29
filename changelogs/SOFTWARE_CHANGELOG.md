@@ -8,6 +8,18 @@ For the mathematical and kernel evolution of the **LuminaV Optimizer** specifica
 
 ---
 
+## [Unreleased]
+
+### Added
+- **Opt-In In-Backward Parameter Stepping (`python/luminamoon/optimizer/in_backward.py`)**: Added `InBackwardController`, `attach_in_backward()`, and `LuminaV.attach_in_backward()` using PyTorch >= 2.1 `Tensor.register_post_accumulate_grad_hook` callbacks to update each trainable leaf parameter during `loss.backward()`, release `param.grad` immediately when `clear_grad=True`, support gradient accumulation via `accumulate()`, and synchronize PyTorch LR schedulers via `finish_step()` while keeping `MATH_VERSION = "2.0.0"` unchanged.
+- **Mandatory Triton AOT SHA-256 Verification (`optimizer/crates/luminav-triton-aot/src/sha256.rs`)**: Added SHA-256 digests for all 182 manifest-indexed `.cubin`/`.hsaco` binaries and fail-closed verification (`ArtifactChecksumMissing`, `ArtifactChecksumMismatch`) checked before synthetic-stub detection and propagated under `ExecutionMode::Auto`.
+
+### Fixed
+- **Core NN, Optimizer & Data Pipeline Fixes**: Fixed `_ptr_aligned` bitmask keying, `restore_value=["z_ptr"]` on in-place CE chunk backward, FP16 `LinearCrossEntropy` chunk-0 overflow and shifted `label_smoothing > 0` sums, `ReversibleDKDBlock` `None` output grads, `LatentKVAttention` masks and thread-safe caches compatible with `torch.compile`, `±inf` handling and NumPy `float32` dtype preservation in `ra_tanh`/`ra_gelu`/`pos_ra_gate`, `NaN` lane masking in `ra_softmax`, `DualMetadataManager` rollback persistence, `StreamDeduplicator.load_wal` hash retention, and `ResumablePipeline` prefetched cursor checkpointing and staged dedup cleanup.
+- **Rust Soundness, Wheel Privacy & CLI Parity**: Replaced unsafe UTF-8 assumptions in `StringView16` with checked `[u8; 12]` slicing, added CUDA primary context binding/release and module unload in `CudaDriver` plus alignment/aliasing/null checks in `luminav-triton-aot` C-API host buffers, scoped `tools/build_wheel.py` metadata scrubbing to `.dist-info/` with fail-closed cleanup and `RUSTFLAGS` clearing, added `__dir__()` to `luminamoon.nn` and `luminamoon.data`, and aligned CLI help and documentation with current APIs.
+
+---
+
 ## [2.0.0rc1] - 2026-11-24
 
 ### Added

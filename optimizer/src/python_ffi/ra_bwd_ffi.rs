@@ -3,12 +3,13 @@ use pyo3::prelude::*;
 
 use luminav_core::DTypeMode;
 use luminav_simd::{
-    qrope_batch_f32, ra_gated_packed_bwd_batch_f32, ra_gated_packed_fwd_batch_f32,
-    ra_glu_bwd_slice, ra_norm_bwd_batch_f32, ra_swiglu_bwd_slice, ra_tanh_bwd_slice,
+    qrope_batch_f32, ra_attn_scores_bwd_batch_f32, ra_attn_scores_bwd_inplace_batch_f32,
+    ra_gated_packed_bwd_batch_f32, ra_gated_packed_fwd_batch_f32, ra_glu_bwd_slice,
+    ra_norm_bwd_batch_f32, ra_swiglu_bwd_slice, ra_tanh_bwd_slice,
 };
 
-use super::extract::{extract_tensor_info, extract_tensor_info_mut};
-use super::ra_ffi::{check_disjoint_bytes, check_non_null};
+use super::extract::{extract_i64_tensor_info, extract_tensor_info, extract_tensor_info_mut};
+use super::ra_ffi::{check_disjoint_bytes, check_non_null, ranges_overlap};
 
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
@@ -480,6 +481,119 @@ pub fn qrope_f32_pyo3<'py>(
             num_quaternions,
             sign,
         );
+    });
+    Ok(())
+}
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+pub fn ra_attn_scores_bwd_f32_pyo3<'py>(
+    py: Python<'py>,
+    scores: Bound<'py, PyAny>,
+    dp: Bound<'py, PyAny>,
+    m_vals: Bound<'py, PyAny>,
+    l_vals: Bound<'py, PyAny>,
+    m_idxs: Bound<'py, PyAny>,
+    d_vals: Bound<'py, PyAny>,
+    out_p: Bound<'py, PyAny>,
+    out_ds: Bound<'py, PyAny>,
+    rows: usize,
+    cols: usize,
+    n_q: usize,
+    q_start: usize,
+    is_causal: bool,
+    scale: f32,
+) -> PyResult<()> {
+    let (s_ptr, s_len, s_dt) = extract_tensor_info(&scores, "scores")?;
+    let (dp_ptr, dp_len, dp_dt) = extract_tensor_info(&dp, "dp")?;
+    let (m_ptr, m_len, m_dt) = extract_tensor_info(&m_vals, "m_vals")?;
+    let (l_ptr, l_len, l_dt) = extract_tensor_info(&l_vals, "l_vals")?;
+    let (idx_ptr, idx_len) = extract_i64_tensor_info(&m_idxs, "m_idxs")?;
+    let (d_ptr, d_len, d_dt) = extract_tensor_info(&d_vals, "d_vals")?;
+    let (p_ptr, p_len, p_dt) = extract_tensor_info_mut(&out_p, "out_p")?;
+    let (ds_ptr, ds_len, ds_dt) = extract_tensor_info_mut(&out_ds, "out_ds")?;
+
+    if [s_dt, dp_dt, m_dt, l_dt, d_dt, p_dt, ds_dt]
+        .into_iter()
+        .any(|dt| dt != DTypeMode::Float32)
+    {
+        return Err(PyValueError::new_err(
+            "ra_attn_scores_bwd_f32_pyo3 requires Float32 tensors.",
+        ));
+    }
+    let expected = rows
+        .checked_mul(cols)
+        .ok_or_else(|| PyValueError::new_err("rows * cols overflowed usize."))?;
+    if [s_len, dp_len, p_len, ds_len]
+        .into_iter()
+        .any(|l| l != expected)
+        || [m_len, l_len, idx_len, d_len]
+            .into_iter()
+            .any(|l| l != rows)
+    {
+        return Err(PyValueError::new_err(
+            "Tensor dimensions mismatch in ra_attn_scores_bwd_f32_pyo3.",
+        ));
+    }
+    if expected == 0 {
+        return Ok(());
+    }
+    let mat_bytes = expected.saturating_mul(std::mem::size_of::<f32>());
+    let row_f32_bytes = rows.saturating_mul(std::mem::size_of::<f32>());
+    let row_i64_bytes = rows.saturating_mul(std::mem::size_of::<i64>());
+    for (p, l, n) in [
+        (s_ptr, s_len, "scores"),
+        (dp_ptr, dp_len, "dp"),
+        (m_ptr, m_len, "m_vals"),
+        (l_ptr, l_len, "l_vals"),
+        (idx_ptr, idx_len, "m_idxs"),
+        (d_ptr, d_len, "d_vals"),
+        (p_ptr, p_len, "out_p"),
+        (ds_ptr, ds_len, "out_ds"),
+    ] {
+        check_non_null(p, l, n)?;
+    }
+    check_disjoint_bytes(p_ptr, mat_bytes, "out_p", ds_ptr, mat_bytes, "out_ds")?;
+    for (r_ptr, r_bytes, r_name) in [
+        (m_ptr, row_f32_bytes, "m_vals"),
+        (l_ptr, row_f32_bytes, "l_vals"),
+        (idx_ptr, row_i64_bytes, "m_idxs"),
+        (d_ptr, row_f32_bytes, "d_vals"),
+    ] {
+        check_disjoint_bytes(r_ptr, r_bytes, r_name, p_ptr, mat_bytes, "out_p")?;
+        check_disjoint_bytes(r_ptr, r_bytes, r_name, ds_ptr, mat_bytes, "out_ds")?;
+    }
+    let is_inplace =
+        s_ptr == p_ptr && dp_ptr == ds_ptr && !ranges_overlap(s_ptr, mat_bytes, dp_ptr, mat_bytes);
+    if !is_inplace {
+        check_disjoint_bytes(s_ptr, mat_bytes, "scores", p_ptr, mat_bytes, "out_p")?;
+        check_disjoint_bytes(s_ptr, mat_bytes, "scores", ds_ptr, mat_bytes, "out_ds")?;
+        check_disjoint_bytes(dp_ptr, mat_bytes, "dp", p_ptr, mat_bytes, "out_p")?;
+        check_disjoint_bytes(dp_ptr, mat_bytes, "dp", ds_ptr, mat_bytes, "out_ds")?;
+    }
+
+    py.detach(|| {
+        let m_slice = unsafe { std::slice::from_raw_parts(m_ptr as *const f32, m_len) };
+        let l_slice = unsafe { std::slice::from_raw_parts(l_ptr as *const f32, l_len) };
+        let idx_slice = unsafe { std::slice::from_raw_parts(idx_ptr as *const i64, idx_len) };
+        let d_slice = unsafe { std::slice::from_raw_parts(d_ptr as *const f32, d_len) };
+        if is_inplace {
+            let sp_slice = unsafe { std::slice::from_raw_parts_mut(p_ptr as *mut f32, p_len) };
+            let dd_slice = unsafe { std::slice::from_raw_parts_mut(ds_ptr as *mut f32, ds_len) };
+            ra_attn_scores_bwd_inplace_batch_f32(
+                sp_slice, dd_slice, m_slice, l_slice, idx_slice, d_slice, rows, cols, n_q, q_start,
+                is_causal, scale,
+            );
+        } else {
+            let s_slice = unsafe { std::slice::from_raw_parts(s_ptr as *const f32, s_len) };
+            let dp_slice = unsafe { std::slice::from_raw_parts(dp_ptr as *const f32, dp_len) };
+            let p_slice = unsafe { std::slice::from_raw_parts_mut(p_ptr as *mut f32, p_len) };
+            let ds_slice = unsafe { std::slice::from_raw_parts_mut(ds_ptr as *mut f32, ds_len) };
+            ra_attn_scores_bwd_batch_f32(
+                s_slice, dp_slice, m_slice, l_slice, idx_slice, d_slice, p_slice, ds_slice, rows,
+                cols, n_q, q_start, is_causal, scale,
+            );
+        }
     });
     Ok(())
 }

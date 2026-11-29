@@ -31,6 +31,7 @@ from .version import MATH_VERSION
 
 if TYPE_CHECKING:
     from torch.optim import Optimizer as TorchOptimizer
+    from .in_backward import InBackwardController
 
     OptimizerBase = TorchOptimizer
     _luminamoon_rs: Any = None
@@ -188,13 +189,10 @@ class LuminaV(OptimizerBase, metaclass=_LuminaVMeta):
             warnings.warn(
                 f"LuminaV: 'bucket_cap_mb' was explicitly specified ({self.bucket_cap_mb} MB) "
                 "but 'fuse_tensors' is False. Bounded bucket chunking only applies when 'fuse_tensors=True'.",
-                UserWarning,
-                stacklevel=2,
+                UserWarning, stacklevel=2,
             )
 
-        if self._is_torch_mode and prewarm_all_configs is not None and any(
-            bool(g.get("prewarm_jit", True)) for g in self.param_groups
-        ):
+        if self._is_torch_mode and prewarm_all_configs is not None and any(bool(g.get("prewarm_jit", True)) for g in self.param_groups):
             prewarm_all_configs(self)
 
     @property
@@ -265,6 +263,13 @@ class LuminaV(OptimizerBase, metaclass=_LuminaVMeta):
             if bool(param_group.get("prewarm_jit", True)) and prewarm_all_configs is not None:
                 prewarm_all_configs(self)
 
+    def attach_in_backward(
+        self, *, clear_grad: bool = True, enabled: bool = True, pre_resolve_execution: bool = True,
+    ) -> InBackwardController:
+        """Attach in-backward stepping hooks so each parameter updates during backward."""
+        from .in_backward import attach_in_backward as _attach_in_backward
+        return _attach_in_backward(self, clear_grad=clear_grad, enabled=enabled, pre_resolve_execution=pre_resolve_execution)
+
     def zero_grad(self, set_to_none: bool = True) -> None:
         if not getattr(self, "_is_torch_mode", False):
             for group in self.param_groups:
@@ -327,11 +332,7 @@ class LuminaV(OptimizerBase, metaclass=_LuminaVMeta):
         )
 
     @_no_grad_decorator
-    def step(
-        self,
-        closure: Optional[Callable[[], float]] = None,
-        grads: Optional[Any] = None,
-    ) -> Optional[float]:
+    def step(self, closure: Optional[Callable[[], float]] = None, grads: Optional[Any] = None) -> Optional[float]:
         """Perform a single optimization step across all parameter groups."""
         loss = None
         if closure is not None:
@@ -346,10 +347,16 @@ class LuminaV(OptimizerBase, metaclass=_LuminaVMeta):
             if group.get("_validated_sig") != compute_group_sig(group):
                 validate_and_normalize_group(group)
 
-            has_active_grad = grads is not None or any(
-                getattr(p, "grad", None) is not None for p in group["params"]
+            has_active_grad = grads is not None or any(getattr(p, "grad", None) is not None for p in group["params"])
+            is_dist_auto = bool(
+                str(group.get("execution", "auto")) == "auto"
+                and HAS_TORCH and torch is not None and hasattr(torch, "distributed")
+                and torch.distributed.is_available() and torch.distributed.is_initialized()
+                and torch.distributed.get_world_size() > 1
             )
-            self._active_auto_exec = resolve_auto_execution(self, group) if has_active_grad else None
+            # In distributed execution='auto', every rank enters resolve_auto_execution together
+            # so rank-skewed None gradients (e.g. sparse MoE shards) do not deadlock broadcasts.
+            self._active_auto_exec = resolve_auto_execution(self, group) if (has_active_grad or is_dist_auto) else None
             try:
                 buf_count = group["buffer"]
                 fsdp_sync = bool(group["fsdp_sync"])

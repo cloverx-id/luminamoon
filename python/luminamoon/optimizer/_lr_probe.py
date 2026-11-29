@@ -198,19 +198,35 @@ def _has_vram_for_probe(profile: ModelProfile, buffer_mode: Any, master_weights:
     return est_needed <= int(profile.free_vram_bytes * 0.65)
 
 
-def _any_rank_diverged(local_bad: bool, device: Any) -> bool:
-    """Synchronize trial-abort decision across distributed ranks to prevent DDP/FSDP deadlocks."""
-    if not (
+def _is_distributed_multi_rank() -> bool:
+    return bool(
         HAS_TORCH and torch is not None and hasattr(torch, "distributed")
         and torch.distributed.is_available() and torch.distributed.is_initialized()
         and torch.distributed.get_world_size() > 1
-    ):
+    )
+
+
+def _any_rank_diverged(local_bad: bool, device: Any) -> bool:
+    """Synchronize trial-abort decision across distributed ranks to prevent DDP/FSDP deadlocks."""
+    if not _is_distributed_multi_rank():
         return local_bad
+    assert torch is not None
     backend = str(torch.distributed.get_backend()).lower()
     flag_dev = device if (backend == "nccl" and getattr(device, "type", "cpu") == "cuda") else torch.device("cpu")
     flag = torch.tensor([1 if local_bad else 0], dtype=torch.int32, device=flag_dev)
     torch.distributed.all_reduce(flag, op=torch.distributed.ReduceOp.MAX)
     return bool(int(flag.item()) != 0)
+
+
+def _format_probe_exc(exc: Exception) -> str:
+    msg = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
+    return f"error: {msg}"
+
+
+def _sync_trial_abort(local_bad: bool, local_err: Optional[Exception], device: Any) -> Optional[str]:
+    if not _any_rank_diverged(local_bad, device):
+        return None
+    return _format_probe_exc(local_err) if local_err is not None else "diverged"
 
 
 def probe_hyperparameters_empirical(
@@ -247,22 +263,20 @@ def probe_hyperparameters_empirical(
     if not trainable or not isinstance(trainable[0], torch.Tensor):
         raise TypeError("Empirical loss_fn probing requires a PyTorch nn.Module or torch.Tensor parameters.")
 
-    if not _has_vram_for_probe(profile, base_config["buffer"], str(base_config["master_weights"])):
+    device = trainable[0].device
+    local_low_vram = not _has_vram_for_probe(profile, base_config["buffer"], str(base_config["master_weights"]))
+    if _any_rank_diverged(local_low_vram, device):
         return {
             "status": "skipped_low_vram",
             "reason": "Insufficient free CUDA VRAM for safe full-model empirical probe; keeping architecture prior.",
-            "selected_lr": float(base_config["lr"]),
-            "selected_variance_type": str(base_config["variance_type"]),
-            "lr_steps": lr_steps,
-            "trials": [],
+            "selected_lr": float(base_config["lr"]), "selected_variance_type": str(base_config["variance_type"]),
+            "lr_steps": lr_steps, "trials": [],
         }
 
     from . import luminav as lum_mod
 
     target_opt_cls = lum_mod.LuminaV if optimizer_cls is None else optimizer_cls
     is_luminav = target_opt_cls is lum_mod.LuminaV
-
-    device = trainable[0].device
     pass_model = _accepts_model_arg(loss_fn)
     base_lr = float(base_config["lr"])
     probe_exec = execution_hint if execution_hint in ("simd", "eager", "triton", "scalar") else (
@@ -274,17 +288,12 @@ def probe_hyperparameters_empirical(
         if k not in ("lr", "execution", "fuse_tensors", "prewarm_jit", "fsdp_sync")
     }
     if is_luminav:
-        trial_base["execution"] = probe_exec
-        trial_base["fuse_tensors"] = False
-        trial_base["prewarm_jit"] = False
-        trial_base["fsdp_sync"] = False
+        trial_base.update(execution=probe_exec, fuse_tensors=False, prewarm_jit=False, fsdp_sync=False)
     else:
         trial_base = filter_kwargs_for_optimizer(target_opt_cls, trial_base)
 
     snapshot = _FullModelSnapshot(model_or_params, trainable)
-    trials: List[Dict[str, Any]] = []
-    observed_spikes: List[float] = []
-    observed_gnorms: List[float] = []
+    trials, observed_spikes, observed_gnorms = [], [], []
 
     try:
         for mult in sorted(set(valid_mults)):
@@ -298,47 +307,73 @@ def probe_hyperparameters_empirical(
             try:
                 for step_idx in range(lr_steps):
                     tmp_opt.zero_grad(set_to_none=True)
-                    loss = _invoke_loss(loss_fn, model_or_params, pass_model, require_grad=True)
-                    l_val = float(loss.detach().item())
-                    losses.append(l_val)
-                    div_limit = losses[0] + max(1.5 * abs(losses[0]), 1.0)
-                    local_bad = (not math.isfinite(l_val)) or (step_idx > 0 and l_val > div_limit)
-                    if _any_rank_diverged(local_bad, device):
-                        status = "diverged"
+                    loss, err, bad = None, None, False
+                    try:
+                        loss = _invoke_loss(loss_fn, model_or_params, pass_model, require_grad=True)
+                        l_val = float(loss.detach().item())
+                        losses.append(l_val)
+                        bad = (not math.isfinite(l_val)) or (step_idx > 0 and l_val > losses[0] + max(1.5 * abs(losses[0]), 1.0))
+                    except _LossContractError:
+                        raise
+                    except Exception as exc:
+                        err, bad = exc, True
+                    # Every rank enters each collective even on local exceptions so peers do not deadlock.
+                    if (abort := _sync_trial_abort(bad, err, device)) is not None:
+                        status = abort
                         break
-                    loss.backward()
-                    gn, spk = _measure_grad_stats(trainable)
-                    if _any_rank_diverged(not math.isfinite(gn), device):
-                        status = "diverged"
+
+                    err, gn, spk, bad = None, 0.0, 0.0, False
+                    try:
+                        assert loss is not None
+                        loss.backward()
+                        gn, spk = _measure_grad_stats(trainable)
+                        bad = not math.isfinite(gn)
+                    except Exception as exc:
+                        err, bad = exc, True
+                    if (abort := _sync_trial_abort(bad, err, device)) is not None:
+                        status = abort
                         break
                     trial_gnorms.append(gn)
                     trial_spikes.append(spk)
-                    tmp_opt.step()
+
+                    err = None
+                    try:
+                        tmp_opt.step()
+                    except Exception as exc:
+                        err = exc
+                    if (abort := _sync_trial_abort(err is not None, err, device)) is not None:
+                        status = abort
+                        break
 
                 if status == "ok":
                     sync_device(device)
                     # Evaluate post-update loss under step-0 RNG so Dropout/stochastic noise cancels out.
                     snapshot.restore_rng()
-                    with torch.no_grad():
-                        l_final = float(_invoke_loss(loss_fn, model_or_params, pass_model, require_grad=False).detach().item())
-                    div_limit_end = losses[0] + max(1.5 * abs(losses[0]), 1.0)
-                    if _any_rank_diverged((not math.isfinite(l_final)) or (l_final > div_limit_end), device):
-                        status = "diverged"
-                        losses.append(l_final)
+                    err, l_final, bad = None, float("nan"), False
+                    try:
+                        with torch.no_grad():
+                            l_final = float(_invoke_loss(loss_fn, model_or_params, pass_model, require_grad=False).detach().item())
+                        bad = (not math.isfinite(l_final)) or (l_final > losses[0] + max(1.5 * abs(losses[0]), 1.0))
+                    except _LossContractError:
+                        raise
+                    except Exception as exc:
+                        err, bad = exc, True
+                    if (abort := _sync_trial_abort(bad, err, device)) is not None:
+                        status = abort
+                        if err is None:
+                            losses.append(l_final)
                     else:
                         losses.append(l_final)
                 rel_disp = snapshot.weight_displacement_ratio(trainable) if status == "ok" else float("inf")
             except _LossContractError:
                 raise
             except Exception as exc:
-                status = f"error: {str(exc).splitlines()[0] if str(exc) else type(exc).__name__}"
-                rel_disp = float("inf")
+                status, rel_disp = _format_probe_exc(exc), float("inf")
             finally:
                 del tmp_opt
                 empty_device_cache(device)
 
-            loss_0 = losses[0] if losses else float("nan")
-            loss_end = losses[-1] if losses else float("nan")
+            loss_0, loss_end = (losses[0], losses[-1]) if losses else (float("nan"), float("nan"))
             osc = sum(
                 1 for i in range(1, len(losses))
                 if math.isfinite(losses[i]) and math.isfinite(losses[i - 1])
@@ -350,32 +385,25 @@ def probe_hyperparameters_empirical(
                 else -1.0
             )
             score = (rel_drop / (1.0 + 0.35 * osc)) if (status == "ok" and rel_drop > 0.0 and rel_disp < 0.75) else -1.0
-            trials.append(
-                {
-                    "lr": cand_lr,
-                    "multiplier": mult,
-                    "status": status,
-                    "loss_start": round(loss_0, 6) if math.isfinite(loss_0) else None,
-                    "loss_end": round(loss_end, 6) if math.isfinite(loss_end) else None,
-                    "rel_drop": round(rel_drop, 6) if math.isfinite(rel_drop) else None,
-                    "oscillations": int(osc),
-                    "rel_displacement": round(rel_disp, 6) if math.isfinite(rel_disp) else None,
-                    "score": round(score, 6) if math.isfinite(score) else None,
-                    "_spikes": list(trial_spikes),
-                    "_gnorms": list(trial_gnorms),
-                }
-            )
+            trials.append({
+                "lr": cand_lr, "multiplier": mult, "status": status,
+                "loss_start": round(loss_0, 6) if math.isfinite(loss_0) else None,
+                "loss_end": round(loss_end, 6) if math.isfinite(loss_end) else None,
+                "rel_drop": round(rel_drop, 6) if math.isfinite(rel_drop) else None,
+                "oscillations": int(osc),
+                "rel_displacement": round(rel_disp, 6) if math.isfinite(rel_disp) else None,
+                "score": round(score, 6) if math.isfinite(score) else None,
+                "_spikes": list(trial_spikes), "_gnorms": list(trial_gnorms),
+            })
     finally:
         snapshot.restore(restore_grads=True)
         empty_device_cache(device)
 
     # Select winning LR with cliff-edge safety margin
     valid = [t for t in trials if t["status"] == "ok" and (t["score"] or -1.0) > 0.0]
-    probe_status = "ok"
-    spike_lr_cap = base_lr
+    probe_status, spike_lr_cap = "ok", base_lr
     if valid:
-        best = max(valid, key=lambda t: float(t["score"]))
-        best_lr = float(best["lr"])
+        best_lr = float(max(valid, key=lambda t: float(t["score"]))["lr"])
         spike_lr_cap = best_lr
         higher = [t for t in trials if float(t["lr"]) > best_lr]
         near_cliff = (not higher) or any(t["status"] != "ok" or int(t["oscillations"]) > 0 for t in higher[:1])
@@ -383,52 +411,34 @@ def probe_hyperparameters_empirical(
     else:
         finite = [t for t in trials if t["status"] == "ok"]
         if finite:
-            min_lr = min(float(t["lr"]) for t in finite)
-            spike_lr_cap = min_lr
-            chosen_lr = round_sig(min_lr * 0.5, sig=2)
-            probe_status = "conservative_fallback"
+            spike_lr_cap = min(float(t["lr"]) for t in finite)
+            chosen_lr, probe_status = round_sig(spike_lr_cap * 0.5, sig=2), "conservative_fallback"
         else:
-            chosen_lr = base_lr
-            probe_status = "fallback_prior"
+            chosen_lr, probe_status = base_lr, "fallback_prior"
 
     # Compute RTV spike stats only from stable trials at or below the winning LR (never from diverged probes).
     observed_spikes.clear()
     observed_gnorms.clear()
     for t in trials:
-        sp = t.pop("_spikes", [])
-        gn = t.pop("_gnorms", [])
+        sp, gn = t.pop("_spikes", []), t.pop("_gnorms", [])
         if t["status"] == "ok" and float(t["lr"]) <= spike_lr_cap + 1e-18:
             observed_spikes.extend(sp)
             observed_gnorms.extend(gn)
 
-    # Gradient heavy-tail / spike detector -> auto-enable RTV on dual-buffer modes
     max_spike = max(observed_spikes) if observed_spikes else 0.0
     norm_jump = (
-        (max(observed_gnorms) / max(statistics.median(observed_gnorms), 1e-12))
-        if len(observed_gnorms) >= 2
-        else 1.0
+        (max(observed_gnorms) / max(statistics.median(observed_gnorms), 1e-12)) if len(observed_gnorms) >= 2 else 1.0
     )
-    is_dual = base_config["buffer"] in (2, "t2", "T2")
     spike_detected = bool(max_spike >= 25.0 or norm_jump >= 5.0)
-    selected_vt = "rtv" if (is_dual and spike_detected) else str(base_config["variance_type"])
-
+    selected_vt = "rtv" if (base_config["buffer"] in (2, "t2", "T2") and spike_detected) else str(base_config["variance_type"])
     result: Dict[str, Any] = {
-        "status": probe_status,
-        "selected_lr": float(chosen_lr),
-        "selected_variance_type": selected_vt,
-        "spike_detected": spike_detected,
-        "max_grad_spike_ratio": round(float(max_spike), 3),
-        "grad_norm_jump_ratio": round(float(norm_jump), 3),
-        "lr_steps": int(lr_steps),
-        "safety_factor": float(safety_factor),
-        "trials": trials,
+        "status": probe_status, "selected_lr": float(chosen_lr), "selected_variance_type": selected_vt,
+        "spike_detected": spike_detected, "max_grad_spike_ratio": round(float(max_spike), 3),
+        "grad_norm_jump_ratio": round(float(norm_jump), 3), "lr_steps": int(lr_steps),
+        "safety_factor": float(safety_factor), "trials": trials,
     }
     # Synchronize empirical probe decision across distributed ranks so DDP/FSDP ranks never diverge on lr.
-    if (
-        HAS_TORCH and torch is not None and hasattr(torch, "distributed")
-        and torch.distributed.is_available() and torch.distributed.is_initialized()
-        and torch.distributed.get_world_size() > 1
-    ):
+    if _is_distributed_multi_rank():
         box: List[Any] = [result if torch.distributed.get_rank() == 0 else None]
         torch.distributed.broadcast_object_list(box, src=0)
         return dict(box[0])
