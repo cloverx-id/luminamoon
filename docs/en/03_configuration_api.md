@@ -102,28 +102,29 @@ optimizer = LuminaV(
 | `fuse_tensors` | `bool` | `False` | `True`, `False` | Coalesces parameter groups into contiguous 1D buffers with views to reduce launch overhead on Vision models (CNN, ViT). Not recommended for large LLMs or FSDP sharding. |
 | `bucket_cap_mb` | `float` | `500.0` | $> 0.0$ | Maximum memory capacity per contiguous chunk in MB when `fuse_tensors=True`. Emits a `UserWarning` if set to a non-default value (`!= 500.0`) or specified in a param group while `fuse_tensors=False`. |
 | `prewarm_jit` | `bool` | `True` | `True`, `False` | Pre-compiles Triton launch kernels during initialization before the first training step. |
-| `ema_decay` | `float \| str` | `"auto"` | `"auto"` or float $(0.0, 1.0)$ | EMA tracking coefficient for mask and bounding. `"auto"` sets `0.95` (`buffer=1`, `"T1"`) or `0.80` (`buffer=2`, `"T2"`). |
+| `ema_decay` | `float \| str \| None` | `"auto"` | `"auto"`, `None`, or float $(0.0, 1.0)$ | EMA tracking coefficient for mask and bounding. `"auto"` or `None` sets `0.95` (`buffer=1`, `"T1"`) or `0.80` (`buffer=2`, `"T2"`). |
 | `fsdp_sync` | `bool` | `False` | `True`, `False` | Enables global sync across distributed GPU ranks (FSDP1, FSDP2/`DTensor`, HSDP, DDP). |
 | `seed` | `int` | `1337` | $0 \le \text{seed} \le 4294967295$ | Base seed for deterministic MurmurHash3 + 3D Weyl-Kronecker stochastic rounding. |
 | `tuning` | `AutoTune \| dict \| None` | `None` | `AutoTune(model[, loss_fn=...])`, dict, `None` | Overrides default hyperparameters (`lr`, `betas`, `weight_decay`, `cautious_weight_decay`, `variance_type`, `buffer`, `stochastic_rounding`, `bound_type`, `bound_ratio`, `bound_floor`, `master_weights`, `execution`, `fuse_tensors`, `fused_single_pass`, `prewarm_jit`) without clobbering explicit user arguments, and saves resolved settings under `state_dict()["luminav_tuning"]`. |
 
 ### 3. Optimizer Public Methods & `AutoTune`
 
-1. **`AutoTune(model_or_params, *, loss_fn=None, optimizer_cls=None, tune_params=None, memory_priority="balanced", tune_hardware=None, steps=7, measure_last=2, lr_steps=5, strategy="auto", max_memory_mb=128.0, tune_fuse_tensors=True, verbose=True)`**: Standalone 2-mode tuner (`from luminamoon.optimizer import AutoTune`).
+1. **`AutoTune(model_or_params, *, loss_fn=None, optimizer_cls=None, tune_params=None, memory_priority="balanced", tune_hardware=None, steps=7, measure_last=2, lr_steps=5, lr_multipliers=(0.25, 0.5, 1.0, 2.0, 4.0), safety_factor=0.65, strategy="auto", max_memory_mb=128.0, tune_fuse_tensors=True, use_cache=True, candidates=None, verbose=True, **optimizer_kwargs)`**: Standalone 2-mode tuner (`from luminamoon.optimizer import AutoTune`).
     - **Mode 1 (`AutoTune(model)`)**: Checks model shape, precision (`fp32`/`bf16`/`fp16`), and free VRAM to pick starting hyperparameters (`[prior]`), and benchmarks available backends for `steps` iterations while timing only the last `measure_last` steps (`strategy="auto"` benchmarks all layers of the real model when it fits in memory and restores weights unchanged).
     - **Mode 2 (`AutoTune(model, loss_fn=...)`)**: Runs a short multi-step LR and gradient-spike probe (`[empirical]`), restoring parameters, module buffers (`BatchNorm` running stats), gradients, training mode, and RNG states unchanged before returning.
     - **Summary & Checkpointing**: Prints the active parameter table and setting sources when `verbose=True`, exposes `tune.summary()` / `tune.to_metadata()`, and saves the effective setup into `LuminaV.state_dict()["luminav_tuning"]` (`weights_only=True`-safe).
     - **Use with Other Optimizers**: Pass `optimizer_cls=torch.optim.AdamW` (or `SGD`, etc.) or call `tune.for_optimizer(cls)` / `tune.build(cls, model.parameters())` to filter tuned hyperparameters for external PyTorch optimizers while `LuminaV` remains the default.
 2. **`step(closure=None, grads=None)`**: Executes a single optimization step. `grads` is required when operating on standalone NumPy arrays.
-3. **`zero_grad(set_to_none=True)`**: Resets gradients of all optimized parameters.
-4. **`state_dict()`**: Returns a `weights_only=True`-safe dict containing `state`, `param_groups`, and `luminav_tuning` (resolved settings, sources, and backend timings) with transient hardware buffers stripped.
-5. **`load_state_dict(state_dict)`**: Restores optimizer state and `tuning_info` metadata from a saved checkpoint while resetting host-local `execution="auto"` resolution for cross-hardware portability.
-6. **`detect_hardware()`**: Static method returning host CPU SIMD, CubeCL, and Triton AOT capability metadata.
-7. **`probe_backends(*, force=False)`**: Class method executing cached live micro-probes across all optimizer and data backends.
-8. **`benchmark_backends(params, *, steps=7, measure_last=2, max_memory_mb=128.0, use_cache=False, **optimizer_kwargs)`**: Functional benchmark helper returning timings (`winner`, `timings_ms`, `per_step_ms`, `strategy`).
-9. **`last_backend` / `resolved_execution` / `tuning_info` / `benchmark_results` / `tuning`**: Inspect the active backend, benchmark-resolved `"auto"` execution target, and full tuning metadata.
-10. **`get_math_version()`**: Read-only class method returning the active optimizer mathematical version (`"2.0.0"`).
-11. **`help(topic="optimizer", *, output=None, print_out=True, include_hardware=True)`**: Prints and optionally saves the optimizer parameter reference.
+3. **`attach_in_backward(*, clear_grad=True, enabled=True, pre_resolve_execution=True) -> InBackwardController`**: Registers PyTorch >= 2.1 `Tensor.register_post_accumulate_grad_hook` callbacks so each trainable leaf parameter updates during `loss.backward()` and sets `param.grad = None` when `clear_grad=True`. Also exported as `luminamoon.optimizer.attach_in_backward` and `InBackwardController` (`accumulate()`, `finish_step()`, `refresh()`, `detach()`).
+4. **`zero_grad(set_to_none=True)`**: Resets gradients of all optimized parameters.
+5. **`state_dict()`**: Returns a `weights_only=True`-safe dict containing `state`, `param_groups`, and `luminav_tuning` (resolved settings, sources, and backend timings) with transient hardware buffers stripped.
+6. **`load_state_dict(state_dict)`**: Restores optimizer state and `tuning_info` metadata from a saved checkpoint while resetting host-local `execution="auto"` resolution for cross-hardware portability.
+7. **`detect_hardware()`**: Static method returning host CPU SIMD, CubeCL, and Triton AOT capability metadata.
+8. **`probe_backends(*, force=False)`**: Class method executing cached live micro-probes across all optimizer and data backends.
+9. **`benchmark_backends(params, *, steps=7, measure_last=2, max_memory_mb=128.0, use_cache=False, **optimizer_kwargs)`**: Functional benchmark helper returning timings (`winner`, `timings_ms`, `per_step_ms`, `strategy`).
+10. **`last_backend` / `resolved_execution` / `tuning_info` / `benchmark_results` / `tuning`**: Inspect the active backend, benchmark-resolved `"auto"` execution target, and full tuning metadata.
+11. **`get_math_version()`**: Read-only class method returning the active optimizer mathematical version (`"2.0.0"`).
+12. **`help(topic="optimizer", *, output=None, print_out=True, include_hardware=True)`**: Prints and optionally saves the optimizer parameter reference.
 
 ### 4. Parameter Validation & Typo Suggestions
 
@@ -131,7 +132,7 @@ If an unrecognized string option is passed, `LuminaV` computes the Levenshtein d
 
 ```python
 LuminaV(model.parameters(), bound_type="radal")
-# ValueError: Invalid bound_type: 'radal'. Expected 'coordinate' or 'radial'. Did you mean 'radial'?
+# ValueError: Invalid bound_type: 'radal'. Expected one of 'coordinate', 'radial'. Did you mean 'radial'?
 ```
 
 ---
