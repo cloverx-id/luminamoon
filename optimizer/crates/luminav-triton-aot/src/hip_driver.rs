@@ -96,10 +96,15 @@ type FnHipMemcpyAsync = unsafe extern "C" fn(
 ) -> HipError;
 type FnHipStreamSynchronize = unsafe extern "C" fn(stream: HipStream) -> HipError;
 
-pub const HIP_DLL_CANDIDATES_WINDOWS: &[&str] =
-    &["amdhip64_7.dll", "amdhip64_6.dll", "amdhip64.dll"];
+pub const HIP_DLL_CANDIDATES_WINDOWS: &[&str] = &[
+    "amdhip64_10.dll",
+    "amdhip64_7.dll",
+    "amdhip64_6.dll",
+    "amdhip64.dll",
+];
 
 pub const HIP_SO_CANDIDATES_UNIX: &[&str] = &[
+    "libamdhip64.so.10",
     "libamdhip64.so.7",
     "libamdhip64.so.6",
     "libamdhip64.so",
@@ -115,20 +120,21 @@ pub fn candidate_hip_lib_names() -> &'static [&'static str] {
 }
 
 pub fn resolve_amd_gfx_arch(gcn_arch_raw: &str, available: &[&str]) -> Option<String> {
-    let base = gcn_arch_raw
-        .trim_matches(char::from(0))
-        .trim()
-        .split(':')
-        .next()
-        .unwrap_or("")
-        .trim();
+    let base = gcn_arch_raw.trim_matches('\0').trim().split(':').next().unwrap_or("").trim();
     if available.contains(&base) {
         return Some(base.to_string());
     }
     if matches!(base, "gfx940" | "gfx941" | "gfx950") && available.contains(&"gfx942") {
         return Some("gfx942".to_string());
     }
-    if (base.starts_with("gfx11") || base.starts_with("gfx12")) && available.contains(&"gfx1100") {
+    // Why: gfx125x (Instinct MI450) has a distinct ISA from RDNA 3/4; never fall back to gfx1100.
+    if base.starts_with("gfx125") {
+        return available.contains(&"gfx1250").then(|| "gfx1250".to_string());
+    }
+    if base.starts_with("gfx120") && available.contains(&"gfx1200") {
+        return Some("gfx1200".to_string());
+    }
+    if (base.starts_with("gfx11") || base.starts_with("gfx120")) && available.contains(&"gfx1100") {
         return Some("gfx1100".to_string());
     }
     None

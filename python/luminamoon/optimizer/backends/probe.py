@@ -215,8 +215,14 @@ def probe_all_backends(*, force: bool = False) -> Dict[str, Dict[str, Any]]:
     if torch_ver is not None:
         import torch
 
-        cuda_ok = bool(torch.cuda.is_available())
-        dev_name = torch.cuda.get_device_name(0) if cuda_ok else "CPU only"
+        if bool(torch.cuda.is_available()):
+            dev_name = torch.cuda.get_device_name(0)
+        elif hasattr(torch, "xpu") and bool(torch.xpu.is_available()):
+            dev_name = torch.xpu.get_device_name(0)
+        elif hasattr(torch.backends, "mps") and bool(torch.backends.mps.is_available()):
+            dev_name = "Apple Silicon MPS"
+        else:
+            dev_name = "CPU only"
         report["torch_eager"] = {
             "status": "ok",
             "detail": f"torch {torch_ver} ({dev_name})",
@@ -268,7 +274,7 @@ def probe_all_backends(*, force: bool = False) -> Dict[str, Dict[str, Any]]:
             report["triton_aot"] = {
                 "status": "ok" if aot_ok else "unavailable",
                 "detail": f"arch={hw.get('triton_arch')} ({hw.get('gpu_device_name')})" if aot_ok else "No supported CUDA/HIP driver or AOT target",
-                "install_hint": None if aot_ok else "Requires NVIDIA CUDA (sm_75..sm_120) or AMD ROCm HIP (gfx908..gfx1103) driver",
+                "install_hint": None if aot_ok else "Requires NVIDIA CUDA (sm_75..sm_121 / sm_107 / sm_110) or AMD ROCm HIP (gfx908..gfx1250) driver",
             }
             ccl_ok = bool(hw.get("cubecl_available", False))
             report["cubecl"] = {

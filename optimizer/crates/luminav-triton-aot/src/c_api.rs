@@ -44,6 +44,15 @@ pub unsafe extern "C" fn luminav_triton_get_platform(
     }
 }
 
+const KNOWN_ARCH_CSTRS: &[(&str, &std::ffi::CStr)] = &[
+    ("sm_75", c"sm_75"), ("sm_80", c"sm_80"), ("sm_86", c"sm_86"), ("sm_89", c"sm_89"),
+    ("sm_90", c"sm_90"), ("sm_100", c"sm_100"), ("sm_103", c"sm_103"), ("sm_107", c"sm_107"),
+    ("sm_110", c"sm_110"), ("sm_120", c"sm_120"), ("sm_121", c"sm_121"),
+    ("gfx908", c"gfx908"), ("gfx90a", c"gfx90a"), ("gfx942", c"gfx942"), ("gfx950", c"gfx950"),
+    ("gfx1100", c"gfx1100"), ("gfx1103", c"gfx1103"), ("gfx1200", c"gfx1200"),
+    ("gfx1201", c"gfx1201"), ("gfx1250", c"gfx1250"),
+];
+
 /// # Safety
 /// If `engine` is non-null, it must point to a valid `TritonAotEngine`.
 #[unsafe(no_mangle)]
@@ -51,22 +60,11 @@ pub unsafe extern "C" fn luminav_triton_get_arch(engine: *const TritonAotEngine)
     if engine.is_null() {
         return c"unknown".as_ptr();
     }
-    match unsafe { (*engine).arch_tag() } {
-        "sm_75" => c"sm_75".as_ptr(),
-        "sm_80" => c"sm_80".as_ptr(),
-        "sm_86" => c"sm_86".as_ptr(),
-        "sm_89" => c"sm_89".as_ptr(),
-        "sm_90" => c"sm_90".as_ptr(),
-        "sm_100" => c"sm_100".as_ptr(),
-        "sm_103" => c"sm_103".as_ptr(),
-        "sm_120" => c"sm_120".as_ptr(),
-        "gfx908" => c"gfx908".as_ptr(),
-        "gfx90a" => c"gfx90a".as_ptr(),
-        "gfx942" => c"gfx942".as_ptr(),
-        "gfx1100" => c"gfx1100".as_ptr(),
-        "gfx1103" => c"gfx1103".as_ptr(),
-        _ => c"unknown".as_ptr(),
-    }
+    let tag = unsafe { (*engine).arch_tag() };
+    KNOWN_ARCH_CSTRS
+        .iter()
+        .find_map(|&(k, v)| (k == tag).then_some(v.as_ptr()))
+        .unwrap_or_else(|| c"unknown".as_ptr())
 }
 
 #[allow(clippy::too_many_arguments)]
