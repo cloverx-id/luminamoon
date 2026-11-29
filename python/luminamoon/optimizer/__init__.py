@@ -5,6 +5,7 @@ from typing import Any
 from ..cli import help
 from .autotune import AutoTune, MemoryPriority, ModelProfile, TuneStrategy
 from .config import BoundType, BufferMode, ExecutionMode, MasterWeights, MomentumType, VarianceType
+from .in_backward import InBackwardController, attach_in_backward
 from .luminav import LuminaV
 from .version import MATH_VERSION, get_math_version
 
@@ -13,6 +14,7 @@ __all__ = [
     "BoundType",
     "BufferMode",
     "ExecutionMode",
+    "InBackwardController",
     "LuminaV",
     "MATH_VERSION",
     "MasterWeights",
@@ -21,6 +23,7 @@ __all__ = [
     "MomentumType",
     "TuneStrategy",
     "VarianceType",
+    "attach_in_backward",
     "get_math_version",
     "help",
 ]
