@@ -85,12 +85,13 @@ Interactive architecture diagrams for the PyTorch position, latent attention, re
         <path d="M 668 404 L 668 462" class="nn-edge nn-edge-accent" marker-end="url(#nn-arrow-accent)"></path>
         <text x="678" y="437" class="nn-edge-label">(q_next, p_next)</text>
 
-        <!-- Merge & Slice -> Branch Up to SlotCrossAttention (dedicated 84px channel x=846..930, rail x=888) -->
-        <path d="M 818 496 L 888 496 L 888 114 L 948 114" class="nn-edge nn-edge-mem" marker-end="url(#nn-arrow-mem)"></path>
-        <rect x="854" y="264" width="68" height="20" rx="5" class="nn-label-pill"></rect>
-        <text x="888" y="278" text-anchor="middle" class="nn-edge-label">[B, S, D]</text>
+        <!-- Merge & Slice -> Branch Up to Cross-Chunk Memory Bank (past chunks only; never current target chunk!) -->
+        <path d="M 818 496 L 888 496 L 888 114 L 948 114" class="nn-edge nn-edge-mem nn-edge-dashed" marker-end="url(#nn-arrow-mem)"></path>
+        <rect x="844" y="258" width="88" height="32" rx="5" class="nn-label-pill"></rect>
+        <text x="888" y="272" text-anchor="middle" class="nn-edge-label">past chunk</text>
+        <text x="888" y="285" text-anchor="middle" class="nn-edge-label">[B, S, D]</text>
 
-        <!-- Merge & Slice -> Branch Direct to ResidualRollout (pill placed cleanly BELOW the horizontal arrow) -->
+        <!-- Merge & Slice -> Branch Direct to ResidualRollout (current-chunk readout) -->
         <path d="M 818 496 L 948 496" class="nn-edge nn-edge-accent" marker-end="url(#nn-arrow-accent)"></path>
         <rect x="854" y="506" width="68" height="20" rx="5" class="nn-label-pill"></rect>
         <text x="888" y="520" text-anchor="middle" class="nn-edge-label">[B, S, D]</text>
@@ -101,11 +102,11 @@ Interactive architecture diagrams for the PyTorch position, latent attention, re
 
         <!-- TwoTierMemory -> DirectiveGate (centered x=1080) -->
         <path d="M 1080 268 L 1080 312" class="nn-edge nn-edge-mem" marker-end="url(#nn-arrow-mem)"></path>
-        <text x="1090" y="294" class="nn-edge-label">(l1, l2)</text>
+        <text x="1090" y="294" class="nn-edge-label">cat(l1, l2)</text>
 
-        <!-- DirectiveGate -> ResidualRollout (gated conditioning) -->
-        <path d="M 1080 386 L 1080 458" class="nn-edge nn-edge-mem nn-edge-dashed" marker-end="url(#nn-arrow-mem)"></path>
-        <text x="1090" y="426" class="nn-edge-label">gated context</text>
+        <!-- DirectiveGate -> Next-chunk memory output (strictly causal; does NOT feed current ResidualRollout) -->
+        <path d="M 1080 386 L 1080 426" class="nn-edge nn-edge-mem nn-edge-dashed" marker-end="url(#nn-arrow-mem)"></path>
+        <text x="1080" y="444" text-anchor="middle" class="nn-edge-label">next-chunk conditioning (CausalMemoryTap)</text>
 
         <!-- ===== STAGE 1 NODES (x=66, width=216, balanced vertical rhythm) ===== -->
         <g class="nn-svg-static">
@@ -193,7 +194,7 @@ Interactive architecture diagrams for the PyTorch position, latent attention, re
           <rect x="948" y="76" width="264" height="74" rx="10" class="nn-node-rect"></rect>
           <circle cx="1198" cy="90" r="3.5" class="nn-node-dot"></circle>
           <text x="1080" y="108" text-anchor="middle" class="nn-svg-title">SlotCrossAttention</text>
-          <text x="1080" y="129" text-anchor="middle" class="nn-svg-sub">Chunk [B, S, D] &rarr; Slots [B, T&middot;K, D]</text>
+          <text x="1080" y="129" text-anchor="middle" class="nn-svg-sub">(terminal_base, past) &rarr; [B, T&middot;K, D]</text>
         </g>
 
         <g class="nn-svg-node" data-mod="twotier" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect TwoTierMemory">

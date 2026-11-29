@@ -19,7 +19,7 @@ The **Indonesian KTP Dataset 24K** is a synthetic, privacy-safe dataset designed
 | Config | Parquet Path Pattern | Samples (`train`) | Size (Uncompressed) | Composition |
 | :--- | :--- | :--- | :--- | :--- |
 | **`flat`** *(default)* | `data/flat/*.parquet` | `24,000` | `~12.49 GB` | Straight-on, axis-aligned card PNGs with rounded transparent corners plus full field and JSON annotations. |
-| **`augmented`** | `data/augmented/*.parquet` | `108,804` | `~22.90 GB` | `72,000` 3D perspective-warped cards over realistic desk/office backgrounds, `12,804` certified clean hard negatives, and `24,000` flat cards on white backgrounds. |
+| **`augmented`** | `data/augmented/*.parquet` | `108,804` | `~22.90 GB` | `72,000` 3D perspective-warped cards over realistic desk/office backgrounds, `12,804` screened hard negatives, and `24,000` flat cards on white backgrounds. |
 
 !!! note "Spatial Positioning vs. Online Training Augmentation"
     The `augmented` subset models **physical 3D spatial positioning** (camera pitch, yaw, roll, and real background scenes) rather than pixel-level photometric noise. Keep standard photometric/sensor augmentations (blur, JPEG compression, exposure shifts) inside your training loop as needed.

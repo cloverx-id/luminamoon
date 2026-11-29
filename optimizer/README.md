@@ -42,7 +42,7 @@ optimizer/
 ├── src/
 │   ├── lib.rs              # Rust crate entry point
 │   ├── optimizer.rs        # Rust LuminaVOptimizer struct and batch step orchestration
-│   └── python_ffi/         # Python-Rust FFI bridge (mod.rs, config_parser.rs, cubecl_ffi.rs, extract.rs, ra_ffi.rs, worker.rs)
+│   └── python_ffi/         # Python-Rust FFI bridge (mod.rs, config_parser.rs, cubecl_ffi.rs, extract.rs, ra_ffi.rs, ra_bwd_ffi.rs, worker.rs)
 ├── crates/
 │   ├── luminav-core/       # Mathematical formulas, MurmurHash3 + 3D Weyl-Kronecker PRNG, and state structs
 │   ├── luminav-simd/       # AVX-512, AVX2, and ARM64 NEON explicit SIMD intrinsics
@@ -79,7 +79,7 @@ pip install --pre "luminamoon[torch]"
 # Triton GPU acceleration (CUDA / ROCm)
 pip install --pre "luminamoon[gpu]"
 
-# Core ML stack (NumPy + PyTorch + Triton GPU)
+# Complete stack (NumPy + PyTorch + Triton GPU + Apache Arrow & Polars)
 pip install --pre "luminamoon[all]"
 ```
 

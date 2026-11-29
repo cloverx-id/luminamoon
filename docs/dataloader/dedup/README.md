@@ -48,4 +48,4 @@ Because keys stored in `committed_hashes` and `staged_lookup` are already unifor
 
 ## 3. MinHash LSH Near-Duplicate Shingling (`src/minhash.rs`)
 
-For fuzzy near-duplicate rejection alongside exact 128-bit `xxh3_128` deduplication, `MinHashDeduplicator` computes one `xxh3_128` hash per $k$-character shingle, derives $P$ universal permutations via Kirsch-Mitzenmacher double hashing + SplitMix64 mixing, and indexes signatures into auto-tuned LSH bands with Rayon parallel `filter_batch`.
+For fuzzy near-duplicate rejection alongside exact 128-bit `xxh3_128` deduplication, `MinHashDeduplicator` computes one `xxh3_128` hash per $k$-character shingle, derives $P$ double-hashed permutations (adapted from Kirsch-Mitzenmacher) with a MurmurHash3 `fmix64` finalizer, and indexes signatures into auto-tuned LSH bands with Rayon parallel `filter_batch`.

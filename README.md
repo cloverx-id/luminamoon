@@ -32,10 +32,13 @@ Written in Rust and Python, it includes:
 
 ### Installation
 
-Install the current `v2.0.0rc1` pre-release from PyPI (once `2.0.0` GA ships, `pip install luminamoon` installs `2.0.0+` directly):
+Install the current `v2.0.0rc1` pre-release from PyPI (once `2.0.0` GA ships, `pip install luminamoon` installs `2.0.0+` directly). Because the core package declares `dependencies = []`, include the optional extras matching your workflow:
 
 ```bash
-pip install --pre luminamoon
+pip install --pre luminamoon               # Core Rust/Python package (no mandatory deps)
+pip install --pre "luminamoon[torch]"      # PyTorch optimizer & Ra-Family layers
+pip install --pre "luminamoon[numpy]"      # Standalone NumPy & DataPipeline packing
+pip install --pre "luminamoon[all]"        # Complete stack (NumPy, PyTorch, Triton GPU, Arrow, Polars)
 ```
 
 Or build from source using Maturin and the Rust 2024 toolchain:
@@ -91,7 +94,7 @@ All default values below are defined in `luminamoon.optimizer.constants` and pri
 | `bound` | `bool` | `True` | Enables adaptive update bounding. |
 | `bound_type` | `str` | `"coordinate"` | Bounding mode: `"coordinate"` (element-wise) or `"radial"` (global norm ratio). |
 | `bound_ratio` | `float` | `0.05` | Maximum update magnitude relative to parameter scale. |
-| `bound_floor` | `float` | `1e-2` | Coordinate bound floor radius `f`: `rho * (abs(p) + f)` or `rho * sqrt(p^2 + f^2)`. |
+| `bound_floor` | `float` | `1e-2` | Coordinate bound floor radius `f`: `rho * (abs(p) + f)` (`"T1"`, `"T2"`) or `rho * sqrt(p^2 + f^2)` (`1`, `2`). |
 | `master_weights` | `str` | `"none"` | Mixed-precision master weight mode for `bfloat16`/`float16`: `"none"`, `"semi"`, or `"full"`. |
 | `execution` | `str` | `"auto"` | Hardware backend: `"auto"`, `"triton"`, `"cubecl"`, `"simd"`, `"eager"`, or `"scalar"`. |
 | `fused_single_pass` | `bool` | `True` | Fuses parameter update and scalar reduction statistics into a single kernel pass. |
@@ -132,7 +135,8 @@ print(lm.__version__)               # Software package version ("2.0.0rc1")
 print(lm.get_version())             # Software package version (read-only helper)
 print(LuminaV.MATH_VERSION)         # "2.0.0" (optimizer math version)
 print(LuminaV.get_math_version())   # "2.0.0"
-lm.help("optimizer")                # Print parameter reference & hardware summary
+lm.help("optimizer")                # Print LuminaV parameter reference
+lm.help("hardware")                 # Print detected CPU/GPU backend summary
 ```
 
 ```bash
@@ -147,12 +151,18 @@ luminamoon --version
 ```python
 from luminamoon.data import DataPipeline
 
+raw_data = [
+    "LuminaMoon streams, cleans, deduplicates, and packs training corpora.",
+    "Best-Fit packing avoids random document truncation across sequence boundaries.",
+]
+my_tokenizer = lambda text: [ord(ch) % 256 for ch in text]
+
 # v2.0 streaming pipeline: clean, quality-filter, XXH3-128 dedup, pack, and checkpoint
 pipe = DataPipeline(
     source=raw_data,
     tokenizer=my_tokenizer,
-    batch_size=4,
-    seq_len=2048,
+    batch_size=1,
+    seq_len=64,
     packing="best_fit",           # Document-isolated Best-Fit packing
     quality="pretraining",        # Heuristic Shannon entropy, repetition, and symbol filters
     dedup="exact",                # 128-bit XXH3-128 with O(delta) append-only LMWL v2 WAL

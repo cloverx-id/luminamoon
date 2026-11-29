@@ -38,7 +38,7 @@
       shape: "x [B, num_heads, L, head_dim] \u2192 [B, num_heads, L, head_dim]",
       desc: "Double-Quaternion Rotary Position Embedding applying Spin(4) left-right rotations on 4-element head blocks (head_dim % 4 == 0), preserving L2 norms and relative-position inner products.",
       options: "QRoPE(head_dim=32, max_seq_len=4096, base=10000.0, freq_ratio=0.6180339887498949). Supports forward(x, offset=0) for incremental KV-cache decoding.",
-      note: "Uses a fused Triton CUDA kernel (python/luminamoon/nn/kernels/position.py) with analytic inverse-rotation backward on CUDA, falling back to eager PyTorch otherwise."
+      note: "Uses a fused Triton CUDA kernel (python/luminamoon/nn/kernels/position.py) with analytic inverse-rotation backward on CUDA, a Rayon-parallelized Rust path on float32 CPU, and eager PyTorch fallback otherwise."
     },
     ddb: {
       title: "DistanceDecayBias",

@@ -7,7 +7,7 @@ search:
 
 The **Ra-Family (`luminamoon.nn`)** provides neural network components built around rational arithmetic and bounded polynomial approximations.
 
-By avoiding $\tanh$, $\exp$, and square-root operations in normalization, activation, and attention layers, these components simplify arithmetic evaluation while keeping gradient propagation stable.
+By avoiding $\tanh$, $\exp$, and square-root operations in normalization, activation, and attention layers, these components simplify arithmetic evaluation while keeping gradient propagation stable within their documented operating regimes (dense activations for `RaNorm` and `qk_norm=True` for `RaAttention` when training from scratch).
 
 ---
 
@@ -29,11 +29,11 @@ Standard transformer and convolutional architectures rely on non-linear operatio
 #### `RaNorm`
 Token-level normalization using square-root-free, mean-free $L_1$-norm scaling:
 
-$$\mu _ {|x|} = \frac{1}{D} \sum _ {i=1}^D |x _ i|, \qquad \mathrm{RaNorm}(x) = \frac{x}{\mu _ {|x|} + \epsilon} \odot \gamma + \beta$$
+$\displaystyle \mu _ {|x|} = \frac{1}{D} \sum _ {i=1}^D |x _ i|, \qquad \mathrm{RaNorm}(x) = \frac{x}{\mu _ {|x|} + \epsilon} \odot \gamma + \beta$
 
 - Evaluates zero square roots and drops both mean subtraction and the Gaussian $C _ {L_1} = \sqrt{\pi/2}$ factor.
 - Amortizes a single scalar reciprocal $(\mu _ {|x|} + \epsilon)^{-1}$ across all $D$ features.
-- Scale-homogeneous: scaling $x$ by $\alpha > 0$ preserves the normalized output $\mathrm{RaNorm}(x)$.
+- Scale-homogeneous in the $\epsilon \to 0$ limit (approximately scale-invariant when $\mu _ {|x|} \gg \epsilon$).
 - **Input pairing note**: Works well on dense Transformer activations (such as `RaGELU`, `RaSwiGLU`, `RaGLU`, and `RaTanh`). Because $L_1$ scaling can amplify a single isolated spike up to $\mathcal{O}(D)$ on highly sparse vectors (versus $\mathcal{O}(\sqrt{D})$ for $L_2$-based `RMSNorm`), avoid placing `RaNorm` directly after highly sparse activations with isolated spikes.
 
 ```python
@@ -67,7 +67,7 @@ w_folded, b_folded = bn.fold_into_conv(conv)
 #### `RaTanh`, `ra_tanh`, `RaGELU`, & `ra_gelu`
 Rational approximation of hyperbolic tangent and GELU with scale parameter $b$, unit derivative at the origin, $C^2$ smoothness across $x = 0$, and algebraic $\mathcal{O}(1/|x|^3)$ gradient tails:
 
-$$\mathrm{RaTanh}(x; b) = \frac{b (b + |x|) x}{b (b + |x|) + x^2}, \qquad \mathrm{RaGELU}(x) = \frac{1}{2} x \left(1 + \mathrm{RaTanh}\left(\sqrt{\frac{2}{\pi}}\,x;\, 1\right)\right)$$
+$\displaystyle \mathrm{RaTanh}(x; b) = \frac{b (b + |x|) x}{b (b + |x|) + x^2}, \qquad \mathrm{RaGELU}(x) = \frac{1}{2} x \left(1 + \mathrm{RaTanh}\left(\sqrt{\frac{2}{\pi}}\,x;\, 1\right)\right)$
 
 ```python
 from luminamoon.nn import RaTanh, RaGELU, ra_tanh, ra_gelu
@@ -80,13 +80,13 @@ y = act(x)
 #### `RaSwiGLU`, `ra_swiglu`, `RaGLU`, & `ra_glu`
 Rational gated linear units built around the strictly positive rational gate `pos_ra_gate` and `RaTanh`:
 
-$$\sigma _ {\text{Rat}}(z; b) = \frac{1}{2} \left( 1 + \frac{1}{b}\mathrm{RaTanh}(z; b) \right) \in (0, 1)$$
+$\displaystyle \sigma _ {\text{Rat}}(z; b) = \frac{1}{2} \left( 1 + \frac{1}{b}\mathrm{RaTanh}(z; b) \right) \in (0, 1)$
 
-$$\mathrm{RaSwiGLU}(x) = W _ {\text{down}}\left(W _ {\text{up}}(x) \odot \left(W _ {\text{gate}}(x) \odot \sigma _ {\text{Rat}}(W _ {\text{gate}}(x); b)\right)\right)$$
+$\displaystyle \mathrm{RaSwiGLU}(x) = W _ {\text{down}}\left(W _ {\text{up}}(x) \odot \left(W _ {\text{gate}}(x) \odot \sigma _ {\text{Rat}}(W _ {\text{gate}}(x); b)\right)\right)$
 
-$$\mathrm{RaGLU}(x) = W _ {\text{down}}\left(W _ {\text{up}}(x) \odot \mathrm{RaTanh}(W _ {\text{gate}}(x); b)\right)$$
+$\displaystyle \mathrm{RaGLU}(x) = W _ {\text{down}}\left(W _ {\text{up}}(x) \odot \mathrm{RaTanh}(W _ {\text{gate}}(x); b)\right)$
 
-- `RaSwiGLU` matches standard SwiGLU capacity without per-element `exp()` evaluations (default `hidden_features = int(in_features * 8 / 3)`).
+- `RaSwiGLU` uses the same three-projection gated FFN structure as SwiGLU without per-element `exp()` evaluations (default `hidden_features = int(in_features * 8 / 3)`).
 - `RaGLU` bounds the gate to $(-b, b)$, keeping hidden activations linear in $\lVert W _ {\text{up}}(x)\rVert _ \infty$ for tighter FP8/INT4 quantization range.
 
 ```python
@@ -155,7 +155,7 @@ out_fn = ra_attention(q, k, v, is_causal=True)
 Chunked linear projection and cross-entropy loss that avoids materializing the full `[B * N, V]` vocabulary logit tensor in memory:
 
 - Supports stateful LM-head mode (`LinearCrossEntropy(in_features=..., vocab_size=...)`) and stateless criterion mode (`LinearCrossEntropy()` or `linear_cross_entropy(x, weight, target)`).
-- Supports `ignore_index`, `reduction` (`"mean"`, `"sum"`, `"none"`), `label_smoothing`, `logit_scale`, `chunk_size`, and `save_logits=False` (set `save_logits=True` to trade VRAM for faster backward recomputation).
+- Supports `ignore_index`, `reduction` (`"mean"`, `"sum"`, `"none"`), `label_smoothing`, `logit_scale`, `chunk_size`, and `save_logits=False` (set `save_logits=True` to materialize logits in VRAM and avoid backward recomputation).
 
 ```python
 from luminamoon.nn import LinearCrossEntropy
@@ -191,7 +191,7 @@ out = moe(x)
 These PyTorch modules are exported from `luminamoon.nn` alongside the Ra-Family components. `LatentKVAttention`, `SlotCrossAttention`, `ReversibleDKDBlock`, and `ReversibleDKDStack` default to `attention_backend="auto"`, which inherits an active `use_attention_backend(...)` context or otherwise calls PyTorch Scaled Dot-Product Attention (SDPA) without overriding external `torch.nn.attention.sdpa_kernel(...)` settings. They also accept short backend presets (`"sdpa"`, `"ra"`, `"flash"`, `"cudnn"`, `"fa3"`, `"flex"`) or a custom `attention_fn` callable.
 
 #### 5.1 Position (`luminamoon.nn.position`)
-- `QRoPE(head_dim=32, max_seq_len=4096, base=10000.0, freq_ratio=0.6180339887498949)` and `qrope(...)`: Double-Quaternion Rotary Position Embedding ($\mathrm{Spin}(4)$ left-right rotation on 4-element blocks, `head_dim % 4 == 0`), preserving $L _ 2$ norm and relative-position inner products across sequence offsets. Uses a fused Triton kernel (`python/luminamoon/nn/kernels/position.py`) with multi-row CTAs and a single-launch `apply_qk(q, k, offset=...)` path on CUDA, a Rayon Rust SIMD path on float32 CPU, and eager PyTorch fallback otherwise. Tensor offsets auto-grow the trig cache when needed and reject negative positions.
+- `QRoPE(head_dim=32, max_seq_len=4096, base=10000.0, freq_ratio=0.6180339887498949)` and `qrope(...)`: Double-Quaternion Rotary Position Embedding ($\mathrm{Spin}(4)$ left-right rotation on 4-element blocks, `head_dim % 4 == 0`), preserving $L _ 2$ norm and relative-position inner products across sequence offsets. Uses a fused Triton kernel (`python/luminamoon/nn/kernels/position.py`) with multi-row CTAs and a single-launch `apply_qk(q, k, offset=...)` path on CUDA, a Rayon-parallelized Rust path on float32 CPU, and eager PyTorch fallback otherwise. Tensor offsets auto-grow the trig cache when needed and reject negative positions.
 - `DistanceDecayBias(num_heads=8, hub_size=0, ..., mode="linear" | "rational", learnable=False, ...)`: additive per-head distance decay ($-s \cdot d$ or $-\log(1 + s \cdot d)$, clamped to $[-10.0, 0.0]$) with optional prefix hub-token damping and thread-safe, byte-bounded LRU geometry/bias caching.
 - `Sinusoidal3DEmbedding(dim, theta=10000.0)`: sinusoidal positional embedding for 3D coordinates `(z, y, x)` (even `dim >= 6`, optional output `dtype`).
 

@@ -8,7 +8,7 @@
 
 `luminamoon-dataloader` detects host CPU capabilities at startup and caches the active `CpuIsa` in a lock-free `OnceLock<CpuIsa>`:
 
-| Architecture Target | Enum Variant | Registers | Bytes / Cycle | Intrinsics Used |
+| Architecture Target | Enum Variant | Registers | Bytes / Vector | Intrinsics Used |
 | :--- | :--- | :--- | :--- | :--- |
 | **x86 / x86_64 AVX-512BW** | `CpuIsa::Avx512` | ZMM (`__m512i`) | 64 bytes | `_mm512_set1_epi8`, `_mm512_loadu_si512`, `_mm512_cmpeq_epi8_mask` |
 | **x86 / x86_64 AVX2** | `CpuIsa::Avx2` | YMM (`__m256i`) | 32 bytes | `_mm256_set1_epi8`, `_mm256_loadu_si256`, `_mm256_cmpeq_epi8`, `_mm256_movemask_epi8` |

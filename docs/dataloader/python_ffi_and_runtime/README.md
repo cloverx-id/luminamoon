@@ -1,6 +1,6 @@
 # PyO3 FFI Bridge & Modular Python Runtime
 
-[`data/src/py_bridge/`](https://github.com/cloverx-id/luminamoon/blob/main/data/src/py_bridge/mod.rs) (`mod.rs`, `state.rs`, `text.rs`, `pipeline.rs`) and the modular [`python/luminamoon/data/`](https://github.com/cloverx-id/luminamoon/blob/main/python/luminamoon/data/__init__.py) package connect the native Rust SIMD and columnar engine with Python under the CPython Stable ABI (`abi3-py310` and free-threaded `abi3t`).
+[`data/src/py_bridge/`](https://github.com/cloverx-id/luminamoon/blob/main/data/src/py_bridge/mod.rs) (`mod.rs`, `state.rs`, `text.rs`, `pipeline.rs`, `wal.rs`) and the modular [`python/luminamoon/data/`](https://github.com/cloverx-id/luminamoon/blob/main/python/luminamoon/data/__init__.py) package connect the native Rust SIMD and columnar engine with Python under the CPython Stable ABI (`abi3-py310` and free-threaded `abi3t`).
 
 ---
 
@@ -13,7 +13,7 @@ All native symbols are compiled into `_luminamoon_optimizer_rs` and loaded direc
 | `PyStreamCoordinate` | `StreamCoordinate` (`checkpoint.py`) | N/A (32B value) | 32-byte little-endian stream coordinate with `to_bytes()` / `from_bytes()`. |
 | `PyStateTracker` | `StateTracker` (`checkpoint.py`) | Yes (`open`, `commit`) | 256-byte `LMDL v2` Dual-Slot Ping-Pong (`Slot A` / `Slot B`) atomic checkpoint manager (`read`, `update`, `commit`, `commit_up_to`, `rollback`). |
 | `PyStreamDeduplicator` | `StreamDeduplicator` (`dedup.py`) | Yes (`filter_batch`, `save_wal`, `load_wal`) | Two-stage `xxh3_128` SwissTable deduplicator with $O(\Delta)$ `LMWL v2` WAL and per-batch `batch_id` staging/commit/rollback. |
-| `PyMinHashDeduplicator` | `MinHashDeduplicator` (`minhash.py`) | Yes (`is_unique`, `similarity`, `filter_batch`) | Kirsch-Mitzenmacher universal MinHash LSH near-duplicate detector with auto-tuned bands. |
+| `PyMinHashDeduplicator` | `MinHashDeduplicator` (`minhash.py`) | Yes (`is_unique`, `similarity`, `filter_batch`) | Double-hashed MinHash LSH near-duplicate detector (adapted from Kirsch-Mitzenmacher) with auto-tuned bands. |
 | `PyQualityFilter` | `QualityFilter` (`quality.py`) | Yes (`filter_flags`, `filter_batch`) | Parallel Rayon Shannon entropy, trigram repetition, and symbol ratio filter (`is_high_quality`, `metrics`, `filter_batch`). |
 | `PyStringTensor` | `StringTensor` (`string_tensor.py`) | Yes (`hash_all`) | Dual-layout 16B `StringView16` + Arrow PyCapsule (`__arrow_c_array__`) and contiguous GPU buffer container. |
 | `fused_pipeline_process_batch` / `_indexed` | `FusedPipeline` (`fused.py`) | Yes | Single-pass Rayon + SIMD text cleaning, quality filtering, and deduplication returning `StringTensor` (and surviving indices). |

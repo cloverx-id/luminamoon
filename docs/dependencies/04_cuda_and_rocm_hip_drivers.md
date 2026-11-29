@@ -36,7 +36,7 @@
 
 ---
 
-## 4.3 NVIDIA CUDA Architecture Changelog (`CUDA 12.x` - `13.5` & Triton `3.6` - `3.8`)
+## 4.3 NVIDIA CUDA Architecture Changelog (`CUDA 12.x` - `13.5` & Triton `3.6` - `3.9`)
 
 ### A. CUDA 13 Floor, Blackwell Variants, Rubin (`sm_107`), & Family Suffixes
 - **What changed**:
