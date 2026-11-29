@@ -65,7 +65,7 @@ optimizer = LuminaV([weights, biases], lr=3e-4, weight_decay=0.08, buffer=2)
 
 # Execute optimization step with explicit gradients
 grad_w = np.random.randn(64, 10).astype(np.float32)
-grad_b = np.random.randn(10, dtype=np.float32)
+grad_b = np.random.randn(10).astype(np.float32)
 optimizer.step(grads=[grad_w, grad_b])
 ```
 
@@ -101,10 +101,12 @@ All default values below are defined in `luminamoon.optimizer.constants` and pri
 | `fuse_tensors` | `bool` | `False` | Coalesces parameters into contiguous 1D memory buffers to reduce kernel launch latency on fragmented architectures (e.g. Vision models / ViT). Not recommended for large LLMs or distributed FSDP training. |
 | `bucket_cap_mb` | `float` | `500.0` | Maximum memory capacity per contiguous bucket chunk in megabytes when `fuse_tensors=True`. Partitions large models into bounded chunks. Emits a `UserWarning` if set to a non-default value (`!= 500.0`) or overridden in a param group while `fuse_tensors=False`. |
 | `prewarm_jit` | `bool` | `True` | Pre-compiles Triton GPU kernels on 64-element dummy buffers (`lr=0.0`) during initialization to avoid first-step JIT compilation delay. |
-| `ema_decay` | <code>str &#124; float</code> | `"auto"` | EMA decay for lagged cautious/radial scalars (`"auto"` resolves to `0.80` for `buffer=2`/`"T2"` and `0.95` for `buffer=1`/`"T1"`). |
+| `ema_decay` | <code>str &#124; float &#124; None</code> | `"auto"` | EMA decay for lagged cautious/radial scalars (`"auto"` or `None` resolves to `0.80` for `buffer=2`/`"T2"` and `0.95` for `buffer=1`/`"T1"`). |
 | `fsdp_sync` | `bool` | `False` | Synchronizes global reduction scratch buffers across `torch.distributed` FSDP1, FSDP2 (`DTensor`), HSDP, and DDP shards. |
 | `seed` | `int` | `1337` | Base seed for deterministic MurmurHash3 + 3D Weyl-Kronecker stochastic rounding. |
 | `tuning` | <code>AutoTune &#124; dict &#124; None</code> | `None` | Optional `AutoTune(model[, loss_fn=...])` or override dict that replaces omitted defaults while preserving explicit arguments and saving resolved settings in `state_dict()["luminav_tuning"]`. |
+
+> **Opt-In In-Backward Stepping**: On PyTorch >= 2.1, call `opt.attach_in_backward()` (`InBackwardController`) to update each parameter as soon as its gradient finishes accumulating during `loss.backward()` and clear `param.grad = None` immediately when `clear_grad=True` (see the [User Guide](docs/en/02_user_guide.md#in-backward-parameter-stepping-opt-in)).
 
 > **Note on `torch.float16` (`FP16`) Training**: Although `LuminaV` protects its internal 16-bit state buffers from underflow via Bitwise-BF16 state promotion (8-bit exponent), the forward pass and `loss.backward()` across external model layers run outside the optimizer boundary. When training language models (Transformers/LLMs) or image/vision models (ViT, CNN, Diffusion) in `torch.float16` (5-bit exponent), enable `torch.amp.GradScaler` so layer-to-layer gradients do not underflow to `0.0` or overflow during `loss.backward()` before reaching `optimizer.step()` (see the [Mixed-Precision Guide](docs/en/02_user_guide.md#fp16-training-and-gradscaler-language-and-vision-models)). `torch.bfloat16` already has an 8-bit exponent across the model graph and does not require `GradScaler`.
 

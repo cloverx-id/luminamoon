@@ -1,6 +1,6 @@
 # `python/luminamoon/optimizer/`: Python Engine, Triton JIT & FSDP Synchronization
 
-The Python layer (`python/luminamoon/optimizer/`) integrates `LuminaV` with PyTorch and NumPy, splitting runtime concerns into focused modules (`luminav.py`, `config.py`, `migration.py`, `buckets.py`, `state.py`, `torch_ops.py`, `version.py`, and `backends/{gpu.py, eager.py, fsdp.py, numpy_backend.py, triton/}`).
+The Python layer (`python/luminamoon/optimizer/`) integrates `LuminaV` with PyTorch and NumPy, splitting runtime concerns into focused modules (`luminav.py`, `in_backward.py`, `autotune.py`, `_model_profile.py`, `_lr_probe.py`, `config.py`, `constants.py`, `migration.py`, `buckets.py`, `standalone.py`, `state.py`, `torch_ops.py`, `validation.py`, `version.py`, and `backends/{gpu.py, eager.py, fsdp.py, numpy_backend.py, autotune.py, probe.py, triton/}`).
 
 ---
 
