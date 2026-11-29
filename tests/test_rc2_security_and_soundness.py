@@ -7,12 +7,14 @@ from pathlib import Path
 import sys
 import zipfile
 
+import numpy as np
 import pytest
 import torch
 
 import luminamoon
 from luminamoon.cli import _build_arg_parser
 from luminamoon.nn import pos_ra_gate, ra_glu, ra_softmax, ra_swiglu, ra_tanh
+from luminamoon.nn import softmax as softmax_mod
 
 
 def test_ra_activations_handle_infinity_without_nan_in_torch_and_simd() -> None:
@@ -51,14 +53,50 @@ def test_ra_activations_handle_infinity_without_nan_in_torch_and_simd() -> None:
     assert x_inf.grad[0].item() == 0.0 and x_inf.grad[1].item() == 0.0
 
 
-def test_ra_softmax_ignores_nan_lanes_on_cpu() -> None:
+def test_ra_softmax_ignores_nan_lanes_across_backends(monkeypatch: pytest.MonkeyPatch) -> None:
     scores = torch.arange(17, dtype=torch.float32) * 0.25
     scores[3] = float("nan")
     scores[15] = float("nan")
+
+    # Default CPU float32 path (Rust SIMD when available, else PyTorch fallback).
     probs = ra_softmax(scores, dim=-1, scale=0.0625)
     assert torch.isfinite(probs).all()
     assert probs[3].item() == 0.0 and probs[15].item() == 0.0
     assert abs(float(probs.sum().item()) - 1.0) < 1e-4
+
+    # PyTorch fallback paths: float64, dim=0, compile-friendly, and backward pass.
+    scores_f64 = scores.to(torch.float64).detach().requires_grad_(True)
+    probs_f64 = ra_softmax(scores_f64, dim=-1, scale=0.0625)
+    assert torch.isfinite(probs_f64).all()
+    assert probs_f64[3].item() == 0.0 and probs_f64[15].item() == 0.0
+    assert abs(float(probs_f64.sum().item()) - 1.0) < 1e-6
+    (probs_f64 * torch.arange(17, dtype=torch.float64)).sum().backward()
+    assert scores_f64.grad is not None and torch.isfinite(scores_f64.grad).all()
+    assert scores_f64.grad[3].item() == 0.0 and scores_f64.grad[15].item() == 0.0
+
+    scores_2d = scores.unsqueeze(1).repeat(1, 2)
+    probs_dim0 = ra_softmax(scores_2d, dim=0, scale=0.0625)
+    assert torch.isfinite(probs_dim0).all()
+    assert probs_dim0[3, 0].item() == 0.0 and probs_dim0[15, 1].item() == 0.0
+
+    probs_compile = softmax_mod._ra_softmax_compile_friendly(scores, dim=-1, scale=0.0625)
+    assert torch.isfinite(probs_compile).all()
+    assert probs_compile[3].item() == 0.0 and probs_compile[15].item() == 0.0
+
+    # NumPy float64 and forced non-Rust fallback paths.
+    arr_f64 = scores.numpy().astype(np.float64)
+    probs_np_f64 = ra_softmax(arr_f64, dim=-1, scale=0.0625)
+    assert np.isfinite(probs_np_f64).all()
+    assert probs_np_f64[3] == 0.0 and probs_np_f64[15] == 0.0
+    assert abs(float(probs_np_f64.sum()) - 1.0) < 1e-6
+
+    monkeypatch.setattr(softmax_mod, "_HAS_RUST_SIMD", False)
+    probs_torch_fb = ra_softmax(scores, dim=-1, scale=0.0625)
+    assert torch.isfinite(probs_torch_fb).all()
+    assert probs_torch_fb[3].item() == 0.0 and probs_torch_fb[15].item() == 0.0
+    probs_np_fb = ra_softmax(scores.numpy(), dim=-1, scale=0.0625)
+    assert np.isfinite(probs_np_fb).all()
+    assert probs_np_fb[3] == 0.0 and probs_np_fb[15] == 0.0
 
 
 def test_build_wheel_privacy_scrubber_only_touches_dist_info(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

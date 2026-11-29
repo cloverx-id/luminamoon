@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use luminav_triton_aot::{
-    AotManifest, c_api::luminav_triton_step_f32_ex, sha256::constant_time_eq_hex,
-    sha256::sha256_hex,
+    AotManifest, TritonAotError, c_api::luminav_triton_step_f32_ex, sha256::constant_time_eq_hex,
+    sha256::sha256_hex, verify_artifact_sha256,
 };
 
 #[test]
@@ -21,6 +21,33 @@ fn test_sha256_nist_vectors() {
     );
     assert!(constant_time_eq_hex("AABBcc", "aabbcc"));
     assert!(!constant_time_eq_hex("aabbcc", "aabbcd"));
+}
+
+#[test]
+fn test_verify_artifact_sha256_fails_closed() {
+    let payload = b"abc";
+    let good = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+    assert!(verify_artifact_sha256("k.cubin", payload, Some(good)).is_ok());
+
+    for missing in [None, Some(""), Some("   ")] {
+        let err = verify_artifact_sha256("k.cubin", payload, missing)
+            .expect_err("missing or empty digest must fail closed");
+        assert!(matches!(
+            err,
+            TritonAotError::ArtifactChecksumMissing { .. }
+        ));
+        assert!(!err.is_fallback_eligible());
+    }
+
+    let bad = "0000000000000000000000000000000000000000000000000000000000000000";
+    let err = verify_artifact_sha256("k.cubin", payload, Some(bad))
+        .expect_err("mismatched digest must be rejected");
+    assert!(matches!(
+        err,
+        TritonAotError::ArtifactChecksumMismatch { .. }
+    ));
+    assert!(!err.is_fallback_eligible());
 }
 
 #[test]

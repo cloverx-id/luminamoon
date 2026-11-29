@@ -32,6 +32,28 @@ use luminav_core::LuminaError;
 
 pub type LoadedKernel = (Vec<u8>, KernelMetadata, TargetBinaryConfig);
 
+pub fn verify_artifact_sha256(
+    path: &str,
+    bytes: &[u8],
+    expected_sha: Option<&str>,
+) -> Result<(), TritonAotError> {
+    let expected = expected_sha
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| TritonAotError::ArtifactChecksumMissing {
+            path: path.to_string(),
+        })?;
+    let actual = sha256::sha256_hex(bytes);
+    if !sha256::constant_time_eq_hex(&actual, expected) {
+        return Err(TritonAotError::ArtifactChecksumMismatch {
+            path: path.to_string(),
+            expected: expected.to_string(),
+            actual,
+        });
+    }
+    Ok(())
+}
+
 pub fn is_synthetic_stub_binary(bytes: &[u8]) -> bool {
     const ELF64_TEXT_OFFSET: usize = 64;
     const CUDA_STUB_MAGIC: &[u8] = b"// LUMINAV_TRITON_AOT_CUBIN";
@@ -68,6 +90,9 @@ pub enum TritonAotError {
 
     #[error("AOT artifact '{path}' is a synthetic stub container without compiled GPU ISA")]
     StubBinaryNotExecutable { path: String },
+
+    #[error("AOT artifact '{path}' is missing a required SHA-256 digest in manifest")]
+    ArtifactChecksumMissing { path: String },
 
     #[error("AOT artifact '{path}' SHA-256 mismatch (expected {expected}, got {actual})")]
     ArtifactChecksumMismatch {
@@ -303,16 +328,11 @@ impl TritonAotEngine {
                 path: full_path.display().to_string(),
             });
         }
-        if let Some(expected_sha) = target_cfg.sha256.as_deref() {
-            let actual_sha = sha256::sha256_hex(&bytes);
-            if !sha256::constant_time_eq_hex(&actual_sha, expected_sha) {
-                return Err(TritonAotError::ArtifactChecksumMismatch {
-                    path: full_path.display().to_string(),
-                    expected: expected_sha.to_string(),
-                    actual: actual_sha,
-                });
-            }
-        }
+        verify_artifact_sha256(
+            &full_path.display().to_string(),
+            &bytes,
+            target_cfg.sha256.as_deref(),
+        )?;
         let entry = (bytes, meta, target_cfg);
         self.binary_cache
             .insert(kernel_name.to_string(), entry.clone());
