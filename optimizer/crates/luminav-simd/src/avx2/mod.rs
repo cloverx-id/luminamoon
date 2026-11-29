@@ -127,13 +127,6 @@ pub unsafe fn stochastic_round_bf16_weyl_avx2(
 
 #[cfg(target_arch = "x86_64")]
 #[inline]
-#[target_feature(enable = "avx2,fma")]
-pub unsafe fn stochastic_round_bf16_avx2(p: __m256, v_seed: __m256i, v_offsets: __m256i) -> __m256 {
-    stochastic_round_bf16_weyl_avx2(p, v_seed, v_offsets, _mm256_setzero_si256())
-}
-
-#[cfg(target_arch = "x86_64")]
-#[inline]
 #[target_feature(enable = "avx2")]
 pub unsafe fn round_to_nearest_bf16_avx2(p: __m256) -> __m256 {
     let p_int = _mm256_castps_si256(p);
@@ -211,17 +204,6 @@ pub unsafe fn stochastic_round_fp16_weyl_avx2(
             _mm256_loadu_ps(lanes.as_ptr())
         }
     }
-}
-
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2,fma")]
-#[inline]
-pub unsafe fn stochastic_round_fp16_avx2(
-    v_val: __m256,
-    v_seed: __m256i,
-    v_offsets: __m256i,
-) -> __m256 {
-    stochastic_round_fp16_weyl_avx2(v_val, v_seed, v_offsets, _mm256_setzero_si256())
 }
 
 #[cfg(target_arch = "x86_64")]

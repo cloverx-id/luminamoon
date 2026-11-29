@@ -20,7 +20,7 @@ class StringTensor:
        - `len <= 12`: `[len: u32][inline: [u8; 12]]` (zero heap pointer, zero dereferencing).
        - `len > 12`:  `[len: u32][prefix: [u8; 4]][buffer_index: u32][offset: u32]`.
        - Implements the Arrow PyCapsule Interface (`__arrow_c_schema__`, `__arrow_c_array__`)
-         for zero-copy exchange with PyArrow, Polars, and DuckDB.
+         for columnar exchange with PyArrow, Polars, and DuckDB.
 
     2. GPU Layout (Contiguous Offset + Payload Buffer):
        - Contiguous `uint32` offsets buffer `[0, offset_1, ..., offset_N]` of length `N + 1`.
@@ -152,7 +152,7 @@ class StringTensor:
         return offsets_tensor, payload_tensor
 
     def to_arrow(self, zero_copy: bool = True) -> pa.Array:
-        """Exports to Apache Arrow array (`string_view` via PyCapsule zero-copy when native)."""
+        """Exports to Apache Arrow array (`string_view` via Arrow PyCapsule when Rust backend is active)."""
         try:
             import pyarrow as pa
         except ImportError as exc:

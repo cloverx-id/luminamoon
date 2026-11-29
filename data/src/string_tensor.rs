@@ -17,9 +17,7 @@ const MAX_BUFFER_BYTES: usize = i32::MAX as usize;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StringView16 {
     len: u32,
-    prefix_or_inline: [u8; 4],
-    buffer_id_or_inline: [u8; 4],
-    offset_or_inline: [u8; 4],
+    data: [u8; 12],
 }
 
 impl StringView16 {
@@ -31,34 +29,17 @@ impl StringView16 {
             DataLoaderError::InvalidConfig("String length exceeds u32::MAX".to_owned())
         })?;
         let bytes = s.as_bytes();
-        let mut prefix_or_inline = [0u8; 4];
-        let mut buffer_id_or_inline = [0u8; 4];
-        let mut offset_or_inline = [0u8; 4];
+        let mut data = [0u8; 12];
 
         if (len as usize) <= Self::INLINE_CAPACITY {
-            let n = bytes.len();
-            let p1 = n.min(4);
-            prefix_or_inline[..p1].copy_from_slice(&bytes[..p1]);
-            if n > 4 {
-                let p2 = (n - 4).min(4);
-                buffer_id_or_inline[..p2].copy_from_slice(&bytes[4..4 + p2]);
-            }
-            if n > 8 {
-                let p3 = n - 8;
-                offset_or_inline[..p3].copy_from_slice(&bytes[8..8 + p3]);
-            }
+            data[..bytes.len()].copy_from_slice(bytes);
         } else {
-            prefix_or_inline.copy_from_slice(&bytes[..4]);
-            buffer_id_or_inline.copy_from_slice(&buffer_id.to_le_bytes());
-            offset_or_inline.copy_from_slice(&offset.to_le_bytes());
+            data[0..4].copy_from_slice(&bytes[..4]);
+            data[4..8].copy_from_slice(&buffer_id.to_le_bytes());
+            data[8..12].copy_from_slice(&offset.to_le_bytes());
         }
 
-        Ok(Self {
-            len,
-            prefix_or_inline,
-            buffer_id_or_inline,
-            offset_or_inline,
-        })
+        Ok(Self { len, data })
     }
 
     #[inline]
@@ -85,9 +66,7 @@ impl StringView16 {
     pub fn to_arrow_u128(&self) -> u128 {
         let mut raw = [0u8; 16];
         raw[0..4].copy_from_slice(&self.len.to_le_bytes());
-        raw[4..8].copy_from_slice(&self.prefix_or_inline);
-        raw[8..12].copy_from_slice(&self.buffer_id_or_inline);
-        raw[12..16].copy_from_slice(&self.offset_or_inline);
+        raw[4..16].copy_from_slice(&self.data);
         u128::from_le_bytes(raw)
     }
 
@@ -95,22 +74,26 @@ impl StringView16 {
     pub fn as_str<'a>(&'a self, buffers: &'a [Arc<Vec<u8>>]) -> &'a str {
         if self.is_inlined() {
             let len = (self.len as usize).min(Self::INLINE_CAPACITY);
-            // Layout is #[repr(C)] with 12 contiguous inline UTF-8 bytes immediately after `len`.
-            unsafe {
-                let ptr = (self as *const Self as *const u8).add(4);
-                let slice = std::slice::from_raw_parts(ptr, len);
-                std::str::from_utf8_unchecked(slice)
-            }
+            std::str::from_utf8(&self.data[..len]).unwrap_or("")
         } else {
-            let buf_idx = u32::from_le_bytes(self.buffer_id_or_inline) as usize;
-            let offset = u32::from_le_bytes(self.offset_or_inline) as usize;
+            let buf_idx = u32::from_le_bytes([
+                self.data[4],
+                self.data[5],
+                self.data[6],
+                self.data[7],
+            ]) as usize;
+            let offset = u32::from_le_bytes([
+                self.data[8],
+                self.data[9],
+                self.data[10],
+                self.data[11],
+            ]) as usize;
             let len = self.len as usize;
             if let Some(pool) = buffers.get(buf_idx)
                 && let Some(end) = offset.checked_add(len)
                 && let Some(slice) = pool.get(offset..end)
             {
-                // All strings inserted into `buffers` are already validated UTF-8.
-                return unsafe { std::str::from_utf8_unchecked(slice) };
+                return std::str::from_utf8(slice).unwrap_or("");
             }
             ""
         }
@@ -118,12 +101,11 @@ impl StringView16 {
 
     #[inline]
     pub fn fast_eq<'a>(&'a self, other: &'a Self, buffers: &'a [Arc<Vec<u8>>]) -> bool {
-        if self.len != other.len || self.prefix_or_inline != other.prefix_or_inline {
+        if self.len != other.len || self.data[..4] != other.data[..4] {
             return false;
         }
         if self.is_inlined() {
-            return self.buffer_id_or_inline == other.buffer_id_or_inline
-                && self.offset_or_inline == other.offset_or_inline;
+            return self.data[4..12] == other.data[4..12];
         }
         self.as_str(buffers) == other.as_str(buffers)
     }
@@ -412,10 +394,10 @@ impl StringTensor {
                 continue;
             }
             if prefix_bytes.len() <= 4 {
-                if v.prefix_or_inline[..prefix_bytes.len()] == prefix_bytes[..] {
+                if v.data[..prefix_bytes.len()] == prefix_bytes[..] {
                     new_views.push(*v);
                 }
-            } else if v.prefix_or_inline[..4] == prefix_bytes[..4]
+            } else if v.data[..4] == prefix_bytes[..4]
                 && v.as_str(buffers).as_bytes().starts_with(prefix_bytes)
             {
                 new_views.push(*v);

@@ -262,13 +262,15 @@ class ResumablePipeline:
         def _worker() -> None:
             try:
                 for batch in self._generate_batches(stop_event=stop_event):
+                    enqueued = False
                     while not stop_event.is_set():
                         try:
                             q.put(batch, timeout=0.05)
+                            enqueued = True
                             break
                         except queue.Full:
                             continue
-                    if stop_event.is_set():
+                    if not enqueued and stop_event.is_set():
                         self._rollback_unconsumed([batch[1]])
                         break
                 while not stop_event.is_set():

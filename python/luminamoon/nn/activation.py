@@ -29,10 +29,11 @@ def _validate_positive_b(b: float) -> float:
 
 def _ra_norm_terms_torch(z: Any, b: float) -> Tuple[Any, Any, Any, Any]:
     abs_z = z.abs()
+    is_inf = torch.isinf(z)
     inv_m = 1.0 / torch.clamp(abs_z, min=b)
     ub = b * inv_m
-    ua = abs_z * inv_m
-    uz = z * inv_m
+    ua = torch.where(is_inf, 1.0, abs_z * inv_m)
+    uz = torch.where(is_inf, torch.sign(z), z * inv_m)
     inv_dn = 1.0 / (ub * (ub + ua) + ua * ua)
     return ub, ua, uz, inv_dn
 

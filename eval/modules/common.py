@@ -1,22 +1,27 @@
 import math
 import os
-import subprocess
 import sys
 from pathlib import Path
 
-for _pkg in ["z3", "sympy", "scipy", "torch", "numpy"]:
+_REQUIRED_EVAL_PKGS = ("z3", "sympy", "scipy", "torch", "numpy")
+_missing = []
+for _pkg in _REQUIRED_EVAL_PKGS:
     try:
         __import__(_pkg)
     except ImportError:
-        _name = "z3-solver" if _pkg == "z3" else _pkg
-        subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", _name])
+        _missing.append("z3-solver" if _pkg == "z3" else _pkg)
+if _missing:
+    raise ImportError(
+        f"Missing evaluation dependencies: {', '.join(_missing)}. "
+        f"Install them with `pip install {' '.join(_missing)}`."
+    )
 
 import numpy as np
 
 _base = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd()
 _root = _base.parent.parent if _base.name == "modules" else (_base.parent if _base.name == "eval" else _base)
 
-for _p in [str(_root), str(_root / "optimizer" / "reference"), str(_root / "python")]:
+for _p in [str(_root), str(_root / "python")]:
     if os.path.exists(_p):
         if _p in sys.path:
             sys.path.remove(_p)

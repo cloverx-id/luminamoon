@@ -226,6 +226,12 @@ pub fn compute_radial_bound_scale_t2(
     let norm_delta = u_sq_sum.max(0.0_f32).sqrt() * cautious_scale;
     let radius = bound_ratio * norm_p.max(1.0_f32);
     let r = (lr * norm_delta) / radius.max(1.0e-12_f32);
+    if !r.is_finite() {
+        return 0.0_f32;
+    }
+    if r > 1.0e8_f32 {
+        return 1.0_f32 / r;
+    }
     let one_plus_r = 1.0_f32 + r;
     one_plus_r / r.mul_add(r, one_plus_r)
 }
@@ -244,7 +250,7 @@ pub fn apply_rational_bound(step_val: f32, bound: f32) -> f32 {
 
 #[inline]
 pub fn apply_coordinate_bound(step_val: f32, p_init: f32, bound_ratio: f32) -> f32 {
-    let b_i = bound_ratio * p_init.mul_add(p_init, 1.0e-4_f32).sqrt();
+    let b_i = bound_ratio * p_init.abs().hypot(1.0e-2_f32);
     b_i * tanh_pade_f32(step_val / b_i.max(1.0e-12_f32))
 }
 
@@ -285,7 +291,7 @@ pub fn apply_step_bounds(
             let b_coord = if is_triangle {
                 bound_ratio * (p_init.abs() + bound_floor)
             } else {
-                bound_ratio * p_init.mul_add(p_init, bound_floor * bound_floor).sqrt()
+                bound_ratio * p_init.abs().hypot(bound_floor)
             };
             let b_eff = if is_fp16 {
                 b_coord.min(b_safe)

@@ -219,7 +219,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="luminamoon",
         add_help=False,
-        description="LuminaMoon v2.0.0 command-line API reference and hardware inspector.",
+        description=f"LuminaMoon v{get_version()} command-line API reference and hardware inspector.",
     )
     parser.add_argument(
         "-h", "--help",

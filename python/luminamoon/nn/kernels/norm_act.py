@@ -236,10 +236,11 @@ elif HAS_TRITON:
         u = tl.load(up_ptr + offsets, mask=mask, other=0.0).to(tl.float32)
 
         abs_z = tl.abs(z)
+        is_inf = abs_z == float("inf")
         inv_m = 1.0 / tl.maximum(b_val, abs_z)
         ub = b_val * inv_m
-        ua = abs_z * inv_m
-        uz = z * inv_m
+        ua = tl.where(is_inf, 1.0, abs_z * inv_m)
+        uz = tl.where(is_inf, tl.where(z >= 0.0, 1.0, -1.0), z * inv_m)
         inv_dn = 1.0 / (ub * (ub + ua) + ua * ua)
         if IS_SWIGLU:
             q = (0.5 * ub * ub) * inv_dn
@@ -270,10 +271,11 @@ elif HAS_TRITON:
         u = tl.load(up_ptr + offsets, mask=mask, other=0.0).to(tl.float32)
 
         abs_z = tl.abs(z)
+        is_inf = abs_z == float("inf")
         inv_m = 1.0 / tl.maximum(b_val, abs_z)
         ub = b_val * inv_m
-        ua = abs_z * inv_m
-        uz = z * inv_m
+        ua = tl.where(is_inf, 1.0, abs_z * inv_m)
+        uz = tl.where(is_inf, tl.where(z >= 0.0, 1.0, -1.0), z * inv_m)
         inv_dn = 1.0 / (ub * (ub + ua) + ua * ua)
         if IS_SWIGLU:
             q = (0.5 * ub * ub) * inv_dn
@@ -306,10 +308,11 @@ elif HAS_TRITON:
 
         x = tl.load(x_ptr + offsets, mask=mask, other=0.0).to(tl.float32)
         abs_x = tl.abs(x)
+        is_inf = abs_x == float("inf")
         inv_m = 1.0 / tl.maximum(b_val, abs_x)
         ub = b_val * inv_m
-        ua = abs_x * inv_m
-        uz = x * inv_m
+        ua = tl.where(is_inf, 1.0, abs_x * inv_m)
+        uz = tl.where(is_inf, tl.where(x >= 0.0, 1.0, -1.0), x * inv_m)
         out = (b_val * (ub + ua) * uz) / (ub * (ub + ua) + ua * ua)
         tl.store(out_ptr + offsets, out, mask=mask)
 
@@ -329,9 +332,10 @@ elif HAS_TRITON:
         g = tl.load(grad_out_ptr + offsets, mask=mask, other=0.0).to(tl.float32)
         x = tl.load(x_ptr + offsets, mask=mask, other=0.0).to(tl.float32)
         abs_x = tl.abs(x)
+        is_inf = abs_x == float("inf")
         inv_m = 1.0 / tl.maximum(b_val, abs_x)
         ub = b_val * inv_m
-        ua = abs_x * inv_m
+        ua = tl.where(is_inf, 1.0, abs_x * inv_m)
         inv_dn = 1.0 / (ub * (ub + ua) + ua * ua)
         deriv = (ub * ub * ub) * (ub + 2.0 * ua) * (inv_dn * inv_dn)
         tl.store(dx_ptr + offsets, g * deriv, mask=mask)
