@@ -61,7 +61,7 @@ def test_resumable_pipeline_in_loop_state_dict_and_uncommitted_break_with_prefet
     assert len(resumed) == 32
     assert consumed + resumed == docs
 
-    # Early break before commit() must roll back the uncommitted yielded batch from dedup.
+    # Restoring a saved checkpoint clears abandoned staged dedup entries from an uncommitted break.
     docs2 = [f"item_{i:04d} unique body" for i in range(24)]
     shared_dedup = StreamDeduplicator()
     pipe_a = ResumablePipeline(
@@ -171,10 +171,18 @@ def test_activations_infinity_and_compile_backward_plus_lce_label_smoothing() ->
     y_p = pos_ra_gate(arr64, b=1.5)
     assert y_p[0] == 1.0 and y_p[1] == 0.0 and np.isnan(y_p[3])
 
-    # Non-contiguous float32 NumPy path.
+    # Non-contiguous float32 NumPy path and float32 dtype preservation.
     arr32_nc = np.array([np.inf, 0.0, -np.inf, 0.0], dtype=np.float32)[::2]
     y_nc = ra_tanh(arr32_nc, b=2.5)
-    assert np.allclose(y_nc, [2.5, -2.5])
+    assert y_nc.dtype == np.float32 and np.allclose(y_nc, [2.5, -2.5])
+    arr32 = np.array([-np.inf, -1.0, 0.0, 1.0, np.inf], dtype=np.float32)
+    assert pos_ra_gate(arr32, b=1.0).dtype == np.float32
+    assert ra_gelu(arr32).dtype == np.float32
+
+    # Large-b torch ra_tanh must not prematurely saturate at |x| > 1e18 when |x| << b.
+    x_large_b = torch.tensor([2.0e18], dtype=torch.float32)
+    y_large_b = ra_tanh(x_large_b, b=1.0e20)
+    assert torch.isclose(y_large_b, torch.tensor([2.0e18]), rtol=1e-2)
 
     # torch.compile backward on extreme finite and +/-inf stays finite (0.0 grad).
     if hasattr(torch, "compile"):

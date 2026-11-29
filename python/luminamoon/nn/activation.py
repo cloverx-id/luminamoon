@@ -40,8 +40,9 @@ def _ra_norm_terms_torch(z: Any, b: float) -> Tuple[Any, Any, Any, Any]:
 
 def _ra_tanh_torch_stable(x: Any, b: float) -> Any:
     x_w = x.to(torch.float32) if x.dtype in (torch.float16, torch.bfloat16) else x
-    # Mask saturated magnitudes before dividing so torch.compile backward avoids 0 * inf = NaN.
-    is_sat = torch.isinf(x_w) | (x_w.abs() > 1e18)
+    abs_x = x_w.abs()
+    # Mask saturated magnitudes relative to b so torch.compile backward avoids 0 * inf = NaN.
+    is_sat = torch.isinf(x_w) | ((abs_x > 1e18) & (b < abs_x * 1e-9))
     x_safe = torch.where(is_sat, torch.zeros_like(x_w), x_w)
     ub, ua, uz, inv_dn = _ra_norm_terms_torch(x_safe, b)
     core = b * (ub + ua) * uz * inv_dn
@@ -238,13 +239,11 @@ def ra_tanh(x: Any, b: float = 1.0) -> Any:
 
         x_w = x.astype(np.float32, copy=False) if x.dtype == np.float16 else x
         is_inf = np.isinf(x_w)
-        x_safe = np.where(is_inf, 0.0, x_w)
-        abs_x = np.abs(x_safe)
-        inv_m = 1.0 / np.maximum(b, abs_x)
+        x_safe = np.where(is_inf, 0.0, x_w).astype(x_w.dtype, copy=False)
+        abs_x, inv_m = np.abs(x_safe), 1.0 / np.maximum(b, np.abs(x_safe))
         ub, ua, uz = b * inv_m, abs_x * inv_m, x_safe * inv_m
-        core = (b * (ub + ua) * uz) / (ub * (ub + ua) + ua * ua)
-        res = np.where(is_inf, np.sign(x_w) * b, core)
-        return res.astype(x.dtype, copy=False) if x.dtype == np.float16 else res
+        res = np.where(is_inf, np.sign(x_w) * b, (b * (ub + ua) * uz) / (ub * (ub + ua) + ua * ua))
+        return res.astype(x.dtype, copy=False) if np.issubdtype(x.dtype, np.floating) else res
 
     if isinstance(x, (int, float)):
         xf = float(x)
@@ -285,9 +284,9 @@ def ra_gelu(x: Any) -> Any:
         return _ra_gelu_torch_stable(x)
     if _HAS_NUMPY and isinstance(x, np.ndarray):
         is_neg_inf = np.isneginf(x)
-        x_safe = np.where(is_neg_inf, 0.0, x)
-        gate = pos_ra_gate(_SQRT_2_OVER_PI * x_safe, b=1.0)
-        return np.where(is_neg_inf, 0.0, x_safe * gate)
+        x_safe = np.where(is_neg_inf, 0.0, x).astype(x.dtype, copy=False)
+        res = np.where(is_neg_inf, 0.0, x_safe * pos_ra_gate(_SQRT_2_OVER_PI * x_safe, b=1.0))
+        return res.astype(x.dtype, copy=False) if np.issubdtype(x.dtype, np.floating) else res
     if isinstance(x, (int, float)) and math.isinf(float(x)) and float(x) < 0.0:
         return 0.0
     return x * pos_ra_gate(_SQRT_2_OVER_PI * x, b=1.0)
@@ -308,13 +307,13 @@ def pos_ra_gate(z: Any, b: float = 1.0) -> Any:
     if _HAS_NUMPY and isinstance(z, np.ndarray):
         z_w = z.astype(np.float32, copy=False) if z.dtype == np.float16 else z
         is_inf = np.isinf(z_w)
-        z_safe = np.where(is_inf, 0.0, z_w)
+        z_safe = np.where(is_inf, 0.0, z_w).astype(z_w.dtype, copy=False)
         abs_z = np.abs(z_safe)
         inv_m = 1.0 / np.maximum(b_val, abs_z)
         ub, ua = b_val * inv_m, abs_z * inv_m
         q = (0.5 * ub * ub) / (ub * (ub + ua) + ua * ua)
         res = np.where(is_inf, np.where(z_w > 0.0, 1.0, 0.0), np.where(z_w >= 0.0, 1.0 - q, q))
-        return res.astype(z.dtype, copy=False) if z.dtype == np.float16 else res
+        return res.astype(z.dtype, copy=False) if np.issubdtype(z.dtype, np.floating) else res
     if isinstance(z, (int, float)):
         zf = float(z)
         if math.isinf(zf):

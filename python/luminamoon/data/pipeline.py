@@ -390,9 +390,10 @@ class ResumablePipeline:
             if self.tracker is not None and state.get("tracker"):
                 self.tracker.load_state_dict(state["tracker"])
             dedup = self._effective_deduplicator
-            if dedup is not None and state.get("dedup"):
-                dedup.rollback()
-                dedup.load_state_dict(state["dedup"])
+            if dedup is not None:
+                dedup.clear_staged()
+                if state.get("dedup"):
+                    dedup.load_state_dict(state["dedup"])
 
 
 __all__ = ["ResumablePipeline"]

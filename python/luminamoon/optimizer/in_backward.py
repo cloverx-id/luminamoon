@@ -99,8 +99,6 @@ def _step_single_param(
             resolved_cache[id(group)] = (cur_sig, cur_det, exec_for_step)
         else:
             exec_for_step = resolve_auto_execution(opt, group)
-            if exec_for_step is None and cached is not None and cached[0] == cur_sig and cached[1] == cur_det:
-                exec_for_step = cached[2]
             resolved_cache[id(group)] = (cur_sig, cur_det, exec_for_step)
 
     prev_auto_exec = getattr(opt, "_active_auto_exec", None)
