@@ -24,6 +24,19 @@ def _supports_post_accumulate_grad_hook() -> bool:
     return hasattr(torch.Tensor, "register_post_accumulate_grad_hook")
 
 
+def _is_deterministic() -> bool:
+    if not (HAS_TORCH and torch is not None and hasattr(torch, "are_deterministic_algorithms_enabled")):
+        return False
+    return bool(torch.are_deterministic_algorithms_enabled())
+
+
+def _is_distributed_multi_rank() -> bool:
+    if not (HAS_TORCH and torch is not None and hasattr(torch, "distributed")):
+        return False
+    dist = torch.distributed
+    return bool(dist.is_available() and dist.is_initialized() and dist.get_world_size() > 1)
+
+
 def _remove_handles(handles: List[Any]) -> None:
     for h in handles:
         h.remove()
@@ -37,7 +50,7 @@ def _step_single_param(
     param_idx: int,
     *,
     clear_grad: bool,
-    pre_resolved: Optional[Tuple[Any, Optional[ExecutionMode]]],
+    resolved_cache: Dict[int, Tuple[Any, bool, Optional[ExecutionMode]]],
 ) -> bool:
     """Execute one LuminaV update for a single PyTorch parameter during backward."""
     g = getattr(p, "grad", None)
@@ -74,48 +87,61 @@ def _step_single_param(
 
     exec_for_step: Optional[ExecutionMode] = None
     if str(group.get("execution", "auto")) == "auto":
-        exec_for_step = resolve_auto_execution(opt, group)
-        if exec_for_step is None and pre_resolved is not None:
-            cached_sig, cached_exec = pre_resolved
-            if cached_sig == group.get("_validated_sig"):
-                exec_for_step = cached_exec
+        cur_sig = group.get("_validated_sig")
+        cur_det = _is_deterministic()
+        cached = resolved_cache.get(id(group))
+        if cached is not None and cached[0] == cur_sig and cached[1] == cur_det:
+            exec_for_step = cached[2]
+        elif _is_distributed_multi_rank():
+            # Never invoke collective broadcast_object_list inside an asynchronous
+            # per-parameter backward hook where ranks can have asymmetric active grads.
+            exec_for_step = "eager" if cur_det else None
+            resolved_cache[id(group)] = (cur_sig, cur_det, exec_for_step)
+        else:
+            exec_for_step = resolve_auto_execution(opt, group)
+            if exec_for_step is None and cached is not None and cached[0] == cur_sig and cached[1] == cur_det:
+                exec_for_step = cached[2]
+            resolved_cache[id(group)] = (cur_sig, cur_det, exec_for_step)
 
     prev_auto_exec = getattr(opt, "_active_auto_exec", None)
     opt._active_auto_exec = exec_for_step
     try:
         state = ensure_param_state(opt, p, p, group, True)
-        curr_step = state["step"]
-        step_val = (int(curr_step.item()) if hasattr(curr_step, "item") else int(curr_step)) + 1
+        prev_step = state["step"]
+        step_val = (int(prev_step.item()) if hasattr(prev_step, "item") else int(prev_step)) + 1
         state["step"] = step_val
-
-        sq = state.get("exp_avg_sq") if is_dual_buffer(group["buffer"]) else None
-        if not use_gpu_path:
-            opt._dispatch_cpu_batch(
-                group,
-                [p],
-                [g],
-                [state["exp_avg"]],
-                [sq],
-                [state.get("master_param")],
-                [state["scratch"]],
-                [step_val],
-                [param_idx],
-            )
-        elif step_gpu_group is not None:
-            step_gpu_group(
-                opt,
-                group,
-                [p],
-                [g],
-                [state["exp_avg"]],
-                [sq],
-                [state.get("master_param")],
-                [state["scratch"]],
-                [step_val],
-                orig_indices=[param_idx],
-            )
-        else:
-            raise RuntimeError("LuminaV GPU/PyTorch step backend is unavailable.")
+        try:
+            sq = state.get("exp_avg_sq") if is_dual_buffer(group["buffer"]) else None
+            if not use_gpu_path:
+                opt._dispatch_cpu_batch(
+                    group,
+                    [p],
+                    [g],
+                    [state["exp_avg"]],
+                    [sq],
+                    [state.get("master_param")],
+                    [state["scratch"]],
+                    [step_val],
+                    [param_idx],
+                )
+            elif step_gpu_group is not None:
+                step_gpu_group(
+                    opt,
+                    group,
+                    [p],
+                    [g],
+                    [state["exp_avg"]],
+                    [sq],
+                    [state.get("master_param")],
+                    [state["scratch"]],
+                    [step_val],
+                    orig_indices=[param_idx],
+                )
+            else:
+                raise RuntimeError("LuminaV GPU/PyTorch step backend is unavailable.")
+        except Exception:
+            state["step"] = prev_step
+            raise
     finally:
         opt._active_auto_exec = prev_auto_exec
 
@@ -155,7 +181,9 @@ class InBackwardController:
                 "(Tensor.register_post_accumulate_grad_hook)."
             )
 
-        self._optimizer = optimizer
+        # Keep a one-way optimizer -> controller strong reference so dropping the
+        # optimizer releases hooks deterministically without waiting for cyclic GC.
+        self._optimizer_ref: weakref.ReferenceType[Any] = weakref.ref(optimizer)
         self._clear_grad = bool(clear_grad)
         self._enabled = bool(enabled)
         self._pre_resolve_execution = bool(pre_resolve_execution)
@@ -165,8 +193,14 @@ class InBackwardController:
         self._attached = False
         self._stepped_in_pass = 0
         self._total_param_steps = 0
-        self._resolved_group_exec: Dict[int, Tuple[Any, Optional[ExecutionMode]]] = {}
+        self._resolved_group_exec: Dict[int, Tuple[Any, bool, Optional[ExecutionMode]]] = {}
         self.attach()
+
+    def _require_optimizer(self) -> Any:
+        opt = self._optimizer_ref()
+        if opt is None:
+            raise RuntimeError("Target LuminaV optimizer has already been garbage-collected.")
+        return opt
 
     @property
     def attached(self) -> bool:
@@ -211,7 +245,8 @@ class InBackwardController:
             if self._attached:
                 return self
 
-            existing = getattr(self._optimizer, "_in_backward_controller", None)
+            opt = self._require_optimizer()
+            existing = getattr(opt, "_in_backward_controller", None)
             if existing is not None and existing is not self and getattr(existing, "attached", False):
                 raise RuntimeError(
                     "An active InBackwardController is already attached to this LuminaV optimizer. "
@@ -222,28 +257,23 @@ class InBackwardController:
             seen_ids: set[int] = set()
             handles: List[Any] = []
             ctrl_ref = weakref.ref(self)
-            opt_ref = weakref.ref(self._optimizer)
+            opt_ref = self._optimizer_ref
+            cur_det = _is_deterministic()
+            is_dist_auto = _is_distributed_multi_rank()
 
             try:
-                for group_idx, group in enumerate(self._optimizer.param_groups):
+                for group in opt.param_groups:
                     if group.get("_validated_sig") != compute_group_sig(group):
                         validate_and_normalize_group(group)
 
-                    resolved: Optional[ExecutionMode] = None
                     if self._pre_resolve_execution and str(group.get("execution", "auto")) == "auto":
                         has_trainable = any(
                             isinstance(p, torch.Tensor) and p.requires_grad and p.is_leaf
                             for p in group.get("params", [])
                         )
-                        is_dist_auto = bool(
-                            hasattr(torch, "distributed")
-                            and torch.distributed.is_available()
-                            and torch.distributed.is_initialized()
-                            and torch.distributed.get_world_size() > 1
-                        )
                         if has_trainable or is_dist_auto:
-                            resolved = resolve_auto_execution(self._optimizer, group)
-                    self._resolved_group_exec[group_idx] = (group.get("_validated_sig"), resolved)
+                            resolved = resolve_auto_execution(opt, group)
+                            self._resolved_group_exec[id(group)] = (group.get("_validated_sig"), cur_det, resolved)
 
                     for param_idx, p in enumerate(group.get("params", [])):
                         if not isinstance(p, torch.Tensor) or not p.requires_grad or not p.is_leaf:
@@ -253,26 +283,31 @@ class InBackwardController:
                             continue
                         seen_ids.add(pid)
 
-                        def _make_hook(g_idx: int, p_idx: int) -> Any:
+                        def _make_hook(grp_id: int, p_idx: int) -> Any:
                             def _post_accum_hook(tensor: Any) -> None:
                                 ctrl = ctrl_ref()
-                                opt = opt_ref()
-                                if ctrl is None or opt is None:
+                                cur_opt = opt_ref()
+                                if ctrl is None or cur_opt is None:
                                     return
                                 with ctrl._lock:
                                     if not ctrl._attached or not ctrl._enabled:
                                         return
-                                    if g_idx >= len(opt.param_groups):
+                                    grp = next((g for g in cur_opt.param_groups if id(g) == grp_id), None)
+                                    if grp is None:
+                                        grp = next(
+                                            (g for g in cur_opt.param_groups if any(q is tensor for q in g.get("params", []))),
+                                            None,
+                                        )
+                                    if grp is None:
                                         return
-                                    grp = opt.param_groups[g_idx]
                                     with torch.no_grad():
                                         stepped = _step_single_param(
-                                            opt,
+                                            cur_opt,
                                             grp,
                                             tensor,
                                             p_idx,
                                             clear_grad=ctrl._clear_grad,
-                                            pre_resolved=ctrl._resolved_group_exec.get(g_idx),
+                                            resolved_cache=ctrl._resolved_group_exec,
                                         )
                                     if stepped:
                                         ctrl._stepped_in_pass += 1
@@ -280,7 +315,7 @@ class InBackwardController:
 
                             return _post_accum_hook
 
-                        handles.append(p.register_post_accumulate_grad_hook(_make_hook(group_idx, param_idx)))
+                        handles.append(p.register_post_accumulate_grad_hook(_make_hook(id(group), param_idx)))
             except Exception:
                 _remove_handles(handles)
                 self._resolved_group_exec.clear()
@@ -289,7 +324,7 @@ class InBackwardController:
             self._handles = handles
             self._finalizer = weakref.finalize(self, _remove_handles, handles)
             self._attached = True
-            self._optimizer._in_backward_controller = self
+            opt._in_backward_controller = self
             return self
 
     def detach(self) -> None:
@@ -303,8 +338,9 @@ class InBackwardController:
             self._resolved_group_exec.clear()
             self._attached = False
 
-            if getattr(self._optimizer, "_in_backward_controller", None) is self:
-                self._optimizer._in_backward_controller = None
+            opt = self._optimizer_ref()
+            if opt is not None and getattr(opt, "_in_backward_controller", None) is self:
+                opt._in_backward_controller = None
 
     def refresh(self) -> InBackwardController:
         """Re-register hooks after adding parameter groups or toggling requires_grad."""
@@ -322,9 +358,10 @@ class InBackwardController:
         with self._lock:
             stepped = self._stepped_in_pass
             self._stepped_in_pass = 0
-            if stepped > 0:
-                self._optimizer._step_count = int(getattr(self._optimizer, "_step_count", 0)) + 1
-                self._optimizer._opt_called = True
+            opt = self._optimizer_ref()
+            if stepped > 0 and opt is not None:
+                opt._step_count = int(getattr(opt, "_step_count", 0)) + 1
+                opt._opt_called = True
             return stepped
 
     @contextmanager

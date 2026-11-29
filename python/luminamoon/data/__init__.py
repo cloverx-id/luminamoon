@@ -59,3 +59,7 @@ __all__ = [
     "serialize_to_parquet",
     "suggest_closest_matches",
 ]
+
+
+def __dir__() -> list[str]:
+    return sorted(__all__)

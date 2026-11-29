@@ -16,7 +16,6 @@ from luminamoon.data.fallbacks import (
     StateTracker,
     StreamCoordinate,
     StreamDeduplicator,
-    StringTensor,
     TextCleaner,
     clean_batch_records,
     clean_single_record,

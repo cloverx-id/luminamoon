@@ -323,16 +323,16 @@ impl TritonAotEngine {
                 ),
             });
         }
-        if is_synthetic_stub_binary(&bytes) {
-            return Err(TritonAotError::StubBinaryNotExecutable {
-                path: full_path.display().to_string(),
-            });
-        }
         verify_artifact_sha256(
             &full_path.display().to_string(),
             &bytes,
             target_cfg.sha256.as_deref(),
         )?;
+        if is_synthetic_stub_binary(&bytes) {
+            return Err(TritonAotError::StubBinaryNotExecutable {
+                path: full_path.display().to_string(),
+            });
+        }
         let entry = (bytes, meta, target_cfg);
         self.binary_cache
             .insert(kernel_name.to_string(), entry.clone());

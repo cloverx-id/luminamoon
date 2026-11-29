@@ -513,13 +513,9 @@ pub fn ra_attn_scores_bwd_f32_pyo3<'py>(
     let (p_ptr, p_len, p_dt) = extract_tensor_info_mut(&out_p, "out_p")?;
     let (ds_ptr, ds_len, ds_dt) = extract_tensor_info_mut(&out_ds, "out_ds")?;
 
-    if s_dt != DTypeMode::Float32
-        || dp_dt != DTypeMode::Float32
-        || m_dt != DTypeMode::Float32
-        || l_dt != DTypeMode::Float32
-        || d_dt != DTypeMode::Float32
-        || p_dt != DTypeMode::Float32
-        || ds_dt != DTypeMode::Float32
+    if [s_dt, dp_dt, m_dt, l_dt, d_dt, p_dt, ds_dt]
+        .into_iter()
+        .any(|dt| dt != DTypeMode::Float32)
     {
         return Err(PyValueError::new_err(
             "ra_attn_scores_bwd_f32_pyo3 requires Float32 tensors.",
@@ -528,14 +524,12 @@ pub fn ra_attn_scores_bwd_f32_pyo3<'py>(
     let expected = rows
         .checked_mul(cols)
         .ok_or_else(|| PyValueError::new_err("rows * cols overflowed usize."))?;
-    if s_len != expected
-        || dp_len != expected
-        || p_len != expected
-        || ds_len != expected
-        || m_len != rows
-        || l_len != rows
-        || idx_len != rows
-        || d_len != rows
+    if [s_len, dp_len, p_len, ds_len]
+        .into_iter()
+        .any(|l| l != expected)
+        || [m_len, l_len, idx_len, d_len]
+            .into_iter()
+            .any(|l| l != rows)
     {
         return Err(PyValueError::new_err(
             "Tensor dimensions mismatch in ra_attn_scores_bwd_f32_pyo3.",
@@ -547,14 +541,18 @@ pub fn ra_attn_scores_bwd_f32_pyo3<'py>(
     let mat_bytes = expected.saturating_mul(std::mem::size_of::<f32>());
     let row_f32_bytes = rows.saturating_mul(std::mem::size_of::<f32>());
     let row_i64_bytes = rows.saturating_mul(std::mem::size_of::<i64>());
-    check_non_null(s_ptr, s_len, "scores")?;
-    check_non_null(dp_ptr, dp_len, "dp")?;
-    check_non_null(m_ptr, m_len, "m_vals")?;
-    check_non_null(l_ptr, l_len, "l_vals")?;
-    check_non_null(idx_ptr, idx_len, "m_idxs")?;
-    check_non_null(d_ptr, d_len, "d_vals")?;
-    check_non_null(p_ptr, p_len, "out_p")?;
-    check_non_null(ds_ptr, ds_len, "out_ds")?;
+    for (p, l, n) in [
+        (s_ptr, s_len, "scores"),
+        (dp_ptr, dp_len, "dp"),
+        (m_ptr, m_len, "m_vals"),
+        (l_ptr, l_len, "l_vals"),
+        (idx_ptr, idx_len, "m_idxs"),
+        (d_ptr, d_len, "d_vals"),
+        (p_ptr, p_len, "out_p"),
+        (ds_ptr, ds_len, "out_ds"),
+    ] {
+        check_non_null(p, l, n)?;
+    }
     check_disjoint_bytes(p_ptr, mat_bytes, "out_p", ds_ptr, mat_bytes, "out_ds")?;
     for (r_ptr, r_bytes, r_name) in [
         (m_ptr, row_f32_bytes, "m_vals"),

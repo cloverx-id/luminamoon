@@ -48,6 +48,15 @@ fn test_verify_artifact_sha256_fails_closed() {
         TritonAotError::ArtifactChecksumMismatch { .. }
     ));
     assert!(!err.is_fallback_eligible());
+
+    let mut forged_stub = vec![0u8; 64];
+    forged_stub.extend_from_slice(b"// LUMINAV_TRITON_AOT_CUBIN");
+    let stub_err = verify_artifact_sha256("k.cubin", &forged_stub, Some(good))
+        .expect_err("forged stub buffer must fail checksum verification");
+    assert!(matches!(
+        stub_err,
+        TritonAotError::ArtifactChecksumMismatch { .. }
+    ));
 }
 
 #[test]
