@@ -69,8 +69,9 @@ def test_build_wheel_privacy_scrubber_only_touches_dist_info(tmp_path: Path, mon
 
     monkeypatch.delenv("CI", raising=False)
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setattr(getpass, "getuser", lambda: "alice_dev")
 
-    user = getpass.getuser()
+    user = "alice_dev"
     fake_root = tmp_path / "luminamoon"
     fake_root.mkdir()
     whl_path = tmp_path / "luminamoon-2.0.0rc2-cp310-abi3-win_amd64.whl"
@@ -93,6 +94,7 @@ def test_build_wheel_privacy_scrubber_only_touches_dist_info(tmp_path: Path, mon
         scrubbed_meta = zf.read("luminamoon-2.0.0rc2.dist-info/METADATA").decode("utf-8")
         assert fake_root.as_posix() not in scrubbed_meta
         assert f"/Users/{user}" not in scrubbed_meta
+        assert "/Users/runner/proj" in scrubbed_meta
         assert "/workspace/luminamoon" in scrubbed_meta
 
 
