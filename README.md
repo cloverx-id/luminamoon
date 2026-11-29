@@ -86,15 +86,15 @@ All default values below are defined in `luminamoon.optimizer.constants` and pri
 | `variance_temper` | `float` | `3.0` | Outlier-tempering ratio for `"rtv"` relative to `max(sigma_prev, abs(m_prev))`. |
 | `momentum_type` | `str` | `"standard"` | Momentum update mode: `"standard"` (EMA) or `"rpm"` (opt-in pairwise Cayley rotation on adjacent coordinates with no extra state). |
 | `tau` | `float` | `0.8` | Denominator temperature scaling factor (τ) for 2-buffer variance damping. |
-| `lam` | `float` | `0.3` | Triangle-defect penalty weight ($\lambda$) on $\lvert d_t \rvert = \lvert g_t - m _ {t-1} \rvert$ in 1-Buffer TD-CLM (`buffer=1`) and Triangle Family (`buffer="T1"`, `"T2"`). |
+| `lam` | `float` | `0.3` | Triangle-defect penalty weight (λ) on `abs(d_t) = abs(g_t - m_{t-1})` in 1-Buffer TD-CLM (`buffer=1`) and Triangle Family (`buffer="T1"`, `"T2"`). |
 | `cautious` | `bool` | `True` | Enables sign-aligned cautious update masking and lagged EMA scaling. |
-| `cautious_clamp_min` | `float` | `0.5` | Lower bound in $(0.0, 1.0]$ for cautious alignment scaling. |
+| `cautious_clamp_min` | `float` | `0.5` | Lower bound in `(0.0, 1.0]` for cautious alignment scaling. |
 | `buffer` | <code>int &#124; str</code> | `2` | State mode: `2` for 2-Buffer CLM, `1` for 1-Buffer TD-CLM, `"T2"` (`"t2"`) for 2-Buffer Triangle Family (`tanh`-free), or `"T1"` (`"t1"`) for 1-Buffer Triangle Family (`tanh`-free). |
 | `stochastic_rounding` | `bool` | `True` | Applies MurmurHash3 + 3D Weyl-Kronecker stochastic rounding when writing to `bfloat16` / `float16` weights and states. |
 | `bound` | `bool` | `True` | Enables adaptive update bounding. |
 | `bound_type` | `str` | `"coordinate"` | Bounding mode: `"coordinate"` (element-wise) or `"radial"` (global norm ratio). |
 | `bound_ratio` | `float` | `0.05` | Maximum update magnitude relative to parameter scale. |
-| `bound_floor` | `float` | `1e-2` | Coordinate bound floor radius $f$: $\rho(\lvert p \rvert + f)$ (`"T1"`, `"T2"`) or $\rho\sqrt{p^2 + f^2}$ (`1`, `2`). |
+| `bound_floor` | `float` | `1e-2` | Coordinate bound floor radius `f`: `rho * (abs(p) + f)` (`"T1"`, `"T2"`) or `rho * sqrt(p^2 + f^2)` (`1`, `2`). |
 | `master_weights` | `str` | `"none"` | Mixed-precision master weight mode for `bfloat16`/`float16`: `"none"`, `"semi"`, or `"full"`. |
 | `execution` | `str` | `"auto"` | Hardware backend: `"auto"`, `"triton"`, `"cubecl"`, `"simd"`, `"eager"`, or `"scalar"`. |
 | `fused_single_pass` | `bool` | `True` | Fuses parameter update and scalar reduction statistics into a single kernel pass. |
