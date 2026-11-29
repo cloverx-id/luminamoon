@@ -289,7 +289,7 @@ impl DualMetadataManager {
     ) -> Result<()> {
         let prev_tokens = self.consumed_tokens;
         self.consumed_tokens = consumed_tokens;
-        if let Err(err) = self.persist_commit(batch_id, coord, &[]) {
+        if let Err(err) = self.persist_commit(batch_id, coord, &[], true) {
             self.consumed_tokens = prev_tokens;
             return Err(err);
         }
@@ -315,6 +315,7 @@ impl DualMetadataManager {
         next_batch_id: u64,
         next_coord: StreamCoordinate,
         pending_hashes: &[u128],
+        allow_rollback: bool,
     ) -> Result<()> {
         let prev_dedup_count = self.deduplicator.committed_len() as u64;
         let next_epoch = self.epoch.checked_add(1).ok_or_else(|| {
@@ -337,12 +338,12 @@ impl DualMetadataManager {
         }
 
         let new_dedup_count = prev_dedup_count + pending_hashes.len() as u64;
-        let effective_batch_id = next_batch_id.max(self.committed_batch_id);
-        let effective_coord = if next_batch_id >= self.committed_batch_id {
-            next_coord
-        } else {
-            self.committed_coord
-        };
+        let (effective_batch_id, effective_coord) =
+            if allow_rollback || next_batch_id >= self.committed_batch_id {
+                (next_batch_id, next_coord)
+            } else {
+                (self.committed_batch_id, self.committed_coord)
+            };
 
         let slot = DiskSlot {
             epoch: next_epoch,
@@ -374,7 +375,7 @@ impl DualMetadataManager {
             return Err(DataLoaderError::UnknownBatchId(batch_id));
         };
         let pending_hashes = self.deduplicator.peek_batch(batch_id);
-        self.persist_commit(batch_id, next_coord, &pending_hashes)?;
+        self.persist_commit(batch_id, next_coord, &pending_hashes, false)?;
         self.staged_coords.remove(&batch_id);
         self.deduplicator.commit_batch(batch_id);
         Ok(self.committed_coord)
@@ -396,7 +397,7 @@ impl DualMetadataManager {
         let latest_bid = *keys.last().unwrap();
         let latest_coord = self.staged_coords[&latest_bid];
         let pending_hashes = self.deduplicator.peek_up_to(latest_bid);
-        self.persist_commit(latest_bid, latest_coord, &pending_hashes)?;
+        self.persist_commit(latest_bid, latest_coord, &pending_hashes, false)?;
         for k in keys {
             self.staged_coords.remove(&k);
         }

@@ -349,7 +349,15 @@ class LuminaV(OptimizerBase, metaclass=_LuminaVMeta):
             has_active_grad = grads is not None or any(
                 getattr(p, "grad", None) is not None for p in group["params"]
             )
-            self._active_auto_exec = resolve_auto_execution(self, group) if has_active_grad else None
+            is_dist_auto = bool(
+                str(group.get("execution", "auto")) == "auto"
+                and HAS_TORCH and torch is not None and hasattr(torch, "distributed")
+                and torch.distributed.is_available() and torch.distributed.is_initialized()
+                and torch.distributed.get_world_size() > 1
+            )
+            # In distributed execution='auto', every rank enters resolve_auto_execution together
+            # so rank-skewed None gradients (e.g. sparse MoE shards) do not deadlock broadcasts.
+            self._active_auto_exec = resolve_auto_execution(self, group) if (has_active_grad or is_dist_auto) else None
             try:
                 buf_count = group["buffer"]
                 fsdp_sync = bool(group["fsdp_sync"])

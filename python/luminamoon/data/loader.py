@@ -17,7 +17,7 @@ from .collate import create_resumable_collate
 from .dedup import StreamDeduplicator
 from .masker import PIIMasker
 from .minhash import MinHashDeduplicator
-from .packing import TokenBatch
+from .packing import SequencePacker, TokenBatch
 from .quality import QualityFilter
 from .string_tensor import StringTensor
 
@@ -51,6 +51,8 @@ class DataPipeline:
             raise ValueError(f"seq_len must be > 0, got {seq_len}.")
         if prefetch_batches < 0:
             raise ValueError(f"prefetch_batches must be >= 0, got {prefetch_batches}.")
+        if packing not in SequencePacker.VALID_MODES:
+            raise ValueError(f"Unsupported packing mode '{packing}'. Expected one of {SequencePacker.VALID_MODES}.")
 
         self._sources, self._is_mixture = normalize_sources(source)
         self.tokenizer, self.batch_size, self.seq_len = tokenizer, int(batch_size), int(seq_len)
@@ -169,6 +171,8 @@ class DataPipeline:
             ids = out["input_ids"] if isinstance(out, Mapping) and "input_ids" in out else out
         else:
             raise TypeError(f"Unsupported tokenizer object: {type(tok)}")
+        if hasattr(ids, "ids") and not isinstance(ids, (list, tuple)):
+            ids = ids.ids
         if isinstance(ids, (list, tuple)) and ids and isinstance(ids[0], (list, tuple)):
             ids = ids[0]
         result = [int(t) for t in ids]

@@ -175,6 +175,18 @@ class StandaloneModule:
             params[f"{name}.weight"] = value["weight"]
             if isinstance(value.get("bias"), np.ndarray):
                 params[f"{name}.bias"] = value["bias"]
+        elif (
+            isinstance(value, tuple)
+            and len(value) == 2
+            and _HAS_NUMPY
+            and isinstance(value[0], np.ndarray)
+            and (value[1] is None or isinstance(value[1], np.ndarray))
+        ):
+            params[f"{name}.weight"] = value[0]
+            if value[1] is not None:
+                params[f"{name}.bias"] = value[1]
+            else:
+                params.pop(f"{name}.bias", None)
         elif _HAS_NUMPY and isinstance(value, np.ndarray) and name not in buffers:
             params[name] = value
         elif value is None:

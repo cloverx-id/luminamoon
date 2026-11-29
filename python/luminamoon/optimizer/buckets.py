@@ -278,6 +278,19 @@ def sync_or_rebuild_fused_buckets(opt: Any) -> None:
         bucket["slices"] = new_slices
 
 
+def _has_explicit_grad(grads: Optional[Any], param: Any, global_idx: int) -> bool:
+    if grads is None:
+        return False
+    if isinstance(grads, (list, tuple)):
+        return global_idx < len(grads) and grads[global_idx] is not None
+    if isinstance(grads, dict):
+        try:
+            return grads.get(param) is not None
+        except TypeError:
+            return grads.get(id(param)) is not None
+    return False
+
+
 def step_fused_buckets(
     opt: Any,
     group: Dict[str, Any],
@@ -299,7 +312,7 @@ def step_fused_buckets(
         and (
             p.requires_grad
             or p.grad is not None
-            or (grads is not None and (group_param_offset + i) < len(grads) and grads[group_param_offset + i] is not None)
+            or _has_explicit_grad(grads, p, group_param_offset + i)
         )
         for i, p in enumerate(params_list)
     )
@@ -309,9 +322,7 @@ def step_fused_buckets(
         and id(p) not in bucket_param_ids
         and not p.requires_grad
         and p.grad is None
-        and grads is not None
-        and (group_param_offset + i) < len(grads)
-        and grads[group_param_offset + i] is not None
+        and _has_explicit_grad(grads, p, group_param_offset + i)
         for i, p in enumerate(params_list)
     ):
         return False
