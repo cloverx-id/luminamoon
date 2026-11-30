@@ -115,8 +115,8 @@ def build_contiguous_buckets(opt: Any, force_rebuild: bool = False) -> None:
                 flat_v = torch.zeros(total_numel, dtype=state_dtype, device=dev) if is_dual_buffer(buf_count) else None
                 flat_mp = torch.empty(total_numel, dtype=torch.float32, device=dev) if has_master else None
                 flat_scratches = torch.zeros((n_tensors, 6), dtype=torch.float32, device=dev)
-                flat_scratches[:, 3] = 1.0
-                flat_scratches[:, 4] = 1.0
+                flat_scratches[:, 3].fill_(1.0)
+                flat_scratches[:, 4].fill_(1.0)
 
                 offset = 0
                 slices_meta: List[Tuple[Any, Any, Any, Any, Any, Any, int, Dict[str, Any], int]] = []

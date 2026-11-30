@@ -135,8 +135,8 @@ def step_gpu_group(
                 scratches[idx_u][5].zero_()
                 st_u = int(steps[idx_u].item() if isinstance(steps[idx_u], torch.Tensor) else steps[idx_u])
                 if st_u <= 1:
-                    scratches[idx_u][3] = 1.0
-                    scratches[idx_u][4] = 1.0
+                    scratches[idx_u][3:4].fill_(1.0)
+                    scratches[idx_u][4:5].fill_(1.0)
             step_eager_group(
                 opt, opts,
                 [params_l[i] for i in uncompleted],

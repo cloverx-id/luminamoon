@@ -359,6 +359,46 @@ class LuminaVL1Experimental(Optimizer):
                         total += int(val.numel() * val.element_size())
         return total
 
+    def load_state_dict(self, state_dict: Dict[str, Any]) -> None:
+        """Reload state while preserving integer/packed quantized dtypes and float32 metadata."""
+        preserved_keys = {
+            "ms_i16", "m_u8", "s_pack", "ms_u8", "m_code", "s_code",
+            "m_exp", "s_exp", "s_tm", "m_tm", "s_row", "s_col", "m", "s",
+        }
+        raw_states = state_dict.get("state", {})
+        saved_raw: Dict[Any, Dict[str, torch.Tensor]] = {}
+        for k_id, st_dict in raw_states.items():
+            if not isinstance(st_dict, dict):
+                continue
+            kept = {
+                sk: sv.detach().clone()
+                for sk, sv in st_dict.items()
+                if sk in preserved_keys and isinstance(sv, torch.Tensor)
+            }
+            if kept:
+                saved_raw[k_id] = kept
+
+        super().load_state_dict(state_dict)
+
+        param_ids = [
+            p_id for grp in state_dict.get("param_groups", []) for p_id in grp.get("params", [])
+        ]
+        params_flat = [p for grp in self.param_groups for p in grp.get("params", [])]
+        for p_id, p in zip(param_ids, params_flat):
+            st = self.state.get(p)
+            if not isinstance(st, dict):
+                continue
+            if isinstance(st.get("step"), torch.Tensor):
+                st["step"] = int(st["step"].item())
+            raw_for_p = saved_raw.get(p_id)
+            if raw_for_p:
+                for sk, sv in raw_for_p.items():
+                    st[sk] = sv.to(device=p.device, dtype=sv.dtype, copy=True).contiguous()
+        for buckets in self._fused_buckets.values():
+            for blk in buckets:
+                blk["state"].clear()
+                blk["step"] = 0
+
     @torch.no_grad()
     def step(self, closure: Optional[Callable[[], float]] = None) -> Optional[float]:
         loss = None
@@ -561,7 +601,8 @@ class LuminaVL1Experimental(Optimizer):
                         st["m_exp"] = torch.zeros(n_blks, dtype=torch.int8)
                         st["s_exp"] = torch.zeros(n_blks, dtype=torch.int8)
                     w_u16 = p.detach().contiguous().view(torch.uint16).reshape(-1).tolist()
-                    g_u16 = p.grad.detach().contiguous().view(torch.uint16).reshape(-1).tolist()
+                    g_clean = torch.nan_to_num(p.grad.detach(), nan=0.0, posinf=0.0, neginf=0.0)
+                    g_u16 = g_clean.contiguous().view(torch.uint16).reshape(-1).tolist()
                     ms_u16 = st["ms_i16"].view(torch.uint16).reshape(-1).tolist()
                     w_out, ms_out, em_out, es_out = self._rust_fp8_step(
                         w_u16, g_u16, ms_u16, st["m_exp"].tolist(), st["s_exp"].tolist(),
@@ -574,7 +615,7 @@ class LuminaVL1Experimental(Optimizer):
                     st["s_exp"].copy_(torch.tensor(es_out, dtype=torch.int8))
                     continue
 
-                g = p.grad.detach().to(torch.float32)
+                g = torch.nan_to_num(p.grad.detach().to(torch.float32), nan=0.0, posinf=0.0, neginf=0.0)
                 w = p.detach().to(torch.float32)
 
                 # Reconstruct prior m and s

@@ -244,3 +244,72 @@ def test_public_dir_parity_cli_help_and_wheel_scrubber_fail_closed(
     with pytest.raises(RuntimeError, match="Failed to sanitize wheel metadata"):
         build_wheel._sanitize_wheel_privacy(bad_whl, tmp_path)
     assert not bad_whl.exists()
+
+
+def test_experimental_l1_load_state_dict_preserves_quantized_dtypes_and_sanitizes_nan() -> None:
+    import io
+    from luminamoon.experimental.optimizer import LuminaVL1Experimental
+
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    for mode in ("fp8_packed16", "mix_fp8_fp4", "fp4_packed8"):
+        torch.manual_seed(17)
+        p = torch.nn.Parameter(torch.randn(17, 31, device=device, dtype=torch.bfloat16))
+        opt = LuminaVL1Experimental([p], lr=1e-3, state_mode=mode, stochastic_rounding=False, warn=False)
+        p.grad = torch.randn_like(p) * 0.05
+        opt.step()
+
+        orig_dtypes = {k: v.dtype for k, v in opt.state[p].items() if isinstance(v, torch.Tensor)}
+        buf = io.BytesIO()
+        torch.save(opt.state_dict(), buf)
+        buf.seek(0)
+        sd_loaded = torch.load(buf, weights_only=True)
+
+        p2 = torch.nn.Parameter(p.detach().clone())
+        opt2 = LuminaVL1Experimental([p2], lr=1e-3, state_mode=mode, stochastic_rounding=False, warn=False)
+        opt2.load_state_dict(sd_loaded)
+        loaded_dtypes = {k: v.dtype for k, v in opt2.state[p2].items() if isinstance(v, torch.Tensor)}
+        assert loaded_dtypes == orig_dtypes, f"{mode} state dtypes mutated: {orig_dtypes} -> {loaded_dtypes}"
+
+        g_next = torch.randn_like(p) * 0.05
+        p.grad = g_next.clone()
+        p2.grad = g_next.clone()
+        opt.step()
+        opt2.step()
+        assert torch.equal(p, p2), f"{mode} resumed trajectory diverged after load_state_dict()"
+
+        # Injected NaN / +/-Inf gradients must not poison parameters.
+        p_nan = torch.nn.Parameter(torch.randn(17, 31, device=device, dtype=torch.bfloat16))
+        opt_nan = LuminaVL1Experimental([p_nan], lr=1e-3, state_mode=mode, warn=False)
+        p_nan.grad = torch.randn_like(p_nan) * 0.05
+        p_nan.grad[0, 0] = float("nan")
+        p_nan.grad[1, 0] = float("inf")
+        p_nan.grad[2, 0] = float("-inf")
+        opt_nan.step()
+        assert torch.isfinite(p_nan).all(), f"{mode} failed to sanitize NaN/Inf gradients"
+
+
+def test_luminav_cudagraph_capture_and_replay() -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA required for CUDAGraph capture test")
+    from luminamoon.optimizer import LuminaV
+
+    for fuse in (False, True):
+        torch.manual_seed(23)
+        p1 = torch.nn.Parameter(torch.randn(128, 128, device="cuda", dtype=torch.bfloat16))
+        p2 = torch.nn.Parameter(torch.randn(128, device="cuda", dtype=torch.bfloat16))
+        opt = LuminaV([p1, p2], lr=1e-3, buffer="t2", fuse_tensors=fuse)
+        for _ in range(2):
+            p1.grad = torch.randn_like(p1) * 0.05
+            p2.grad = torch.randn_like(p2) * 0.05
+            opt.step()
+        torch.cuda.synchronize()
+
+        g = torch.cuda.CUDAGraph()
+        p1.grad = torch.randn_like(p1) * 0.05
+        p2.grad = torch.randn_like(p2) * 0.05
+        with torch.cuda.graph(g):
+            opt.step()
+        before = p1.detach().clone()
+        g.replay()
+        torch.cuda.synchronize()
+        assert torch.isfinite(p1).all() and not torch.equal(before, p1)

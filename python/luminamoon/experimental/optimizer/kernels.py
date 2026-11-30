@@ -96,6 +96,12 @@ if is_triton_available():
         out_int = tl.where(is_nan, (p_int | 0x00400000) & -65536, sign_bit | rounded_abs)
         return out_int.to(tl.float32, bitcast=True).to(tl.bfloat16)
 
+    @triton.jit
+    def _triton_sanitize_f32(x):
+        xf = x.to(tl.float32)
+        is_finite = (xf.to(tl.int32, bitcast=True) & 0x7F800000) != 0x7F800000
+        return tl.where(is_finite, xf, 0.0).to(tl.float32)
+
     @triton.jit(do_not_specialize=["sr_offset", "n_elements", "n_blocks"])
     def _triton_t2_l1_fp8_packed16_kernel(
         w_ptr, g_ptr, ms_ptr, m_exp_ptr, s_exp_ptr,
@@ -125,7 +131,9 @@ if is_triton_available():
         ibc1 = inv_bc1.to(tl.float32); ibc2 = inv_bc2.to(tl.float32); ibc2p = inv_bc2_prev.to(tl.float32)
         eps_f = eps.to(tl.float32); wd_f = wd.to(tl.float32); vt_f = var_temper.to(tl.float32)
 
-        g_val = tl.load(g_ptr + elem_idx, mask=elem_mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
+        g_val = _triton_sanitize_f32(
+            tl.load(g_ptr + elem_idx, mask=elem_mask, other=0.0, eviction_policy="evict_first")
+        )
 
         if IS_STEP_ONE:
             m_new = o_b1 * g_val
@@ -221,8 +229,12 @@ if is_triton_available():
         ibc1 = inv_bc1.to(tl.float32); ibc2 = inv_bc2.to(tl.float32); ibc2p = inv_bc2_prev.to(tl.float32)
         eps_f = eps.to(tl.float32); wd_f = wd.to(tl.float32); vt_f = var_temper.to(tl.float32)
 
-        g0 = tl.load(g_ptr + e0, mask=m0, other=0.0, eviction_policy="evict_first").to(tl.float32)
-        g1 = tl.load(g_ptr + e1, mask=m1, other=0.0, eviction_policy="evict_first").to(tl.float32)
+        g0 = _triton_sanitize_f32(
+            tl.load(g_ptr + e0, mask=m0, other=0.0, eviction_policy="evict_first")
+        )
+        g1 = _triton_sanitize_f32(
+            tl.load(g_ptr + e1, mask=m1, other=0.0, eviction_policy="evict_first")
+        )
 
         if IS_STEP_ONE:
             mn0 = o_b1 * g0; mn1 = o_b1 * g1
@@ -343,7 +355,9 @@ if is_triton_available():
         ibc1 = inv_bc1.to(tl.float32); ibc2 = inv_bc2.to(tl.float32); ibc2p = inv_bc2_prev.to(tl.float32)
         eps_f = eps.to(tl.float32); wd_f = wd.to(tl.float32); vt_f = var_temper.to(tl.float32)
 
-        g_val = tl.load(g_ptr + elem_idx, mask=elem_mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
+        g_val = _triton_sanitize_f32(
+            tl.load(g_ptr + elem_idx, mask=elem_mask, other=0.0, eviction_policy="evict_first")
+        )
 
         if IS_STEP_ONE:
             m_new = o_b1 * g_val
