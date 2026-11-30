@@ -9,6 +9,7 @@ import torch.nn as nn
 import luminamoon
 from luminamoon.experimental import (
     LuminaExperimentalWarning,
+    detect_lowbit_capabilities,
     reset_experimental_warnings,
 )
 from luminamoon.experimental.data import (
@@ -20,6 +21,7 @@ from luminamoon.experimental.nn import (
     FP4TranspositionInvariantLinear,
     HadamardKVCacheQuantizer,
     HadamardRaNorm,
+    PrecisionWrapper,
     QuaternionLinear,
     ScaleResilientConv2d,
     ScaleResilientLinear,
@@ -27,6 +29,7 @@ from luminamoon.experimental.nn import (
     hadamard_transform,
     quantize_fp4_2d_block,
     quaternion_linear,
+    unwrap_scale_resilient,
     wrap_scale_resilient,
 )
 from luminamoon.experimental.optimizer import (
@@ -565,3 +568,89 @@ def test_cuda_triton_h16_matches_cpu_reference() -> None:
     y_gpu.backward(dy.cuda())
     assert x_cpu.grad is not None and x_gpu.grad is not None
     assert torch.allclose(x_cpu.grad, x_gpu.grad.cpu(), atol=1e-5, rtol=1e-5)
+
+
+def test_detect_lowbit_capabilities_auto_routing(monkeypatch: pytest.MonkeyPatch) -> None:
+    cpu_caps = detect_lowbit_capabilities("cpu")
+    assert cpu_caps.device_type == "cpu"
+    assert cpu_caps.recommended_linear_mode == "fp16_e8m0"
+    assert cpu_caps.recommended_optimizer_mode == "mix_fp8_fp4"
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    for cc, expected_linear, exp_fp8, exp_fp4 in [
+        ((8, 0), "fp16_e8m0", False, False),
+        ((8, 9), "w8a8g8", True, False),
+        ((9, 0), "w8a8g8", True, False),
+        ((10, 0), "w4a4g8", True, True),
+        ((12, 0), "w4a4g8", True, True),
+    ]:
+        monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _dev=None, _cc=cc: _cc)
+        caps = detect_lowbit_capabilities(torch.device("cuda", 0))
+        assert caps.arch == f"sm_{cc[0]}{cc[1]}"
+        assert caps.native_fp8_tc is exp_fp8
+        assert caps.native_fp4_tc is exp_fp4
+        assert caps.recommended_linear_mode == expected_linear
+        assert caps.recommended_optimizer_mode == "mix_fp8_fp4"
+
+
+def test_precision_wrapper_auto_unwrap_and_optimizer_auto_mode() -> None:
+    torch.manual_seed(131)
+    net = nn.Sequential(nn.Linear(32, 32), nn.ReLU(), nn.Linear(32, 16))
+    orig_l0, orig_l2 = net[0], net[2]
+    wrapped = PrecisionWrapper(net, mode="auto", warn=False)
+    assert wrapped.resolved_mode == "fp16_e8m0"  # CPU host resolves to fp16_e8m0
+    assert isinstance(net[0], ScaleResilientLinear)
+    assert isinstance(net[2], ScaleResilientLinear)
+
+    opt = LuminaVL1Experimental(wrapped.parameters(), lr=1e-2, warn=False)
+    assert opt.resolved_state_mode == "mix_fp8_fp4"
+
+    before = orig_l0.weight.detach().clone()
+    x = torch.randn(4, 32)
+    loss = wrapped(x).pow(2).mean()
+    loss.backward()
+    opt.step()
+    assert not torch.equal(before, orig_l0.weight.detach())
+
+    restored = wrapped.unwrap()
+    assert restored is net
+    assert net[0] is orig_l0 and net[2] is orig_l2
+
+    # Single-layer wrapping and unwrap also work directly.
+    single = nn.Linear(16, 16)
+    w_single = PrecisionWrapper(single, mode="auto", warn=False)
+    assert isinstance(w_single.module, ScaleResilientLinear)
+    assert w_single.unwrap() is single
+    assert unwrap_scale_resilient(single) is single
+
+
+def test_precision_wrapper_fp16_anti_nan_without_grad_scaler() -> None:
+    """FP16 (model.half()) wrapped with mode='fp16_e8m0' must stay finite under spikes without GradScaler."""
+    torch.manual_seed(137)
+    base = nn.Sequential(nn.Linear(32, 32), nn.ReLU(), nn.Linear(32, 32)).half()
+    wrapped = PrecisionWrapper(base, mode="fp16_e8m0", warn=False)
+    opt = LuminaVL1Experimental(wrapped.parameters(), lr=5e-3, warn=False)
+
+    # Large spikes + tiny signals that overflow or underflow raw FP16 training.
+    for scale in (1e-4, 500.0, 2000.0):
+        opt.zero_grad()
+        x = (torch.randn(8, 32) * scale).clamp(-60000.0, 60000.0).half().requires_grad_(True)
+        y = wrapped(x)
+        assert y.dtype == torch.float16
+        assert torch.isfinite(y).all(), f"Non-finite FP16 output at scale={scale}"
+        loss = (y.float() / max(scale, 1.0)).pow(2).mean()
+        loss.backward()
+        assert x.grad is not None and torch.isfinite(x.grad).all()
+        assert all(p.grad is not None and torch.isfinite(p.grad).all() for p in wrapped.parameters())
+        opt.step()
+        assert all(torch.isfinite(p).all() for p in wrapped.parameters())
+
+    # Conv2d FP16 path also stays finite without GradScaler.
+    conv_net = nn.Sequential(nn.Conv2d(4, 8, kernel_size=3, padding=1), nn.ReLU()).half()
+    w_conv = PrecisionWrapper(conv_net, mode="fp16_e8m0", warn=False)
+    img = (torch.randn(2, 4, 8, 8) * 500.0).half().requires_grad_(True)
+    out_img = w_conv(img)
+    assert out_img.dtype == torch.float16 and torch.isfinite(out_img).all()
+    (out_img.float() / 500.0).pow(2).mean().backward()
+    assert img.grad is not None and torch.isfinite(img.grad).all()
+    assert all(p.grad is not None and torch.isfinite(p.grad).all() for p in w_conv.parameters())

@@ -1,17 +1,55 @@
 from __future__ import annotations
 
-import math
-from typing import Dict, Literal, Optional, Tuple
+from typing import Any, Dict, Literal, Optional, Tuple
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from .._capabilities import LowBitCapabilities, detect_lowbit_capabilities
 from .._warnings import warn_experimental
 from .hadamard import hadamard_transform
 
-PrecisionMode = Literal["w8a8g8", "w4a8g8", "w4a4g8", "w4a4g4", "fp16_e8m0"]
-_VALID_MODES = frozenset({"w8a8g8", "w4a8g8", "w4a4g8", "w4a4g4", "fp16_e8m0"})
+PrecisionMode = Literal["auto", "w8a8g8", "w4a8g8", "w4a4g8", "w4a4g4", "fp16_e8m0"]
+ResolvedPrecisionMode = Literal["w8a8g8", "w4a8g8", "w4a4g8", "w4a4g4", "fp16_e8m0"]
+_VALID_MODES = frozenset({"auto", "w8a8g8", "w4a8g8", "w4a4g8", "w4a4g4", "fp16_e8m0"})
+_FP16_MAX = 65504.0
+
+
+def _safe_cast_dtype(tensor: torch.Tensor, target_dtype: torch.dtype) -> torch.Tensor:
+    """Cast FP32 tensors back to target_dtype while preventing FP16 Inf/NaN overflow."""
+    if target_dtype == torch.float16:
+        return (
+            torch.nan_to_num(tensor, nan=0.0, posinf=_FP16_MAX, neginf=-_FP16_MAX)
+            .clamp(-_FP16_MAX, _FP16_MAX)
+            .to(torch.float16)
+        )
+    return tensor.to(target_dtype)
+
+
+def _infer_module_device(
+    module: nn.Module,
+    device: Optional[torch.device | str] = None,
+) -> Optional[torch.device | str]:
+    if device is not None:
+        return device
+    for p in module.parameters():
+        return p.device
+    for b in module.buffers():
+        return b.device
+    return None
+
+
+def _resolve_precision_mode(
+    mode: PrecisionMode,
+    device: Optional[torch.device | str] = None,
+) -> Tuple[ResolvedPrecisionMode, LowBitCapabilities]:
+    if mode not in _VALID_MODES:
+        raise ValueError(f"Unsupported mode={mode!r}; expected one of {sorted(_VALID_MODES)}.")
+    caps = detect_lowbit_capabilities(device)
+    if mode == "auto":
+        return caps.recommended_linear_mode, caps
+    return mode, caps
 
 _FP4_POS_LIST = [0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0]
 
@@ -154,7 +192,7 @@ class _ScaleResilientLinearFn(torch.autograd.Function):
         ctx.block_size = block_size
         ctx.use_smooth_bwd = smooth_scale is not None
         ctx.orig_dtype = orig_dtype
-        return out.to(orig_dtype)
+        return _safe_cast_dtype(out, orig_dtype)
 
     @staticmethod
     def backward(ctx, grad_output: torch.Tensor):  # type: ignore[override]
@@ -180,18 +218,18 @@ class _ScaleResilientLinearFn(torch.autograd.Function):
             w_q = quantize_e8m0_tensor(w32 / sw, ctx.w_fmt, block_size=ctx.block_size, stochastic=False)
             x_q_2d = quantize_e8m0_tensor(x_2d_raw / sx, ctx.a_fmt, block_size=ctx.block_size, stochastic=False)
 
-            grad_x = (torch.matmul(dy32, w_q) * sw).to(x.dtype)
+            grad_x = _safe_cast_dtype(torch.matmul(dy32, w_q) * sw, x.dtype)
             dy_2d = dy32.reshape(-1, dy32.shape[-1])
-            grad_w = (torch.matmul(dy_2d.transpose(0, 1), x_q_2d) * sx).to(weight.dtype)
+            grad_w = _safe_cast_dtype(torch.matmul(dy_2d.transpose(0, 1), x_q_2d) * sx, weight.dtype)
         else:
             w_q = quantize_e8m0_tensor(w32, ctx.w_fmt, block_size=ctx.block_size, stochastic=False)
             x_q = quantize_e8m0_tensor(x32, ctx.a_fmt, block_size=ctx.block_size, stochastic=False)
-            grad_x = torch.matmul(dy32, w_q).to(x.dtype)
+            grad_x = _safe_cast_dtype(torch.matmul(dy32, w_q), x.dtype)
             dy_2d = dy32.reshape(-1, dy32.shape[-1])
             x_2d = x_q.reshape(-1, x_q.shape[-1])
-            grad_w = torch.matmul(dy_2d.transpose(0, 1), x_2d).to(weight.dtype)
+            grad_w = _safe_cast_dtype(torch.matmul(dy_2d.transpose(0, 1), x_2d), weight.dtype)
 
-        grad_b = dy_2d.sum(dim=0).to(ctx.orig_dtype) if ctx.has_bias else None
+        grad_b = _safe_cast_dtype(dy_2d.sum(dim=0), ctx.orig_dtype) if ctx.has_bias else None
 
         return grad_x, grad_w, grad_b, None, None, None, None, None, None
 
@@ -199,15 +237,16 @@ class _ScaleResilientLinearFn(torch.autograd.Function):
 class ScaleResilientLinear(nn.Module):
     """Experimental E8M0 precision wrapper for external nn.Linear modules.
 
-    Supports mixed precision (default ``"w4a8g8"``) with optional Online EMA SmoothDiag
-    and H_16 rotation while exposing ``.weight`` and ``.bias`` directly.
+    Supports automatic hardware selection (``mode="auto"``), mixed FP8/FP4 formats,
+    and FP16-safe E8M0 scaling (``mode="fp16_e8m0"``) without a GradScaler while
+    exposing ``.weight`` and ``.bias`` directly.
     """
 
     def __init__(
         self,
         linear: nn.Linear,
         *,
-        mode: PrecisionMode = "w4a8g8",
+        mode: PrecisionMode = "auto",
         block_size: int = 32,
         use_hadamard: bool = True,
         smooth_diag: bool = True,
@@ -215,16 +254,16 @@ class ScaleResilientLinear(nn.Module):
         warn: bool = True,
     ) -> None:
         super().__init__()
+        resolved_mode, _ = _resolve_precision_mode(mode, linear.weight.device)
         warn_experimental(
             "luminamoon.experimental.nn.ScaleResilientLinear",
-            f"Wrapping nn.Linear in mode={mode!r}.",
+            f"Wrapping nn.Linear in mode={resolved_mode!r} (requested={mode!r}).",
             warn=warn,
             stacklevel=3,
         )
-        if mode not in _VALID_MODES:
-            raise ValueError(f"Unsupported mode={mode!r}; expected one of {sorted(_VALID_MODES)}.")
         self.linear = linear
-        self.mode: PrecisionMode = mode
+        self.requested_mode: PrecisionMode = mode
+        self.mode: ResolvedPrecisionMode = resolved_mode
         self.block_size = int(block_size)
         self.use_hadamard = bool(use_hadamard)
         self.smooth_diag = bool(smooth_diag)
@@ -285,6 +324,19 @@ class ScaleResilientLinear(nn.Module):
         )
 
 
+class _SafeFP16CastFn(torch.autograd.Function):
+    """Ensure FP16 forward outputs and backward gradients stay finite without GradScaler."""
+
+    @staticmethod
+    def forward(ctx, x: torch.Tensor, target_dtype: torch.dtype) -> torch.Tensor:  # type: ignore[override]
+        ctx.in_dtype = x.dtype
+        return _safe_cast_dtype(x, target_dtype)
+
+    @staticmethod
+    def backward(ctx, grad_output: torch.Tensor):  # type: ignore[override]
+        return _safe_cast_dtype(grad_output.to(torch.float32), ctx.in_dtype), None
+
+
 class ScaleResilientConv2d(nn.Module):
     """Experimental E8M0 precision wrapper for external nn.Conv2d modules."""
 
@@ -292,21 +344,21 @@ class ScaleResilientConv2d(nn.Module):
         self,
         conv: nn.Conv2d,
         *,
-        mode: PrecisionMode = "w4a8g8",
+        mode: PrecisionMode = "auto",
         block_size: int = 32,
         warn: bool = True,
     ) -> None:
         super().__init__()
+        resolved_mode, _ = _resolve_precision_mode(mode, conv.weight.device)
         warn_experimental(
             "luminamoon.experimental.nn.ScaleResilientConv2d",
-            f"Wrapping nn.Conv2d in mode={mode!r}.",
+            f"Wrapping nn.Conv2d in mode={resolved_mode!r} (requested={mode!r}).",
             warn=warn,
             stacklevel=3,
         )
-        if mode not in _VALID_MODES:
-            raise ValueError(f"Unsupported mode={mode!r}; expected one of {sorted(_VALID_MODES)}.")
         self.conv = conv
-        self.mode: PrecisionMode = mode
+        self.requested_mode: PrecisionMode = mode
+        self.mode: ResolvedPrecisionMode = resolved_mode
         self.block_size = int(block_size)
 
     @property
@@ -321,11 +373,19 @@ class ScaleResilientConv2d(nn.Module):
         w_fmt, a_fmt, _ = _mode_formats(self.mode)
         orig_dtype = x.dtype
         # Straight-through E8M0 quantization preserves autograd across arbitrary Conv2d shapes.
-        x32 = x.to(torch.float32)
-        w32 = self.conv.weight.to(torch.float32)
+        x32 = _SafeFP16CastFn.apply(x, torch.float32) if orig_dtype == torch.float16 else x.to(torch.float32)
+        w32 = (
+            _SafeFP16CastFn.apply(self.conv.weight, torch.float32)
+            if self.conv.weight.dtype == torch.float16
+            else self.conv.weight.to(torch.float32)
+        )
         x_q = x32 + (quantize_e8m0_tensor(x32, a_fmt, block_size=self.block_size) - x32).detach()
         w_q = w32 + (quantize_e8m0_tensor(w32, w_fmt, block_size=self.block_size) - w32).detach()
-        b32 = self.conv.bias.to(torch.float32) if self.conv.bias is not None else None
+        b32 = (
+            (_SafeFP16CastFn.apply(self.conv.bias, torch.float32) if self.conv.bias.dtype == torch.float16 else self.conv.bias.to(torch.float32))
+            if self.conv.bias is not None
+            else None
+        )
         out = F.conv2d(
             x_q,
             w_q,
@@ -335,27 +395,31 @@ class ScaleResilientConv2d(nn.Module):
             dilation=self.conv.dilation,
             groups=self.conv.groups,
         )
-        return out.to(orig_dtype)
+        return _SafeFP16CastFn.apply(out, orig_dtype) if orig_dtype == torch.float16 else out.to(orig_dtype)
 
 
 def wrap_scale_resilient(
     module: nn.Module,
     *,
-    mode: PrecisionMode = "w4a8g8",
+    mode: PrecisionMode = "auto",
     block_size: int = 32,
     use_hadamard: bool = True,
     smooth_diag: bool = True,
     wrap_conv2d: bool = True,
+    device: Optional[torch.device | str] = None,
     warn: bool = True,
 ) -> nn.Module:
-    """Recursively wrap exact ``nn.Linear`` (and optionally ``nn.Conv2d``) layers in-place.
+    """Recursively wrap ``nn.Linear`` (and optionally ``nn.Conv2d``) layers in-place.
 
     Uses ``type(child) is nn.Linear`` so internal subclasses such as
     ``NonDynamicallyQuantizableLinear`` (e.g. ``MultiheadAttention.out_proj``) remain intact.
+    When ``mode="auto"``, selects the precision format from the module's device capabilities.
     """
+    inferred_dev = _infer_module_device(module, device)
+    resolved_mode, _ = _resolve_precision_mode(mode, inferred_dev)
     warn_experimental(
         "luminamoon.experimental.nn.wrap_scale_resilient",
-        f"Wrapping module tree in mode={mode!r}.",
+        f"Wrapping module tree in mode={resolved_mode!r} (requested={mode!r}).",
         warn=warn,
         stacklevel=3,
     )
@@ -368,7 +432,7 @@ def wrap_scale_resilient(
                 name,
                 ScaleResilientLinear(
                     child,
-                    mode=mode,
+                    mode=resolved_mode,
                     block_size=block_size,
                     use_hadamard=use_hadamard,
                     smooth_diag=smooth_diag,
@@ -379,25 +443,123 @@ def wrap_scale_resilient(
             setattr(
                 module,
                 name,
-                ScaleResilientConv2d(child, mode=mode, block_size=block_size, warn=False),
+                ScaleResilientConv2d(child, mode=resolved_mode, block_size=block_size, warn=False),
             )
         else:
             wrap_scale_resilient(
                 child,
-                mode=mode,
+                mode=resolved_mode,
                 block_size=block_size,
                 use_hadamard=use_hadamard,
                 smooth_diag=smooth_diag,
                 wrap_conv2d=wrap_conv2d,
+                device=inferred_dev,
                 warn=False,
             )
     return module
 
 
+def unwrap_scale_resilient(module: nn.Module) -> nn.Module:
+    """Restore wrapped ``ScaleResilientLinear`` and ``ScaleResilientConv2d`` layers in-place."""
+    if isinstance(module, ScaleResilientLinear):
+        return module.linear
+    if isinstance(module, ScaleResilientConv2d):
+        return module.conv
+    for name, child in list(module.named_children()):
+        if isinstance(child, ScaleResilientLinear):
+            setattr(module, name, child.linear)
+        elif isinstance(child, ScaleResilientConv2d):
+            setattr(module, name, child.conv)
+        else:
+            unwrap_scale_resilient(child)
+    return module
+
+
+class PrecisionWrapper(nn.Module):
+    """High-level wrapper for applying E8M0 low-bit or FP16-safe scaling to any nn.Module.
+
+    Example::
+
+        model = PrecisionWrapper(model)                    # auto-detect GPU capabilities
+        model = PrecisionWrapper(model, mode="fp16_e8m0")  # FP16 without GradScaler
+        raw_model = model.unwrap()                         # restore original layers
+    """
+
+    def __init__(
+        self,
+        module: nn.Module,
+        *,
+        mode: PrecisionMode = "auto",
+        block_size: int = 32,
+        use_hadamard: bool = True,
+        smooth_diag: bool = True,
+        wrap_conv2d: bool = True,
+        device: Optional[torch.device | str] = None,
+        warn: bool = True,
+    ) -> None:
+        super().__init__()
+        inferred_dev = _infer_module_device(module, device)
+        resolved_mode, caps = _resolve_precision_mode(mode, inferred_dev)
+        warn_experimental(
+            "luminamoon.experimental.nn.PrecisionWrapper",
+            f"Resolved mode={resolved_mode!r} on {caps.arch} (requested={mode!r}).",
+            warn=warn,
+            stacklevel=3,
+        )
+        self.requested_mode: PrecisionMode = mode
+        self.resolved_mode: ResolvedPrecisionMode = resolved_mode
+        self.capabilities: LowBitCapabilities = caps
+
+        if type(module) is nn.Linear:
+            self.module: nn.Module = ScaleResilientLinear(
+                module,
+                mode=resolved_mode,
+                block_size=block_size,
+                use_hadamard=use_hadamard,
+                smooth_diag=smooth_diag,
+                warn=False,
+            )
+        elif wrap_conv2d and type(module) is nn.Conv2d:
+            self.module = ScaleResilientConv2d(
+                module,
+                mode=resolved_mode,
+                block_size=block_size,
+                warn=False,
+            )
+        else:
+            wrap_scale_resilient(
+                module,
+                mode=resolved_mode,
+                block_size=block_size,
+                use_hadamard=use_hadamard,
+                smooth_diag=smooth_diag,
+                wrap_conv2d=wrap_conv2d,
+                device=inferred_dev,
+                warn=False,
+            )
+            self.module = module
+
+    def forward(self, *args: Any, **kwargs: Any) -> Any:
+        return self.module(*args, **kwargs)
+
+    def unwrap(self) -> nn.Module:
+        """Restore and return the underlying module with original Linear/Conv2d layers."""
+        return unwrap_scale_resilient(self.module)
+
+    def extra_repr(self) -> str:
+        return (
+            f"requested_mode={self.requested_mode!r}, "
+            f"resolved_mode={self.resolved_mode!r}, arch={self.capabilities.arch!r}"
+        )
+
+
 __all__ = [
     "PrecisionMode",
+    "PrecisionWrapper",
+    "ResolvedPrecisionMode",
     "ScaleResilientConv2d",
     "ScaleResilientLinear",
     "quantize_e8m0_tensor",
+    "unwrap_scale_resilient",
     "wrap_scale_resilient",
 ]

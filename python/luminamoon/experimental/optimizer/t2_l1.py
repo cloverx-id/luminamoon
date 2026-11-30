@@ -6,6 +6,7 @@ from typing import Any, Callable, Dict, Iterable, Literal, Optional, Tuple
 import torch
 from torch.optim import Optimizer
 
+from .._capabilities import resolve_auto_optimizer_mode
 from .._warnings import warn_experimental
 from .kernels import (
     is_triton_fp8_packed16_available,
@@ -14,10 +15,22 @@ from .kernels import (
     launch_triton_mix_fp8_fp4_step,
 )
 
-StateMode = Literal["fp8_packed16", "mix_fp8_fp4", "fp4_packed8", "fp4_tm", "factored2d", "fp32"]
+StateMode = Literal["auto", "fp8_packed16", "mix_fp8_fp4", "fp4_packed8", "fp4_tm", "factored2d", "fp32"]
 VarianceMode = Literal["standard", "rtv"]
-_VALID_STATE_MODES = frozenset({"fp8_packed16", "mix_fp8_fp4", "fp4_packed8", "fp4_tm", "factored2d", "fp32"})
+_VALID_STATE_MODES = frozenset({"auto", "fp8_packed16", "mix_fp8_fp4", "fp4_packed8", "fp4_tm", "factored2d", "fp32"})
 _VALID_VARIANCE_MODES = frozenset({"standard", "rtv"})
+
+
+def _get_rust_exp_fp8_step() -> Optional[Callable[..., Any]]:
+    try:
+        from luminamoon.optimizer import _luminamoon_optimizer_rs as rs  # type: ignore[attr-defined]
+
+        avail = getattr(rs, "is_experimental_rust_available_pyo3", None)
+        if callable(avail) and bool(avail()):
+            return getattr(rs, "exp_t2_l1_fp8_packed16_bf16_step_pyo3", None)
+    except Exception:
+        pass
+    return None
 
 
 def native_fp8_supported(device: Optional[torch.device] = None) -> bool:
@@ -215,6 +228,7 @@ class LuminaVL1Experimental(Optimizer):
     """Experimental zero-sqrt T2-L1 optimizer with low-bit quantized states.
 
     Modes (state footprint at default ``block_size=32``):
+      - ``"auto"``: Automatically selects ``"mix_fp8_fp4"`` (~1.69 B/param).
       - ``"fp8_packed16"``: Two 8-bit FP8 E4M3 states (m, s) packed into a single 16-bit buffer
         with E8M0 block scaling (~2.06 B/param; ~2.125 B/param at ``block_size=16``).
       - ``"mix_fp8_fp4"``: FP8 E4M3 momentum + signed FP4 E2M1 + block Tile-Mean L1 scale (~1.69 B/param).
@@ -232,7 +246,7 @@ class LuminaVL1Experimental(Optimizer):
         eps: float = 1e-8,
         weight_decay: float = 0.0,
         *,
-        state_mode: StateMode = "fp8_packed16",
+        state_mode: StateMode = "auto",
         variance_type: VarianceMode = "rtv",
         variance_temper: float = 3.0,
         block_size: int = 32,
@@ -244,14 +258,15 @@ class LuminaVL1Experimental(Optimizer):
         fuse_tensors: bool = False,
         warn: bool = True,
     ) -> None:
+        if state_mode not in _VALID_STATE_MODES:
+            raise ValueError(f"Unsupported state_mode={state_mode!r}; expected one of {sorted(_VALID_STATE_MODES)}.")
+        resolved_mode = resolve_auto_optimizer_mode() if state_mode == "auto" else state_mode
         warn_experimental(
             "luminamoon.experimental.optimizer.LuminaVL1Experimental",
-            f"Running in state_mode={state_mode!r}, variance_type={variance_type!r}.",
+            f"Running in state_mode={resolved_mode!r} (requested={state_mode!r}), variance_type={variance_type!r}.",
             warn=warn,
             stacklevel=3,
         )
-        if state_mode not in _VALID_STATE_MODES:
-            raise ValueError(f"Unsupported state_mode={state_mode!r}; expected one of {sorted(_VALID_STATE_MODES)}.")
         if variance_type not in _VALID_VARIANCE_MODES:
             raise ValueError(
                 f"Unsupported variance_type={variance_type!r}; expected one of {sorted(_VALID_VARIANCE_MODES)}."
@@ -267,12 +282,14 @@ class LuminaVL1Experimental(Optimizer):
         if block_size <= 0 or tile_size < block_size or tile_size % block_size != 0:
             raise ValueError("tile_size must be a positive multiple of block_size.")
 
+        self.requested_state_mode: StateMode = state_mode
+        self.resolved_state_mode: str = resolved_mode
         defaults = dict(
             lr=float(lr),
             betas=(float(betas[0]), float(betas[1])),
             eps=float(eps),
             weight_decay=float(weight_decay),
-            state_mode=state_mode,
+            state_mode=resolved_mode,
             variance_type=variance_type,
             variance_temper=float(variance_temper),
             block_size=int(block_size),
@@ -284,6 +301,7 @@ class LuminaVL1Experimental(Optimizer):
             fuse_tensors=bool(fuse_tensors),
         )
         super().__init__(params, defaults)
+        self._rust_fp8_step = _get_rust_exp_fp8_step()
         self._fused_buckets: Dict[int, list[Dict[str, Any]]] = {}
         if fuse_tensors:
             self._build_fused_buckets()
@@ -525,6 +543,35 @@ class LuminaVL1Experimental(Optimizer):
                         use_cautious=use_cautious, use_cwd=use_cwd,
                         use_bf16_sr=bf16_sr, sr_seed=sr_seed,
                     )
+                    continue
+
+                if (
+                    self._rust_fp8_step is not None
+                    and mode == "fp8_packed16"
+                    and bsize == 16
+                    and p.device.type == "cpu"
+                    and p.dtype == torch.bfloat16
+                    and p.grad.dtype == torch.bfloat16
+                    and not use_sr
+                ):
+                    n_elems = int(p.numel())
+                    n_blks = (n_elems + 15) // 16
+                    if "ms_i16" not in st:
+                        st["ms_i16"] = torch.zeros(n_elems, dtype=torch.int16)
+                        st["m_exp"] = torch.zeros(n_blks, dtype=torch.int8)
+                        st["s_exp"] = torch.zeros(n_blks, dtype=torch.int8)
+                    w_u16 = p.detach().contiguous().view(torch.uint16).reshape(-1).tolist()
+                    g_u16 = p.grad.detach().contiguous().view(torch.uint16).reshape(-1).tolist()
+                    ms_u16 = st["ms_i16"].view(torch.uint16).reshape(-1).tolist()
+                    w_out, ms_out, em_out, es_out = self._rust_fp8_step(
+                        w_u16, g_u16, ms_u16, st["m_exp"].tolist(), st["s_exp"].tolist(),
+                        float(lr), float(beta1), float(beta2), float(eps), float(wd), float(var_temper),
+                        int(step_num), var_type == "rtv", use_bound, use_cautious, use_cwd,
+                    )
+                    p.copy_(torch.tensor(w_out, dtype=torch.uint16).view(torch.bfloat16).reshape(p.shape))
+                    st["ms_i16"].copy_(torch.tensor(ms_out, dtype=torch.uint16).view(torch.int16))
+                    st["m_exp"].copy_(torch.tensor(em_out, dtype=torch.int8))
+                    st["s_exp"].copy_(torch.tensor(es_out, dtype=torch.int8))
                     continue
 
                 g = p.grad.detach().to(torch.float32)

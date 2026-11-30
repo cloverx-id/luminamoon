@@ -3,6 +3,10 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING, Any
 
+from ._capabilities import (
+    LowBitCapabilities,
+    detect_lowbit_capabilities,
+)
 from ._warnings import (
     LuminaExperimentalWarning,
     reset_experimental_warnings,
@@ -15,8 +19,10 @@ if TYPE_CHECKING:
 _SUBMODULES = frozenset({"data", "nn", "optimizer"})
 
 __all__ = [
+    "LowBitCapabilities",
     "LuminaExperimentalWarning",
     "data",
+    "detect_lowbit_capabilities",
     "nn",
     "optimizer",
     "reset_experimental_warnings",

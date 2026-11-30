@@ -5,9 +5,12 @@ from .hadamard import HadamardKVCacheQuantizer, HadamardRaNorm, hadamard_transfo
 from .kernels import is_triton_h16_available, triton_h16_transform
 from .precision_wrapper import (
     PrecisionMode,
+    PrecisionWrapper,
+    ResolvedPrecisionMode,
     ScaleResilientConv2d,
     ScaleResilientLinear,
     quantize_e8m0_tensor,
+    unwrap_scale_resilient,
     wrap_scale_resilient,
 )
 from .quaternion import QuaternionLinear, quaternion_linear
@@ -18,7 +21,9 @@ __all__ = [
     "HadamardKVCacheQuantizer",
     "HadamardRaNorm",
     "PrecisionMode",
+    "PrecisionWrapper",
     "QuaternionLinear",
+    "ResolvedPrecisionMode",
     "ScaleResilientConv2d",
     "ScaleResilientLinear",
     "TMac2BitLinear",
@@ -31,5 +36,6 @@ __all__ = [
     "tmac_2bit_gemv_lut",
     "triton_h16_transform",
     "unpack_2bit_weights",
+    "unwrap_scale_resilient",
     "wrap_scale_resilient",
 ]
