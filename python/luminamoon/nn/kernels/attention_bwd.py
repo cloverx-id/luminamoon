@@ -30,22 +30,32 @@ elif HAS_TRITON:
     ]
 
     @triton.jit
+    def _bm_tile_active(
+        bm_base, fixed_blk, iter_pos, n_fixed_blk, n_k_blk,
+        USE_BLOCK_MASK: tl.constexpr, BLOCK_FIXED: tl.constexpr, IS_DQ: tl.constexpr,
+    ):
+        if USE_BLOCK_MASK:
+            iter_blk = iter_pos // 64
+            if BLOCK_FIXED == 64:
+                off = fixed_blk * n_k_blk + iter_blk if IS_DQ else iter_blk * n_k_blk + fixed_blk
+                active = tl.load(bm_base + off) != 0
+            else:
+                b0 = fixed_blk * 2
+                b1 = b0 + 1
+                off0 = b0 * n_k_blk + iter_blk if IS_DQ else iter_blk * n_k_blk + b0
+                off1 = b1 * n_k_blk + iter_blk if IS_DQ else iter_blk * n_k_blk + b1
+                a0 = tl.load(bm_base + off0) != 0
+                a1 = tl.load(bm_base + off1, mask=(b1 < n_fixed_blk), other=0) != 0
+                active = a0 | a1
+        else:
+            active = True
+        return active
+
+    @triton.jit
     def _flash_ra_attn_bwd_preprocess_kernel(
-        do_ptr,
-        out_ptr,
-        d_ptr,
-        stride_dob,
-        stride_doh,
-        stride_don,
-        stride_ob,
-        stride_oh,
-        stride_on,
-        H_Q,
-        N_Q,
-        HEAD_DIM: tl.constexpr,
-        BLOCK_D: tl.constexpr,
-        EVEN_D: tl.constexpr,
-        BLOCK_M: tl.constexpr,
+        do_ptr, out_ptr, d_ptr,
+        stride_dob, stride_doh, stride_don, stride_ob, stride_oh, stride_on, H_Q, N_Q,
+        HEAD_DIM: tl.constexpr, BLOCK_D: tl.constexpr, EVEN_D: tl.constexpr, BLOCK_M: tl.constexpr,
     ):
         bh_q = tl.program_id(0)
         start_m = tl.program_id(1)
@@ -66,41 +76,13 @@ elif HAS_TRITON:
 
     @triton.jit
     def _ra_bwd_dq_step(
-        q,
-        do,
-        k_base,
-        v_base,
-        stride_kn,
-        stride_vn,
-        doc_base,
-        doc_m,
-        offs_m,
-        offs_d,
-        mask_m,
-        mask_d,
-        start_n,
-        N_K,
-        qk_scale,
-        ra_scale,
-        s_h,
-        h_pen,
-        hub_size,
-        q_offset,
-        m_scaled,
-        coeff_i,
-        d_i,
-        c_acc,
-        dq_acc,
-        BLOCK_N: tl.constexpr,
-        EVEN_D: tl.constexpr,
-        MASK_N: tl.constexpr,
-        MASK_CAUSAL: tl.constexpr,
-        HAS_DOC_IDS: tl.constexpr,
-        HAS_DECAY_BIAS: tl.constexpr,
-        HAS_HUB: tl.constexpr,
-        BIAS_IS_RATIONAL: tl.constexpr,
-        CHECK_HUB_Q: tl.constexpr,
-        USE_APPROX_DIV: tl.constexpr,
+        q, do, k_base, v_base, stride_kn, stride_vn, doc_base, doc_m,
+        offs_m, offs_d, mask_m, mask_d, start_n, N_K,
+        qk_scale, ra_scale, s_h, h_pen, hub_size, q_offset, m_scaled, coeff_i, d_i, c_acc, dq_acc,
+        BLOCK_N: tl.constexpr, EVEN_D: tl.constexpr, MASK_N: tl.constexpr,
+        MASK_CAUSAL: tl.constexpr, HAS_DOC_IDS: tl.constexpr,
+        HAS_DECAY_BIAS: tl.constexpr, HAS_HUB: tl.constexpr, BIAS_IS_RATIONAL: tl.constexpr,
+        CHECK_HUB_Q: tl.constexpr, USE_APPROX_DIV: tl.constexpr,
     ):
         offs_n = start_n + tl.arange(0, BLOCK_N)
         if HAS_DOC_IDS:
@@ -146,10 +128,7 @@ elif HAS_TRITON:
                 active = u < 1.0
 
             safe_u = tl.where(active, u, 0.0)
-            if USE_APPROX_DIV:
-                inv_1pu = tl.fdiv(1.0, 1.0 + safe_u, approx=True)
-            else:
-                inv_1pu = tl.fdiv(1.0, 1.0 + safe_u)
+            inv_1pu = tl.fdiv(1.0, 1.0 + safe_u, approx=True) if USE_APPROX_DIV else tl.fdiv(1.0, 1.0 + safe_u)
             q_rat = (1.0 - safe_u) * inv_1pu
             q2 = q_rat * q_rat
             q4 = q2 * q2
@@ -235,19 +214,7 @@ elif HAS_TRITON:
         run_loops = (tl.max(doc_m, axis=0) > 0) if HAS_DOC_IDS else True
         if run_loops:
             for start_n in range(0, hi_full, BLOCK_N):
-                if USE_BLOCK_MASK:
-                    k_blk = start_n // 64
-                    if BLOCK_M == 64:
-                        tile_active = tl.load(bm_base + start_m * n_k_blk + k_blk) != 0
-                    else:
-                        q_blk0 = start_m * 2
-                        q_blk1 = q_blk0 + 1
-                        a0 = tl.load(bm_base + q_blk0 * n_k_blk + k_blk) != 0
-                        a1 = tl.load(bm_base + q_blk1 * n_k_blk + k_blk, mask=(q_blk1 < n_q_blk), other=0) != 0
-                        tile_active = a0 | a1
-                else:
-                    tile_active = True
-                if tile_active:
+                if _bm_tile_active(bm_base, start_m, start_n, n_q_blk, n_k_blk, USE_BLOCK_MASK=USE_BLOCK_MASK, BLOCK_FIXED=BLOCK_M, IS_DQ=True):
                     c_acc, dq_acc = _ra_bwd_dq_step(
                         q, do, k_base, v_base, stride_kn, stride_vn, doc_base, doc_m, offs_m, offs_d, mask_m, mask_d,
                         start_n, N_K, qk_scale, ra_scale, s_h, h_pen, hub_size, q_offset, m_scaled, coeff_i, d_i, c_acc, dq_acc,
@@ -256,19 +223,7 @@ elif HAS_TRITON:
                         BIAS_IS_RATIONAL=BIAS_IS_RATIONAL, CHECK_HUB_Q=CHECK_HUB_Q, USE_APPROX_DIV=USE_APPROX_DIV,
                     )
             for start_n in range(hi_full, hi, BLOCK_N):
-                if USE_BLOCK_MASK:
-                    k_blk = start_n // 64
-                    if BLOCK_M == 64:
-                        tile_active = tl.load(bm_base + start_m * n_k_blk + k_blk) != 0
-                    else:
-                        q_blk0 = start_m * 2
-                        q_blk1 = q_blk0 + 1
-                        a0 = tl.load(bm_base + q_blk0 * n_k_blk + k_blk) != 0
-                        a1 = tl.load(bm_base + q_blk1 * n_k_blk + k_blk, mask=(q_blk1 < n_q_blk), other=0) != 0
-                        tile_active = a0 | a1
-                else:
-                    tile_active = True
-                if tile_active:
+                if _bm_tile_active(bm_base, start_m, start_n, n_q_blk, n_k_blk, USE_BLOCK_MASK=USE_BLOCK_MASK, BLOCK_FIXED=BLOCK_M, IS_DQ=True):
                     c_acc, dq_acc = _ra_bwd_dq_step(
                         q, do, k_base, v_base, stride_kn, stride_vn, doc_base, doc_m, offs_m, offs_d, mask_m, mask_d,
                         start_n, N_K, qk_scale, ra_scale, s_h, h_pen, hub_size, q_offset, m_scaled, coeff_i, d_i, c_acc, dq_acc,
@@ -282,11 +237,7 @@ elif HAS_TRITON:
         has_argmax = mask_m & (m_idx_i >= 0) & (m_idx_i < N_K)
         safe_m_idx = tl.where(has_argmax, m_idx_i, 0)
         argmax_mask = has_argmax[:, None] if EVEN_D else (has_argmax[:, None] & mask_d[None, :])
-        k_argmax = tl.load(
-            k_base + safe_m_idx[:, None] * stride_kn + offs_d[None, :],
-            mask=argmax_mask,
-            other=0.0,
-        ).to(tl.float32)
+        k_argmax = tl.load(k_base + safe_m_idx[:, None] * stride_kn + offs_d[None, :], mask=argmax_mask, other=0.0).to(tl.float32)
         dq_out = (dq_acc - c_acc[:, None] * k_argmax) * sm_scale
         tl.store(dq_base + offs_m[:, None] * HEAD_DIM + offs_d[None, :], dq_out, mask=q_mask)
 
@@ -362,10 +313,7 @@ elif HAS_TRITON:
                 is_first_max = offs_n[None, :] == m_idx_i[:, None]
 
             safe_u = tl.where(active, u, 0.0)
-            if USE_APPROX_DIV:
-                inv_1pu = tl.fdiv(1.0, 1.0 + safe_u, approx=True)
-            else:
-                inv_1pu = tl.fdiv(1.0, 1.0 + safe_u)
+            inv_1pu = tl.fdiv(1.0, 1.0 + safe_u, approx=True) if USE_APPROX_DIV else tl.fdiv(1.0, 1.0 + safe_u)
             q_rat = (1.0 - safe_u) * inv_1pu
             q2 = q_rat * q_rat
             q4 = q2 * q2
@@ -461,19 +409,7 @@ elif HAS_TRITON:
         if run_loops:
             if IS_CAUSAL:
                 for start_m in range(lo, diag_end, BLOCK_M):
-                    if USE_BLOCK_MASK:
-                        q_blk = start_m // 64
-                        if BLOCK_N == 64:
-                            tile_active = tl.load(bm_base + q_blk * n_k_blk + start_n) != 0
-                        else:
-                            k_blk0 = start_n * 2
-                            k_blk1 = k_blk0 + 1
-                            a0 = tl.load(bm_base + q_blk * n_k_blk + k_blk0) != 0
-                            a1 = tl.load(bm_base + q_blk * n_k_blk + k_blk1, mask=(k_blk1 < n_k_blk), other=0) != 0
-                            tile_active = a0 | a1
-                    else:
-                        tile_active = True
-                    if tile_active:
+                    if _bm_tile_active(bm_base, start_n, start_m, n_k_blk, n_k_blk, USE_BLOCK_MASK=USE_BLOCK_MASK, BLOCK_FIXED=BLOCK_N, IS_DQ=False):
                         dk_acc, dv_acc = _ra_bwd_dkdv_step(
                             k, v, q_base, do_base, stride_qn, stride_don, doc_base, doc_n,
                             m_ptr, l_ptr, m_idx_ptr, d_ptr, c_ptr, stat_offset,
@@ -484,19 +420,7 @@ elif HAS_TRITON:
                             BIAS_IS_RATIONAL=BIAS_IS_RATIONAL, CHECK_HUB_Q=CHECK_HUB_Q, USE_APPROX_DIV=USE_APPROX_DIV,
                         )
             for start_m in range(bulk_start, bulk_end, BLOCK_M):
-                if USE_BLOCK_MASK:
-                    q_blk = start_m // 64
-                    if BLOCK_N == 64:
-                        tile_active = tl.load(bm_base + q_blk * n_k_blk + start_n) != 0
-                    else:
-                        k_blk0 = start_n * 2
-                        k_blk1 = k_blk0 + 1
-                        a0 = tl.load(bm_base + q_blk * n_k_blk + k_blk0) != 0
-                        a1 = tl.load(bm_base + q_blk * n_k_blk + k_blk1, mask=(k_blk1 < n_k_blk), other=0) != 0
-                        tile_active = a0 | a1
-                else:
-                    tile_active = True
-                if tile_active:
+                if _bm_tile_active(bm_base, start_n, start_m, n_k_blk, n_k_blk, USE_BLOCK_MASK=USE_BLOCK_MASK, BLOCK_FIXED=BLOCK_N, IS_DQ=False):
                     dk_acc, dv_acc = _ra_bwd_dkdv_step(
                         k, v, q_base, do_base, stride_qn, stride_don, doc_base, doc_n,
                         m_ptr, l_ptr, m_idx_ptr, d_ptr, c_ptr, stat_offset,
@@ -507,19 +431,7 @@ elif HAS_TRITON:
                         BIAS_IS_RATIONAL=BIAS_IS_RATIONAL, CHECK_HUB_Q=CHECK_HUB_Q, USE_APPROX_DIV=USE_APPROX_DIV,
                     )
             for start_m in range(tail_start, N_Q, BLOCK_M):
-                if USE_BLOCK_MASK:
-                    q_blk = start_m // 64
-                    if BLOCK_N == 64:
-                        tile_active = tl.load(bm_base + q_blk * n_k_blk + start_n) != 0
-                    else:
-                        k_blk0 = start_n * 2
-                        k_blk1 = k_blk0 + 1
-                        a0 = tl.load(bm_base + q_blk * n_k_blk + k_blk0) != 0
-                        a1 = tl.load(bm_base + q_blk * n_k_blk + k_blk1, mask=(k_blk1 < n_k_blk), other=0) != 0
-                        tile_active = a0 | a1
-                else:
-                    tile_active = True
-                if tile_active:
+                if _bm_tile_active(bm_base, start_n, start_m, n_k_blk, n_k_blk, USE_BLOCK_MASK=USE_BLOCK_MASK, BLOCK_FIXED=BLOCK_N, IS_DQ=False):
                     dk_acc, dv_acc = _ra_bwd_dkdv_step(
                         k, v, q_base, do_base, stride_qn, stride_don, doc_base, doc_n,
                         m_ptr, l_ptr, m_idx_ptr, d_ptr, c_ptr, stat_offset,
