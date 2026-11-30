@@ -80,7 +80,6 @@ flowchart TD
 | **1-Pass EMA & State Roundtrip** | [`modules/parity_audit.py`](modules/parity_audit.py), [`modules/checkpoint_test.py`](modules/checkpoint_test.py) | Stage II-C | 1-Pass Fused Scratchpad vs 2-Pass EMA trajectory convergence and 72-configuration (`FP32`/`BF16`/`FP16` × 4 buffers × 3 `master_weights` × `fuse_tensors`) `state_dict` deterministic resumption. |
 | **Compatibility Wrapper** | [`stage1_smt_and_precision.py`](stage1_smt_and_precision.py) | Stages I–II & V-Eval | Thin wrapper calling `eval.run_all.run_all()` to run the full Stage I, Stage II, and V-Eval checks. |
 | **Vision Evaluation (`V-Eval`)** | [`v_eval_suite.py`](v_eval_suite.py), [`modules/v_eval.py`](modules/v_eval.py), [`modules/v_eval_optimizers.py`](modules/v_eval_optimizers.py) | V-Eval (V-A & V-B) | Standalone Vision Evaluation runner (`SimpleLion`, `split_vision_parameter_groups`, 6-contender factory, official upstream `timm`/`torchvision`/`transformers`/`SiT` loaders, and Two-Class acceptance evaluator). |
-| **Technical Specification** | [`lso_eval_specification.tex`](lso_eval_specification.tex) | Stages I–IV, V-Eval & D-Eval | Complete **LSO-Eval v1.1.1** technical specification, mathematical proofs, Two-Class acceptance criteria, and 32-reference bibliography. |
 | **PDF Manuscript (`v1.1.1`)** | [`LSO_Eval.pdf`](LSO_Eval.pdf) | All Stages | Compiled **LSO-Eval v1.1.1** specification document. |
 
 ---
