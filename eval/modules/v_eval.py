@@ -154,10 +154,10 @@ TRACK_VA_TASKS: Dict[str, VEvalTaskSpec] = {
             "LuminaV_Buffer1_TDCLM": (8e-4, 3e-4),
             "LuminaV_T2_Triangle": (8e-4, 3e-4),
             "LuminaV_T1_Triangle": (8e-4, 3e-4),
-            "AdamW_Native_BF16": (1e-3,),
-            "AdamW_FP32_Master": (1e-3,),
-            "Lion_Native_BF16": (1e-4,),
-            "Lion_FP32_Master": (1e-4,),
+            "AdamW_Native_BF16": (1e-3, 3e-4),
+            "AdamW_FP32_Master": (1e-3, 3e-4),
+            "Lion_Native_BF16": (1e-4, 3e-5),
+            "Lion_FP32_Master": (1e-4, 3e-5),
         },
         primary_metrics=("Top-1 Val Acc (%)", "Top-5 Val Acc (%)", "Val Loss", "R_{t,l}"),
     ),
@@ -172,7 +172,7 @@ TRACK_VA_TASKS: Dict[str, VEvalTaskSpec] = {
         batch_size=256,
         epoch_range=(50, 150),
         default_epochs=100,
-        default_steps=3600,
+        default_steps=3500,
         warmup_epochs=5,
         eval_interval_epochs=10,
         learning_rates={
@@ -180,10 +180,10 @@ TRACK_VA_TASKS: Dict[str, VEvalTaskSpec] = {
             "LuminaV_Buffer1_TDCLM": (8e-4, 3e-4),
             "LuminaV_T2_Triangle": (8e-4, 3e-4),
             "LuminaV_T1_Triangle": (8e-4, 3e-4),
-            "AdamW_Native_BF16": (1e-3,),
-            "AdamW_FP32_Master": (1e-3,),
-            "Lion_Native_BF16": (1e-4,),
-            "Lion_FP32_Master": (1e-4,),
+            "AdamW_Native_BF16": (1e-3, 3e-4),
+            "AdamW_FP32_Master": (1e-3, 3e-4),
+            "Lion_Native_BF16": (1e-4, 3e-5),
+            "Lion_FP32_Master": (1e-4, 3e-5),
         },
         primary_metrics=("Top-1 Val Acc (%)", "Top-5 Val Acc (%)", "Val Loss", "R_{t,l}"),
     ),
@@ -206,10 +206,10 @@ TRACK_VA_TASKS: Dict[str, VEvalTaskSpec] = {
             "LuminaV_Buffer1_TDCLM": (8e-4, 3e-4),
             "LuminaV_T2_Triangle": (8e-4, 3e-4),
             "LuminaV_T1_Triangle": (8e-4, 3e-4),
-            "AdamW_Native_BF16": (8e-4,),
-            "AdamW_FP32_Master": (8e-4,),
-            "Lion_Native_BF16": (1e-4,),
-            "Lion_FP32_Master": (1e-4,),
+            "AdamW_Native_BF16": (8e-4, 3e-4),
+            "AdamW_FP32_Master": (8e-4, 3e-4),
+            "Lion_Native_BF16": (1e-4, 3e-5),
+            "Lion_FP32_Master": (1e-4, 3e-5),
         },
         primary_metrics=("Top-1 Val Acc (%)", "Top-5 Val Acc (%)", "Val Loss", "R_{t,l}"),
     ),
@@ -232,10 +232,10 @@ TRACK_VA_TASKS: Dict[str, VEvalTaskSpec] = {
             "LuminaV_Buffer1_TDCLM": (8e-4, 3e-4),
             "LuminaV_T2_Triangle": (8e-4, 3e-4),
             "LuminaV_T1_Triangle": (8e-4, 3e-4),
-            "AdamW_Native_BF16": (8e-4,),
-            "AdamW_FP32_Master": (8e-4,),
-            "Lion_Native_BF16": (1e-4,),
-            "Lion_FP32_Master": (1e-4,),
+            "AdamW_Native_BF16": (8e-4, 3e-4),
+            "AdamW_FP32_Master": (8e-4, 3e-4),
+            "Lion_Native_BF16": (1e-4, 3e-5),
+            "Lion_FP32_Master": (1e-4, 3e-5),
         },
         primary_metrics=("Top-1 Val Acc (%)", "Top-5 Val Acc (%)", "Val Loss", "R_{t,l}"),
     ),
@@ -258,10 +258,10 @@ TRACK_VA_TASKS: Dict[str, VEvalTaskSpec] = {
             "LuminaV_Buffer1_TDCLM": (5e-4, 3e-4),
             "LuminaV_T2_Triangle": (5e-4, 3e-4),
             "LuminaV_T1_Triangle": (5e-4, 3e-4),
-            "AdamW_Native_BF16": (5e-4,),
-            "AdamW_FP32_Master": (5e-4,),
-            "Lion_Native_BF16": (1e-4,),
-            "Lion_FP32_Master": (1e-4,),
+            "AdamW_Native_BF16": (5e-4, 3e-4),
+            "AdamW_FP32_Master": (5e-4, 3e-4),
+            "Lion_Native_BF16": (1e-4, 3e-5),
+            "Lion_FP32_Master": (1e-4, 3e-5),
         },
         primary_metrics=("Held-Out Flow Velocity MSE Loss", "FID"),
     ),
@@ -287,10 +287,10 @@ TRACK_VB_TASKS: Dict[str, VEvalTaskSpec] = {
             "LuminaV_Buffer1_TDCLM": (1e-4, 2e-4),
             "LuminaV_T2_Triangle": (1e-4, 2e-4),
             "LuminaV_T1_Triangle": (1e-4, 2e-4),
-            "AdamW_Native_BF16": (1e-4,),
-            "AdamW_FP32_Master": (1e-4,),
-            "Lion_Native_BF16": (3e-5,),
-            "Lion_FP32_Master": (3e-5,),
+            "AdamW_Native_BF16": (1e-4, 2e-4),
+            "AdamW_FP32_Master": (1e-4, 2e-4),
+            "Lion_Native_BF16": (3e-5, 6e-5),
+            "Lion_FP32_Master": (3e-5, 6e-5),
         },
         primary_metrics=("COCO mAP_{50:95}", "mAP_{50}", "Val Box/Focal Loss"),
     ),
@@ -309,14 +309,14 @@ TRACK_VB_TASKS: Dict[str, VEvalTaskSpec] = {
         warmup_epochs=2,
         eval_interval_epochs=2,
         learning_rates={
-            "LuminaV_Buffer2_Dual": (1e-4,),
-            "LuminaV_Buffer1_TDCLM": (1e-4,),
-            "LuminaV_T2_Triangle": (1e-4,),
-            "LuminaV_T1_Triangle": (1e-4,),
-            "AdamW_Native_BF16": (1e-4,),
-            "AdamW_FP32_Master": (1e-4,),
-            "Lion_Native_BF16": (3e-5,),
-            "Lion_FP32_Master": (3e-5,),
+            "LuminaV_Buffer2_Dual": (1e-4, 5e-5),
+            "LuminaV_Buffer1_TDCLM": (1e-4, 5e-5),
+            "LuminaV_T2_Triangle": (1e-4, 5e-5),
+            "LuminaV_T1_Triangle": (1e-4, 5e-5),
+            "AdamW_Native_BF16": (1e-4, 5e-5),
+            "AdamW_FP32_Master": (1e-4, 5e-5),
+            "Lion_Native_BF16": (3e-5, 1.5e-5),
+            "Lion_FP32_Master": (3e-5, 1.5e-5),
         },
         primary_metrics=("Top-1 Val Acc (%)", "Top-5 Val Acc (%)", "Val CE Loss"),
     ),
@@ -348,18 +348,22 @@ def compute_matrix_update_ratios(
     model: nn.Module,
 ) -> Tuple[float, float]:
     """
-    Computes (min R_{t,l}, max R_{t,l}) across >= 2D weight tensors where
-    R_{t,l} = ||theta_{t,l} - theta_{t-1,l}||_2 / ||theta_{t-1,l}||_2.
+    Computes (min R_{t,l}, max R_{t,l}) across >= 2D non-zero weight tensors where
+    R_{t,l} = ||theta_{t,l} - theta_{t-1,l}||_2 / max(||theta_{t-1,l}||_2, 1e-3),
+    exempting zero-initialized layers (||theta_{t-1,l}||_2 < 0.05 * sqrt(n_l)) and
+    sparse layers with zero gradient on the current step.
     """
     ratios: List[float] = []
     for name, p in model.named_parameters():
         if name not in prev_weights or p.ndim < 2 or p.squeeze().ndim < 2:
             continue
+        if p.grad is not None and float(p.grad.detach().abs().max().item()) == 0.0:
+            continue
         w_prev = prev_weights[name]
         denom = float(torch.linalg.vector_norm(w_prev.float()).item())
-        if denom > 1e-12:
+        if denom >= 0.05 * math.sqrt(float(p.numel())):
             delta = float(torch.linalg.vector_norm((p.detach().float() - w_prev.float())).item())
-            ratios.append(delta / denom)
+            ratios.append(delta / max(denom, 1e-3))
     if not ratios:
         return 0.0, 0.0
     return min(ratios), max(ratios)
@@ -402,24 +406,27 @@ def evaluate_veval_pareto_verdict(
     baseline_lion_bf16: Optional[VEvalRunMetrics] = None,
 ) -> VEvalParetoVerdict:
     """
-    Evaluates Two-Class Acceptance for LSO-Eval Vision (V-Eval) against AdamW_Native_BF16,
-    AdamW_FP32_Master, and (for Class II 1-buffer candidates) Lion_Native_BF16:
-    - Class I (Dual-Buffer / Full-State):
-      F1 ^ F2 pass, delta VRAM_opt <= 0.0 GB vs AdamW_Native_BF16, and validation quality >= baseline
-      (delta Acc_Top1 >= 0.0%, delta mAP_50:95 >= 0.0%, delta L_FM <= 0.0).
-    - Class II (Single-Buffer / Compressed-State):
-      F1 ^ F2 pass, VRAM_opt reduction >= 35.0% vs AdamW_Native_BF16 (and >= 70.0% vs AdamW_FP32_Master;
-      within +10.0% of Lion_Native_BF16 when provided), step latency within +15% of AdamW_Native_BF16
-      (and faster than AdamW_FP32_Master), validation loss gap delta L_val <= 0.25 nats (or Top-1
-      deviation >= -1.5%) vs AdamW_Native_BF16, and non-inferior validation quality vs Lion_Native_BF16.
+    Evaluates Two-Class Acceptance for LSE-Methodology P8 (V-Eval) against AdamW_Native_BF16,
+    AdamW_FP32_Master, and (for Class II <= 2.5 B/p candidates) Lion_Native_BF16:
+    - Class I (Full-State / Dual-Buffer, > 2.5 B/p):
+      REJ-1 ^ REJ-2 pass, delta VRAM_opt <= 0.0 GB, step latency <= 1.15x baseline, and
+      non-inferior validation quality (delta Acc_Top1 >= -0.2%, delta mAP_50:95 >= -0.2%,
+      delta L_FM <= +0.002, or delta L_val <= +0.01 nats when only loss is tracked).
+    - Class II (Single-Buffer / Compressed-State, <= 2.5 B/p):
+      REJ-1 ^ REJ-2 pass, VRAM_opt reduction >= 35.0% vs AdamW_Native_BF16 (and >= 70.0% vs
+      AdamW_FP32_Master; within +10.0% of Lion_Native_BF16 when provided), step latency within
+      +15% of AdamW_Native_BF16 (and faster than AdamW_FP32_Master), conjunctive (AND) quality
+      bounds (delta L_val <= 0.25 nats and applicable Top-1/mAP/L_FM bounds), and conjunctive
+      non-inferiority vs Lion_Native_BF16.
     """
+    is_class_i = ("Buffer2" in candidate.contender) or ("T2" in candidate.contender)
     bf16_vram = max(baseline_adamw_bf16.vram_opt_gb, 1e-9)
     delta_vram_bf16_pct = 100.0 * (candidate.vram_opt_gb - bf16_vram) / bf16_vram
     if reference_adamw_fp32 is not None and reference_adamw_fp32.vram_opt_gb > 1e-9:
         fp32_vram = reference_adamw_fp32.vram_opt_gb
         delta_vram_fp32_pct = 100.0 * (candidate.vram_opt_gb - fp32_vram) / fp32_vram
     else:
-        delta_vram_fp32_pct = -83.3333 if "Buffer1" in candidate.contender else -66.6667
+        delta_vram_fp32_pct = -66.6667 if is_class_i else -83.3333
 
     delta_vram_lion_pct: Optional[float] = None
     delta_loss_lion: Optional[float] = None
@@ -448,19 +455,20 @@ def evaluate_veval_pareto_verdict(
         else None
     )
 
-    if "Buffer2" in candidate.contender:
+    if is_class_i:
         tier = "Class I (Dual-Buffer / Full-State)"
         vram_ok = (candidate.vram_opt_gb - baseline_adamw_bf16.vram_opt_gb) <= 1e-4
+        latency_ok = candidate.opt_step_ms <= (1.15 * baseline_adamw_bf16.opt_step_ms)
         qual_checks: List[bool] = []
         if delta_acc is not None:
-            qual_checks.append(delta_acc >= 0.0)
+            qual_checks.append(delta_acc >= -0.2)
         if delta_map is not None:
-            qual_checks.append(delta_map >= 0.0)
+            qual_checks.append(delta_map >= -0.2)
         if delta_fm is not None:
-            qual_checks.append(delta_fm <= 0.0)
+            qual_checks.append(delta_fm <= 0.002)
         if not qual_checks:
-            qual_checks.append(delta_loss <= 0.0)
-        passed = bool(candidate.passed_f1_f2 and vram_ok and all(qual_checks))
+            qual_checks.append(delta_loss <= 0.01)
+        passed = bool(candidate.passed_f1_f2 and vram_ok and latency_ok and all(qual_checks))
         status_str = "PASSED (Class I)" if passed else "FAILED (Class I)"
     else:
         tier = "Class II (Single-Buffer / Compressed-State)"
@@ -470,18 +478,26 @@ def evaluate_veval_pareto_verdict(
         latency_ok = candidate.opt_step_ms <= (1.15 * baseline_adamw_bf16.opt_step_ms)
         if reference_adamw_fp32 is not None:
             latency_ok = latency_ok and (candidate.opt_step_ms < reference_adamw_fp32.opt_step_ms)
-        loss_tol_ok = delta_loss <= 0.25
-        acc_tol_ok = True if delta_acc is None else (delta_acc >= -1.5)
+        qual_checks = [delta_loss <= 0.25]
+        if delta_acc is not None:
+            qual_checks.append(delta_acc >= -1.5)
+        if delta_map is not None:
+            qual_checks.append(delta_map >= -1.0)
+        if delta_fm is not None:
+            qual_checks.append(delta_fm <= 0.02)
         lion_qual_ok = True
         if baseline_lion_bf16 is not None:
-            lion_loss_ok = True if delta_loss_lion is None else (delta_loss_lion <= 0.05)
-            lion_acc_ok = True if delta_acc_lion is None else (delta_acc_lion >= 0.0)
-            lion_qual_ok = bool(lion_loss_ok or lion_acc_ok)
+            lion_checks: List[bool] = []
+            if delta_loss_lion is not None:
+                lion_checks.append(delta_loss_lion <= 0.05)
+            if delta_acc_lion is not None:
+                lion_checks.append(delta_acc_lion >= -0.5)
+            lion_qual_ok = all(lion_checks) if lion_checks else True
         passed = bool(
             candidate.passed_f1_f2
             and vram_ok
             and latency_ok
-            and (loss_tol_ok or acc_tol_ok)
+            and all(qual_checks)
             and lion_qual_ok
         )
         status_str = "PASSED (Class II)" if passed else "FAILED (Class II)"

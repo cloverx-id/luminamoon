@@ -112,10 +112,14 @@ def verify_veval_architecture(seed: int = 42) -> bool:
         def __init__(self) -> None:
             super().__init__()
             self.qkv = nn.Linear(16, 48, bias=False)
+            self.property_proj = nn.Linear(16, 16, bias=False)
+            self.adaLN_modulation = nn.Sequential(nn.SiLU(), nn.Linear(16, 32, bias=False))
+            self.grayscale_conv = nn.Conv2d(1, 16, kernel_size=1, bias=False)
             self.q_norm = nn.RMSNorm(16) if hasattr(nn, "RMSNorm") else nn.LayerNorm(16)
             self.grn_gamma = nn.Parameter(torch.zeros(1, 1, 1, 16))
             self.grn_beta = nn.Parameter(torch.zeros(1, 1, 1, 16))
             self.dyt_alpha = nn.Parameter(torch.tensor(0.5))
+            self.ls1_gamma = nn.Parameter(torch.ones(1, 16))
             self.cls_token = nn.Parameter(torch.zeros(1, 1, 16))
             self.register_tokens = nn.Parameter(torch.zeros(1, 4, 16))
             self.pos_embed = nn.Parameter(torch.zeros(1, 16, 16))
@@ -126,8 +130,14 @@ def verify_veval_architecture(seed: int = 42) -> bool:
     modern_probe = _ModernHybridProbe().to(dtype=torch.bfloat16)
     modern_groups = split_vision_parameter_groups(modern_probe, weight_decay=0.08)
     assert len(modern_groups) == 2
-    assert len(modern_groups[0]["params"]) == 1 and modern_groups[0]["params"][0] is modern_probe.qkv.weight
-    assert len(modern_groups[1]["params"]) == 10
+    decayed_ids = {id(p) for p in modern_groups[0]["params"]}
+    assert decayed_ids == {
+        id(modern_probe.qkv.weight),
+        id(modern_probe.property_proj.weight),
+        id(modern_probe.adaLN_modulation[1].weight),
+        id(modern_probe.grayscale_conv.weight),
+    }
+    assert len(modern_groups[1]["params"]) == 11
 
     sorted_labels = torch.arange(32, dtype=torch.long)
     dummy_ds = torch.utils.data.TensorDataset(sorted_labels)
@@ -224,6 +234,17 @@ def verify_veval_architecture(seed: int = 42) -> bool:
     verdict_c1 = evaluate_veval_pareto_verdict(cand_c1, baseline_bf16, ref_fp32)
     verdict_c2 = evaluate_veval_pareto_verdict(cand_c2, baseline_bf16, ref_fp32, baseline_lion)
     assert verdict_c1.passed and verdict_c2.passed
+
+    bad_c2 = VEvalRunMetrics(
+        contender="LuminaV_Buffer1_TDCLM",
+        task_code="V-A4",
+        passed_f1_f2=True,
+        vram_opt_gb=0.05,
+        opt_step_ms=3.40,
+        val_loss=10.95,
+        top1_acc=None,
+    )
+    assert not evaluate_veval_pareto_verdict(bad_c2, baseline_bf16, ref_fp32).passed
     print("-" * 76)
     print(f"Acceptance Check -> {verdict_c1.contender}: {verdict_c1.summary}")
     print(

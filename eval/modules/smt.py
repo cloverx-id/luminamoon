@@ -1,6 +1,6 @@
-try:
+if __package__:
     from . import common as _common
-except (ImportError, ValueError):
+else:
     import common as _common
 
 from z3 import (
