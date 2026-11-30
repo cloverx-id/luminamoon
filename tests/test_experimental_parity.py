@@ -676,3 +676,18 @@ def test_precision_wrapper_inherits_param_and_input_dtypes(
     assert x.grad is not None and x.grad.dtype == input_dtype
     assert lin.weight.grad is not None and lin.weight.grad.dtype == param_dtype
     assert lin.bias.grad is not None and lin.bias.grad.dtype == param_dtype
+
+
+def test_scale_resilient_linear_buffers_inherit_linear_device() -> None:
+    """ScaleResilientLinear EMA buffers must be created on the wrapped linear's device."""
+    dev = torch.device("cuda") if torch.cuda.is_available() else torch.device("cpu")
+    lin = nn.Linear(32, 16, bias=True, device=dev, dtype=torch.bfloat16)
+    wrapped = PrecisionWrapper(lin, mode="auto", warn=False)
+    assert isinstance(wrapped.module, ScaleResilientLinear)
+    assert wrapped.module._act_ema.device == lin.weight.device
+    assert wrapped.module._ema_ready.device == lin.weight.device
+    x = torch.randn(4, 32, device=dev, dtype=torch.bfloat16, requires_grad=True)
+    y = wrapped(x)
+    assert y.device == dev and torch.isfinite(y).all()
+    y.float().pow(2).mean().backward()
+    assert x.grad is not None and torch.isfinite(x.grad).all()

@@ -270,8 +270,9 @@ class ScaleResilientLinear(nn.Module):
         self.ema_decay = float(ema_decay)
 
         in_features = int(linear.in_features)
-        self.register_buffer("_act_ema", torch.ones(in_features, dtype=torch.float32))
-        self.register_buffer("_ema_ready", torch.tensor(False, dtype=torch.bool))
+        dev = linear.weight.device
+        self.register_buffer("_act_ema", torch.ones(in_features, dtype=torch.float32, device=dev))
+        self.register_buffer("_ema_ready", torch.tensor(False, dtype=torch.bool, device=dev))
 
     @property
     def weight(self) -> nn.Parameter:
@@ -295,6 +296,9 @@ class ScaleResilientLinear(nn.Module):
         with torch.no_grad():
             x2d = x.detach().to(torch.float32).reshape(-1, x.shape[-1])
             cur_absmax = x2d.abs().amax(dim=0).clamp(min=1e-12)
+            if self._act_ema.device != cur_absmax.device:
+                self._act_ema = self._act_ema.to(device=cur_absmax.device)
+                self._ema_ready = self._ema_ready.to(device=cur_absmax.device)
             if self.training:
                 if not bool(self._ema_ready.item()):
                     self._act_ema.copy_(cur_absmax)
