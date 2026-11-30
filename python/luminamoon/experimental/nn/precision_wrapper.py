@@ -185,7 +185,7 @@ class _ScaleResilientLinearFn(torch.autograd.Function):
         out = F.linear(x_q, w_q, b32)
 
         ctx.save_for_backward(x, weight)
-        ctx.has_bias = bias is not None
+        ctx.bias_dtype = bias.dtype if bias is not None else None
         ctx.w_fmt = w_fmt
         ctx.a_fmt = a_fmt
         ctx.g_fmt = g_fmt
@@ -229,7 +229,7 @@ class _ScaleResilientLinearFn(torch.autograd.Function):
             x_2d = x_q.reshape(-1, x_q.shape[-1])
             grad_w = _safe_cast_dtype(torch.matmul(dy_2d.transpose(0, 1), x_2d), weight.dtype)
 
-        grad_b = _safe_cast_dtype(dy_2d.sum(dim=0), ctx.orig_dtype) if ctx.has_bias else None
+        grad_b = _safe_cast_dtype(dy_2d.sum(dim=0), ctx.bias_dtype) if ctx.bias_dtype is not None else None
 
         return grad_x, grad_w, grad_b, None, None, None, None, None, None
 

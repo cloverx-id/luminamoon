@@ -79,7 +79,7 @@ class _FP42DLinearFn(torch.autograd.Function):
         b32 = bias.to(torch.float32) if bias is not None else None
         out = F.linear(x32, w_q, b32)
         ctx.save_for_backward(x, w_q)
-        ctx.has_bias = bias is not None
+        ctx.bias_dtype = bias.dtype if bias is not None else None
         ctx.orig_dtype = orig_dtype
         ctx.weight_dtype = weight.dtype
         return out.to(orig_dtype)
@@ -93,7 +93,7 @@ class _FP42DLinearFn(torch.autograd.Function):
         dy_2d = dy32.reshape(-1, dy32.shape[-1])
         x_2d = x.to(torch.float32).reshape(-1, x.shape[-1])
         grad_w = torch.matmul(dy_2d.transpose(0, 1), x_2d).to(ctx.weight_dtype)
-        grad_b = dy_2d.sum(dim=0).to(ctx.orig_dtype) if ctx.has_bias else None
+        grad_b = dy_2d.sum(dim=0).to(ctx.bias_dtype) if ctx.bias_dtype is not None else None
         return grad_x, grad_w, grad_b, None
 
 

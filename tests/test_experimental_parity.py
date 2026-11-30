@@ -654,3 +654,25 @@ def test_precision_wrapper_fp16_anti_nan_without_grad_scaler() -> None:
     (out_img.float() / 500.0).pow(2).mean().backward()
     assert img.grad is not None and torch.isfinite(img.grad).all()
     assert all(p.grad is not None and torch.isfinite(p.grad).all() for p in w_conv.parameters())
+
+
+@pytest.mark.parametrize("param_dtype", [torch.float32, torch.bfloat16, torch.float16])
+@pytest.mark.parametrize("input_dtype", [torch.float32, torch.bfloat16, torch.float16])
+def test_precision_wrapper_inherits_param_and_input_dtypes(
+    param_dtype: torch.dtype,
+    input_dtype: torch.dtype,
+) -> None:
+    """PrecisionWrapper must never alter parameter dtypes and must match grad dtypes to each tensor."""
+    torch.manual_seed(149)
+    lin = nn.Linear(32, 16, bias=True).to(param_dtype)
+    wrapped = PrecisionWrapper(lin, mode="fp16_e8m0", warn=False)
+    assert lin.weight.dtype == param_dtype
+    assert lin.bias is not None and lin.bias.dtype == param_dtype
+
+    x = torch.randn(4, 32, dtype=input_dtype, requires_grad=True)
+    y = wrapped(x)
+    assert y.dtype == input_dtype
+    y.float().pow(2).mean().backward()
+    assert x.grad is not None and x.grad.dtype == input_dtype
+    assert lin.weight.grad is not None and lin.weight.grad.dtype == param_dtype
+    assert lin.bias.grad is not None and lin.bias.grad.dtype == param_dtype
