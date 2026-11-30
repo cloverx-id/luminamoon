@@ -688,6 +688,6 @@ def test_scale_resilient_linear_buffers_inherit_linear_device() -> None:
     assert wrapped.module._ema_ready.device == lin.weight.device
     x = torch.randn(4, 32, device=dev, dtype=torch.bfloat16, requires_grad=True)
     y = wrapped(x)
-    assert y.device == dev and torch.isfinite(y).all()
+    assert y.device == lin.weight.device and torch.isfinite(y).all()
     y.float().pow(2).mean().backward()
     assert x.grad is not None and torch.isfinite(x.grad).all()
