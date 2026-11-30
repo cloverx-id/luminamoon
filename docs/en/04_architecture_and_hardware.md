@@ -1,6 +1,6 @@
 # Architecture & Hardware Acceleration
 
-Technical architecture overview of **LuminaMoon (`luminamoon`)**, covering the **LuminaV Optimizer** compute hierarchy, the **LuminaMoon Data Engine** text preprocessing and SIMD pipeline, direct buffer memory protocols, and free-threaded Python (`abi3t` / PEP 803 for PEP 703) execution.
+Technical architecture overview of **Lumina Moon (`luminamoon`)**, covering the **LuminaV Optimizer** compute hierarchy, the **Lumina Moon Data Engine** text preprocessing and SIMD pipeline, direct buffer memory protocols, and free-threaded Python (`abi3t` / PEP 803 for PEP 703) execution.
 
 ---
 
@@ -29,7 +29,7 @@ flowchart TD
 
 ---
 
-## 2. LuminaMoon Data Engine Architecture & SIMD Core (`data/`)
+## 2. Lumina Moon Data Engine Architecture & SIMD Core (`data/`)
 
 ```mermaid
 flowchart TD

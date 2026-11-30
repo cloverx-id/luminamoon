@@ -1,6 +1,6 @@
 # Getting Started
 
-Setup guide, system requirements, source compilation, hardware verification, and framework integration examples for **LuminaMoon `v2.0.0rc1`** (**LuminaV Math `v2.0.0`**, **Ra-Family**, and **Data Engine**).
+Setup guide, system requirements, source compilation, hardware verification, and framework integration examples for **Lumina Moon `v2.0.0rc1`** (**LuminaV Math `v2.0.0`**, **Ra-Family**, and **Data Engine**).
 
 ## System Requirements
 
@@ -26,7 +26,7 @@ pip install --pre luminamoon
 
 ### 2. Installation with Optional Extras
 
-If you plan to use LuminaMoon with specific ML frameworks, Arrow/Polars exports, or GPU backends, install with extras:
+If you plan to use Lumina Moon with specific ML frameworks, Arrow/Polars exports, or GPU backends, install with extras:
 
 ```bash
 # PyTorch integration
@@ -71,7 +71,7 @@ The compiled native library `_luminamoon_optimizer_rs` (exposing both Optimizer 
 
 ## Hardware Capability Detection & Interactive CLI
 
-LuminaMoon provides static runtime probes for both the Optimizer and Data Engine subsystems, plus a built-in CLI reference:
+Lumina Moon provides static runtime probes for both the Optimizer and Data Engine subsystems, plus a built-in CLI reference:
 
 ```python
 import luminamoon as lm
@@ -185,7 +185,7 @@ for step in range(1, 11):
     print(f"Step {step:02d} | Loss: {loss.item():.6f}")
 ```
 
-## Quickstart: LuminaMoon Data Engine (`DataPipeline` & `StringTensor`)
+## Quickstart: Lumina Moon Data Engine (`DataPipeline` & `StringTensor`)
 
 Use `DataPipeline` as the main v2.0 entrypoint for streaming curation, `XXH3-128` deduplication, document-isolated Best-Fit sequence packing (`TokenBatch`), and resumable checkpointing:
 
@@ -223,7 +223,7 @@ polars_series = tensor.to_polars() # Requires optional extra: pip install --pre 
 
 ## Framework Integrations (Works Alongside Your Stack)
 
-LuminaMoon is designed as a **middle-layer library**, not a framework replacement. You keep PyTorch, HuggingFace, Arrow, Polars, or `accelerate` and use only the optimizer, neural layers, or data pipeline components you need.
+Lumina Moon is designed as a **middle-layer library**, not a framework replacement. You keep PyTorch, HuggingFace, Arrow, Polars, or `accelerate` and use only the optimizer, neural layers, or data pipeline components you need.
 
 ### 1. HuggingFace `transformers` (`Trainer` or `accelerate`) + `LuminaV`
 

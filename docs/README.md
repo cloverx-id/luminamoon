@@ -13,7 +13,7 @@ hide:
 - **[03. Configuration & API 2.0 Reference](en/03_configuration_api.md)**
 - **[04. Architecture & Hardware Acceleration](en/04_architecture_and_hardware.md)**
 - **[Ra-Family Neural Architecture](nn/README.md)**
-- **[Theoretical References & Positioning](../references/README.md)**
-- **[LSO-Eval Verification](../eval/README.md)**
-- **[Security Policy](../SECURITY.md)**
-- **[Changelogs](../changelogs/README.md)**
+- **[Theoretical References & Positioning](references.md)**
+- **[Eval Methodology (LSE-Methodology v2.0.0)](lse_methodology.md)**
+- **[Security Policy](security.md)**
+- **[Changelogs](changelogs/README.md)**

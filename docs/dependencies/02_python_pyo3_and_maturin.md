@@ -39,7 +39,7 @@
 
 ---
 
-## 2.3 Adaptations in LuminaMoon Source Code
+## 2.3 Adaptations in Lumina Moon Source Code
 
 1. **`Cargo.toml` & `pyproject.toml`**:
     - Removed `"extension-module"` from `pyo3` features.

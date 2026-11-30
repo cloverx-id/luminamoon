@@ -34,7 +34,7 @@ To prevent memory corruption, data races, and undefined behavior during concurre
 
 ## 3. Releasing the GIL via `py.detach()`
 
-Standard PyO3 code holding the GIL blocks other Python threads from executing. LuminaMoon uses `py.detach()`:
+Standard PyO3 code holding the GIL blocks other Python threads from executing. Lumina Moon uses `py.detach()`:
 
 ```rust
 let result = py.detach(|| {

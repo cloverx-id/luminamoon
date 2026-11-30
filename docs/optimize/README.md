@@ -1,6 +1,6 @@
 # LuminaV Optimizer: Developer Architecture & Engineering Guide
 
-This directory contains internal technical documentation for contributors working on the **LuminaV Optimizer** subsystem within the LuminaMoon workspace.
+This directory contains internal technical documentation for contributors working on the **LuminaV Optimizer** subsystem within the Lumina Moon workspace.
 
 ---
 

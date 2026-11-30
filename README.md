@@ -5,7 +5,7 @@
   <a href="https://pypi.org/project/luminamoon/"><img src="https://img.shields.io/pypi/v/luminamoon.svg?color=4f46e5" alt="PyPI version"></a>
   <a href="https://github.com/cloverx-id/luminamoon/releases"><img src="https://img.shields.io/github/v/release/cloverx-id/luminamoon?include_prereleases&label=pre-release&color=8b5cf6" alt="Pre-release"></a>
   <a href="https://github.com/cloverx-id/luminamoon/actions/workflows/ci.yml"><img src="https://github.com/cloverx-id/luminamoon/actions/workflows/ci.yml/badge.svg" alt="CI Status"></a>
-  <a href="eval/LSO_Eval.pdf"><img src="https://img.shields.io/badge/Eval_Docs-PDF-b31b1b" alt="Eval Docs"></a>
+  <a href="eval/LSE_Methodology.pdf"><img src="https://img.shields.io/badge/Eval_Methodology-PDF-b31b1b" alt="Eval Methodology"></a>
   <a href="https://cloverx-id.github.io/luminamoon/"><img src="https://img.shields.io/badge/docs-GitHub_Pages-06b6d4" alt="Documentation"></a>
   <a href="https://pypi.org/project/luminamoon/"><img src="https://img.shields.io/badge/python-3.10%20%E2%86%92%203.15t%20(free--threaded)-10b981" alt="Python Versions"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License"></a>
@@ -20,8 +20,8 @@ Written in Rust and Python, it includes:
 | Project / Component | Path | Status | Description | Documentation |
 | :--- | :--- | :--- | :--- | :--- |
 | **LuminaV Optimizer** | [`optimizer/`](optimizer/README.md) | `Active` (`v2.0.0rc1`) | LuminaV v2.0.0 optimizer with CPU SIMD (AVX-512/AVX2/NEON), optional CubeCL GPU backend, Triton AOT (182 ELF64 GPU binaries) / JIT kernels, Triangle Family (`buffer="T1"`, `"T2"`), CWD, RTV, opt-in RPM (`momentum_type="rpm"`, pairwise Cayley rotation), configurable `bound_floor`, FSDP2/DTensor/HSDP sync, and MurmurHash3 + 3D Weyl-Kronecker stochastic rounding. | [Optimizer Guide](optimizer/README.md) |
-| **LuminaMoon Data Engine** | [`data/`](data/README.md) | `Active` (`v2.0.0rc1`) | Data pipeline and text preprocessing library: `DataPipeline`, `TokenBatch`, `SequencePacker`, AVX-512/AVX2/NEON SIMD normalization, `StringTensor` (Arrow PyCapsule + GPU buffers), Shannon entropy filtering, XXH3-128 WAL & MinHash LSH deduplication, PII masking, `TokenRingBuffer`, and 256B `LMDL v2` Ping-Pong checkpoint recovery. | [Data Engine Guide](data/README.md) |
-| **LSO-Eval** | [`eval/`](eval/README.md) | `Active` | Optimizer evaluation and Z3/parity checks: Z3 SMT solver checks, 2D trajectory benchmarks, numerical parity tests, and Two-Class 4B LLM & Vision evaluation. | [LSO-Eval Guide](eval/README.md) |
+| **Lumina Moon Data Engine** | [`data/`](data/README.md) | `Active` (`v2.0.0rc1`) | Data pipeline and text preprocessing library: `DataPipeline`, `TokenBatch`, `SequencePacker`, AVX-512/AVX2/NEON SIMD normalization, `StringTensor` (Arrow PyCapsule + GPU buffers), Shannon entropy filtering, XXH3-128 WAL & MinHash LSH deduplication, PII masking, `TokenRingBuffer`, and 256B `LMDL v2` Ping-Pong checkpoint recovery. | [Data Engine Guide](data/README.md) |
+| **LSE-Methodology (`v2.0.0`)** | [`eval/`](eval/README.md) | `Active` | Lumina Moon Standard Evaluation Methodology across optimizer, neural layers, data engine, runtime packaging, and experimental low-bit modules: Z3 SMT, numerical parity, three-tier distributed (`fake`/`gloo`/`nccl`), hash/kernel/data checks, and empirical protocols. | [Eval Methodology](eval/README.md) |
 | **Changelogs** | [`changelogs/`](changelogs/README.md) | `Active` | Version histories separating Software Package releases (`v1.0.0`–`v2.0.0rc1`) and LuminaV Algorithm Math versions (`v1.0.0`–`v2.0.0`). | [Changelogs](changelogs/README.md) |
 | **Documentation** | [`docs/`](docs/README.md) | `Active` | Documentation index, developer guides (`docs/optimize/`, `docs/dataloader/`), and dependency compatibility notes (`docs/dependencies/`). | [Docs Index](docs/README.md) |
 | **Ra-Family Architecture** | [`python/luminamoon/nn/`](python/luminamoon/nn/) | `Active` (`v2.0.0rc1`) | Rational, `tanh`-free & square-root-free neural layers (`RaNorm`, `RaSwiGLU`, `RaAttention`, `LinearCrossEntropy`, `RaMoE`, and functional counterparts), plus PyTorch position, latent/slot attention, reversible blocks, and memory modules (`QRoPE`, `LatentKVAttention`, `ReversibleDKDBlock`, `ReversibleDKDStack`, `OrthogonalHub`, `TwoTierMemory`). | [Ra-Family Guide](docs/nn/README.md) |
@@ -148,13 +148,13 @@ luminamoon --topic=optimizer --output=luminav_help.txt
 luminamoon --version
 ```
 
-### Basic Usage (LuminaMoon Data Engine: `DataPipeline` & Packed `TokenBatch`)
+### Basic Usage (Lumina Moon Data Engine: `DataPipeline` & Packed `TokenBatch`)
 
 ```python
 from luminamoon.data import DataPipeline
 
 raw_data = [
-    "LuminaMoon streams, cleans, deduplicates, and packs training corpora.",
+    "Lumina Moon streams, cleans, deduplicates, and packs training corpora.",
     "Best-Fit packing avoids random document truncation across sequence boundaries.",
 ]
 my_tokenizer = lambda text: [ord(ch) % 256 for ch in text]
@@ -223,7 +223,7 @@ python optimizer/tests/test_standalone_numpy.py
 python optimizer/tests/test_end_to_end_training.py
 python -B tests/test_gpu_vs_cpu_strings.py
 
-# Run LSO-Eval verification
+# Run LSE-Methodology verification
 python -m eval
 ```
 
@@ -240,7 +240,7 @@ For contributors working on **Loomy (`luminamoon`)**:
 
 ## Theoretical References & Citation
 
-LuminaMoon's algorithms are built upon published mathematical principles, including Maligranda's triangle inequality envelopes, rational neural networks, and decoupled weight decay.
+Lumina Moon's algorithms are built upon published mathematical principles, including Maligranda's triangle inequality envelopes, rational neural networks, and decoupled weight decay.
 
 For the full component mapping, literature comparisons, and BibTeX entries, see [`references/README.md`](references/README.md) and [`references/bibliography.bib`](references/bibliography.bib).
 

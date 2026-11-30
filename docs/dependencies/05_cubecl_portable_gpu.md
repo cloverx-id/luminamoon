@@ -5,7 +5,7 @@
 
 ---
 
-## 5.2 Design Role in LuminaMoon
+## 5.2 Design Role in Lumina Moon
 
 In `v2.0.0`, `luminav-cubecl` replaced the legacy `ash` / GLSL / SPIR-V Vulkan crate (`luminav-vulkan`) to share one set of portable GPU kernels across vendors without maintaining separate shader toolchains:
 

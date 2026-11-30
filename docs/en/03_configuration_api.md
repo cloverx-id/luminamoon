@@ -5,7 +5,7 @@ search:
 
 # Configuration & API Reference
 
-Class and function signatures, parameter tables, public methods, and validation rules for **LuminaV (`luminamoon.optimizer`)**, **LuminaMoon Data Engine (`luminamoon.data`)**, **Ra-Family (`luminamoon.nn`)**, and the **CLI (`luminamoon.cli`)**.
+Class and function signatures, parameter tables, public methods, and validation rules for **LuminaV (`luminamoon.optimizer`)**, **Lumina Moon Data Engine (`luminamoon.data`)**, **Ra-Family (`luminamoon.nn`)**, and the **CLI (`luminamoon.cli`)**.
 
 ---
 
@@ -13,7 +13,7 @@ Class and function signatures, parameter tables, public methods, and validation 
 
 > **Pre-Release Notice (`v2.0.0rc1`)**: This release is a **Release Candidate (`rc1`)** prior to `2.0.0` GA. While the core structure is nearing completion, **public APIs, argument names, and defaults may still change across `2.0.0rc*` builds** without a deprecation window. The full `5–8` minor-release stability contract below takes effect starting from **`2.0.0` GA**.
 
-The **LuminaMoon 2.0** public API aims to remain stable across the `2.x.y` release line once `2.0.0` GA ships. Breaking changes to documented public signatures, default behaviors, or return contracts are avoided across minor and patch updates.
+The **Lumina Moon 2.0** public API aims to remain stable across the `2.x.y` release line once `2.0.0` GA ships. Breaking changes to documented public signatures, default behaviors, or return contracts are avoided across minor and patch updates.
 
 ### Deprecation Window (`5–8` Minor Releases, Effective at `2.0.0` GA)
 
@@ -137,7 +137,7 @@ LuminaV(model.parameters(), bound_type="radal")
 
 ---
 
-## Part II: LuminaMoon Data Engine API (`luminamoon.data`)
+## Part II: Lumina Moon Data Engine API (`luminamoon.data`)
 
 ### 1. `DataPipeline`, `TokenBatch`, and `SequencePacker`
 

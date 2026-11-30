@@ -2,7 +2,7 @@ site_name: Loomy (luminamoon)
 site_description: >-
   Documentation for Loomy (luminamoon):
   Low-Precision BF16/FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM & Triangle Family),
-  Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSO-Eval in Rust & Python.
+  Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust & Python.
 site_author: Silver Moon (@cloverxion) & Lumina Moon (@cloverx-id)
 site_url: https://cloverx-id.github.io/luminamoon/
 repo_url: https://github.com/cloverx-id/luminamoon
@@ -147,7 +147,7 @@ nav:
   - Resources:
       - References & Citations: references.md
       - Verification & Security:
-          - LSO-Eval Verification: lso_eval.md
+          - Eval Methodology (v2.0.0): lse_methodology.md
           - Security Policy & Contacts: security.md
           - Dependency Compatibility Index: dependencies/README.md
           - 01. Rust Toolchain & SIMD: dependencies/01_rust_toolchain_and_simd.md

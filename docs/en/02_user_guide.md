@@ -1,6 +1,6 @@
 # User Guide
 
-User guide for the **LuminaV Optimizer** (buffer modes, mixed precision, step bounding, checkpointing, distributed training) and the **LuminaMoon Data Engine** (parallel text preprocessing, `StringTensor`, deduplication, and resumable state tracking).
+User guide for the **LuminaV Optimizer** (buffer modes, mixed precision, step bounding, checkpointing, distributed training) and the **Lumina Moon Data Engine** (parallel text preprocessing, `StringTensor`, deduplication, and resumable state tracking).
 
 ## 1. Selecting Optimizer Buffer Modes (`2`, `1`, `"T2"`, `"T1"`)
 
