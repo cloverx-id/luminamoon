@@ -522,3 +522,37 @@ def test_native_fp8_supported_accepts_string_device():
     assert isinstance(native_fp8_supported("cuda"), bool)
 
 
+def test_in_backward_warns_in_multi_rank_non_dtensor_mode(monkeypatch):
+    import warnings
+
+    monkeypatch.setattr(torch.distributed, "is_available", lambda: True)
+    monkeypatch.setattr(torch.distributed, "is_initialized", lambda: True)
+    monkeypatch.setattr(torch.distributed, "get_world_size", lambda *args, **kwargs: 2)
+    monkeypatch.delenv("LUMINAMOON_SUPPRESS_WARNINGS", raising=False)
+
+    p = torch.nn.Parameter(torch.ones(8, dtype=torch.float32))
+    opt = LuminaV([p], lr=1e-3, execution="eager", fsdp_sync=False)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        ctrl = opt.attach_in_backward(pre_resolve_execution=False, warn=True)
+    ctrl.detach()
+    ddp_msgs = [str(w.message) for w in caught if "DistributedDataParallel" in str(w.message)]
+    assert len(ddp_msgs) == 1
+
+    # warn=False suppresses the DDP warning.
+    with warnings.catch_warnings(record=True) as caught_quiet:
+        warnings.simplefilter("always")
+        ctrl_quiet = opt.attach_in_backward(pre_resolve_execution=False, warn=False)
+    ctrl_quiet.detach()
+    assert not any("DistributedDataParallel" in str(w.message) for w in caught_quiet)
+
+    # fsdp_sync=True does not trigger the non-FSDP multi-rank warning.
+    opt_fsdp = LuminaV([p], lr=1e-3, execution="eager", fsdp_sync=True)
+    with warnings.catch_warnings(record=True) as caught_fsdp:
+        warnings.simplefilter("always")
+        ctrl_fsdp = opt_fsdp.attach_in_backward(pre_resolve_execution=False, warn=True)
+    ctrl_fsdp.detach()
+    assert not any("DistributedDataParallel" in str(w.message) for w in caught_fsdp)
+
+
+

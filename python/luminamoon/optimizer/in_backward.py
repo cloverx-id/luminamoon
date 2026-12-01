@@ -39,6 +39,10 @@ def _is_distributed_multi_rank() -> bool:
     return bool(dist.is_available() and dist.is_initialized() and dist.get_world_size() > 1)
 
 
+def _is_dtensor_param(p: Any) -> bool:
+    return hasattr(p, "to_local") and hasattr(p, "device_mesh") and hasattr(p, "placements")
+
+
 _SUPPRESS_VALUES = frozenset({"1", "true", "yes", "on"})
 
 
@@ -74,7 +78,7 @@ def _step_single_param(
     _validate_supported_dtype(p, "param")
     _validate_supported_dtype(g, "grad")
 
-    is_dt = hasattr(p, "to_local") and hasattr(p, "device_mesh") and hasattr(p, "placements")
+    is_dt = _is_dtensor_param(p)
     fsdp_sync = bool(group["fsdp_sync"])
     p_numel = getattr(p, "to_local")().numel() if is_dt else _numel(p)
     if p_numel == 0 and not fsdp_sync:
@@ -197,6 +201,7 @@ class InBackwardController:
         self._pre_resolve_execution = bool(pre_resolve_execution)
         self._warn = bool(warn)
         self._warned_clip_grad = False
+        self._warned_ddp = False
         self._lock = threading.RLock()
         self._handles: List[Any] = []
         self._finalizer: Optional[weakref.finalize] = None
@@ -282,6 +287,7 @@ class InBackwardController:
 
             try:
                 group_param_offset = 0
+                has_non_dtensor = False
                 for group in opt.param_groups:
                     if group.get("_validated_sig") != compute_group_sig(group):
                         validate_and_normalize_group(group)
@@ -302,6 +308,8 @@ class InBackwardController:
                         if pid in seen_ids:
                             continue
                         seen_ids.add(pid)
+                        if not _is_dtensor_param(p):
+                            has_non_dtensor = True
                         global_param_idx = group_param_offset + param_idx
 
                         def _make_hook(grp_id: int, p_idx: int) -> Any:
@@ -354,6 +362,26 @@ class InBackwardController:
                     "While in-backward stepping is active, calling clip_grad_norm_ after backward() "
                     "observes cleared (clear_grad=True) or already-applied (clear_grad=False) gradients; "
                     "use per-parameter bound=True, cautious=True, or variance_type='rtv' instead. "
+                    "Pass warn=False or set LUMINAMOON_SUPPRESS_WARNINGS=1 to suppress.",
+                    UserWarning,
+                    stacklevel=3,
+                )
+            if (
+                self._warn
+                and not self._warned_ddp
+                and not _warnings_suppressed()
+                and is_dist_auto
+                and has_non_dtensor
+                and not any(bool(g.get("fsdp_sync", False)) for g in opt.param_groups)
+            ):
+                self._warned_ddp = True
+                warnings.warn(
+                    "LuminaV in-backward stepping is attached in a multi-rank process group "
+                    "with non-DTensor parameters (such as DistributedDataParallel). "
+                    "PyTorch DDP reduces gradient buckets asynchronously after post-accumulate-grad "
+                    "hooks run, so in-backward stepping can update weights from unsynchronized local "
+                    "gradients and leave ranks diverged. Use standard optimizer.step() after backward() "
+                    "with DDP, or pair attach_in_backward() with single-GPU or FSDP2 training. "
                     "Pass warn=False or set LUMINAMOON_SUPPRESS_WARNINGS=1 to suppress.",
                     UserWarning,
                     stacklevel=3,
