@@ -249,7 +249,7 @@ Interactive architecture diagrams for the PyTorch position, latent attention, re
     </div>
   </div>
 
-  <!-- VIEW 2: TRUE SVG SYMPLECTIC DKD LADDER DIAGRAM -->
+  <!-- VIEW 2: TRUE SVG VOLUME-PRESERVING DKD LADDER DIAGRAM -->
   <div class="nn-arch-view" role="tabpanel" data-arch-view="dkd">
     <div class="nn-dkd-bar">
       <div class="nn-dkd-dir-group" role="group" aria-label="DKD pass direction">

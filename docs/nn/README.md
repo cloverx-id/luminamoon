@@ -7,7 +7,7 @@ search:
 
 The **Ra-Family (`luminamoon.nn`)** provides neural network components built around rational arithmetic and bounded polynomial approximations.
 
-By avoiding $\tanh$, $\exp$, and square-root operations in normalization, activation, and attention layers, these components simplify arithmetic evaluation while keeping gradient propagation stable within their documented operating regimes (dense activations for `RaNorm` and `qk_norm=True` for `RaAttention` when training from scratch).
+By avoiding per-element $\tanh$, $\exp$, and square-root operations in normalization, activation, and attention layers, these components simplify arithmetic evaluation while keeping gradient propagation stable within their documented operating regimes (dense activations for `RaNorm` and `qk_norm=True` for `RaAttention` when training from scratch).
 
 ---
 

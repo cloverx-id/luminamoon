@@ -86,7 +86,7 @@ All default values below are defined in `luminamoon.optimizer.constants` and pri
 | `variance_temper` | `float` | `3.0` | Outlier-tempering ratio for `"rtv"` relative to `max(sigma_prev, abs(m_prev))`. |
 | `momentum_type` | `str` | `"standard"` | Momentum update mode: `"standard"` (EMA) or `"rpm"` (opt-in pairwise Cayley rotation on adjacent coordinates with no extra state). |
 | `tau` | `float` | `0.8` | Denominator temperature scaling factor (τ) for 2-buffer variance damping. |
-| `lam` | `float` | `0.3` | Triangle-defect penalty weight (λ) on `abs(d_t) = abs(g_t - m_{t-1})` in 1-Buffer TD-CLM (`buffer=1`) and Triangle Family (`buffer="T1"`, `"T2"`). |
+| `lam` | `float` | `0.3` | Residual damping penalty weight (λ) on `abs(d_t) = abs(g_t - m_{t-1})` in 1-Buffer TD-CLM (`buffer=1`) and Triangle Family (`buffer="T1"`, `"T2"`; split `0.5*lam*abs(d_t) + 0.5*lam*sigma_t` in `"T2"`). |
 | `cautious` | `bool` | `True` | Enables sign-aligned cautious update masking and lagged EMA scaling. |
 | `cautious_clamp_min` | `float` | `0.5` | Lower bound in `(0.0, 1.0]` for cautious alignment scaling. |
 | `buffer` | <code>int &#124; str</code> | `2` | State mode: `2` for 2-Buffer CLM, `1` for 1-Buffer TD-CLM, `"T2"` (`"t2"`) for 2-Buffer Triangle Family (`tanh`-free), or `"T1"` (`"t1"`) for 1-Buffer Triangle Family (`tanh`-free). |
@@ -196,7 +196,7 @@ x_norm = norm(x)
 mlp = RaSwiGLU(512, hidden_features=1365)
 x_ffn = mlp(x_norm)
 
-# 3. Cayley-Padé rational multi-head attention (SFU-free softmax)
+# 3. Cayley-Padé rational multi-head attention (exp-free softmax)
 attn = RaAttention(dim=512, num_heads=8, qk_norm=True, is_causal=True)
 out = attn(x_norm)
 ```

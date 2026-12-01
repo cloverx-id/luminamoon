@@ -212,7 +212,7 @@ pipe = DataPipeline(
 for batch in pipe:
     attn_mask = batch.causal_doc_mask()
     # Forward / backward / optimizer.step() ...
-    pipe.commit()  # Atomically persists exact consumed boundaries and O(delta) .dedup WAL
+    pipe.commit()  # Atomically persists consumed boundaries and O(delta) .dedup WAL
 
 # 2. Low-level fused SIMD preprocessing into StringTensor (Arrow PyCapsule + GPU buffers)
 fused = FusedPipeline(trim_whitespace=True, normalize_newlines=True, min_chars=10, min_entropy=2.0)
