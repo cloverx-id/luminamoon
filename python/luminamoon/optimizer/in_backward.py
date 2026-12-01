@@ -125,28 +125,13 @@ def _step_single_param(
             sq = state.get("exp_avg_sq") if is_dual_buffer(group["buffer"]) else None
             if not use_gpu_path:
                 opt._dispatch_cpu_batch(
-                    group,
-                    [p],
-                    [g],
-                    [state["exp_avg"]],
-                    [sq],
-                    [state.get("master_param")],
-                    [state["scratch"]],
-                    [step_val],
-                    [param_idx],
+                    group, [p], [g], [state["exp_avg"]], [sq],
+                    [state.get("master_param")], [state["scratch"]], [step_val], [param_idx],
                 )
             elif step_gpu_group is not None:
                 step_gpu_group(
-                    opt,
-                    group,
-                    [p],
-                    [g],
-                    [state["exp_avg"]],
-                    [sq],
-                    [state.get("master_param")],
-                    [state["scratch"]],
-                    [step_val],
-                    orig_indices=[param_idx],
+                    opt, group, [p], [g], [state["exp_avg"]], [sq],
+                    [state.get("master_param")], [state["scratch"]], [step_val], orig_indices=[param_idx],
                 )
             else:
                 raise RuntimeError("LuminaV GPU/PyTorch step backend is unavailable.")
@@ -177,13 +162,8 @@ class InBackwardController:
     """
 
     def __init__(
-        self,
-        optimizer: Any,
-        *,
-        clear_grad: bool = True,
-        enabled: bool = True,
-        pre_resolve_execution: bool = True,
-        warn: bool = True,
+        self, optimizer: Any, *, clear_grad: bool = True, enabled: bool = True,
+        pre_resolve_execution: bool = True, warn: bool = True,
     ) -> None:
         if not getattr(optimizer, "_is_torch_mode", False):
             raise RuntimeError("LuminaV in-backward stepping requires PyTorch parameters with autograd support.")
@@ -331,10 +311,7 @@ class InBackwardController:
                                         return
                                     with torch.no_grad():
                                         stepped = _step_single_param(
-                                            cur_opt,
-                                            grp,
-                                            tensor,
-                                            p_idx,
+                                            cur_opt, grp, tensor, p_idx,
                                             clear_grad=ctrl._clear_grad,
                                             resolved_cache=ctrl._resolved_group_exec,
                                         )
@@ -367,11 +344,8 @@ class InBackwardController:
                     stacklevel=3,
                 )
             if (
-                self._warn
-                and not self._warned_ddp
-                and not _warnings_suppressed()
-                and is_dist_auto
-                and has_non_dtensor
+                self._warn and not self._warned_ddp and not _warnings_suppressed()
+                and is_dist_auto and has_non_dtensor
                 and not any(bool(g.get("fsdp_sync", False)) for g in opt.param_groups)
             ):
                 self._warned_ddp = True
@@ -383,8 +357,7 @@ class InBackwardController:
                     "gradients and leave ranks diverged. Use standard optimizer.step() after backward() "
                     "with DDP, or pair attach_in_backward() with single-GPU or FSDP2 training. "
                     "Pass warn=False or set LUMINAMOON_SUPPRESS_WARNINGS=1 to suppress.",
-                    UserWarning,
-                    stacklevel=3,
+                    UserWarning, stacklevel=3,
                 )
             return self
 
