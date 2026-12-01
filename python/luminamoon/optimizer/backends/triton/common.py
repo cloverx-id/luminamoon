@@ -225,14 +225,14 @@ if HAS_TRITON:
 
     @triton.jit
     def _triton_apply_wd(p_init, step_val, lr, weight_decay, cautious_wd: tl.constexpr):
+        # Keep weight decay branchless so Triton MLIR (ConvertTritonToTritonGPU on sm_75)
+        # never lowers a runtime scalar scf.if returning a vector tensor.
         lr_wd = lr * weight_decay
-        if lr_wd != 0.0:
-            p_dec = p_init * (1.0 - lr_wd)
-            if cautious_wd:
-                same_sign = ((step_val >= 0.0) & (p_init >= 0.0)) | ((step_val <= 0.0) & (p_init <= 0.0))
-                return tl.where(same_sign, p_dec, p_init)
-            return p_dec
-        return p_init
+        p_dec = p_init * (1.0 - lr_wd)
+        if cautious_wd:
+            same_sign = ((step_val >= 0.0) & (p_init >= 0.0)) | ((step_val <= 0.0) & (p_init <= 0.0))
+            return tl.where(same_sign, p_dec, p_init)
+        return p_dec
 
     @triton.jit
     def _triton_radial_scale(r, is_triangle: tl.constexpr):
