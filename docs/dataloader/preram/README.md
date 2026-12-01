@@ -14,14 +14,12 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StringView16 {
     len: u32,
-    prefix_or_inline: [u8; 4],
-    buffer_id_or_inline: [u8; 4],
-    offset_or_inline: [u8; 4],
+    data: [u8; 12],
 }
 ```
 
-- **Inlined Strings ($\text{len} \le 12$ bytes)**: Stored completely inside the 16-byte struct (`prefix_or_inline` + `buffer_id_or_inline` + `offset_or_inline`) without heap pointer dereferences.
-- **Pool-Referenced Strings ($\text{len} > 12$ bytes)**: Stores the first 4 bytes in `prefix_or_inline` (enabling single-register 32-bit prefix rejection in `filter_by_prefix` and `fast_eq`), alongside a 4-byte `buffer_id_or_inline` and 4-byte `offset_or_inline` matching Arrow `Utf8View` layout.
+- **Inlined Strings ($\text{len} \le 12$ bytes)**: Stored completely inside the 16-byte struct (`data[0..len]`) without heap pointer dereferences.
+- **Pool-Referenced Strings ($\text{len} > 12$ bytes)**: Stores the first 4 bytes in `data[0..4]` (enabling single-register 32-bit prefix rejection in `filter_by_prefix` and `fast_eq`), alongside a 4-byte `buffer_id` in `data[4..8]` and a 4-byte `offset` in `data[8..12]` matching Arrow `Utf8View` layout.
 
 ### 1.2 Arrow PyCapsule & GPU Contiguous Layout
 - `__arrow_c_array__()` exports the `Utf8View` array via Apache Arrow C-Data Interface PyCapsules (`to_arrow()`, `to_polars()`).

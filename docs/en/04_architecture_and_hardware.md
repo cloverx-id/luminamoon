@@ -57,7 +57,7 @@ flowchart TD
 
 ## 3. Buffer & Memory Interoperability
 
-1. **Optimizer Tensor Pointers**: Extracts physical memory addresses directly via NumPy `__array_interface__['data'][0]` or PyTorch `tensor.data_ptr()`, validating C-contiguity and byte-range pointer anti-aliasing before mutating `&mut [f32]` slices in-place.
+1. **Optimizer Tensor Pointers**: Extracts raw host memory pointers directly via NumPy `__array_interface__['data'][0]` or PyTorch `tensor.data_ptr()`, validating C-contiguity and byte-range pointer anti-aliasing before mutating `&mut [f32]` slices in-place.
 2. **Data Engine `StringTensor`**: Maintains 16-byte `Utf8View`-compatible `StringView16` views alongside contiguous offset (`uint32` via `to_numpy_gpu()`, `torch.int32` via `to_torch_gpu()`) + `uint8` UTF-8 payload buffers, exporting to Apache Arrow and Polars via `__arrow_c_array__` PyCapsules.
 
 ---
@@ -67,7 +67,7 @@ flowchart TD
 The `luminamoon` binary wheel is compiled against CPython Stable ABI standards:
 
 - **`abi3-py310`**: A single wheel compiled for Python 3.10 runs without recompilation across Python 3.10 through 3.15+.
-- **`abi3t` (PEP 803)**: Stable ABI for Python 3.13+ / 3.15+ free-threaded builds (PEP 703, `Py_GIL_DISABLED`). Both the Optimizer and Data Engine execute compute and data processing inside `py.detach()`, allowing multi-core execution without holding the GIL.
+- **`abi3t` (PEP 803)**: Stable ABI for Python 3.15+ free-threaded builds (PEP 703, `Py_GIL_DISABLED`; Python 3.13t/3.14t use per-version wheels). Both the Optimizer and Data Engine execute compute and data processing inside `py.detach()`, allowing multi-core execution without holding the GIL.
 
 ---
 
