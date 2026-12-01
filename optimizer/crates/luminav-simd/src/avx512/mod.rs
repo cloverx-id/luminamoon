@@ -3,18 +3,18 @@ pub mod tdclm;
 
 #[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::{
-    __m512, __m512i, __mmask16, _CMP_GE_OQ, _CMP_GT_OQ, _CMP_LT_OQ, _CMP_ORD_Q, _mm_add_ps,
-    _mm_add_ss, _mm_cvtss_f32, _mm_movehdup_ps, _mm_movehl_ps, _mm256_add_ps,
-    _mm256_castps256_ps128, _mm256_extractf128_ps, _mm512_abs_ps, _mm512_add_epi32, _mm512_add_ps,
-    _mm512_and_epi32, _mm512_and_si512, _mm512_castps_si512, _mm512_castps512_ps256,
-    _mm512_castsi512_ps, _mm512_cmp_epi32_mask, _mm512_cmp_ps_mask, _mm512_cmpgt_epi32_mask,
-    _mm512_div_ps, _mm512_extractf32x8_ps, _mm512_fmadd_ps, _mm512_fnmadd_ps, _mm512_loadu_ps,
-    _mm512_mask_blend_ps, _mm512_maskz_div_ps, _mm512_maskz_mov_epi32, _mm512_maskz_mov_ps,
-    _mm512_max_epi32, _mm512_max_ps, _mm512_min_epi32, _mm512_min_ps, _mm512_mul_ps,
-    _mm512_mullo_epi32, _mm512_or_epi32, _mm512_or_si512, _mm512_permute_ps, _mm512_set_epi32,
-    _mm512_set1_epi32, _mm512_set1_ps, _mm512_setzero_ps, _mm512_setzero_si512, _mm512_sllv_epi32,
-    _mm512_sqrt_ps, _mm512_srli_epi32, _mm512_srlv_epi32, _mm512_storeu_ps, _mm512_storeu_si512,
-    _mm512_sub_epi32, _mm512_sub_ps, _mm512_xor_si512,
+    __m512, __m512i, __mmask16, _CMP_GE_OQ, _CMP_GT_OQ, _CMP_LE_OQ, _CMP_LT_OQ, _CMP_ORD_Q,
+    _CMP_UNORD_Q, _mm_add_ps, _mm_add_ss, _mm_cvtss_f32, _mm_movehdup_ps, _mm_movehl_ps,
+    _mm256_add_ps, _mm256_castps256_ps128, _mm256_extractf128_ps, _mm512_abs_ps, _mm512_add_epi32,
+    _mm512_add_ps, _mm512_and_epi32, _mm512_and_si512, _mm512_castps_si512, _mm512_castps512_ps256,
+    _mm512_castsi512_ps, _mm512_cmp_epi32_mask, _mm512_cmp_ps_mask, _mm512_cmpeq_epi32_mask,
+    _mm512_cmpgt_epi32_mask, _mm512_div_ps, _mm512_extractf32x8_ps, _mm512_fmadd_ps,
+    _mm512_fnmadd_ps, _mm512_loadu_ps, _mm512_mask_blend_ps, _mm512_maskz_div_ps,
+    _mm512_maskz_mov_epi32, _mm512_maskz_mov_ps, _mm512_max_epi32, _mm512_max_ps, _mm512_min_epi32,
+    _mm512_min_ps, _mm512_mul_ps, _mm512_mullo_epi32, _mm512_or_epi32, _mm512_or_si512,
+    _mm512_permute_ps, _mm512_set_epi32, _mm512_set1_epi32, _mm512_set1_ps, _mm512_setzero_ps,
+    _mm512_setzero_si512, _mm512_sllv_epi32, _mm512_sqrt_ps, _mm512_srli_epi32, _mm512_srlv_epi32,
+    _mm512_storeu_ps, _mm512_storeu_si512, _mm512_sub_epi32, _mm512_sub_ps, _mm512_xor_si512,
 };
 
 #[cfg(target_arch = "x86_64")]
@@ -174,12 +174,14 @@ pub unsafe fn stochastic_round_fp16_weyl_avx512(
     let added = _mm512_and_si512(_mm512_add_epi32(abs_int, noise), not_mask);
 
     let k_not_underflow: __mmask16 = _mm512_cmp_epi32_mask::<5>(exp_f32, _mm512_set1_epi32(103));
+    let k_zero: __mmask16 = _mm512_cmpeq_epi32_mask(abs_int, _mm512_setzero_si512());
     let rounded_abs = _mm512_maskz_mov_epi32(k_not_underflow, added);
     let sign_bit = _mm512_and_si512(p_int, _mm512_set1_epi32(i32::MIN));
     let out_int = _mm512_or_si512(sign_bit, rounded_abs);
 
     let exp_out = _mm512_srli_epi32::<23>(rounded_abs);
-    let k_valid: __mmask16 = _mm512_cmp_epi32_mask::<2>(exp_f32, _mm512_set1_epi32(142))
+    let k_valid: __mmask16 = (k_not_underflow | k_zero)
+        & _mm512_cmp_epi32_mask::<2>(exp_f32, _mm512_set1_epi32(142))
         & _mm512_cmp_epi32_mask::<2>(exp_out, _mm512_set1_epi32(142));
 
     if k_valid == 0xFFFF {
@@ -318,7 +320,10 @@ unsafe fn apply_rational_bound_avx512(v_step: __m512, v_bound: __m512) -> __m512
     let v_den = _mm512_fmadd_ps(v_t, v_t, v_one_plus_t);
     let v_mag = _mm512_mul_ps(v_m, _mm512_div_ps(v_one_plus_t, v_den));
     let v_sign = _mm512_and_si512(_mm512_castps_si512(v_step), _mm512_set1_epi32(i32::MIN));
-    _mm512_castsi512_ps(_mm512_or_si512(_mm512_castps_si512(v_mag), v_sign))
+    let v_out = _mm512_castsi512_ps(_mm512_or_si512(_mm512_castps_si512(v_mag), v_sign));
+    let k_nan = _mm512_cmp_ps_mask(v_step, v_step, _CMP_UNORD_Q)
+        | _mm512_cmp_ps_mask(v_bound, v_bound, _CMP_UNORD_Q);
+    _mm512_mask_blend_ps(k_nan, v_out, _mm512_set1_ps(f32::NAN))
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -332,11 +337,11 @@ unsafe fn apply_decoupled_weight_decay_avx512(
 ) -> __m512 {
     let v_decayed = _mm512_fnmadd_ps(v_lr_wd, v_p_init, v_p_init);
     if cautious_wd {
-        let k_ge = _mm512_cmp_ps_mask(
-            _mm512_mul_ps(v_step, v_p_init),
-            _mm512_setzero_ps(),
-            _CMP_GE_OQ,
-        );
+        let v_zero = _mm512_setzero_ps();
+        let k_ge = (_mm512_cmp_ps_mask(v_step, v_zero, _CMP_GE_OQ)
+            & _mm512_cmp_ps_mask(v_p_init, v_zero, _CMP_GE_OQ))
+            | (_mm512_cmp_ps_mask(v_step, v_zero, _CMP_LE_OQ)
+                & _mm512_cmp_ps_mask(v_p_init, v_zero, _CMP_LE_OQ));
         _mm512_mask_blend_ps(k_ge, v_p_init, v_decayed)
     } else {
         v_decayed
@@ -353,12 +358,19 @@ unsafe fn apply_coordinate_bound_avx512(
     v_bound_floor: __m512,
     is_fp16: bool,
 ) -> __m512 {
-    let v_eps = _mm512_mul_ps(v_bound_floor, v_bound_floor);
-    let v_norm = _mm512_sqrt_ps(_mm512_fmadd_ps(v_p_init, v_p_init, v_eps));
+    let v_abs_p = _mm512_abs_ps(v_p_init);
+    let v_abs_f = _mm512_abs_ps(v_bound_floor);
+    let v_hi = _mm512_max_ps(v_abs_p, v_abs_f);
+    let v_lo = _mm512_min_ps(v_abs_p, v_abs_f);
+    let v_one = _mm512_set1_ps(1.0_f32);
+    let k_pos = _mm512_cmp_ps_mask(v_hi, _mm512_setzero_ps(), _CMP_GT_OQ);
+    let v_safe_hi = _mm512_mask_blend_ps(k_pos, v_one, v_hi);
+    let v_r = _mm512_maskz_div_ps(k_pos, v_lo, v_safe_hi);
+    let v_norm = _mm512_mul_ps(v_hi, _mm512_sqrt_ps(_mm512_fmadd_ps(v_r, v_r, v_one)));
     let mut v_bi = _mm512_mul_ps(v_bound_ratio, v_norm);
     if is_fp16 {
         let v_bsafe = _mm512_max_ps(
-            _mm512_mul_ps(_mm512_abs_ps(v_p_init), _mm512_set1_ps(0.01_f32)),
+            _mm512_mul_ps(v_abs_p, _mm512_set1_ps(0.01_f32)),
             _mm512_set1_ps(1.5e-4_f32),
         );
         v_bi = _mm512_min_ps(v_bi, v_bsafe);
@@ -420,19 +432,39 @@ pub(super) unsafe fn apply_rpm_avx512(
 ) -> __m512 {
     let v_mp = _mm512_permute_ps::<0xB1>(v_m);
     let v_gp = _mm512_permute_ps::<0xB1>(v_g);
-    let v_c = _mm512_sub_ps(_mm512_mul_ps(v_m, v_gp), _mm512_mul_ps(v_mp, v_g));
-    let v_d = _mm512_fmadd_ps(v_m, v_g, _mm512_mul_ps(v_mp, v_gp));
+    let v_zero = _mm512_setzero_ps();
+    let v_one = _mm512_set1_ps(1.0_f32);
+    let v_two = _mm512_set1_ps(2.0_f32);
+    let v_inf = _mm512_set1_ps(f32::INFINITY);
+
+    let v_sm = _mm512_max_ps(_mm512_abs_ps(v_m), _mm512_abs_ps(v_mp));
+    let v_sg = _mm512_max_ps(_mm512_abs_ps(v_g), _mm512_abs_ps(v_gp));
+    let k_sm_pos = _mm512_cmp_ps_mask(v_sm, v_zero, _CMP_GT_OQ);
+    let k_sg_pos = _mm512_cmp_ps_mask(v_sg, v_zero, _CMP_GT_OQ);
+    let v_safe_sm = _mm512_mask_blend_ps(k_sm_pos, v_one, v_sm);
+    let v_safe_sg = _mm512_mask_blend_ps(k_sg_pos, v_one, v_sg);
+
+    let v_eps_scaled = _mm512_div_ps(_mm512_div_ps(v_eps, v_safe_sm), v_safe_sg);
+    let k_active =
+        k_sm_pos & k_sg_pos & _mm512_cmp_ps_mask(_mm512_abs_ps(v_eps_scaled), v_inf, _CMP_LT_OQ);
+
+    let v_nm = _mm512_div_ps(v_m, v_safe_sm);
+    let v_nmp = _mm512_div_ps(v_mp, v_safe_sm);
+    let v_ng = _mm512_div_ps(v_g, v_safe_sg);
+    let v_ngp = _mm512_div_ps(v_gp, v_safe_sg);
+
+    let v_c = _mm512_sub_ps(_mm512_mul_ps(v_nm, v_ngp), _mm512_mul_ps(v_nmp, v_ng));
+    let v_d = _mm512_fmadd_ps(v_nm, v_ng, _mm512_mul_ps(v_nmp, v_ngp));
     let v_abs_d = _mm512_abs_ps(v_d);
     let v_abs_c = _mm512_abs_ps(v_c);
-    let v_two = _mm512_set1_ps(2.0_f32);
-    let v_one = _mm512_set1_ps(1.0_f32);
-    let v_denom = _mm512_add_ps(_mm512_fmadd_ps(v_two, v_abs_d, v_abs_c), v_eps);
+    let v_denom = _mm512_add_ps(_mm512_fmadd_ps(v_two, v_abs_d, v_abs_c), v_eps_scaled);
     let v_s = _mm512_mul_ps(v_one_minus_beta1, _mm512_div_ps(v_c, v_denom));
     let v_s2 = _mm512_mul_ps(v_s, v_s);
     let v_inv = _mm512_div_ps(v_one, _mm512_add_ps(v_one, v_s2));
     let v_c_rot = _mm512_mul_ps(_mm512_sub_ps(v_one, v_s2), v_inv);
     let v_s_rot = _mm512_mul_ps(_mm512_mul_ps(v_two, v_s), v_inv);
-    _mm512_sub_ps(_mm512_mul_ps(v_m, v_c_rot), _mm512_mul_ps(v_mp, v_s_rot))
+    let v_rot = _mm512_sub_ps(_mm512_mul_ps(v_m, v_c_rot), _mm512_mul_ps(v_mp, v_s_rot));
+    _mm512_mask_blend_ps(k_active, v_m, v_rot)
 }
 
 #[cfg(target_arch = "x86_64")]

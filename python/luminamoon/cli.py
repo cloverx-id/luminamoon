@@ -207,7 +207,7 @@ def help(
     print_out: bool = True,
     include_hardware: bool = True,
 ) -> str:
-    """Display and optionally save LuminaMoon API, parameter, and default-value documentation."""
+    """Display and optionally save Lumina Moon API, parameter, and default-value documentation."""
     text = format_help(topic=topic, include_hardware=include_hardware)
     if output is not None:
         out_path = Path(output)
@@ -222,7 +222,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="luminamoon",
         add_help=False,
-        description=f"LuminaMoon v{get_version()} command-line API reference and hardware inspector.",
+        description=f"Lumina Moon v{get_version()} command-line API reference and hardware inspector.",
     )
     parser.add_argument(
         "-h", "--help",

@@ -3,7 +3,8 @@ pub(crate) mod tdclm;
 
 use luminav_core::{
     BoundType, LuminaVConfig, compute_cautious_scale, compute_radial_bound_scale,
-    compute_radial_bound_scale_t2,
+    compute_radial_bound_scale_from_norm_p, compute_radial_bound_scale_t2,
+    compute_radial_bound_scale_t2_from_norm_p, compute_slice_l2_norm_f64,
 };
 
 use crate::common::ChunkMetrics;
@@ -14,6 +15,7 @@ pub(crate) fn resolve_pass2_scales(
     total_elements: f32,
     bound_mode: BoundType,
     config: &LuminaVConfig,
+    p_slice: &[f32],
 ) -> (f32, f32) {
     let cautious_scale = if config.cautious {
         compute_cautious_scale(
@@ -26,7 +28,26 @@ pub(crate) fn resolve_pass2_scales(
     };
 
     let bound_scale = if bound_mode == BoundType::Radial {
-        if config.buffer.is_triangle_family() {
+        if reduced.p_sq_sum.is_infinite() {
+            let norm_p = compute_slice_l2_norm_f64(p_slice);
+            if config.buffer.is_triangle_family() {
+                compute_radial_bound_scale_t2_from_norm_p(
+                    reduced.u_sq_sum,
+                    norm_p,
+                    cautious_scale,
+                    config.lr,
+                    config.bound_ratio,
+                )
+            } else {
+                compute_radial_bound_scale_from_norm_p(
+                    reduced.u_sq_sum,
+                    norm_p,
+                    cautious_scale,
+                    config.lr,
+                    config.bound_ratio,
+                )
+            }
+        } else if config.buffer.is_triangle_family() {
             compute_radial_bound_scale_t2(
                 reduced.u_sq_sum,
                 reduced.p_sq_sum,

@@ -106,9 +106,19 @@ def _apply_rpm_torch(m_f32: Tensor, g_clean: Tensor, beta1: float, eps: float) -
     g_pair = g_clean[:n_even].view(-1, 2)
     m0, m1 = m_pair[:, 0], m_pair[:, 1]
     g0, g1 = g_pair[:, 0], g_pair[:, 1]
-    c = m0 * g1 - m1 * g0
-    d = m0 * g0 + m1 * g1
-    s = (1.0 - beta1) * c / (2.0 * torch.abs(d) + torch.abs(c) + eps)
+    # Rescale by pair infinity-norms so large finite m*g never overflows to Inf/Inf = NaN.
+    sm = torch.maximum(torch.abs(m0), torch.abs(m1))
+    sg = torch.maximum(torch.abs(g0), torch.abs(g1))
+    safe_sm = torch.where(sm > 0.0, sm, torch.ones_like(sm))
+    safe_sg = torch.where(sg > 0.0, sg, torch.ones_like(sg))
+    eps_scaled = (eps / safe_sm) / safe_sg
+    active = (sm > 0.0) & (sg > 0.0) & torch.isfinite(eps_scaled)
+    nm0, nm1 = m0 / safe_sm, m1 / safe_sm
+    ng0, ng1 = g0 / safe_sg, g1 / safe_sg
+    c = nm0 * ng1 - nm1 * ng0
+    d = nm0 * ng0 + nm1 * ng1
+    denom = 2.0 * torch.abs(d) + torch.abs(c) + torch.where(active, eps_scaled, torch.ones_like(eps_scaled))
+    s = torch.where(active, ((1.0 - beta1) * c) / denom, torch.zeros_like(c))
     s2 = s * s
     inv = 1.0 / (1.0 + s2)
     c_rot = (1.0 - s2) * inv
@@ -140,7 +150,7 @@ def _apply_bound_scalar(
             if is_triangle:
                 b_i = bound_ratio * (torch.abs(p_ref) + bound_floor)
             else:
-                b_i = bound_ratio * torch.sqrt(p_ref.square() + (bound_floor * bound_floor))
+                b_i = bound_ratio * torch.hypot(p_ref, p_ref.new_full((), bound_floor))
             if is_fp16:
                 b_safe = torch.clamp_min(torch.abs(p_ref) * 0.01, 1.5e-4)
                 b_i = torch.minimum(b_i, b_safe)
@@ -198,7 +208,11 @@ def _sr_quantize(
             total_shift = 13 + sub_shift
             dyn_mask = (1 << total_shift) - 1
             noise = (raw_rand >> (32 - total_shift)) & dyn_mask
-            rounded_abs = torch.where(exp_f32 < 103, torch.zeros_like(abs_int), (abs_int + noise) & (~dyn_mask))
+            # Unbiased stochastic rounding across (0, 2^-24) toward FP16 minimum subnormal (0x33800000).
+            rand24 = (raw_rand >> 8) & 0x00FFFFFF
+            thresh = rand24.to(torch.float32) * 3.552713678800501e-15
+            sub_under = torch.where(abs_int.view(torch.float32) > thresh, 0x33800000, 0)
+            rounded_abs = torch.where(exp_f32 < 103, sub_under, (abs_int + noise) & (~dyn_mask))
             rounded_abs = torch.clamp_max(rounded_abs, 0x477FE000)
             out_int = torch.where(is_nan, sub_slice | 0x00400000, sign_bit | rounded_abs)
             sub_slice.copy_(out_int)
@@ -258,11 +272,13 @@ def _apply_master_update(
     weight_decay: float,
     cautious_weight_decay: bool = False,
 ) -> None:
-    if weight_decay != 0.0:
+    lr_wd = lr * weight_decay
+    if lr_wd != 0.0:
         if cautious_weight_decay:
-            mp.copy_(torch.where((step_val * mp) >= 0.0, mp * (1.0 - lr * weight_decay), mp))
+            same_sign = ((step_val >= 0.0) & (mp >= 0.0)) | ((step_val <= 0.0) & (mp <= 0.0))
+            mp.copy_(torch.where(same_sign, mp * (1.0 - lr_wd), mp))
         else:
-            mp.mul_(1.0 - lr * weight_decay)
+            mp.mul_(1.0 - lr_wd)
     mp.add_(step_val, alpha=-1.0)
     if p.dtype == torch.float16:
         p.copy_(mp.clamp(-65504.0, 65504.0).to(dtype=p.dtype))
@@ -284,20 +300,23 @@ def _sr_apply_step_val(
     cautious_weight_decay: bool = False,
 ) -> None:
     step_f32 = torch.nan_to_num(step_val.float(), nan=0.0, posinf=0.0, neginf=0.0)
+    lr_wd = lr * weight_decay
     if p.dtype not in (torch.bfloat16, torch.float16):
-        if weight_decay != 0.0:
+        if lr_wd != 0.0:
             if cautious_weight_decay:
-                p.copy_(torch.where((step_f32 * p) >= 0.0, p * (1.0 - lr * weight_decay), p))
+                same_sign = ((step_f32 >= 0.0) & (p >= 0.0)) | ((step_f32 <= 0.0) & (p <= 0.0))
+                p.copy_(torch.where(same_sign, p * (1.0 - lr_wd), p))
             else:
-                p.mul_(1.0 - lr * weight_decay)
+                p.mul_(1.0 - lr_wd)
         p.add_(step_f32, alpha=-1.0)
         return
 
     p_fp32 = p.float()
-    if weight_decay != 0.0:
+    if lr_wd != 0.0:
         if cautious_weight_decay:
-            p_fp32 = torch.where((step_f32 * p_fp32) >= 0.0, p_fp32 * (1.0 - lr * weight_decay), p_fp32)
+            same_sign = ((step_f32 >= 0.0) & (p_fp32 >= 0.0)) | ((step_f32 <= 0.0) & (p_fp32 <= 0.0))
+            p_fp32 = torch.where(same_sign, p_fp32 * (1.0 - lr_wd), p_fp32)
         else:
-            p_fp32.mul_(1.0 - lr * weight_decay)
+            p_fp32.mul_(1.0 - lr_wd)
     p_fp32.add_(step_f32, alpha=-1.0)
     _sr_quantize(p, p_fp32, use_sr, seed=seed, offset_base=offset_base, step_offset=step_offset)

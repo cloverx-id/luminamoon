@@ -68,9 +68,33 @@ fn test_stochastic_rounding_bf16_and_subnormal_fp16() {
         assert!((sr_fp16 - val).abs() < 2.0e-3);
     }
 
-    let tiny = f32::from_bits(102 << 23);
-    assert_eq!(stochastic_round_fp16(tiny, 1337, 0), 0.0_f32);
-    assert_eq!(stochastic_round_fp16(-tiny, 1337, 0), -0.0_f32);
+    let tiny = f32::from_bits(102 << 23); // 2^-25 = 0.5 * min_fp16_subnormal
+    let min_sub = f32::from_bits(103 << 23); // 2^-24
+    let mut sum_pos = 0.0_f64;
+    let mut sum_neg = 0.0_f64;
+    for idx in 0..4096 {
+        let p = stochastic_round_fp16(tiny, 1337, idx);
+        assert!(p == 0.0_f32 || p == min_sub);
+        assert!(!p.is_sign_negative());
+        sum_pos += f64::from(p);
+
+        let n = stochastic_round_fp16(-tiny, 1337, idx);
+        assert!(n == 0.0_f32 || n == -min_sub);
+        assert!(n.is_sign_negative());
+        sum_neg += f64::from(n);
+    }
+    let mean_pos = sum_pos / 4096.0_f64;
+    let mean_neg = sum_neg / 4096.0_f64;
+    assert!((mean_pos - f64::from(tiny)).abs() < 0.05 * f64::from(tiny));
+    assert!((mean_neg + f64::from(tiny)).abs() < 0.05 * f64::from(tiny));
+    assert_eq!(
+        stochastic_round_fp16(0.0_f32, 1337, 0).to_bits(),
+        0.0_f32.to_bits()
+    );
+    assert_eq!(
+        stochastic_round_fp16(-0.0_f32, 1337, 0).to_bits(),
+        (-0.0_f32).to_bits()
+    );
 
     let half_bits = f32_to_f16_bits_rne(0.5_f32);
     assert_eq!(f16_bits_to_f32(half_bits), 0.5_f32);

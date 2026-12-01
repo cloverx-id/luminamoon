@@ -16,7 +16,7 @@ pub const fn derive_spatial_seeds(seed: u32, param_index: usize) -> (i32, i32) {
 
 #[inline]
 pub const fn derive_weyl_step_offsets(step: u64) -> (u32, u32, u32) {
-    let s = step as u32;
+    let s = (if step == 0 { 1 } else { step }) as u32;
     (
         s.wrapping_mul(WEYL_C_SQRT2),
         s.wrapping_mul(WEYL_C_SQRT3),
@@ -150,11 +150,19 @@ pub const fn stochastic_round_fp16_bits_weyl(
     let sub_shift = if clamped_low < 11 { clamped_low } else { 11 };
     let total_shift = 13 + sub_shift;
 
+    let prng_u32 = _prng_weyl(base_seed, offset, step_offset);
     let mask_bits = (1_i32 << total_shift) - 1;
     // Extract top `total_shift` bits so Weyl additive recurrence preserves low discrepancy.
-    let noise = (_prng_weyl(base_seed, offset, step_offset) >> (32 - total_shift) as u32) as i32;
+    let noise = (prng_u32 >> (32 - total_shift) as u32) as i32;
     let added_abs = if exp_f32 < 103 {
-        0_i32
+        // Unbiased stochastic rounding across (0, 2^-24): round up to 2^-24 (0x33800000) with prob |x| / 2^-24.
+        let abs_f32 = f32::from_bits(abs_int as u32);
+        let thresh = ((prng_u32 >> 8) as f32) * f32::from_bits(0x2780_0000);
+        if abs_f32 > thresh {
+            0x3380_0000_i32
+        } else {
+            0_i32
+        }
     } else {
         abs_int.wrapping_add(noise) & (!mask_bits)
     };

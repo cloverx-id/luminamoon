@@ -40,7 +40,7 @@ def run_all() -> bool:
     smt_ok = run_smt_checks()
     math_ok = run_math_verification()
     stage1_ok = bool(smt_ok and math_ok)
-    print(f"\nLSO-Eval Stage I Overall Status     : {'PASSED' if stage1_ok else 'FAILED'}\n")
+    print(f"\nLSE-Methodology v2.0.0 Stage I Overall Status     : {'PASSED' if stage1_ok else 'FAILED'}\n")
 
     s2_1a = run_benchmarks_2d()
     s2_1b = run_stochastic_scenarios()
@@ -50,10 +50,10 @@ def run_all() -> bool:
     s2_3b = run_parity_audit()
     s2_4 = run_checkpoint_checks()
     stage2_ok = all([s2_1a, s2_1b, s2_2a, s2_2b, s2_3a, s2_3b, s2_4])
-    print(f"\nLSO-Eval Stage II Overall Status    : {'PASSED' if stage2_ok else 'FAILED'}\n")
+    print(f"\nLSE-Methodology v2.0.0 Stage II Overall Status    : {'PASSED' if stage2_ok else 'FAILED'}\n")
 
     veval_ok = verify_veval_architecture()
-    print(f"\nLSO-Eval V-Eval CI Readiness Status : {'PASSED' if veval_ok else 'FAILED'}")
+    print(f"\nLSE-Methodology v2.0.0 V-Eval CI Readiness Status : {'PASSED' if veval_ok else 'FAILED'}")
 
     return stage1_ok and stage2_ok and veval_ok
 

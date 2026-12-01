@@ -24,10 +24,16 @@ class RustStringTensor:
         if not offsets:
             return RustStringTensor([])
         strings: List[str] = []
+        payload_len = len(payload)
         for i in range(len(offsets) - 1):
             start = int(offsets[i])
             end = int(offsets[i + 1])
-            strings.append(payload[start:end].decode("utf-8", errors="replace"))
+            if start < 0 or start > end or end > payload_len:
+                raise ValueError(f"Invalid GPU string offset slice [{start}..{end}] for payload length {payload_len}")
+            try:
+                strings.append(payload[start:end].decode("utf-8", errors="strict"))
+            except UnicodeDecodeError as exc:
+                raise ValueError(f"Invalid UTF-8 in GPU string payload: {exc}") from exc
         return RustStringTensor(strings)
 
     def __len__(self) -> int:

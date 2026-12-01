@@ -102,8 +102,9 @@ class StateTracker:
         if not candidates:
             raise RuntimeError("Corrupted metadata checkpoint in both slots")
         consistent = [s for s in candidates if _wal_consistent(s)]
-        pool = consistent if consistent else candidates
-        active = max(pool, key=lambda s: s[0])
+        if not consistent:
+            raise RuntimeError("Corrupted metadata checkpoint in both slots")
+        active = max(consistent, key=lambda s: s[0])
         self._epoch, self._last_batch_id, self._last_coord, self._dedup_count, self._consumed_tokens = active
 
     def _write_slot(self, epoch: int, batch_id: int, coord: StreamCoordinate) -> None:

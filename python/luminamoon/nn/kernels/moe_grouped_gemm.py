@@ -223,10 +223,11 @@ elif HAS_TRITON:
         u = tl.load(gu_base + H + offs_h, mask=mask_h, other=0.0).to(tl.float32)
 
         abs_z = tl.abs(z)
+        is_inf = abs_z == float("inf")
         inv_m = 1.0 / tl.maximum(b_val, abs_z)
         ub = b_val * inv_m
-        ua = abs_z * inv_m
-        uz = z * inv_m
+        ua = tl.where(is_inf, 1.0, abs_z * inv_m)
+        uz = tl.where(is_inf, tl.where(z >= 0.0, 1.0, -1.0), z * inv_m)
         inv_dn = 1.0 / (ub * (ub + ua) + ua * ua)
         if IS_SWIGLU:
             q = (0.5 * ub * ub) * inv_dn
@@ -260,10 +261,11 @@ elif HAS_TRITON:
         u = tl.load(gu_base + H + offs_h, mask=mask_h, other=0.0).to(tl.float32)
 
         abs_z = tl.abs(z)
+        is_inf = abs_z == float("inf")
         inv_m = 1.0 / tl.maximum(b_val, abs_z)
         ub = b_val * inv_m
-        ua = abs_z * inv_m
-        uz = z * inv_m
+        ua = tl.where(is_inf, 1.0, abs_z * inv_m)
+        uz = tl.where(is_inf, tl.where(z >= 0.0, 1.0, -1.0), z * inv_m)
         inv_dn = 1.0 / (ub * (ub + ua) + ua * ua)
         if IS_SWIGLU:
             q = (0.5 * ub * ub) * inv_dn

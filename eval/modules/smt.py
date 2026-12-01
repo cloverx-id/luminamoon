@@ -7,6 +7,7 @@ from z3 import (
     And,
     BitVec,
     BitVecVal,
+    Bool,
     Concat,
     Extract,
     FP,
@@ -117,7 +118,10 @@ def _run_bitvec_and_ieee_queries() -> list[tuple[str, object]]:
         noise = LShR(nr, BitVecVal(32, 32) - tot)
         masked = (A + noise) & (~mask_b)
         fmax = BitVecVal(0x477FE000, 32)
-        R_abs = If(ULT(exp_f32, BitVecVal(103, 32)), BitVecVal(0, 32), If(ULE(masked, fmax), masked, fmax))
+        fmin_sub = BitVecVal(0x33800000, 32)
+        sub_up = Bool("fp16_sub_up")
+        sub_under = If(A == BitVecVal(0, 32), BitVecVal(0, 32), If(sub_up, fmin_sub, BitVecVal(0, 32)))
+        R_abs = If(ULT(exp_f32, BitVecVal(103, 32)), sub_under, If(ULE(masked, fmax), masked, fmax))
         out = S | R_abs
         flr = A & (~mask_b)
         hi = flr + (BitVecVal(1, 32) << tot)
@@ -125,7 +129,8 @@ def _run_bitvec_and_ieee_queries() -> list[tuple[str, object]]:
             Or(
                 Not(ULE(R_abs, fmax)),
                 (out & BitVecVal(0x80000000, 32)) != S,
-                And(ULT(exp_f32, BitVecVal(103, 32)), R_abs != BitVecVal(0, 32)),
+                And(A == BitVecVal(0, 32), R_abs != BitVecVal(0, 32)),
+                And(ULT(exp_f32, BitVecVal(103, 32)), A != BitVecVal(0, 32), Not(Or(R_abs == BitVecVal(0, 32), R_abs == fmin_sub))),
                 And(UGE(exp_f32, BitVecVal(103, 32)), ULE(A, fmax), (A & mask_b) == BitVecVal(0, 32), R_abs != A),
                 And(UGE(exp_f32, BitVecVal(103, 32)), ULT(A, fmax), Not(Or(R_abs == flr, R_abs == hi))),
             )

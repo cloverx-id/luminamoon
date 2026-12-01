@@ -131,6 +131,8 @@ class DataPipeline:
         self._emitted_tokens = 0
         self._committed_batches = 0
         self._committed_tokens = 0
+        self._committed_concat_straddle: tuple[str, int, int] | None = None
+        self._emitted_concat_straddle: tuple[str, int, int] | None = None
         self._closed = False
 
         if saved_disk_state is not None:
@@ -249,7 +251,16 @@ class DataPipeline:
         world_size: int,
         stop_event: threading.Event | None = None,
         window_seen: set[int] | None = None,
-    ) -> Iterator[tuple[TokenBatch | list[str] | StringTensor, list[tuple[str, int]], int, list[tuple[str, int]], list[tuple[str, int]]]]:
+    ) -> Iterator[
+        tuple[
+            TokenBatch | list[str] | StringTensor,
+            list[tuple[str, int]],
+            int,
+            list[tuple[str, int]],
+            list[tuple[str, int]],
+            tuple[str, int, int] | None,
+        ]
+    ]:
         from ._loader_ops import iter_staged_batches
 
         eff_seed = (self.seed + self._epoch) if self.seed is not None else None
@@ -272,6 +283,7 @@ class DataPipeline:
         skipped_refs: list[tuple[str, int]],
         dedup_items: list[tuple[str, int]],
         window_seen: set[int] | None = None,
+        concat_straddle: tuple[str, int, int] | None = None,
     ) -> None:
         with self._lock:
             for name, idx in skipped_refs:
@@ -280,6 +292,7 @@ class DataPipeline:
             for name, idx in refs:
                 self._read_cursors[name] = max(self._read_cursors.get(name, 0), idx + 1)
             self._record_consumed_refs(refs, num_tokens)
+            self._emitted_concat_straddle = concat_straddle
             if self.deduplicator is not None and dedup_items:
                 bid = self._emitted_batches
                 for txt, h_val in dedup_items:
@@ -295,10 +308,12 @@ class DataPipeline:
 
         window_seen: set[int] = set()
         if self.prefetch_batches <= 0:
-            for payload, refs, n_toks, skipped, dedup_items in self._iter_staged_batches(
+            for payload, refs, n_toks, skipped, dedup_items, straddle in self._iter_staged_batches(
                 rank, world_size, window_seen=window_seen
             ):
-                self._finalize_yielded_batch(refs, n_toks, skipped, dedup_items, window_seen=window_seen)
+                self._finalize_yielded_batch(
+                    refs, n_toks, skipped, dedup_items, window_seen=window_seen, concat_straddle=straddle
+                )
                 yield payload
             return
 
@@ -324,6 +339,7 @@ class DataPipeline:
                 self._emitted_by_source[name].clear()
             self._committed_batches = self._emitted_batches
             self._committed_tokens = self._emitted_tokens
+            self._committed_concat_straddle = self._emitted_concat_straddle
 
             if self.deduplicator is not None:
                 self.deduplicator.commit_up_to(batch_id=self._committed_batches)
@@ -344,6 +360,11 @@ class DataPipeline:
             "dedup_count": self.deduplicator.count if self.deduplicator is not None else 0,
             "cursors": dict(self._committed_cursors),
             "emitted_above": {k: sorted(v) for k, v in self._committed_above.items()},
+            "concat_straddle": (
+                list(self._committed_concat_straddle)
+                if self._committed_concat_straddle is not None
+                else None
+            ),
             "dedup": (
                 self.deduplicator.state_dict()
                 if (include_dedup_hashes and self.deduplicator is not None)
@@ -372,6 +393,12 @@ class DataPipeline:
             self._committed_above = {
                 name: {int(x) for x in above.get(name, ())} for name, _, _ in self._sources
             }
+            cs = state.get("concat_straddle")
+            if isinstance(cs, (list, tuple)) and len(cs) == 3:
+                self._committed_concat_straddle = (str(cs[0]), int(cs[1]), int(cs[2]))
+            else:
+                self._committed_concat_straddle = None
+            self._emitted_concat_straddle = self._committed_concat_straddle
             self._emitted_by_source = {name: set() for name, _, _ in self._sources}
             self._read_cursors = dict(self._committed_cursors)
             if self.deduplicator is not None and state.get("dedup") is not None:
@@ -383,6 +410,8 @@ class DataPipeline:
             self._closed = False
             self._committed_cursors = {name: 0 for name, _, _ in self._sources}
             self._committed_above = {name: set() for name, _, _ in self._sources}
+            self._committed_concat_straddle = None
+            self._emitted_concat_straddle = None
             self._emitted_by_source = {name: set() for name, _, _ in self._sources}
             self._read_cursors = {name: 0 for name, _, _ in self._sources}
 

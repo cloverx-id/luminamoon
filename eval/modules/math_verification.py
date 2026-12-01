@@ -67,7 +67,13 @@ def test_rounding():
         np.float32(0.12345678),
         np.float32(-0.12345678),
     ]
-    subnormal_fp16_vals = [np.float32(3.0e-5), np.float32(-3.0e-5)]
+    subnormal_fp16_vals = [
+        np.float32(3.0e-5),
+        np.float32(-3.0e-5),
+        np.float32(2.0**-25),
+        np.float32(-(2.0**-25)),
+        np.float32(2.0**-26),
+    ]
     all_passed = seed_ok
     max_bias = 0.0
     max_p_tost = 0.0
@@ -91,11 +97,11 @@ def test_rounding():
         dyn_mask = np.uint32((1 << total_shift) - 1)
         ulp_fp16 = 2.0 ** (exp_f32 - 127 - 10 + sub_shift)
         noise_fp16 = prng_u32 >> np.uint32(32 - total_shift)
-        r_abs_fp16 = (
-            np.zeros_like(prng_u32)
-            if exp_f32 < 103
-            else np.minimum((abs_u32 + noise_fp16) & (~dyn_mask), np.uint32(0x477FE000))
-        )
+        if exp_f32 < 103:
+            thresh = (prng_u32 >> np.uint32(8)).astype(np.float32) * np.float32(2.0**-48)
+            r_abs_fp16 = np.where(abs(float(val)) > thresh, np.uint32(0x33800000), np.uint32(0))
+        else:
+            r_abs_fp16 = np.minimum((abs_u32 + noise_fp16) & (~dyn_mask), np.uint32(0x477FE000))
         rounded_fp16 = (sign_bit | r_abs_fp16).view(np.float32).astype(np.float16).astype(np.float32)
         tol_fp16 = max(1e-6, 6.0e-3 * ulp_fp16)
         bias_fp16, p_val_fp16, p_tost_fp16 = _eval_unbiasedness(rounded_fp16, float(val), tol=tol_fp16)
@@ -117,17 +123,19 @@ def test_rounding():
         total_shift = 13 + sub_shift
         dyn_mask = np.uint32((1 << total_shift) - 1)
         noise_sub = prng_u32 >> np.uint32(32 - total_shift)
-        r_abs_sub = (
-            np.zeros_like(prng_u32)
-            if exp_f32 < 103
-            else np.minimum((abs_u32 + noise_sub) & (~dyn_mask), np.uint32(0x477FE000))
-        )
+        if exp_f32 < 103:
+            thresh = (prng_u32 >> np.uint32(8)).astype(np.float32) * np.float32(2.0**-48)
+            r_abs_sub = np.where(abs(float(sub_val)) > thresh, np.uint32(0x33800000), np.uint32(0))
+            tol_sub = 0.02 * (2.0**-24)
+        else:
+            r_abs_sub = np.minimum((abs_u32 + noise_sub) & (~dyn_mask), np.uint32(0x477FE000))
+            tol_sub = 1e-6
         rounded_sub = (sign_bit | r_abs_sub).view(np.float32).astype(np.float16).astype(np.float32)
-        bias_sub, p_val_sub, p_tost_sub = _eval_unbiasedness(rounded_sub, float(sub_val), tol=1e-6)
+        bias_sub, p_val_sub, p_tost_sub = _eval_unbiasedness(rounded_sub, float(sub_val), tol=tol_sub)
 
         max_bias = max(max_bias, bias_sub)
         max_p_tost = max(max_p_tost, p_tost_sub)
-        sub_ok = (sub_shift > 0) and (bias_sub < 1e-6) and (p_tost_sub < 0.01) and (p_val_sub > z3_min_pval)
+        sub_ok = (sub_shift > 0) and (bias_sub < tol_sub) and (p_tost_sub < 0.01) and (p_val_sub > z3_min_pval)
         if not sub_ok:
             all_passed = False
 

@@ -243,7 +243,7 @@ def test_multi_tensor_triton_universal_ptx_compile():
     sig = {
         "p_ptrs_arr": "*i64", "mp_ptrs_arr": "*i64", "g_ptrs_arr": "*i64",
         "m_ptrs_arr": "*i64", "v_ptrs_arr": "*i64", "sc_ptrs_arr": "*i64",
-        "numels_arr": "*i64", "block_offs_arr": "*i64", "seeds_arr": "*i32",
+        "numels_arr": "*i64", "block_offs_arr": "*i64", "shard_offs_arr": "*i64", "seeds_arr": "*i32",
         "num_tensors": "i32", "total_blocks": "i64",
         "beta1": "fp32", "beta2": "fp32", "c1": "fp32", "c2": "fp32",
         "lr": "fp32", "weight_decay": "fp32", "eps": "fp32", "lam": "fp32",

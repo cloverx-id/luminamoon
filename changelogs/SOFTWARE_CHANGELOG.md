@@ -1,4 +1,4 @@
-# LuminaMoon Software Changelog
+# Lumina Moon Software Changelog
 
 All notable software, packaging, FFI, and infrastructure changes to the `luminamoon` monorepo and PyPI distribution (`pip install luminamoon`) are documented in this file.
 
@@ -57,7 +57,7 @@ For the mathematical and kernel evolution of the **LuminaV Optimizer** specifica
   * Added upfront shape, boolean mask, empty/0-D, and FP16 safety guards across `RaNorm`, `ra_attention`, `ra_softmax`, `RaMoE`, and `luminav-cubecl`.
   * Added FFI scratch buffer contiguity checks, byte-range pointer anti-aliasing, thread-local workspace capacity capping, and `DTensor` bucket-fusion guarding.
   * Passed explicit `enable_fp_fusion=True` across all Triton optimizer and `luminamoon.nn` kernel launches and PTX compilation tests for compatibility without deprecation warnings across Triton 3.9 and 3.10+.
-  * Updated documentation, reference bibliography entries (`references/bibliography.bib`, `references/README.md`, `eval/lso_eval_specification.tex`), and MkDocs/GitHub raw-tree links to match the `v2.0.0rc1` API.
+  * Updated documentation, reference bibliography entries (`references/bibliography.bib`, `references/README.md`, `eval/LSE_Methodology.pdf`), and MkDocs/GitHub raw-tree links to match the `v2.0.0rc1` API.
   * Updated `tools/sync_version.py` for PEP 440 prerelease/Cargo SemVer syncing (`2.0.0rc1` <-> `2.0.0-rc.1`) and `tools/build_universal_wheel.py` to emit console script `entry_points.txt`.
 - **Informational OSV Advisory Handling**: Classified non-security RustSec `unmaintained`/`notice` advisories as non-blocking warnings while still blocking on all CVEs, GHSAs, CVSS scores, and `unsound` advisories.
 

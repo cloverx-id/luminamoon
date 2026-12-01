@@ -88,7 +88,13 @@ pub fn fp8_e4m3_to_f32(code: u8) -> f32 {
 #[inline]
 pub fn f32_to_fp8_e4m3(val: f32) -> u8 {
     if !val.is_finite() {
-        return if val.is_nan() { 0x7F } else if val.is_sign_negative() { 0xFE } else { 0x7E };
+        return if val.is_nan() {
+            0x7F
+        } else if val.is_sign_negative() {
+            0xFE
+        } else {
+            0x7E
+        };
     }
     let sign_bit = if val.is_sign_negative() { 0x80u8 } else { 0u8 };
     let mag = val.abs().min(448.0_f32);
@@ -192,8 +198,7 @@ mod tests {
     #[test]
     fn fp4_block16_roundtrip_preserves_exact_grid_values() {
         let exact: [f32; 16] = [
-            0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0,
-            -0.5, -1.0, -1.5, -2.0, -3.0, -4.0, -6.0, 0.0,
+            0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, -0.5, -1.0, -1.5, -2.0, -3.0, -4.0, -6.0, 0.0,
         ];
         let (packed, exp) = quantize_fp4_e2m1_block16(&exact);
         let decoded = dequantize_fp4_e2m1_block16(&packed, exp);
@@ -212,16 +217,20 @@ mod tests {
                 continue;
             }
             let re = f32_to_fp8_e4m3(val);
-            assert_eq!(fp8_e4m3_to_f32(re).to_bits(), val.to_bits(), "roundtrip failed for 0x{code:02x}");
+            assert_eq!(
+                fp8_e4m3_to_f32(re).to_bits(),
+                val.to_bits(),
+                "roundtrip failed for 0x{code:02x}"
+            );
         }
 
         let m: [f32; 16] = [
-            -1e-6, 2.5e-6, -4e-6, 0.0, 1.25e-5, -3.5e-5, 6e-5, -8e-5,
-            1e-4, -2e-4, 3e-4, -4e-4, 5e-4, -6e-4, 7e-4, -8e-4,
+            -1e-6, 2.5e-6, -4e-6, 0.0, 1.25e-5, -3.5e-5, 6e-5, -8e-5, 1e-4, -2e-4, 3e-4, -4e-4,
+            5e-4, -6e-4, 7e-4, -8e-4,
         ];
         let s: [f32; 16] = [
-            1e-5, 2e-5, 3e-5, 4e-5, 5e-5, 6e-5, 7e-5, 8e-5,
-            9e-5, 1e-4, 2e-4, 3e-4, 4e-4, 5e-4, 6e-4, 7e-4,
+            1e-5, 2e-5, 3e-5, 4e-5, 5e-5, 6e-5, 7e-5, 8e-5, 9e-5, 1e-4, 2e-4, 3e-4, 4e-4, 5e-4,
+            6e-4, 7e-4,
         ];
         let (packed, em, es) = quantize_fp8_packed16_block16(&m, &s);
         let (mr, sr) = dequantize_fp8_packed16_block16(&packed, em, es);

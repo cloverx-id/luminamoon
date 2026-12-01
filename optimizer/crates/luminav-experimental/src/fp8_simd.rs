@@ -105,6 +105,27 @@ pub fn step_t2_l1_fp8_packed16_bf16(
     Ok(())
 }
 
+#[inline]
+fn e8m0_exp_to_f32(exp: i8) -> f32 {
+    f32::from_bits((((exp as i32).clamp(-126, 127) + 127) as u32) << 23)
+}
+
+#[inline]
+fn e8m0_inv_to_f32(exp: i8) -> f32 {
+    f32::from_bits((((-(exp as i32)).clamp(-126, 127) + 127) as u32) << 23)
+}
+
+#[inline]
+fn bias_corrections(cfg: T2L1Fp8Config) -> (u64, f32, f32, f32) {
+    let step = cfg.step_num.max(1);
+    let s = step.min(i32::MAX as u64) as i32;
+    let sp = step.saturating_sub(1).max(1).min(i32::MAX as u64) as i32;
+    let bc1 = (1.0_f64 - (cfg.beta1 as f64).powi(s)).max(1e-15) as f32;
+    let bc2 = (1.0_f64 - (cfg.beta2 as f64).powi(s)).max(1e-15) as f32;
+    let bc2_prev = (1.0_f64 - (cfg.beta2 as f64).powi(sp)).max(1e-15) as f32;
+    (step, 1.0_f32 / bc1, 1.0_f32 / bc2, 1.0_f32 / bc2_prev)
+}
+
 /// Portable scalar reference implementation for `step_t2_l1_fp8_packed16_bf16`.
 pub fn step_t2_l1_fp8_packed16_bf16_scalar(
     w_bf16: &mut [u16],
@@ -114,22 +135,25 @@ pub fn step_t2_l1_fp8_packed16_bf16_scalar(
     s_exp: &mut [i8],
     cfg: T2L1Fp8Config,
 ) {
-    let step = cfg.step_num.max(1);
-    let bc1 = (1.0_f64 - (cfg.beta1 as f64).powi(step as i32)).max(1e-15) as f32;
-    let bc2 = (1.0_f64 - (cfg.beta2 as f64).powi(step as i32)).max(1e-15) as f32;
-    let bc2_prev = (1.0_f64 - (cfg.beta2 as f64).powi((step.saturating_sub(1)).max(1) as i32))
-        .max(1e-15) as f32;
-    let inv_bc1 = 1.0_f32 / bc1;
-    let inv_bc2 = 1.0_f32 / bc2;
-    let inv_bc2_prev = 1.0_f32 / bc2_prev;
+    let n_blocks = w_bf16.len().div_ceil(16);
+    assert_eq!(w_bf16.len(), g_bf16.len(), "w_bf16/g_bf16 length mismatch");
+    assert!(
+        ms_packed16.len() >= w_bf16.len(),
+        "ms_packed16 shorter than w_bf16"
+    );
+    assert!(
+        m_exp.len() >= n_blocks && s_exp.len() >= n_blocks,
+        "exponent slice too short"
+    );
+    let (step, inv_bc1, inv_bc2, inv_bc2_prev) = bias_corrections(cfg);
 
-    for b in 0..m_exp.len() {
+    for b in 0..n_blocks {
         let start = b * 16;
         let end = (start + 16).min(w_bf16.len());
         let len = end - start;
 
-        let sm = f32::from_bits(((m_exp[b] as i32 + 127) as u32) << 23);
-        let ss = f32::from_bits(((s_exp[b] as i32 + 127) as u32) << 23);
+        let sm = e8m0_exp_to_f32(m_exp[b]);
+        let ss = e8m0_exp_to_f32(s_exp[b]);
 
         let mut g_buf = [0.0_f32; 16];
         let mut mn_buf = [0.0_f32; 16];
@@ -146,14 +170,16 @@ pub fn step_t2_l1_fp8_packed16_bf16_scalar(
                 (0.0_f32, 0.0_f32)
             } else {
                 let (mc, sc) = unpack_2x_fp8_from_u16(ms_packed16[idx]);
-                (fp8_e4m3_to_f32(mc) * sm, (fp8_e4m3_to_f32(sc) * ss).max(0.0))
+                (
+                    fp8_e4m3_to_f32(mc) * sm,
+                    (fp8_e4m3_to_f32(sc) * ss).max(0.0),
+                )
             };
 
             let mn = cfg.beta1 * mp + (1.0 - cfg.beta1) * gi;
-            let abs_d = if step > 1 { (gi - mp).abs() } else { (gi - mn).abs() };
+            let abs_d = (gi - if step > 1 { mp } else { mn }).abs();
             let d_mem = if cfg.use_rtv && step > 1 {
-                let scale_ref = (sp * inv_bc2_prev).max(mp.abs());
-                let bnd = cfg.var_temper * scale_ref + cfg.eps;
+                let bnd = cfg.var_temper * (sp * inv_bc2_prev).max(mp.abs()) + cfg.eps;
                 abs_d / (1.0 + abs_d / bnd)
             } else {
                 abs_d
@@ -170,8 +196,8 @@ pub fn step_t2_l1_fp8_packed16_bf16_scalar(
         m_exp[b] = new_em;
         s_exp[b] = new_es;
 
-        let inv_m = f32::from_bits(((-new_em as i32 + 127) as u32) << 23);
-        let inv_s = f32::from_bits(((-new_es as i32 + 127) as u32) << 23);
+        let inv_m = e8m0_inv_to_f32(new_em);
+        let inv_s = e8m0_inv_to_f32(new_es);
 
         let mut cautious_hits = 0usize;
         for j in 0..len {
@@ -181,25 +207,31 @@ pub fn step_t2_l1_fp8_packed16_bf16_scalar(
             ms_packed16[idx] = pack_2x_fp8_in_u16(mc, sc);
 
             let raw_u = (mn_buf[j] * inv_bc1) / (sn_buf[j].max(0.0) * inv_bc2 + cfg.eps);
-            let u = if cfg.use_bound { raw_u / (1.0 + raw_u.abs()) } else { raw_u };
+            let u = if !cfg.use_bound {
+                raw_u
+            } else if raw_u.is_infinite() {
+                raw_u.signum()
+            } else {
+                raw_u / (1.0 + raw_u.abs())
+            };
             u_buf[j] = u;
             if cfg.use_cautious && u * g_buf[j] > 0.0 {
                 cautious_hits += 1;
             }
         }
-
         let inv_phi = if cfg.use_cautious {
             1.0_f32 / ((cautious_hits as f32) / (len.max(1) as f32)).max(1e-3_f32)
         } else {
             1.0_f32
         };
-
         for j in 0..len {
             let idx = start + j;
-            let u = if cfg.use_cautious {
-                if u_buf[j] * g_buf[j] > 0.0 { u_buf[j] * inv_phi } else { 0.0_f32 }
-            } else {
+            let u = if !cfg.use_cautious {
                 u_buf[j]
+            } else if u_buf[j] * g_buf[j] > 0.0 {
+                u_buf[j] * inv_phi
+            } else {
+                0.0_f32
             };
             let mut wi = bf16_to_f32(w_bf16[idx]);
             if cfg.wd != 0.0 && (!cfg.use_cwd || u * wi >= 0.0) {
@@ -227,10 +259,18 @@ unsafe fn fp8_to_f32_zmm(code: core::arch::x86_64::__m512i) -> core::arch::x86_6
     );
     let norm_val = _mm512_castsi512_ps(norm_bits);
 
-    let sub_mag = _mm512_mul_ps(_mm512_cvtepi32_ps(mant), _mm512_set1_ps(1.0_f32 / 512.0_f32));
+    let sub_mag = _mm512_mul_ps(
+        _mm512_cvtepi32_ps(mant),
+        _mm512_set1_ps(1.0_f32 / 512.0_f32),
+    );
     let sub_val = _mm512_castsi512_ps(_mm512_or_si512(sign, _mm512_castps_si512(sub_mag)));
     let is_sub = _mm512_cmpeq_epi32_mask(exp, _mm512_setzero_si512());
-    _mm512_mask_blend_ps(is_sub, norm_val, sub_val)
+    let val = _mm512_mask_blend_ps(is_sub, norm_val, sub_val);
+    let is_nan = _mm512_cmpeq_epi32_mask(
+        _mm512_and_si512(code, _mm512_set1_epi32(0x7F)),
+        _mm512_set1_epi32(0x7F),
+    );
+    _mm512_mask_blend_ps(is_nan, val, _mm512_set1_ps(f32::NAN))
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -257,7 +297,9 @@ unsafe fn f32_to_fp8_zmm(val: core::arch::x86_64::__m512) -> core::arch::x86_64:
     );
     let is_sub = _mm512_cmp_ps_mask::<_CMP_LT_OQ>(mag, _mm512_set1_ps(1.0_f32 / 64.0_f32));
     let code = _mm512_mask_blend_epi32(is_sub, norm_code, sub_q);
-    _mm512_or_si512(sign, code)
+    let encoded = _mm512_or_si512(sign, code);
+    let is_nan = _mm512_cmp_ps_mask::<_CMP_UNORD_Q>(val, val);
+    _mm512_mask_blend_epi32(is_nan, encoded, _mm512_set1_epi32(0x7F))
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -272,12 +314,7 @@ unsafe fn step_t2_l1_fp8_packed16_bf16_avx512(
 ) {
     use core::arch::x86_64::*;
 
-    let step = cfg.step_num.max(1);
-    let bc1 = (1.0_f64 - (cfg.beta1 as f64).powi(step as i32)).max(1e-15) as f32;
-    let bc2 = (1.0_f64 - (cfg.beta2 as f64).powi(step as i32)).max(1e-15) as f32;
-    let bc2_prev = (1.0_f64 - (cfg.beta2 as f64).powi((step.saturating_sub(1)).max(1) as i32))
-        .max(1e-15) as f32;
-
+    let (step, inv_bc1, inv_bc2, inv_bc2_prev) = bias_corrections(cfg);
     let v_lr = _mm512_set1_ps(cfg.lr);
     let v_wd_lr = _mm512_set1_ps(cfg.lr * cfg.wd);
     let v_b1 = _mm512_set1_ps(cfg.beta1);
@@ -286,14 +323,21 @@ unsafe fn step_t2_l1_fp8_packed16_bf16_avx512(
     let v_1mb2 = _mm512_set1_ps(1.0 - cfg.beta2);
     let v_eps = _mm512_set1_ps(cfg.eps);
     let v_one = _mm512_set1_ps(1.0_f32);
+    let v_two = _mm512_set1_ps(2.0_f32);
     let v_zero = _mm512_setzero_ps();
     let v_temper = _mm512_set1_ps(cfg.var_temper);
-    let v_inv_bc1 = _mm512_set1_ps(1.0_f32 / bc1);
-    let v_inv_bc2 = _mm512_set1_ps(1.0_f32 / bc2);
-    let v_inv_bc2_prev = _mm512_set1_ps(1.0_f32 / bc2_prev);
+    let v_inv_bc1 = _mm512_set1_ps(inv_bc1);
+    let v_inv_bc2 = _mm512_set1_ps(inv_bc2);
+    let v_inv_bc2_prev = _mm512_set1_ps(inv_bc2_prev);
     let v_abs_mask = _mm512_set1_epi32(0x7FFF_FFFF);
     let v_0xff = _mm512_set1_epi32(0xFF);
     let v_bf16_round = _mm512_set1_epi32(0x7FFF);
+    let abs_zmm =
+        |x: __m512| _mm512_castsi512_ps(_mm512_and_si512(_mm512_castps_si512(x), v_abs_mask));
+    let rcp_nr = |x: __m512| {
+        let r0 = _mm512_rcp14_ps(x);
+        _mm512_mul_ps(r0, _mm512_fnmadd_ps(x, r0, v_two))
+    };
 
     let n_blocks = m_exp.len();
     for b in 0..n_blocks {
@@ -311,8 +355,8 @@ unsafe fn step_t2_l1_fp8_packed16_bf16_avx512(
             let ms_u32 = _mm512_cvtepu16_epi32(unsafe { _mm256_loadu_si256(ms_ptr) });
             let mc = _mm512_and_si512(ms_u32, v_0xff);
             let sc = _mm512_srli_epi32::<8>(ms_u32);
-            let sm = _mm512_set1_ps(f32::from_bits(((m_exp[b] as i32 + 127) as u32) << 23));
-            let ss = _mm512_set1_ps(f32::from_bits(((s_exp[b] as i32 + 127) as u32) << 23));
+            let sm = _mm512_set1_ps(e8m0_exp_to_f32(m_exp[b]));
+            let ss = _mm512_set1_ps(e8m0_exp_to_f32(s_exp[b]));
             let mp = _mm512_mul_ps(unsafe { fp8_to_f32_zmm(mc) }, sm);
             let sp = _mm512_max_ps(_mm512_mul_ps(unsafe { fp8_to_f32_zmm(sc) }, ss), v_zero);
             (mp, sp)
@@ -324,53 +368,34 @@ unsafe fn step_t2_l1_fp8_packed16_bf16_avx512(
         } else {
             _mm512_sub_ps(g_val, m_new)
         };
-        let abs_d = _mm512_castsi512_ps(_mm512_and_si512(_mm512_castps_si512(diff), v_abs_mask));
-
-        let v_two = _mm512_set1_ps(2.0_f32);
+        let abs_d = abs_zmm(diff);
         let d_mem = if cfg.use_rtv && step > 1 {
-            let abs_mp =
-                _mm512_castsi512_ps(_mm512_and_si512(_mm512_castps_si512(m_prev), v_abs_mask));
-            let scale_ref = _mm512_max_ps(_mm512_mul_ps(s_prev, v_inv_bc2_prev), abs_mp);
+            let scale_ref = _mm512_max_ps(_mm512_mul_ps(s_prev, v_inv_bc2_prev), abs_zmm(m_prev));
             let bnd = _mm512_fmadd_ps(v_temper, scale_ref, v_eps);
-            // Algebraically identical to abs_d / (1 + abs_d / bnd) with 1 rcp14+NR instead of 2 vdivps.
-            let sum_d = _mm512_add_ps(bnd, abs_d);
-            let r0 = _mm512_rcp14_ps(sum_d);
-            let r1 = _mm512_mul_ps(r0, _mm512_fnmadd_ps(sum_d, r0, v_two));
-            _mm512_mul_ps(_mm512_mul_ps(abs_d, bnd), r1)
+            // Overflow-safe: bnd / (bnd + abs_d) <= 1.0 before multiplying by abs_d.
+            _mm512_mul_ps(abs_d, _mm512_mul_ps(bnd, rcp_nr(_mm512_add_ps(bnd, abs_d))))
         } else {
             abs_d
         };
         let s_new = _mm512_fmadd_ps(v_b2, s_prev, _mm512_mul_ps(v_1mb2, d_mem));
-
-        let abs_mn = _mm512_castsi512_ps(_mm512_and_si512(_mm512_castps_si512(m_new), v_abs_mask));
-        let max_m = _mm512_reduce_max_ps(abs_mn);
+        let max_m = _mm512_reduce_max_ps(abs_zmm(m_new));
         let max_s = _mm512_reduce_max_ps(s_new);
-
-        let new_em = extract_e8m0_exp(max_m);
-        let new_es = extract_e8m0_exp(max_s);
+        let (new_em, new_es) = (extract_e8m0_exp(max_m), extract_e8m0_exp(max_s));
         m_exp[b] = new_em;
         s_exp[b] = new_es;
 
-        let inv_m = _mm512_set1_ps(f32::from_bits(((-new_em as i32 + 127) as u32) << 23));
-        let inv_s = _mm512_set1_ps(f32::from_bits(((-new_es as i32 + 127) as u32) << 23));
+        let inv_m = _mm512_set1_ps(e8m0_inv_to_f32(new_em));
+        let inv_s = _mm512_set1_ps(e8m0_inv_to_f32(new_es));
         let mc_new = unsafe { f32_to_fp8_zmm(_mm512_mul_ps(m_new, inv_m)) };
         let sc_new = unsafe { f32_to_fp8_zmm(_mm512_mul_ps(_mm512_max_ps(s_new, v_zero), inv_s)) };
-
         let packed32 = _mm512_or_si512(mc_new, _mm512_slli_epi32::<8>(sc_new));
         unsafe { _mm256_storeu_si256(ms_ptr, _mm512_cvtepi32_epi16(packed32)) };
 
         // Compute weight update directly from in-register FP32 m_new / s_new (0 vdivps: rcp14 + 1 NR).
         let u_den = _mm512_fmadd_ps(_mm512_max_ps(s_new, v_zero), v_inv_bc2, v_eps);
-        let ur0 = _mm512_rcp14_ps(u_den);
-        let ur1 = _mm512_mul_ps(ur0, _mm512_fnmadd_ps(u_den, ur0, v_two));
-        let raw_u = _mm512_mul_ps(_mm512_mul_ps(m_new, v_inv_bc1), ur1);
+        let raw_u = _mm512_mul_ps(_mm512_mul_ps(m_new, v_inv_bc1), rcp_nr(u_den));
         let mut u = if cfg.use_bound {
-            let abs_u =
-                _mm512_castsi512_ps(_mm512_and_si512(_mm512_castps_si512(raw_u), v_abs_mask));
-            let denom = _mm512_add_ps(v_one, abs_u);
-            let r0 = _mm512_rcp14_ps(denom);
-            let r1 = _mm512_mul_ps(r0, _mm512_fnmadd_ps(denom, r0, v_two));
-            _mm512_mul_ps(raw_u, r1)
+            _mm512_mul_ps(raw_u, rcp_nr(_mm512_add_ps(v_one, abs_zmm(raw_u))))
         } else {
             raw_u
         };
@@ -413,16 +438,10 @@ mod tests {
 
     #[test]
     fn f32_to_bf16_uses_ieee_rne_and_quiets_nan_and_preserves_inf() {
-        // Exact tie halfway between 1.0 (0x3F80) and 1.0078125 (0x3F81) rounds to even (0x3F80).
-        let tie_even = f32::from_bits(0x3F80_8000);
-        assert_eq!(f32_to_bf16(tie_even), 0x3F80);
-        // Exact tie halfway between 0x3F81 and 0x3F82 rounds up to even (0x3F82).
-        let tie_odd = f32::from_bits(0x3F81_8000);
-        assert_eq!(f32_to_bf16(tie_odd), 0x3F82);
-        // Infinities preserved identically; signaling NaN becomes quiet NaN.
+        assert_eq!(f32_to_bf16(f32::from_bits(0x3F80_8000)), 0x3F80);
+        assert_eq!(f32_to_bf16(f32::from_bits(0x3F81_8000)), 0x3F82);
         assert_eq!(f32_to_bf16(f32::INFINITY), 0x7F80);
         assert_eq!(f32_to_bf16(f32::NEG_INFINITY), 0xFF80);
-        let qnan = f32_to_bf16(f32::from_bits(0x7F80_0001));
-        assert!(bf16_to_f32(qnan).is_nan());
+        assert!(bf16_to_f32(f32_to_bf16(f32::from_bits(0x7F80_0001))).is_nan());
     }
 }

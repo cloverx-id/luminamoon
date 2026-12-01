@@ -51,11 +51,14 @@ def _ra_tanh_torch_stable(x: Any, b: float) -> Any:
 
 def _ra_gelu_torch_stable(x: Any) -> Any:
     x_w = x.to(torch.float32) if x.dtype in (torch.float16, torch.bfloat16) else x
-    z = _SQRT_2_OVER_PI * x_w
+    is_sat = torch.isinf(x_w) | (x_w.abs() > 1e18)
+    x_safe = torch.where(is_sat, torch.zeros_like(x_w), x_w)
+    z = _SQRT_2_OVER_PI * x_safe
     ub, ua, uz, inv_dn = _ra_norm_terms_torch(z, 1.0)
     q = 0.5 * (ub * ub) * inv_dn
-    out = torch.where(x_w >= 0.0, x_w * (1.0 - q), (0.5 / _SQRT_2_OVER_PI) * ub * uz * inv_dn)
-    return out.to(x.dtype)
+    core = torch.where(x_safe >= 0.0, x_safe * (1.0 - q), (0.5 / _SQRT_2_OVER_PI) * ub * uz * inv_dn)
+    sat_out = torch.where(x_w > 0.0, x_w, torch.zeros_like(x_w))
+    return torch.where(is_sat, sat_out, core).to(x.dtype)
 
 
 def _pos_ra_gate_torch(z: Any, b: float) -> Any:
@@ -215,14 +218,7 @@ def ra_tanh(x: Any, b: float = 1.0) -> Any:
                 if triton_out is not None:
                     return triton_out
 
-        if (
-            _HAS_RUST_SIMD
-            and not _is_torch_compiling()
-            and x.device.type == "cpu"
-            and not (torch.is_grad_enabled() and x.requires_grad)
-            and x.dtype == torch.float32
-            and x.is_contiguous()
-        ):
+        if _HAS_RUST_SIMD and not _is_torch_compiling() and x.device.type == "cpu" and not (torch.is_grad_enabled() and x.requires_grad) and x.dtype == torch.float32 and x.is_contiguous():
             out = torch.empty_like(x)
             fn = _rs_engine.ra_tanh_cubecl_f32_pyo3 if _can_use_cubecl_nn(x.numel(), "ra_tanh_cubecl_f32_pyo3") else _rs_engine.ra_tanh_f32_pyo3
             fn(x, out, b)
@@ -356,12 +352,17 @@ def _dispatch_ra_gated(gate: Any, up: Any, b_val: float, *, is_swiglu: bool) -> 
                 return out
         z = gate.to(torch.float32) if gate.dtype in (torch.float16, torch.bfloat16) else gate
         u = up.to(torch.float32) if up.dtype in (torch.float16, torch.bfloat16) else up
-        ub, ua, uz, inv_dn = _ra_norm_terms_torch(z, b_val)
+        abs_z = z.abs()
+        is_sat = torch.isinf(z) | ((abs_z > 1e18) & (b_val < abs_z * 1e-9))
+        z_safe = torch.where(is_sat, torch.zeros_like(z), z)
+        ub, ua, uz, inv_dn = _ra_norm_terms_torch(z_safe, b_val)
         if is_swiglu:
             q = 0.5 * (ub * ub) * inv_dn
-            s = torch.where(z >= 0.0, z * (1.0 - q), (0.5 * b_val * ub) * uz * inv_dn)
+            s_core = torch.where(z_safe >= 0.0, z_safe * (1.0 - q), (0.5 * b_val * ub) * uz * inv_dn)
+            s = torch.where(is_sat, torch.where(z > 0.0, z, torch.zeros_like(z)), s_core)
         else:
-            s = b_val * (ub + ua) * uz * inv_dn
+            s_core = b_val * (ub + ua) * uz * inv_dn
+            s = torch.where(is_sat, torch.sign(z) * b_val, s_core)
         return (s * u).to(gate.dtype)
 
     if (
@@ -429,12 +430,7 @@ class _RaGatedFFN(BaseModule):
         raise TypeError(f"{self.__class__.__name__} expects torch.Tensor or numpy.ndarray, got {type(x)}")
 
     def extra_repr(self) -> str:
-        return (
-            f"in_features={self.in_features}, "
-            f"hidden_features={self.hidden_features}, "
-            f"out_features={self.out_features}, "
-            f"b={self.b}"
-        )
+        return f"in_features={self.in_features}, hidden_features={self.hidden_features}, out_features={self.out_features}, b={self.b}"
 
 
 class RaSwiGLU(_RaGatedFFN):

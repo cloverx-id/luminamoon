@@ -138,7 +138,7 @@ unsafe fn tdclm_update_ctx_neon<const ACCUMULATE: bool>(
                 };
             }
 
-            let v_p_decayed = if ctx.config.weight_decay != 0.0_f32 {
+            let v_p_decayed = if p.lr_wd != 0.0_f32 {
                 apply_decoupled_weight_decay_neon(
                     v_p_init,
                     v_step,

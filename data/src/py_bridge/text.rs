@@ -188,6 +188,11 @@ impl PyStringTensor {
 
         // Transfer ownership of the C ArrowArray struct per Arrow C Data Interface spec.
         let array_data = unsafe {
+            if std::ptr::read_unaligned(schema_ptr.cast::<*const std::ffi::c_char>()).is_null() {
+                return Err(PyValueError::new_err(
+                    "Arrow schema capsule is empty, released, or has a null format pointer",
+                ));
+            }
             if (*array_ptr).is_empty() {
                 return Err(PyValueError::new_err(
                     "Arrow array capsule has already been consumed or is empty",
@@ -198,6 +203,9 @@ impl PyStringTensor {
             from_ffi(owned_array, schema_ref)
                 .map_err(|e| PyValueError::new_err(format!("Arrow FFI import failed: {e}")))?
         };
+        array_data
+            .validate_full()
+            .map_err(|e| PyValueError::new_err(format!("Arrow array validation failed: {e}")))?;
         let arr = arrow_array::make_array(array_data);
         let inner = py
             .detach(|| crate::string_tensor::StringTensor::from_arrow_array(arr.as_ref()))

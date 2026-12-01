@@ -31,7 +31,7 @@ class PIIMasker:
     - Optional telephone numbers (`[PHONE]`, disabled by default).
     """
 
-    _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+    _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,}\b")
     _IPV4_RE = re.compile(
         r"(?<![A-Za-z0-9_.=])(?<!\bver\s)(?<!\bversion\s)"
         r"(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}"
@@ -103,13 +103,15 @@ class PIIMasker:
         s = text
         if self.mask_api_keys:
             s = self._API_KEY_RE.sub("[API_KEY]", s)
-        if self.mask_emails:
+        if self.mask_emails and "@" in s:
             s = self._EMAIL_RE.sub("[EMAIL]", s)
         if self.mask_cards:
             s = self._CARD_CANDIDATE_RE.sub(self._replace_card, s)
         if self.mask_ips:
-            s = self._IPV6_RE.sub("[IP]", s)
-            s = self._IPV4_RE.sub("[IP]", s)
+            if ":" in s:
+                s = self._IPV6_RE.sub("[IP]", s)
+            if "." in s:
+                s = self._IPV4_RE.sub("[IP]", s)
         if self.mask_phones:
             s = self._PHONE_RE.sub("[PHONE]", s)
         return s

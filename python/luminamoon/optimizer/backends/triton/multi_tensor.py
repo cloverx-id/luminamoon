@@ -19,6 +19,7 @@ from .common import (
     _triton_apply_rpm,
     _triton_apply_step_bounds,
     _triton_apply_wd,
+    _triton_radial_scale,
     _triton_tanh_fast,
     _triton_temper_defect,
     tl,
@@ -150,6 +151,7 @@ if HAS_TRITON:
         sc_ptrs_arr,
         numels_arr,
         block_offs_arr,
+        shard_offs_arr,
         seeds_arr,
         num_tensors,
         total_blocks,
@@ -201,6 +203,7 @@ if HAS_TRITON:
         t_blk_start = tl.load(block_offs_arr + t)
         t_blk_end = tl.load(block_offs_arr + t + 1)
         n_t = tl.load(numels_arr + t)
+        shard_off_t = tl.load(shard_offs_arr + t)
         p_raw = tl.load(p_ptrs_arr + t)
         g_raw = tl.load(g_ptrs_arr + t)
         m_raw = tl.load(m_ptrs_arr + t)
@@ -230,6 +233,7 @@ if HAS_TRITON:
                 t_blk_start = tl.load(block_offs_arr + t)
                 t_blk_end = tl.load(block_offs_arr + t + 1)
                 n_t = tl.load(numels_arr + t)
+                shard_off_t = tl.load(shard_offs_arr + t)
                 p_raw = tl.load(p_ptrs_arr + t)
                 g_raw = tl.load(g_ptrs_arr + t)
                 m_raw = tl.load(m_ptrs_arr + t)
@@ -249,7 +253,7 @@ if HAS_TRITON:
                 acc_p_sq = 0.0
 
             offs_i64 = (blk - t_blk_start) * BLOCK_SIZE + lane
-            offs_i32 = offs_i64.to(tl.int32)
+            prng_offs_i32 = (offs_i64 + shard_off_t).to(tl.int32)
             mask = offs_i64 < n_t
 
             if has_master:
@@ -272,7 +276,7 @@ if HAS_TRITON:
                 diff = tl.maximum(tl.minimum(g - m, 1e18), -1e18)
                 clm_env = beta1_sq * tl.abs(m) + one_minus_beta1_sq * tl.abs(g) + lam * tl.abs(diff) + eps
                 u = clm_m / clm_env
-                _store_state_typed(m_raw, offs_i64, offs_i32, m_new, mask, seed_m, weyl_m, state_dtype_mode, use_sr)
+                _store_state_typed(m_raw, offs_i64, prng_offs_i32, m_new, mask, seed_m, weyl_m, state_dtype_mode, use_sr)
             elif MODE == 2:
                 seed_m, seed_p, seed_v, weyl_m, weyl_v, weyl_p = _derive_seeds_and_weyl_dual(seed_t, step_i32)
                 v = _load_state_typed(v_raw, offs_i64, mask, state_dtype_mode)
@@ -288,8 +292,8 @@ if HAS_TRITON:
                 sigma_t = tl.sqrt(tl.maximum(v_new, 0.0)) * c1
                 den = beta1_sq * tl.abs(m) + one_minus_beta1_sq * tl.abs(g) + c2 * abs_d + sigma_t + eps
                 u = num / den
-                _store_state_typed(m_raw, offs_i64, offs_i32, m_new, mask, seed_m, weyl_m, state_dtype_mode, use_sr)
-                _store_state_typed(v_raw, offs_i64, offs_i32, v_new, mask, seed_v, weyl_v, state_dtype_mode, use_sr)
+                _store_state_typed(m_raw, offs_i64, prng_offs_i32, m_new, mask, seed_m, weyl_m, state_dtype_mode, use_sr)
+                _store_state_typed(v_raw, offs_i64, prng_offs_i32, v_new, mask, seed_v, weyl_v, state_dtype_mode, use_sr)
             else:
                 seed_m, seed_p, seed_v, weyl_m, weyl_v, weyl_p = _derive_seeds_and_weyl_dual(seed_t, step_i32)
                 v = _load_state_typed(v_raw, offs_i64, mask, state_dtype_mode)
@@ -304,8 +308,8 @@ if HAS_TRITON:
                 v_new = beta2 * v + (1.0 - beta2) * (d_mem * d_mem)
                 sigma = tl.sqrt(tl.maximum(v_new, 0.0)) * c1 + c2
                 u = _triton_tanh_fast(clm_m / tl.maximum(sigma, 1e-12))
-                _store_state_typed(m_raw, offs_i64, offs_i32, m_new, mask, seed_m, weyl_m, state_dtype_mode, use_sr)
-                _store_state_typed(v_raw, offs_i64, offs_i32, v_new, mask, seed_v, weyl_v, state_dtype_mode, use_sr)
+                _store_state_typed(m_raw, offs_i64, prng_offs_i32, m_new, mask, seed_m, weyl_m, state_dtype_mode, use_sr)
+                _store_state_typed(v_raw, offs_i64, prng_offs_i32, v_new, mask, seed_v, weyl_v, state_dtype_mode, use_sr)
 
             m_mask = tl.where((u * g) > 0.0, 1.0, 0.0)
             delta_theta = (u * m_mask) * cautious_scale if cautious else u
@@ -320,9 +324,9 @@ if HAS_TRITON:
 
             if has_master:
                 tl.store(mp_raw.to(tl.pointer_type(tl.float32)) + offs_i64, p_updated, mask=mask)
-                _store_param_typed(p_raw, offs_i64, offs_i32, p_updated, mask, seed_p, weyl_p, dtype_mode, False)
+                _store_param_typed(p_raw, offs_i64, prng_offs_i32, p_updated, mask, seed_p, weyl_p, dtype_mode, False)
             else:
-                _store_param_typed(p_raw, offs_i64, offs_i32, p_updated, mask, seed_p, weyl_p, dtype_mode, use_sr)
+                _store_param_typed(p_raw, offs_i64, prng_offs_i32, p_updated, mask, seed_p, weyl_p, dtype_mode, use_sr)
 
             if NEED_STATS:
                 if cautious:
@@ -366,10 +370,7 @@ if HAS_TRITON:
             norm_delta = tl.sqrt(tl.maximum(u_sq_sum, 0.0)) * c_scale
             radius = bound_ratio * tl.maximum(norm_p, 1.0)
             r = (lr * norm_delta) / radius
-            if is_triangle:
-                target_scale = (1.0 + r) / (1.0 + r + r * r)
-            else:
-                target_scale = tl.where(r < 1e-4, 1.0, _triton_tanh_fast(r) / tl.maximum(r, 1e-8))
+            target_scale = _triton_radial_scale(r, is_triangle)
             old_bound = tl.load(sc_ptr + 4)
             gamma_eff = tl.where(target_scale < old_bound, tl.minimum(ema_decay, 0.10), ema_decay)
             tl.store(sc_ptr + 4, gamma_eff * old_bound + (1.0 - gamma_eff) * target_scale)
@@ -397,30 +398,34 @@ def launch_multi_tensor_post_step_ema(
     opts: StepOptions,
     sc_list: List[Tensor],
     total_elements_list: List[int],
-) -> None:
+) -> bool:
     """Batched post-step EMA update for multiple scratch buffers in a single Triton launch."""
     num_tensors = len(sc_list)
     if num_tensors == 0:
-        return
+        return True
     sc_ptrs = tuple(int(sc.data_ptr()) for sc in sc_list)
     totals_t = tuple(int(t) for t in total_elements_list)
     cache_key = (_device_cache_key(device), sc_ptrs, totals_t)
     cached = _POST_EMA_META_CACHE.get(cache_key)
+    capturing = _is_stream_capturing(device)
     if cached is not None:
         sc_arr, numels_arr = cached
     else:
+        if capturing:
+            # Avoid pageable H2D metadata transfer and unreferenced allocations during CUDA Graph capture.
+            return False
         meta_i64 = _i64_tensor_from_ints(sc_ptrs + totals_t).to(device=device)
         sc_arr = meta_i64[:num_tensors]
         numels_arr = meta_i64[num_tensors : 2 * num_tensors]
-        if not _is_stream_capturing(device):
-            if len(_POST_EMA_META_CACHE) >= _META_CACHE_MAX_ENTRIES:
-                _POST_EMA_META_CACHE.pop(next(iter(_POST_EMA_META_CACHE)))
-            _POST_EMA_META_CACHE[cache_key] = (sc_arr, numels_arr)
+        if len(_POST_EMA_META_CACHE) >= _META_CACHE_MAX_ENTRIES:
+            _POST_EMA_META_CACHE.pop(next(iter(_POST_EMA_META_CACHE)))
+        _POST_EMA_META_CACHE[cache_key] = (sc_arr, numels_arr)
     _lumina_post_step_ema_multi_kernel[(num_tensors,)](
         sc_arr, numels_arr, opts.lr, opts.clamp_min, opts.ema_decay,
         opts.bound_mode, opts.bound_ratio, opts.cautious,
         is_triangle=opts.is_triangle, num_warps=1, enable_fp_fusion=True,
     )
+    return True
 
 
 def launch_multi_tensor_step(
@@ -440,12 +445,13 @@ def launch_multi_tensor_step(
     *,
     fused_ema: bool,
     defer_ema: bool = False,
+    shard_offsets: Optional[List[int]] = None,
     on_step_committed: Optional[Any] = None,
-) -> None:
+) -> bool:
     """Executes all homogeneous contiguous tensors in 1 persistent step + 1 batched EMA launch."""
     num_tensors = len(p_list)
     if num_tensors == 0:
-        return
+        return True
 
     b_size = _MULTI_TENSOR_BLOCK_SIZE
     is_dual = opts.is_dual
@@ -460,17 +466,18 @@ def launch_multi_tensor_step(
         v_ptrs = p_ptrs
     sc_ptrs = tuple(sc.data_ptr() for sc in sc_list)
     numels = tuple(p.numel() for p in p_list)
+    shard_offs = tuple(int(o) for o in shard_offsets) if shard_offsets is not None else (0,) * num_tensors
     seeds = tuple((base_seed + idx * 10007) & 0x7FFFFFFF for idx in global_indices)
 
     dev_key = _device_cache_key(device)
-    static_key = (dev_key, p_ptrs, mp_ptrs, m_ptrs, v_ptrs, sc_ptrs, numels, seeds)
+    static_key = (dev_key, p_ptrs, mp_ptrs, m_ptrs, v_ptrs, sc_ptrs, numels, shard_offs, seeds)
     entry = _MULTI_TENSOR_META_CACHE.get(static_key)
     capturing = _is_stream_capturing(device)
 
     if entry is not None:
         running_blocks = entry["running_blocks"]
         if running_blocks == 0:
-            return
+            return True
         p_arr = entry["p_arr"]
         mp_arr = entry["mp_arr"]
         m_arr = entry["m_arr"]
@@ -478,30 +485,34 @@ def launch_multi_tensor_step(
         sc_arr = entry["sc_arr"]
         numels_arr = entry["numels_arr"]
         block_offs_arr = entry["block_offs_arr"]
+        shard_offs_arr = entry["shard_offs_arr"]
         seeds_t = entry["seeds_t"]
         num_progs = entry["num_progs"]
         if g_ptrs == entry["last_g_ptrs"]:
             g_arr = entry["g_arr"]
         elif capturing:
-            # Why: avoid mutating a shared cached tensor during CUDA Graph capture.
-            g_arr = _i64_tensor_from_ints(g_ptrs).to(device=device)
+            # Defer to direct-pointer single-tensor kernels during CUDA Graph capture to avoid H2D/UAF.
+            return False
         else:
             g_arr = entry["g_arr"]
             g_arr.copy_(_i64_tensor_from_ints(g_ptrs))
             entry["last_g_ptrs"] = g_ptrs
     else:
+        if capturing:
+            # Cold metadata cache during CUDA Graph capture: fall back to direct-pointer kernels.
+            return False
         block_offs: List[int] = [0]
         running_blocks = 0
         for n in numels:
             running_blocks += (n + b_size - 1) // b_size
             block_offs.append(running_blocks)
         if running_blocks == 0:
-            return
+            return True
 
         # Why: split static pointers/metadata from g_ptrs so steady-state steps avoid
-        # allocating and copying 8*N+1 int64 + N int32 entries on every optimizer step.
+        # allocating and copying metadata entries on every optimizer step.
         static_i64 = _i64_tensor_from_ints(
-            p_ptrs + mp_ptrs + m_ptrs + v_ptrs + sc_ptrs + numels + tuple(block_offs)
+            p_ptrs + mp_ptrs + m_ptrs + v_ptrs + sc_ptrs + numels + tuple(block_offs) + shard_offs
         ).to(device=device)
         seeds_t = _i32_tensor_from_ints(seeds).to(device=device)
         g_arr = _i64_tensor_from_ints(g_ptrs).to(device=device)
@@ -513,27 +524,28 @@ def launch_multi_tensor_step(
         sc_arr = static_i64[4 * num_tensors : 5 * num_tensors]
         numels_arr = static_i64[5 * num_tensors : 6 * num_tensors]
         block_offs_arr = static_i64[6 * num_tensors : 7 * num_tensors + 1]
+        shard_offs_arr = static_i64[7 * num_tensors + 1 : 8 * num_tensors + 1]
         num_sms = _get_device_sm_count(device)
         num_progs = min(running_blocks, max(1, num_sms * 4))
 
-        if not capturing:
-            if len(_MULTI_TENSOR_META_CACHE) >= _META_CACHE_MAX_ENTRIES:
-                _MULTI_TENSOR_META_CACHE.pop(next(iter(_MULTI_TENSOR_META_CACHE)))
-            _MULTI_TENSOR_META_CACHE[static_key] = {
-                "static_i64": static_i64,
-                "p_arr": p_arr,
-                "mp_arr": mp_arr,
-                "m_arr": m_arr,
-                "v_arr": v_arr,
-                "sc_arr": sc_arr,
-                "numels_arr": numels_arr,
-                "block_offs_arr": block_offs_arr,
-                "seeds_t": seeds_t,
-                "g_arr": g_arr,
-                "last_g_ptrs": g_ptrs,
-                "running_blocks": running_blocks,
-                "num_progs": num_progs,
-            }
+        if len(_MULTI_TENSOR_META_CACHE) >= _META_CACHE_MAX_ENTRIES:
+            _MULTI_TENSOR_META_CACHE.pop(next(iter(_MULTI_TENSOR_META_CACHE)))
+        _MULTI_TENSOR_META_CACHE[static_key] = {
+            "static_i64": static_i64,
+            "p_arr": p_arr,
+            "mp_arr": mp_arr,
+            "m_arr": m_arr,
+            "v_arr": v_arr,
+            "sc_arr": sc_arr,
+            "numels_arr": numels_arr,
+            "block_offs_arr": block_offs_arr,
+            "shard_offs_arr": shard_offs_arr,
+            "seeds_t": seeds_t,
+            "g_arr": g_arr,
+            "last_g_ptrs": g_ptrs,
+            "running_blocks": running_blocks,
+            "num_progs": num_progs,
+        }
 
     c1, c2 = opts.dual_coefficients(step) if is_dual else (0.0, 0.0)
     use_rtv = opts.use_rtv(step)
@@ -544,7 +556,7 @@ def launch_multi_tensor_step(
     mode = _mode_code(opts)
 
     _lumina_multi_tensor_step_kernel[(num_progs,)](
-        p_arr, mp_arr, g_arr, m_arr, v_arr, sc_arr, numels_arr, block_offs_arr, seeds_t,
+        p_arr, mp_arr, g_arr, m_arr, v_arr, sc_arr, numels_arr, block_offs_arr, shard_offs_arr, seeds_t,
         num_tensors, running_blocks,
         opts.beta1, opts.beta2, c1, c2, opts.lr, opts.weight_decay, opts.eps, opts.lam,
         opts.bound_ratio, opts.bound_floor, opts.variance_temper, inv_sqrt_bc2_prev, step_i32,
@@ -576,3 +588,4 @@ def launch_multi_tensor_step(
         except Exception:
             for sc_t, n_t in zip(sc_list, numels):
                 fallback_post_step_ema(sc_t, n_t, opts, scratch_synced=False)
+    return True

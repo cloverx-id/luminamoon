@@ -56,5 +56,8 @@ docs/changelogs/
 scratch/
 future_plan.md
 implementation_ledger.md
+rc_verification_tracker.md
 *.tex
 eval/*.html
+
+uv.lock

@@ -113,7 +113,10 @@ pub fn compress_bf16_bits(bits: &[u16]) -> Vec<u8> {
 
 /// Security-bounded lossless `LMZ1` (codec=0 RLE) BF16 decoder verifying header and
 /// `max_output_bytes` before allocation.
-pub fn decompress_bf16_bits(payload: &[u8], max_output_bytes: usize) -> Result<Vec<u16>, &'static str> {
+pub fn decompress_bf16_bits(
+    payload: &[u8],
+    max_output_bytes: usize,
+) -> Result<Vec<u16>, &'static str> {
     if payload.len() < BF16_HEADER_LEN || payload[0..4] != BF16_MAGIC {
         return Err("invalid or truncated LMZ1 header");
     }

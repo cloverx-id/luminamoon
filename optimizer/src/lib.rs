@@ -20,8 +20,8 @@ mod _luminamoon_optimizer_rs {
         ra_gated_packed_bwd_f32_pyo3, ra_gated_packed_fwd_f32_pyo3, ra_glu_bwd_f32_pyo3,
         ra_glu_cubecl_f32_pyo3, ra_glu_f32_pyo3, ra_norm_bwd_f32_pyo3, ra_norm_cubecl_f32_pyo3,
         ra_norm_f32_pyo3, ra_softmax_bwd_f32_pyo3, ra_softmax_cubecl_f32_pyo3, ra_softmax_f32_pyo3,
-        ra_swiglu_bwd_f32_pyo3, ra_swiglu_cubecl_f32_pyo3, ra_swiglu_f32_pyo3, ra_tanh_bwd_f32_pyo3,
-        ra_tanh_cubecl_f32_pyo3, ra_tanh_f32_pyo3, step_pyo3,
+        ra_swiglu_bwd_f32_pyo3, ra_swiglu_cubecl_f32_pyo3, ra_swiglu_f32_pyo3,
+        ra_tanh_bwd_f32_pyo3, ra_tanh_cubecl_f32_pyo3, ra_tanh_f32_pyo3, step_pyo3,
     };
 
     #[allow(non_upper_case_globals)]

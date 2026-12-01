@@ -1,6 +1,7 @@
 use luminav_core::{
     BoundType, BufferMode, DTypeMode, LuminaError, LuminaVConfig, TensorViewMut,
-    derive_spatial_seeds, derive_weyl_step_offsets, update_post_step_ema,
+    compute_slice_l2_norm_f64, derive_spatial_seeds, derive_weyl_step_offsets,
+    update_post_step_ema_with_norm_p,
 };
 
 use crate::SimdBackend;
@@ -227,7 +228,16 @@ pub(crate) fn tdclm_step_sequential(
         view.scratch.set_u_sq_sum(total.u_sq_sum);
         view.scratch.set_p_sq_sum(total.p_sq_sum);
         if config.cautious || bound_mode == BoundType::Radial {
-            update_post_step_ema(view.scratch, total_elements, config);
+            let norm_p_f64 = if bound_mode == BoundType::Radial && total.p_sq_sum.is_infinite() {
+                let p_slice: &[f32] = match &view.master_param {
+                    Some(mp) if has_master => mp,
+                    _ => view.param,
+                };
+                Some(compute_slice_l2_norm_f64(p_slice))
+            } else {
+                None
+            };
+            update_post_step_ema_with_norm_p(view.scratch, total_elements, config, norm_p_f64);
         } else {
             view.scratch.reset_accumulators();
         }
@@ -253,8 +263,12 @@ pub(crate) fn tdclm_step_sequential(
         view.scratch.set_mask_sum(total.mask_count as f32);
         view.scratch.set_u_sq_sum(total.u_sq_sum);
         view.scratch.set_p_sq_sum(total.p_sq_sum);
+        let p_slice: &[f32] = match &view.master_param {
+            Some(mp) if has_master => mp,
+            _ => view.param,
+        };
         let (cautious_scale, bound_scale) =
-            resolve_pass2_scales(total, total_elements, bound_mode, config);
+            resolve_pass2_scales(total, total_elements, bound_mode, config, p_slice);
 
         let mut start = 0;
         while start < n_elements {

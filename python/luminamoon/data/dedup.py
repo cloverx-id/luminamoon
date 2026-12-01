@@ -126,11 +126,14 @@ class StreamDeduplicator:
             return int(res)
         size = target.stat().st_size
         if size < 8:
-            return 0
-        keep = min((size - 8) // 16, max(0, int(max_count)))
-        target_len = 8 + keep * 16
-        if target_len < size:
-            with open(target, "r+b") as f:
+            raise RuntimeError(f"Refusing to truncate non-WAL file '{target}': length {size} < 8")
+        with open(target, "r+b") as f:
+            hdr = f.read(8)
+            if hdr[:4] not in (b"LMWL", b"LMWP"):
+                raise RuntimeError(f"Refusing to truncate '{target}': invalid WAL magic")
+            keep = min((size - 8) // 16, max(0, int(max_count)))
+            target_len = 8 + keep * 16
+            if target_len < size:
                 f.truncate(target_len)
                 f.flush()
         return keep

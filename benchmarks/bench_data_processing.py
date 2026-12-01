@@ -1,4 +1,4 @@
-"""LuminaMoon Data Processing Engine Benchmark.
+"""Lumina Moon Data Processing Engine Benchmark.
 
 Compares Native Rust SIMD Accelerator (AVX-512 / AVX2 / Rayon) against
 Pure Python Fallbacks across micro-benchmarks and end-to-end pipelines.
@@ -353,7 +353,7 @@ def benchmark_serialization(records: List[str]) -> List[BenchmarkResult]:
 
 def main() -> None:
     print("=================================================================")
-    print("  LuminaMoon Data Processing Engine Benchmark Suite")
+    print("  Lumina Moon Data Processing Engine Benchmark Suite")
     print(f"  CPU Architecture / SIMD ISA: {rs.dataloader_cpu_isa()}")
     print("=================================================================\n")
 

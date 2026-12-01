@@ -6,11 +6,16 @@ pub fn ra_tanh_fwd_kernel(x: &[f32], out: &mut [f32], n_elements: usize, b_val: 
     if idx < n_elements {
         let xi = x[idx];
         let abs_x = f32::abs(xi);
-        let inv_m = 1.0_f32 / f32::max(b_val, abs_x);
-        let ub = b_val * inv_m;
-        let ua = abs_x * inv_m;
-        let uz = xi * inv_m;
-        out[idx] = (b_val * (ub + ua) * uz) / (ub * (ub + ua) + ua * ua);
+        let max_fin = f32::new(3.402_823_5e38_f32);
+        if abs_x > max_fin {
+            out[idx] = if xi >= 0.0_f32 { b_val } else { -b_val };
+        } else {
+            let inv_m = 1.0_f32 / f32::max(b_val, abs_x);
+            let ub = b_val * inv_m;
+            let ua = abs_x * inv_m;
+            let uz = xi * inv_m;
+            out[idx] = (b_val * (ub + ua) * uz) / (ub * (ub + ua) + ua * ua);
+        }
     }
 }
 
@@ -27,16 +32,21 @@ pub fn ra_swiglu_fwd_kernel(
         let z = gate[idx];
         let u = up[idx];
         let abs_z = f32::abs(z);
-        let inv_m = 1.0_f32 / f32::max(b_val, abs_z);
-        let ub = b_val * inv_m;
-        let ua = abs_z * inv_m;
-        let uz = z * inv_m;
-        let inv_dn = 1.0_f32 / (ub * (ub + ua) + ua * ua);
-        let s = if z >= 0.0_f32 {
-            let q = (0.5_f32 * ub * ub) * inv_dn;
-            z * (1.0_f32 - q)
+        let max_fin = f32::new(3.402_823_5e38_f32);
+        let s = if abs_z > max_fin {
+            if z >= 0.0_f32 { z } else { f32::new(0.0_f32) }
         } else {
-            (0.5_f32 * b_val * ub) * uz * inv_dn
+            let inv_m = 1.0_f32 / f32::max(b_val, abs_z);
+            let ub = b_val * inv_m;
+            let ua = abs_z * inv_m;
+            let uz = z * inv_m;
+            let inv_dn = 1.0_f32 / (ub * (ub + ua) + ua * ua);
+            if z >= 0.0_f32 {
+                let q = (0.5_f32 * ub * ub) * inv_dn;
+                z * (1.0_f32 - q)
+            } else {
+                (0.5_f32 * b_val * ub) * uz * inv_dn
+            }
         };
         out[idx] = s * u;
     }
@@ -49,11 +59,16 @@ pub fn ra_glu_fwd_kernel(gate: &[f32], up: &[f32], out: &mut [f32], n_elements: 
         let z = gate[idx];
         let u = up[idx];
         let abs_z = f32::abs(z);
-        let inv_m = 1.0_f32 / f32::max(b_val, abs_z);
-        let ub = b_val * inv_m;
-        let ua = abs_z * inv_m;
-        let uz = z * inv_m;
-        let ra_t = (b_val * (ub + ua) * uz) / (ub * (ub + ua) + ua * ua);
+        let max_fin = f32::new(3.402_823_5e38_f32);
+        let ra_t = if abs_z > max_fin {
+            if z >= 0.0_f32 { b_val } else { -b_val }
+        } else {
+            let inv_m = 1.0_f32 / f32::max(b_val, abs_z);
+            let ub = b_val * inv_m;
+            let ua = abs_z * inv_m;
+            let uz = z * inv_m;
+            (b_val * (ub + ua) * uz) / (ub * (ub + ua) + ua * ua)
+        };
         out[idx] = ra_t * u;
     }
 }

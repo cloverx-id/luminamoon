@@ -153,7 +153,7 @@ if is_triton_available():
             abs_d = tl.abs(g_val - m_prev)
             if USE_RTV:
                 bnd = vt_f * tl.maximum(s_prev * ibc2p, tl.abs(m_prev)) + eps_f
-                d_mem = (abs_d * bnd) / (bnd + abs_d)
+                d_mem = abs_d * (bnd / (bnd + abs_d))
             else:
                 d_mem = abs_d
             s_new = b2_f * s_prev + o_b2 * d_mem
@@ -162,8 +162,8 @@ if is_triton_available():
         max_s = tl.max(tl.where(elem_mask, s_new, 0.0), axis=1).to(tl.float32)
         raw_em = (((tl.maximum(max_m, 1e-38) * (1.0 / 448.0)).to(tl.float32).to(tl.uint32, bitcast=True) >> 23).to(tl.int32) - 126)
         raw_es = (((tl.maximum(max_s, 1e-38) * (1.0 / 448.0)).to(tl.float32).to(tl.uint32, bitcast=True) >> 23).to(tl.int32) - 126)
-        new_em = tl.where(max_m > 0.0, tl.minimum(tl.maximum(raw_em, -126), 127), 0)
-        new_es = tl.where(max_s > 0.0, tl.minimum(tl.maximum(raw_es, -126), 127), 0)
+        new_em = tl.where(max_m > 0.0, tl.minimum(tl.maximum(raw_em, -126), 126), 0)
+        new_es = tl.where(max_s > 0.0, tl.minimum(tl.maximum(raw_es, -126), 126), 0)
 
         inv_m = (((-new_em + 127) << 23).to(tl.uint32).to(tl.float32, bitcast=True))[:, None]
         inv_s = (((-new_es + 127) << 23).to(tl.uint32).to(tl.float32, bitcast=True))[:, None]
@@ -175,7 +175,11 @@ if is_triton_available():
         tl.store(s_exp_ptr + blk_ids, new_es.to(tl.int8), mask=blk_mask)
 
         raw_u = (m_new * ibc1) / (tl.maximum(s_new, 0.0) * ibc2 + eps_f)
-        u = (raw_u / (1.0 + tl.abs(raw_u))) if USE_BOUND else raw_u
+        if USE_BOUND:
+            abs_ru = tl.abs(raw_u)
+            u = tl.where(abs_ru == float("inf"), tl.where(raw_u > 0.0, 1.0, -1.0), raw_u / (1.0 + abs_ru))
+        else:
+            u = raw_u
 
         if USE_CAUTIOUS:
             c_mask = tl.where((u * g_val > 0.0) & elem_mask, 1.0, 0.0).to(tl.float32)
@@ -186,7 +190,8 @@ if is_triton_available():
         w_val = tl.load(w_ptr + elem_idx, mask=elem_mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
         if wd_f != 0.0:
             if USE_CWD:
-                w_val = w_val - lr_f * wd_f * w_val * tl.where(u * w_val >= 0.0, 1.0, 0.0).to(tl.float32)
+                cwd_ok = ((u >= 0.0) & (w_val >= 0.0)) | ((u <= 0.0) & (w_val <= 0.0))
+                w_val = w_val - lr_f * wd_f * w_val * tl.where(cwd_ok, 1.0, 0.0).to(tl.float32)
             else:
                 w_val = w_val - lr_f * wd_f * w_val
 
@@ -259,15 +264,15 @@ if is_triton_available():
             if USE_RTV:
                 bnd0 = vt_f * tl.maximum(sp0 * ibc2p, tl.abs(mp0)) + eps_f
                 bnd1 = vt_f * tl.maximum(sp1 * ibc2p, tl.abs(mp1)) + eps_f
-                dm0 = (ad0 * bnd0) / (bnd0 + ad0)
-                dm1 = (ad1 * bnd1) / (bnd1 + ad1)
+                dm0 = ad0 * (bnd0 / (bnd0 + ad0))
+                dm1 = ad1 * (bnd1 / (bnd1 + ad1))
             else:
                 dm0 = ad0; dm1 = ad1
             sn0 = b2_f * sp0 + o_b2 * dm0
             sn1 = b2_f * sp1 + o_b2 * dm1
 
         n_val = tl.maximum(tl.sum(tl.where(m0, 1.0, 0.0) + tl.where(m1, 1.0, 0.0), axis=1), 1.0).to(tl.float32)
-        s_mean = (tl.sum(tl.where(m0, sn0, 0.0) + tl.where(m1, sn1, 0.0), axis=1) / n_val).to(tl.float32)
+        s_mean = tl.sum(tl.where(m0, sn0 / n_val[:, None], 0.0) + tl.where(m1, sn1 / n_val[:, None], 0.0), axis=1).to(tl.float32)
         res_s0 = sn0 - s_mean[:, None]
         res_s1 = sn1 - s_mean[:, None]
 
@@ -279,8 +284,8 @@ if is_triton_available():
         ).to(tl.float32)
         raw_em = (((tl.maximum(max_m, 1e-38) * (1.0 / 448.0)).to(tl.float32).to(tl.uint32, bitcast=True) >> 23).to(tl.int32) - 126)
         raw_es = (((tl.maximum(max_s, 1e-38) * (1.0 / 6.0)).to(tl.float32).to(tl.uint32, bitcast=True) >> 23).to(tl.int32) - 126)
-        new_em = tl.where(max_m > 0.0, tl.minimum(tl.maximum(raw_em, -126), 127), 0)
-        new_es = tl.where(max_s > 0.0, tl.minimum(tl.maximum(raw_es, -126), 127), 0)
+        new_em = tl.where(max_m > 0.0, tl.minimum(tl.maximum(raw_em, -126), 126), 0)
+        new_es = tl.where(max_s > 0.0, tl.minimum(tl.maximum(raw_es, -126), 126), 0)
 
         inv_m = (((-new_em + 127) << 23).to(tl.uint32).to(tl.float32, bitcast=True))[:, None]
         inv_s = (((-new_es + 127) << 23).to(tl.uint32).to(tl.float32, bitcast=True))[:, None]
@@ -299,8 +304,12 @@ if is_triton_available():
 
         ru0 = (mn0 * ibc1) / (tl.maximum(sn0, 0.0) * ibc2 + eps_f)
         ru1 = (mn1 * ibc1) / (tl.maximum(sn1, 0.0) * ibc2 + eps_f)
-        u0 = (ru0 / (1.0 + tl.abs(ru0))) if USE_BOUND else ru0
-        u1 = (ru1 / (1.0 + tl.abs(ru1))) if USE_BOUND else ru1
+        if USE_BOUND:
+            aru0 = tl.abs(ru0); aru1 = tl.abs(ru1)
+            u0 = tl.where(aru0 == float("inf"), tl.where(ru0 > 0.0, 1.0, -1.0), ru0 / (1.0 + aru0))
+            u1 = tl.where(aru1 == float("inf"), tl.where(ru1 > 0.0, 1.0, -1.0), ru1 / (1.0 + aru1))
+        else:
+            u0 = ru0; u1 = ru1
 
         if USE_CAUTIOUS:
             cm0 = tl.where((u0 * g0 > 0.0) & m0, 1.0, 0.0).to(tl.float32)
@@ -312,8 +321,10 @@ if is_triton_available():
         w1 = tl.load(w_ptr + e1, mask=m1, other=0.0, eviction_policy="evict_first").to(tl.float32)
         if wd_f != 0.0:
             if USE_CWD:
-                w0 = w0 - lr_f * wd_f * w0 * tl.where(u0 * w0 >= 0.0, 1.0, 0.0).to(tl.float32)
-                w1 = w1 - lr_f * wd_f * w1 * tl.where(u1 * w1 >= 0.0, 1.0, 0.0).to(tl.float32)
+                cwd0 = ((u0 >= 0.0) & (w0 >= 0.0)) | ((u0 <= 0.0) & (w0 <= 0.0))
+                cwd1 = ((u1 >= 0.0) & (w1 >= 0.0)) | ((u1 <= 0.0) & (w1 <= 0.0))
+                w0 = w0 - lr_f * wd_f * w0 * tl.where(cwd0, 1.0, 0.0).to(tl.float32)
+                w1 = w1 - lr_f * wd_f * w1 * tl.where(cwd1, 1.0, 0.0).to(tl.float32)
             else:
                 w0 = w0 - lr_f * wd_f * w0
                 w1 = w1 - lr_f * wd_f * w1
@@ -376,7 +387,7 @@ if is_triton_available():
             abs_d = tl.abs(g_val - m_prev)
             if USE_RTV:
                 bnd = vt_f * tl.maximum(s_prev * ibc2p, tl.abs(m_prev)) + eps_f
-                d_mem = (abs_d * bnd) / (bnd + abs_d)
+                d_mem = abs_d * (bnd / (bnd + abs_d))
             else:
                 d_mem = abs_d
             s_new = b2_f * s_prev + o_b2 * d_mem
@@ -385,8 +396,8 @@ if is_triton_available():
         max_s = tl.max(tl.where(elem_mask, s_new, 0.0), axis=1).to(tl.float32)
         raw_em = (((tl.maximum(max_m, 1e-38) * (1.0 / 6.0)).to(tl.float32).to(tl.uint32, bitcast=True) >> 23).to(tl.int32) - 126)
         raw_es = (((tl.maximum(max_s, 1e-38) * (1.0 / 6.0)).to(tl.float32).to(tl.uint32, bitcast=True) >> 23).to(tl.int32) - 126)
-        new_em = tl.where(max_m > 0.0, tl.minimum(tl.maximum(raw_em, -126), 127), 0)
-        new_es = tl.where(max_s > 0.0, tl.minimum(tl.maximum(raw_es, -126), 127), 0)
+        new_em = tl.where(max_m > 0.0, tl.minimum(tl.maximum(raw_em, -126), 126), 0)
+        new_es = tl.where(max_s > 0.0, tl.minimum(tl.maximum(raw_es, -126), 126), 0)
 
         inv_m = (((-new_em + 127) << 23).to(tl.uint32).to(tl.float32, bitcast=True))[:, None]
         inv_s = (((-new_es + 127) << 23).to(tl.uint32).to(tl.float32, bitcast=True))[:, None]
@@ -398,7 +409,11 @@ if is_triton_available():
         tl.store(s_exp_ptr + blk_ids, new_es.to(tl.int8), mask=blk_mask)
 
         raw_u = (m_new * ibc1) / (tl.maximum(s_new, 0.0) * ibc2 + eps_f)
-        u = (raw_u / (1.0 + tl.abs(raw_u))) if USE_BOUND else raw_u
+        if USE_BOUND:
+            abs_ru = tl.abs(raw_u)
+            u = tl.where(abs_ru == float("inf"), tl.where(raw_u > 0.0, 1.0, -1.0), raw_u / (1.0 + abs_ru))
+        else:
+            u = raw_u
 
         if USE_CAUTIOUS:
             c_mask = tl.where((u * g_val > 0.0) & elem_mask, 1.0, 0.0).to(tl.float32)
@@ -409,7 +424,8 @@ if is_triton_available():
         w_val = tl.load(w_ptr + elem_idx, mask=elem_mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
         if wd_f != 0.0:
             if USE_CWD:
-                w_val = w_val - lr_f * wd_f * w_val * tl.where(u * w_val >= 0.0, 1.0, 0.0).to(tl.float32)
+                cwd_ok = ((u >= 0.0) & (w_val >= 0.0)) | ((u <= 0.0) & (w_val <= 0.0))
+                w_val = w_val - lr_f * wd_f * w_val * tl.where(cwd_ok, 1.0, 0.0).to(tl.float32)
             else:
                 w_val = w_val - lr_f * wd_f * w_val
 
@@ -460,7 +476,7 @@ def launch_triton_fp8_packed16_step(
     bpp = 32 if block_size == 32 else 16
     warps = 8 if block_size == 32 else 4
     grid = ((n_blocks + bpp - 1) // bpp,)
-    _TRITON_FP8_PACKED16_KERNEL[grid](
+    _TRITON_FP8_PACKED16_KERNEL[grid](  # type: ignore[index]
         w, g.contiguous(), ms_i16, m_exp, s_exp, n_elements, n_blocks,
         float(lr), float(beta1), float(beta2), float(1.0 / bc1), float(1.0 / bc2), float(1.0 / bc2_prev),
         float(eps), float(wd), float(var_temper), sr_off,
@@ -493,7 +509,7 @@ def launch_triton_mix_fp8_fp4_step(
     bpp = 32 if block_size == 32 else 16
     warps = 8 if block_size == 32 else 4
     grid = ((n_blocks + bpp - 1) // bpp,)
-    _TRITON_MIX_FP8_FP4_KERNEL[grid](
+    _TRITON_MIX_FP8_FP4_KERNEL[grid](  # type: ignore[index]
         w, g.contiguous(), m_u8, s_pack, m_exp, s_exp, s_tm, n_elements, n_blocks,
         float(lr), float(beta1), float(beta2), float(1.0 / bc1), float(1.0 / bc2), float(1.0 / bc2_prev),
         float(eps), float(wd), float(var_temper), sr_off,
@@ -524,7 +540,7 @@ def launch_triton_fp4_packed8_step(
     bpp = 32 if block_size == 32 else 16
     warps = 8 if block_size == 32 else 4
     grid = ((n_blocks + bpp - 1) // bpp,)
-    _TRITON_FP4_PACKED8_KERNEL[grid](
+    _TRITON_FP4_PACKED8_KERNEL[grid](  # type: ignore[index]
         w, g.contiguous(), ms_u8, m_exp, s_exp, n_elements, n_blocks,
         float(lr), float(beta1), float(beta2), float(1.0 / bc1), float(1.0 / bc2), float(1.0 / bc2_prev),
         float(eps), float(wd), float(var_temper), sr_off,

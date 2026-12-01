@@ -32,7 +32,7 @@ def _can_use_rust_attn_simd(tensor: Any, attn_mask: Optional[Any], fn_name: str)
     del attn_mask
     return bool(
         _HAS_RUST_SIMD and not _is_torch_compiling()
-        and tensor.device.type == "cpu" and tensor.dtype == torch.float32 and hasattr(_rs_engine, fn_name)
+        and tensor.device.type == "cpu" and not tensor.is_cuda and tensor.dtype == torch.float32 and hasattr(_rs_engine, fn_name)
     )
 
 
@@ -224,7 +224,7 @@ if _HAS_TORCH:
                 ):
                     _WARNED_TRITON_ATTN_FALLBACK = True
                     warnings.warn(
-                        "LuminaMoon RaAttention: Triton SRAM kernel is unavailable in this environment; "
+                        "Lumina Moon RaAttention: Triton SRAM kernel is unavailable in this environment; "
                         "using dynamic fast-path / query-chunked PyTorch execution.",
                         RuntimeWarning,
                         stacklevel=2,
@@ -328,7 +328,7 @@ if _HAS_TORCH:
 
                 if ctx.used_triton:
                     q, k, v, out, m, l, m_idx, *extras = ctx.saved_tensors
-                    doc_ids = extras.pop(0) if getattr(ctx, "has_doc_ids", False) else None
+                    doc_ids = extras.pop(0) if (getattr(ctx, "has_doc_ids", False) and extras) else None
                     block_mask = extras[0] if getattr(ctx, "has_block_mask", False) and extras else None
                     triton_bwd = triton_flash_ra_attention_backward(
                         grad_out, q, k, v, out, m, l, m_idx,

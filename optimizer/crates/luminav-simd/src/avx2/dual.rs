@@ -258,7 +258,7 @@ unsafe fn dual_update_ctx_avx2<const ACCUMULATE: bool, const CAUTIOUS_ALWAYS: bo
                 };
             }
 
-            let v_p_decayed = if ctx.config.weight_decay != 0.0_f32 {
+            let v_p_decayed = if p.lr_wd != 0.0_f32 {
                 apply_decoupled_weight_decay_avx2(
                     v_p_init,
                     v_step,

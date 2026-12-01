@@ -38,8 +38,20 @@ def _tanh_pade_numpy(x_in: Any) -> Any:
 
 
 def _radial_scale(r: float, is_triangle: bool) -> float:
+    if math.isnan(r):
+        return 1.0
     if is_triangle:
+        if r <= 0.0:
+            return 1.0
+        if not math.isfinite(r):
+            return 0.0
+        if r > 1.0:
+            inv_r = 1.0 / r
+            inv_r2 = inv_r * inv_r
+            return (inv_r + inv_r2) / (1.0 + inv_r + inv_r2)
         return (1.0 + r) / (1.0 + r + r * r)
+    if not math.isfinite(r):
+        return 0.0
     if r < 1e-4:
         return 1.0
     x = max(min(r, 7.9988117), -7.9988117)
@@ -94,9 +106,21 @@ def _apply_rpm_numpy(m_f32: Any, g_f32: Any, beta1: float, eps: float) -> Any:
     m1 = flat_m[1:n_even:2]
     g0 = flat_g[0:n_even:2]
     g1 = flat_g[1:n_even:2]
-    c = (m0 * g1 - m1 * g0).astype(np.float32, copy=False)
-    d = (m0 * g0 + m1 * g1).astype(np.float32, copy=False)
-    s = (np.float32(1.0 - beta1) * c / (np.float32(2.0) * np.abs(d) + np.abs(c) + np.float32(eps))).astype(np.float32)
+    # Rescale by pair infinity-norms so large finite m*g never overflows to Inf/Inf = NaN.
+    sm = np.maximum(np.abs(m0), np.abs(m1))
+    sg = np.maximum(np.abs(g0), np.abs(g1))
+    safe_sm = np.where(sm > np.float32(0.0), sm, np.float32(1.0))
+    safe_sg = np.where(sg > np.float32(0.0), sg, np.float32(1.0))
+    eps_scaled = ((np.float32(eps) / safe_sm) / safe_sg).astype(np.float32, copy=False)
+    active = (sm > np.float32(0.0)) & (sg > np.float32(0.0)) & np.isfinite(eps_scaled)
+    nm0 = (m0 / safe_sm).astype(np.float32, copy=False)
+    nm1 = (m1 / safe_sm).astype(np.float32, copy=False)
+    ng0 = (g0 / safe_sg).astype(np.float32, copy=False)
+    ng1 = (g1 / safe_sg).astype(np.float32, copy=False)
+    c = (nm0 * ng1 - nm1 * ng0).astype(np.float32, copy=False)
+    d = (nm0 * ng0 + nm1 * ng1).astype(np.float32, copy=False)
+    denom = np.float32(2.0) * np.abs(d) + np.abs(c) + np.where(active, eps_scaled, np.float32(1.0))
+    s = np.where(active, (np.float32(1.0 - beta1) * c) / denom, np.float32(0.0)).astype(np.float32)
     s2 = s * s
     inv = np.float32(1.0) / (np.float32(1.0) + s2)
     c_rot = (np.float32(1.0) - s2) * inv
@@ -121,7 +145,7 @@ def _apply_numpy_bounds(
         if opts.is_triangle:
             b_i = opts.bound_ratio * (np.abs(p_init) + bf)
         else:
-            b_i = opts.bound_ratio * np.sqrt(p_init * p_init + bf * bf)
+            b_i = opts.bound_ratio * np.hypot(p_init, bf)
         if is_fp16:
             b_safe = np.maximum(np.abs(p_init) * 0.01, 1.5e-4)
             b_i = np.minimum(b_i, b_safe)
@@ -247,9 +271,9 @@ def step_numpy_group(
             u = (clm_m / clm_env).astype(np.float32)
             _quantize_state_numpy(m, m_new, opts.use_sr, seed_m, step_offset=weyl_m)
 
-        m_mask = (u * g_f32 > 0.0).astype(np.float32) if opts.cautious else None
-        mask_sum = float(np.sum(m_mask)) if (opts.cautious and m_mask is not None) else 0.0
-        u_eff = (u * m_mask) if (opts.cautious and m_mask is not None) else u
+        m_active = (u * g_f32 > 0.0) if opts.cautious else None
+        mask_sum = float(np.sum(m_active)) if (opts.cautious and m_active is not None) else 0.0
+        u_eff = np.where(m_active, u, np.float32(0.0)) if (opts.cautious and m_active is not None) else u
 
         use_single_pass = (opts.fused_single_pass and safe_step > 1) or not opts.needs_ema_sync
 
@@ -270,7 +294,11 @@ def step_numpy_group(
                 u_sq_sum = float(np.sum(u_eff * u_eff))
                 p_sq_sum = float(np.sum(p_init * p_init))
                 norm_delta = math.sqrt(max(u_sq_sum, 0.0)) * cautious_scale
-                norm_p = math.sqrt(max(p_sq_sum, 0.0))
+                norm_p = (
+                    float(np.linalg.norm(p_init.astype(np.float64)))
+                    if math.isinf(p_sq_sum)
+                    else math.sqrt(max(p_sq_sum, 0.0))
+                )
                 radius = opts.bound_ratio * max(norm_p, 1.0)
                 bound_scale = _radial_scale((opts.lr * norm_delta) / radius, opts.is_triangle)
                 if sc is not None and len(sc) >= 5:
@@ -289,7 +317,12 @@ def step_numpy_group(
                 if opts.bound_mode == 1:
                     c_eff = float(sc[3]) if opts.cautious else 1.0
                     norm_delta = math.sqrt(max(float(np.sum(u_eff * u_eff)), 0.0)) * c_eff
-                    norm_p = math.sqrt(max(float(np.sum(p_init * p_init)), 0.0))
+                    p_sq_post = float(np.sum(p_init * p_init))
+                    norm_p = (
+                        float(np.linalg.norm(p_init.astype(np.float64)))
+                        if math.isinf(p_sq_post)
+                        else math.sqrt(max(p_sq_post, 0.0))
+                    )
                     radius = opts.bound_ratio * max(norm_p, 1.0)
                     target_b = _radial_scale((opts.lr * norm_delta) / radius, opts.is_triangle)
                     gamma_eff = min(opts.ema_decay, 0.10) if target_b < bound_scale else opts.ema_decay
@@ -297,13 +330,17 @@ def step_numpy_group(
             sc[:3] = 0.0
             sc[5] = 0.0
 
-        if opts.weight_decay != 0.0:
-            decayed = p_init * np.float32(1.0 - opts.lr * opts.weight_decay)
-            p_decayed = (
-                np.where((step_val * p_init) >= np.float32(0.0), decayed, p_init)
-                if opts.cautious_weight_decay
-                else decayed
-            )
+        lr_wd = opts.lr * opts.weight_decay
+        if lr_wd != 0.0:
+            decayed = p_init * np.float32(1.0 - lr_wd)
+            if opts.cautious_weight_decay:
+                same_sign = (
+                    ((step_val >= np.float32(0.0)) & (p_init >= np.float32(0.0)))
+                    | ((step_val <= np.float32(0.0)) & (p_init <= np.float32(0.0)))
+                )
+                p_decayed = np.where(same_sign, decayed, p_init)
+            else:
+                p_decayed = decayed
         else:
             p_decayed = p_init
         p_updated = (p_decayed - step_val).astype(np.float32)

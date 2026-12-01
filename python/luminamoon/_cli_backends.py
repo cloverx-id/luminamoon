@@ -140,7 +140,7 @@ def run_setup(
         print("LUMINAMOON SETUP: cubecl")
         print(_SEP)
         print("`luminav-cubecl` is an opt-in compile-time Rust Cargo feature, not a standalone PyPI package.")
-        print("To build LuminaMoon with portable CubeCL GPU support from source, run:")
+        print("To build Lumina Moon with portable CubeCL GPU support from source, run:")
         print("  maturin develop --release --features cubecl")
         print("  # Or target a specific backend feature: cubecl-wgpu, cubecl-cuda, cubecl-hip, cubecl-cpu")
         return 0

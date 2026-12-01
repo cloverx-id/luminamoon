@@ -233,7 +233,7 @@ def build_wheel(
 
     if target_wheel is None:
         print(
-            f"[BUILD] Building LuminaMoon native wheel via Maturin (fingerprint: {fp_short}, codegen-units: all)..."
+            f"[BUILD] Building Lumina Moon native wheel via Maturin (fingerprint: {fp_short}, codegen-units: all)..."
         )
 
         cmd = [
@@ -310,7 +310,7 @@ def build_wheel(
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Build LuminaMoon Native Wheel with Source Fingerprint Caching"
+        description="Build Lumina Moon Native Wheel with Source Fingerprint Caching"
     )
     parser.add_argument(
         "--root",

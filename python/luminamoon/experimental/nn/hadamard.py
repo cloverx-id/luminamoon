@@ -35,13 +35,18 @@ def hadamard_transform(
     if warn:
         warn_experimental("luminamoon.experimental.nn.hadamard_transform", stacklevel=3)
 
+    if x.ndim == 0:
+        raise ValueError("hadamard_transform requires at least a 1D tensor, got 0D scalar.")
     stages = _validate_block_size(block_size, x.shape[-1])
+    if x.numel() == 0:
+        return x.clone()
     if block_size == 16 and x.is_cuda and x.dtype in (torch.float32, torch.bfloat16, torch.float16) and is_triton_h16_available():
         return triton_h16_transform(x)
 
     orig_dtype = x.dtype
     work_dtype = torch.float32 if orig_dtype in (torch.bfloat16, torch.float16) else orig_dtype
-    y = x.to(work_dtype).reshape(*x.shape[:-1], -1, block_size)
+    n_blk = x.shape[-1] // block_size
+    y = x.to(work_dtype).reshape(*x.shape[:-1], n_blk, block_size)
 
     # Iterative butterfly FWHT: O(N log(block_size)) without materializing a dense matrix.
     half = 1
@@ -49,7 +54,7 @@ def hadamard_transform(
         y = y.reshape(*y.shape[:-1], block_size // (2 * half), 2, half)
         a = y[..., 0, :]
         b = y[..., 1, :]
-        y = torch.stack((a + b, a - b), dim=-2).reshape(*x.shape[:-1], -1, block_size)
+        y = torch.stack((a + b, a - b), dim=-2).reshape(*x.shape[:-1], n_blk, block_size)
         half *= 2
 
     if stages % 2 == 0:
@@ -58,6 +63,8 @@ def hadamard_transform(
         scale = 1.0 / math.sqrt(float(block_size))
 
     out = (y * scale).reshape(x.shape)
+    if orig_dtype == torch.float16:
+        out = torch.clamp(out, -65504.0, 65504.0)
     return out.to(orig_dtype)
 
 
@@ -105,8 +112,14 @@ class HadamardKVCacheQuantizer:
 
     def quantize(self, tensor: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         """Rotate tensor into the Hadamard basis and quantize per block to signed INT8."""
-        rot = hadamard_transform(tensor, block_size=self.block_size, warn=False)
-        blocks = rot.to(torch.float32).reshape(*tensor.shape[:-1], -1, self.block_size)
+        if tensor.numel() == 0:
+            n_blk = tensor.shape[-1] // self.block_size
+            return torch.empty(tensor.shape, dtype=torch.int8, device=tensor.device), torch.empty((*tensor.shape[:-1], n_blk), dtype=torch.float32, device=tensor.device)
+        # Keep finite headroom for butterfly sums so ±inf inputs never trigger Inf - Inf = NaN.
+        safe_in = torch.nan_to_num(tensor.to(torch.float32), nan=0.0, posinf=1e36, neginf=-1e36).clamp(-1e36, 1e36)
+        rot = hadamard_transform(safe_in, block_size=self.block_size, warn=False)
+        n_blk = tensor.shape[-1] // self.block_size
+        blocks = torch.nan_to_num(rot, nan=0.0, posinf=1e36, neginf=-1e36).reshape(*tensor.shape[:-1], n_blk, self.block_size)
         absmax = blocks.abs().amax(dim=-1, keepdim=True)
         scale = torch.where(absmax > 0.0, absmax / 127.0, torch.ones_like(absmax))
         q = torch.clamp(torch.round(blocks / scale), -127.0, 127.0).to(torch.int8)

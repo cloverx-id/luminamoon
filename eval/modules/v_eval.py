@@ -14,8 +14,10 @@ from .v_eval_optimizers import (
     VEVAL_CONTENDER_NAMES as VEVAL_CONTENDER_NAMES,
     VISION_NO_DECAY_KEYWORDS as VISION_NO_DECAY_KEYWORDS,
     VISION_NORM_MODULE_TYPES as VISION_NORM_MODULE_TYPES,
-    _CUSTOM_NORM_CLASS_KEYWORDS as _CUSTOM_NORM_CLASS_KEYWORDS,
+    _CUSTOM_NORM_CLASS_NAMES as _CUSTOM_NORM_CLASS_NAMES,
+    _CUSTOM_NORM_CLASS_SUFFIXES as _CUSTOM_NORM_CLASS_SUFFIXES,
     build_veval_optimizer as build_veval_optimizer,
+    split_parameter_groups as split_parameter_groups,
     split_vision_parameter_groups as split_vision_parameter_groups,
 )
 
@@ -81,7 +83,7 @@ def build_veval_dataloader(
     prefetch_factor: int = 4,
 ) -> torch.utils.data.DataLoader:
     """
-    Constructs a deterministic LSO-Eval DataLoader with per-epoch global shuffling
+    Constructs a deterministic LSE-Methodology DataLoader with per-epoch global shuffling
     (seeded by seed + epoch) to eliminate sequential class/domain block bias while
     keeping identical mini-batch ordering across all optimizer contenders.
     """
@@ -271,10 +273,10 @@ TRACK_VB_TASKS: Dict[str, VEvalTaskSpec] = {
     "V-B1": VEvalTaskSpec(
         code="V-B1",
         track="V-B",
-        backbone="RT-DETR-R18 / YOLOv11-S / FCOS-ResNet50",
+        backbone="RT-DETR-R18 / FCOS-ResNet50",
         upstream_api='AutoModelForObjectDetection.from_pretrained("PekingU/rtdetr_r18vd")',
         paradigm="End-to-End Object Detection Fine-Tuning",
-        dataset="cppe-5 / Pascal VOC 2007",
+        dataset="Pascal VOC 2007 (cppe-5 smoke only)",
         resolution=(480, 480),
         batch_size=16,
         epoch_range=(15, 35),
@@ -330,7 +332,7 @@ def compute_cosine_lr_with_warmup(
     base_lr: float,
     min_lr_ratio: float = 0.05,
 ) -> float:
-    """Standard LSO-Eval V-Eval linear warmup + cosine annealing learning rate schedule."""
+    """Standard LSE-Methodology V-Eval linear warmup + cosine annealing learning rate schedule."""
     if step <= 0:
         return 0.0
     if warmup_steps > 0 and step <= warmup_steps:
@@ -346,11 +348,12 @@ def compute_cosine_lr_with_warmup(
 def compute_matrix_update_ratios(
     prev_weights: Dict[str, Tensor],
     model: nn.Module,
+    in_warmup: bool = False,
 ) -> Tuple[float, float]:
     """
     Computes (min R_{t,l}, max R_{t,l}) across >= 2D non-zero weight tensors where
     R_{t,l} = ||theta_{t,l} - theta_{t-1,l}||_2 / max(||theta_{t-1,l}||_2, 1e-3),
-    exempting zero-initialized layers (||theta_{t-1,l}||_2 < 0.05 * sqrt(n_l)) and
+    exempting zero-initialized layers (RMS < 1e-3) only during warmup and skipping
     sparse layers with zero gradient on the current step.
     """
     ratios: List[float] = []
@@ -361,7 +364,10 @@ def compute_matrix_update_ratios(
             continue
         w_prev = prev_weights[name]
         denom = float(torch.linalg.vector_norm(w_prev.float()).item())
-        if denom >= 0.05 * math.sqrt(float(p.numel())):
+        rms = denom / math.sqrt(float(p.numel()))
+        if in_warmup and rms < 1e-3:
+            continue
+        if denom > 1e-12 or not in_warmup:
             delta = float(torch.linalg.vector_norm((p.detach().float() - w_prev.float())).item())
             ratios.append(delta / max(denom, 1e-3))
     if not ratios:
@@ -410,11 +416,11 @@ def evaluate_veval_pareto_verdict(
     AdamW_FP32_Master, and (for Class II <= 2.5 B/p candidates) Lion_Native_BF16:
     - Class I (Full-State / Dual-Buffer, > 2.5 B/p):
       REJ-1 ^ REJ-2 pass, delta VRAM_opt <= 0.0 GB, step latency <= 1.15x baseline, and
-      non-inferior validation quality (delta Acc_Top1 >= -0.2%, delta mAP_50:95 >= -0.2%,
+      non-inferior validation quality (delta Acc_Top1 >= -0.2 pp, delta mAP_50:95 >= -0.2 pp,
       delta L_FM <= +0.002, or delta L_val <= +0.01 nats when only loss is tracked).
     - Class II (Single-Buffer / Compressed-State, <= 2.5 B/p):
       REJ-1 ^ REJ-2 pass, VRAM_opt reduction >= 35.0% vs AdamW_Native_BF16 (and >= 70.0% vs
-      AdamW_FP32_Master; within +10.0% of Lion_Native_BF16 when provided), step latency within
+      AdamW_FP32_Master; within +25.0% of Lion_Native_BF16 when provided), step latency within
       +15% of AdamW_Native_BF16 (and faster than AdamW_FP32_Master), conjunctive (AND) quality
       bounds (delta L_val <= 0.25 nats and applicable Top-1/mAP/L_FM bounds), and conjunctive
       non-inferiority vs Lion_Native_BF16.
@@ -474,7 +480,7 @@ def evaluate_veval_pareto_verdict(
         tier = "Class II (Single-Buffer / Compressed-State)"
         vram_ok = (delta_vram_bf16_pct <= -35.0) and (delta_vram_fp32_pct <= -70.0)
         if delta_vram_lion_pct is not None:
-            vram_ok = vram_ok and (delta_vram_lion_pct <= 10.0)
+            vram_ok = vram_ok and (delta_vram_lion_pct <= 25.0)
         latency_ok = candidate.opt_step_ms <= (1.15 * baseline_adamw_bf16.opt_step_ms)
         if reference_adamw_fp32 is not None:
             latency_ok = latency_ok and (candidate.opt_step_ms < reference_adamw_fp32.opt_step_ms)

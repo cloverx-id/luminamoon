@@ -1,8 +1,11 @@
 use std::fs::{File, OpenOptions};
-use std::io::{BufReader, Read, Write};
+use std::io::{BufReader, ErrorKind, Read, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::constants::{DEDUP_HASH_BYTE_LEN, WAL_HEADER_SIZE, WAL_MAGIC, WAL_VERSION};
+
+static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 pub(super) enum WalRead {
     Missing,
@@ -36,7 +39,10 @@ pub(super) fn write_full_wal(target: &Path, hashes: &[u128]) -> std::io::Result<
     for &h in hashes {
         buf.extend_from_slice(&h.to_le_bytes());
     }
-    let tmp_path = target.with_extension("dedup.tmp");
+    let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let mut tmp_os = target.as_os_str().to_owned();
+    tmp_os.push(format!(".{}.{}.tmp", std::process::id(), seq));
+    let tmp_path = std::path::PathBuf::from(tmp_os);
     {
         let mut file = File::create(&tmp_path)?;
         file.write_all(&buf)?;
@@ -96,14 +102,31 @@ pub(super) fn read_wal_file(target: &Path, display_path: &str) -> std::io::Resul
 }
 
 pub(super) fn truncate_wal_file(target: &Path, max_count: usize) -> std::io::Result<usize> {
-    let file = match OpenOptions::new().read(true).write(true).open(target) {
+    let mut file = match OpenOptions::new().read(true).write(true).open(target) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
         Err(e) => return Err(e),
     };
     let len = file.metadata()?.len() as usize;
     if len < WAL_HEADER_SIZE {
-        return Ok(0);
+        return Err(std::io::Error::new(
+            ErrorKind::InvalidData,
+            format!(
+                "Refusing to truncate non-LMWL file '{}': length {len} < {WAL_HEADER_SIZE}",
+                target.display()
+            ),
+        ));
+    }
+    let mut hdr = [0u8; WAL_HEADER_SIZE];
+    file.read_exact(&mut hdr)?;
+    if hdr[0..4] != WAL_MAGIC || u32::from_le_bytes(hdr[4..8].try_into().unwrap()) != WAL_VERSION {
+        return Err(std::io::Error::new(
+            ErrorKind::InvalidData,
+            format!(
+                "Refusing to truncate '{}': invalid LMWL v{WAL_VERSION} header",
+                target.display()
+            ),
+        ));
     }
     let current_count = (len - WAL_HEADER_SIZE) / DEDUP_HASH_BYTE_LEN;
     let keep_count = current_count.min(max_count);

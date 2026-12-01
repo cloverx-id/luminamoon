@@ -215,6 +215,8 @@ def _launch_qrope_qk(
         raise ValueError(f"triton_qrope_qk requires matching (B, *, S, D), got {tuple(q.shape)} and {tuple(k.shape)}.")
     if q.shape[3] <= 0 or (q.shape[3] % 4) != 0 or q.device != k.device or q.dtype != k.dtype:
         raise ValueError("triton_qrope_qk requires matching device/dtype and head_dim divisible by 4.")
+    if any(t.device != q.device for t in (cos_l, sin_l, cos_r, sin_r)):
+        raise ValueError("triton_qrope_qk requires cos/sin tables on the same device as q and k.")
     batch, heads_q, seq_len, d_head = q.shape
     heads_k = k.shape[1]
     num_quaternions = d_head // 4

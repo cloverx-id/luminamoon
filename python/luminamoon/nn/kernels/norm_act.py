@@ -189,7 +189,8 @@ elif HAS_TRITON:
         D: tl.constexpr,
         HAS_WEIGHT: tl.constexpr,
         HAS_BIAS: tl.constexpr,
-        OUT_IS_FP16: tl.constexpr,
+        DW_IS_FP16: tl.constexpr,
+        DB_IS_FP16: tl.constexpr,
         BLOCK_P: tl.constexpr,
         BLOCK_D: tl.constexpr,
     ):
@@ -204,7 +205,7 @@ elif HAS_TRITON:
                 mask_2d = (p_idx[:, None] < num_progs) & mask_c[None, :]
                 tile = tl.load(partial_dw_ptr + p_idx[:, None].to(tl.int64) * D + cols[None, :], mask=mask_2d, other=0.0)
                 dw_acc += tl.sum(tile, axis=0)
-            if OUT_IS_FP16:
+            if DW_IS_FP16:
                 dw_acc = tl.maximum(tl.minimum(dw_acc, 65504.0), -65504.0)
             tl.store(dw_ptr + cols, dw_acc, mask=mask_c)
         if HAS_BIAS:
@@ -214,7 +215,7 @@ elif HAS_TRITON:
                 mask_2d = (p_idx[:, None] < num_progs) & mask_c[None, :]
                 tile = tl.load(partial_db_ptr + p_idx[:, None].to(tl.int64) * D + cols[None, :], mask=mask_2d, other=0.0)
                 db_acc += tl.sum(tile, axis=0)
-            if OUT_IS_FP16:
+            if DB_IS_FP16:
                 db_acc = tl.maximum(tl.minimum(db_acc, 65504.0), -65504.0)
             tl.store(db_ptr + cols, db_acc, mask=mask_c)
 
@@ -412,13 +413,20 @@ def triton_ra_norm(
 def triton_ra_norm_backward(
     grad_y: Any, x: Any, weight: Optional[Any] = None,
     has_bias: bool = False, eps: float = 1e-6, inv_denom: Optional[Any] = None,
+    bias_dtype: Optional[Any] = None,
 ) -> Optional[Tuple[Any, Optional[Any], Optional[Any]]]:
     """Dispatches RaNorm backward execution to deterministic 2-stage Triton GPU kernels."""
-    if not (HAS_TRITON and _HAS_TORCH and isinstance(x, torch.Tensor) and x.is_cuda and x.dtype in (torch.float16, torch.bfloat16, torch.float32)):
+    if not (
+        HAS_TRITON and _HAS_TORCH and isinstance(x, torch.Tensor) and isinstance(grad_y, torch.Tensor)
+        and x.is_cuda and x.dtype in (torch.float16, torch.bfloat16, torch.float32)
+    ):
         return None
 
     D = x.shape[-1]
-    if D == 0 or D > 8192 or grad_y.device != x.device or (weight is not None and (weight.numel() != D or weight.device != x.device)):
+    if (
+        D == 0 or D > 8192 or grad_y.device != x.device or grad_y.shape != x.shape
+        or (weight is not None and (weight.numel() != D or weight.device != x.device))
+    ):
         return None
     BLOCK_SIZE = max(16, triton.next_power_of_2(D))
     EVEN_D = D == BLOCK_SIZE
@@ -431,9 +439,10 @@ def triton_ra_norm_backward(
     has_w = w_c is not None
     n_rows = x_c.numel() // D
     dw_dtype = w_c.dtype if w_c is not None else x_c.dtype
+    db_dtype = bias_dtype if bias_dtype is not None else dw_dtype
     if n_rows == 0:
         dw_empty = torch.zeros((D,), device=x.device, dtype=dw_dtype) if has_w else None
-        db_empty = torch.zeros((D,), device=x.device, dtype=dw_dtype) if has_bias else None
+        db_empty = torch.zeros((D,), device=x.device, dtype=db_dtype) if has_bias else None
         return dx, dw_empty, db_empty
 
     has_inv = isinstance(inv_denom, torch.Tensor) and inv_denom.numel() == n_rows and inv_denom.device == x.device
@@ -467,16 +476,17 @@ def triton_ra_norm_backward(
         if hasattr(ck_bwd, "__getitem__"):
             _store_ck(_CK_CACHE, bwd_key, ck_bwd)
     dw = torch.empty((D,), device=x.device, dtype=dw_dtype) if has_w else None
-    db = torch.empty((D,), device=x.device, dtype=dw_dtype) if has_bias else None
+    db = torch.empty((D,), device=x.device, dtype=db_dtype) if has_bias else None
     if has_w or has_bias:
         BLOCK_D = 64 if D >= 64 else 32
         dw_in, db_in = (dw if dw is not None else dx), (db if db is not None else dx)
         red_args = (partial_dw, partial_db, dw_in, db_in, num_progs)
-        red_key = ("nr", dev_idx, D, has_w, bool(has_bias), dw_dtype, x_c.dtype, _int_spec(num_progs), _ptr_aligned(*red_args[:4]))
+        red_key = ("nr", dev_idx, D, has_w, bool(has_bias), dw_dtype, db_dtype, x_c.dtype, _int_spec(num_progs), _ptr_aligned(*red_args[:4]))
         if not _launch_ck_direct(_CK_CACHE, red_key, x.device, ((D + BLOCK_D - 1) // BLOCK_D, 1, 1), red_args):
             with torch.cuda.device(x.device):
                 ck_red = _ra_norm_bwd_reduce_kernel[(triton.cdiv(D, BLOCK_D),)](
-                    *red_args, D=D, HAS_WEIGHT=has_w, HAS_BIAS=bool(has_bias), OUT_IS_FP16=(dw_dtype == torch.float16),
+                    *red_args, D=D, HAS_WEIGHT=has_w, HAS_BIAS=bool(has_bias),
+                    DW_IS_FP16=(dw_dtype == torch.float16), DB_IS_FP16=(db_dtype == torch.float16),
                     BLOCK_P=32, BLOCK_D=BLOCK_D, num_warps=4, enable_fp_fusion=True,
                 )
             if hasattr(ck_red, "__getitem__"):
@@ -523,10 +533,8 @@ def _triton_ra_gated_backward(grad_out: Any, gate: Any, up: Any, b: float, is_sw
     g_c = grad_out if grad_out.is_contiguous() else grad_out.contiguous()
     gate_c = gate if gate.is_contiguous() else gate.contiguous()
     up_c = up if up.is_contiguous() else up.contiguous()
-    n_elements = gate_c.numel()
-    dgate = torch.empty_like(gate_c)
-    dup = torch.empty_like(up_c)
-    BLOCK_SIZE = 1024
+    n_elements, BLOCK_SIZE = gate_c.numel(), 1024
+    dgate, dup = torch.empty_like(gate_c), torch.empty_like(up_c)
     gb_args = (g_c, gate_c, up_c, dgate, dup, n_elements)
     gk = ("gb", _dev_idx(gate_c.device), gate_c.dtype, g_c.dtype, float(b), bool(is_swiglu), _int_spec(n_elements), _ptr_aligned(*gb_args[:5]))
     if not _launch_ck_direct(_CK_CACHE, gk, gate_c.device, ((n_elements + BLOCK_SIZE - 1) // BLOCK_SIZE, 1, 1), gb_args):
@@ -561,17 +569,12 @@ def triton_ra_glu_backward(grad_out: Any, gate: Any, up: Any, b: float = 1.0) ->
 
 def triton_ra_tanh(x: Any, b: float = 1.0) -> Any:
     """Dispatches RaTanh forward execution to Triton GPU kernel."""
-    if not (
-        HAS_TRITON and _HAS_TORCH and isinstance(x, torch.Tensor) and x.is_cuda
-        and x.dtype in (torch.float16, torch.bfloat16, torch.float32)
-    ):
+    if not (HAS_TRITON and _HAS_TORCH and isinstance(x, torch.Tensor) and x.is_cuda and x.dtype in (torch.float16, torch.bfloat16, torch.float32)):
         return None
     if x.numel() == 0:
         return torch.empty_like(x)
     x_c = x if x.is_contiguous() else x.contiguous()
-    n_elements = x_c.numel()
-    out = torch.empty_like(x_c)
-    BLOCK_SIZE = 1024
+    n_elements, out, BLOCK_SIZE = x_c.numel(), torch.empty_like(x_c), 1024
     _ra_tanh_fwd_kernel[(triton.cdiv(n_elements, BLOCK_SIZE),)](
         x_c, out, n_elements, b_val=float(b), BLOCK_SIZE=BLOCK_SIZE, num_warps=8, enable_fp_fusion=True
     )
@@ -581,7 +584,8 @@ def triton_ra_tanh(x: Any, b: float = 1.0) -> Any:
 def triton_ra_tanh_backward(grad_out: Any, x: Any, b: float = 1.0) -> Any:
     """Dispatches RaTanh backward execution to Triton GPU kernel."""
     if not (
-        HAS_TRITON and _HAS_TORCH and isinstance(x, torch.Tensor) and x.is_cuda
+        HAS_TRITON and _HAS_TORCH and isinstance(x, torch.Tensor) and isinstance(grad_out, torch.Tensor)
+        and x.is_cuda and grad_out.device == x.device and grad_out.shape == x.shape
         and x.dtype in (torch.float16, torch.bfloat16, torch.float32)
     ):
         return None
@@ -589,9 +593,7 @@ def triton_ra_tanh_backward(grad_out: Any, x: Any, b: float = 1.0) -> Any:
         return torch.empty_like(x)
     g_c = grad_out if grad_out.is_contiguous() else grad_out.contiguous()
     x_c = x if x.is_contiguous() else x.contiguous()
-    n_elements = x_c.numel()
-    dx = torch.empty_like(x_c)
-    BLOCK_SIZE = 1024
+    n_elements, dx, BLOCK_SIZE = x_c.numel(), torch.empty_like(x_c), 1024
     _ra_tanh_bwd_kernel[(triton.cdiv(n_elements, BLOCK_SIZE),)](
         g_c, x_c, dx, n_elements, b_val=float(b), BLOCK_SIZE=BLOCK_SIZE, num_warps=8, enable_fp_fusion=True
     )

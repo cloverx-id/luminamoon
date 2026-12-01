@@ -103,14 +103,18 @@ def quantize_e8m0_tensor(
         flat = F.pad(flat, (0, pad))
     blocks = flat.reshape(-1, block_size)
 
-    max_abs = blocks.abs().amax(dim=-1, keepdim=True)
+    _f32_max = float(torch.finfo(torch.float32).max)
+    is_nan = torch.isnan(blocks)
+    finite_blocks = torch.where(torch.isfinite(blocks), blocks, torch.zeros_like(blocks))
+    max_abs = finite_blocks.abs().amax(dim=-1, keepdim=True)
     if fmt == "fp16":
         # Keep block peak near 1.0 in FP16 so both 1e-20 and 1e+20 avoid overflow/underflow.
         safe_max = torch.clamp(max_abs, min=1e-38)
-        exp = torch.ceil(torch.log2(safe_max)).clamp(-126.0, 127.0)
+        exp = torch.ceil(torch.log2(safe_max)).clamp(-126.0, 126.0)
         scale = torch.where(max_abs > 0.0, torch.pow(2.0, exp), torch.ones_like(max_abs))
-        q_scaled = (blocks / scale).to(torch.float16).to(torch.float32)
-        return (q_scaled * scale).reshape(-1)[:numel].reshape(orig_shape)
+        q_scaled = torch.clamp(blocks / scale, -65504.0, 65504.0).to(torch.float16).to(torch.float32)
+        out = torch.where(is_nan, blocks, torch.clamp(q_scaled * scale, -_f32_max, _f32_max))
+        return out.reshape(-1)[:numel].reshape(orig_shape)
 
     grid = _get_grid(fmt, x.device)
     max_grid = float(grid[-1].item())
@@ -132,7 +136,9 @@ def quantize_e8m0_tensor(
     else:
         q_mag = torch.where(frac >= 0.5, hi, lo)
 
-    return (sgn * q_mag * scale).reshape(-1)[:numel].reshape(orig_shape)
+    deq = torch.clamp(sgn * q_mag * scale, -_f32_max, _f32_max)
+    out = torch.where(is_nan, blocks, deq)
+    return out.reshape(-1)[:numel].reshape(orig_shape)
 
 
 def _mode_formats(mode: PrecisionMode) -> Tuple[str, str, str]:
@@ -291,23 +297,25 @@ class ScaleResilientLinear(nn.Module):
         return self.linear.out_features
 
     def _compute_smooth_scale(self, x: torch.Tensor) -> Optional[torch.Tensor]:
-        if not self.smooth_diag:
+        if not self.smooth_diag or x.numel() == 0:
             return None
         with torch.no_grad():
             x2d = x.detach().to(torch.float32).reshape(-1, x.shape[-1])
-            cur_absmax = x2d.abs().amax(dim=0).clamp(min=1e-12)
-            if self._act_ema.device != cur_absmax.device:
-                self._act_ema = self._act_ema.to(device=cur_absmax.device)
-                self._ema_ready = self._ema_ready.to(device=cur_absmax.device)
-            if self.training:
-                if not bool(self._ema_ready.item()):
-                    self._act_ema.copy_(cur_absmax)
-                    self._ema_ready.fill_(True)
-                else:
-                    self._act_ema.mul_(self.ema_decay).add_(cur_absmax, alpha=1.0 - self.ema_decay)
-            # Blend slow EMA with bounded instantaneous peak so 1-step transient spikes
-            # are mitigated immediately without polluting subsequent steps.
-            eff_act = torch.maximum(self._act_ema, cur_absmax * 0.5)
+            if self._act_ema.device != x2d.device:
+                self._act_ema = self._act_ema.to(device=x2d.device)
+                self._ema_ready = self._ema_ready.to(device=x2d.device)
+            is_finite_batch = bool(torch.isfinite(x2d).all().item())
+            if is_finite_batch:
+                cur_absmax = x2d.abs().amax(dim=0).clamp(min=1e-12)
+                if self.training:
+                    if not bool(self._ema_ready.item()):
+                        self._act_ema.copy_(cur_absmax)
+                        self._ema_ready.fill_(True)
+                    else:
+                        self._act_ema.mul_(self.ema_decay).add_(cur_absmax, alpha=1.0 - self.ema_decay)
+                eff_act = torch.maximum(self._act_ema, cur_absmax * 0.5)
+            else:
+                eff_act = self._act_ema
             w_absmax = self.linear.weight.detach().to(torch.float32).abs().amax(dim=0).clamp(min=1e-12)
             scale = torch.sqrt(eff_act / w_absmax).clamp(min=1e-4, max=1e4)
             return scale.to(device=x.device, dtype=torch.float32)

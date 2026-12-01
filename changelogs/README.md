@@ -1,10 +1,10 @@
-# LuminaMoon Changelogs
+# Lumina Moon Changelogs
 
 This directory separates release tracking into two separate files to avoid version ambiguity between the software distribution and the underlying mathematical specification:
 
 | Document | Current Version | Scope |
 | :--- | :--- | :--- |
-| [**Software Changelog**](SOFTWARE_CHANGELOG.md) | **`v2.0.0rc1`** | Tracks the `luminamoon` package distributed on PyPI and GitHub (`pip install luminamoon`), covering the Rust workspace crates, CPython FFI bindings, Data Engine, Ra-Family NN, LSO-Eval, and CI/CD infrastructure. |
+| [**Software Changelog**](SOFTWARE_CHANGELOG.md) | **`v2.0.0rc1`** | Tracks the `luminamoon` package distributed on PyPI and GitHub (`pip install luminamoon`), covering the Rust workspace crates, CPython FFI bindings, Data Engine, Ra-Family NN, LSE-Methodology, and CI/CD infrastructure. |
 | [**LuminaV Algorithm Changelog**](LUMINAV_ALGORITHM_CHANGELOG.md) | **`v2.0.0`** | Tracks the mathematical formulation, numerical invariants, stochastic rounding algorithms, and GPU/SIMD kernel evolution of the **LuminaV Optimizer** from `v1.0.0` through the `v2.0.0` specification. |
 
 ## Version Introspection in Python

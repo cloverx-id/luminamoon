@@ -323,12 +323,59 @@ class SequencePacker:
 
         self._window: list[_PackedSegment] = []
         self._ready_rows: list[_PackedRow] = []
+        self._open_concat_row: _PackedRow = _PackedRow()
 
-    def add_document(self, tokens: Sequence[int], source_name: str = "default", row_idx: int = 0) -> None:
+    def _append_concat_segment(self, seg: _PackedSegment) -> None:
+        offset = 0
+        toks = seg.tokens
+        n = len(toks)
+        while offset < n:
+            rem = self.seq_len - self._open_concat_row.used_len
+            if rem == 0:
+                self._ready_rows.append(self._open_concat_row)
+                self._open_concat_row = _PackedRow()
+                rem = self.seq_len
+            take = min(rem, n - offset)
+            self._open_concat_row.segments.append(
+                _PackedSegment(
+                    tokens=toks[offset : offset + take],
+                    source_name=seg.source_name,
+                    row_idx=seg.row_idx,
+                    pos_offset=seg.pos_offset + offset,
+                    is_final=seg.is_final and (offset + take >= n),
+                )
+            )
+            self._open_concat_row.used_len += take
+            offset += take
+            if self._open_concat_row.used_len == self.seq_len:
+                self._ready_rows.append(self._open_concat_row)
+                self._open_concat_row = _PackedRow()
+
+    @staticmethod
+    def _chunk_straddle(chunk: Sequence[_PackedRow]) -> tuple[str, int, int] | None:
+        if not chunk or not chunk[-1].segments:
+            return None
+        last_seg = chunk[-1].segments[-1]
+        if not last_seg.is_final:
+            return (last_seg.source_name, last_seg.row_idx, last_seg.pos_offset + len(last_seg.tokens))
+        return None
+
+    def add_document(
+        self,
+        tokens: Sequence[int],
+        source_name: str = "default",
+        row_idx: int = 0,
+        *,
+        pos_offset: int = 0,
+    ) -> None:
         tok_list = [int(t) for t in tokens]
         if not tok_list:
             return
-        self._window.append(_PackedSegment(tokens=tok_list, source_name=source_name, row_idx=row_idx))
+        seg = _PackedSegment(tokens=tok_list, source_name=source_name, row_idx=row_idx, pos_offset=int(pos_offset))
+        if self.mode == "concat":
+            self._append_concat_segment(seg)
+            return
+        self._window.append(seg)
         if len(self._window) >= self.pack_window:
             self._pack_window()
 
@@ -338,47 +385,63 @@ class SequencePacker:
         if self.mode == "best_fit":
             self._ready_rows.extend(_pack_best_fit_rows(self._window, self.seq_len))
         elif self.mode == "concat":
-            self._ready_rows.extend(_pack_concat_rows(self._window, self.seq_len))
+            for seg in self._window:
+                self._append_concat_segment(seg)
         else:
             self._ready_rows.extend(_pack_pad_rows(self._window, self.seq_len))
         self._window.clear()
 
-    def pop_ready_batches(self) -> list[TokenBatch]:
-        batches: list[TokenBatch] = []
+    def pop_ready_batches_with_meta(self) -> list[tuple[TokenBatch, tuple[str, int, int] | None]]:
+        batches: list[tuple[TokenBatch, tuple[str, int, int] | None]] = []
         while len(self._ready_rows) >= self.batch_size:
             chunk = self._ready_rows[: self.batch_size]
             del self._ready_rows[: self.batch_size]
             batches.append(
-                materialize_token_batch(
-                    chunk,
-                    seq_len=self.seq_len,
-                    pad_token_id=self.pad_token_id,
-                    ignore_index=self.ignore_index,
-                    device=self.device,
-                    non_blocking=self.non_blocking,
+                (
+                    materialize_token_batch(
+                        chunk,
+                        seq_len=self.seq_len,
+                        pad_token_id=self.pad_token_id,
+                        ignore_index=self.ignore_index,
+                        device=self.device,
+                        non_blocking=self.non_blocking,
+                    ),
+                    self._chunk_straddle(chunk),
                 )
             )
         return batches
 
-    def flush(self) -> list[TokenBatch]:
+    def pop_ready_batches(self) -> list[TokenBatch]:
+        return [batch for batch, _ in self.pop_ready_batches_with_meta()]
+
+    def flush_with_meta(self) -> list[tuple[TokenBatch, tuple[str, int, int] | None]]:
         self._pack_window()
-        batches = self.pop_ready_batches()
+        if self.mode == "concat" and self._open_concat_row.used_len > 0:
+            self._ready_rows.append(self._open_concat_row)
+            self._open_concat_row = _PackedRow()
+        batches = self.pop_ready_batches_with_meta()
         if self._ready_rows and not self.drop_last:
             chunk = list(self._ready_rows)
             self._ready_rows.clear()
             batches.append(
-                materialize_token_batch(
-                    chunk,
-                    seq_len=self.seq_len,
-                    pad_token_id=self.pad_token_id,
-                    ignore_index=self.ignore_index,
-                    device=self.device,
-                    non_blocking=self.non_blocking,
+                (
+                    materialize_token_batch(
+                        chunk,
+                        seq_len=self.seq_len,
+                        pad_token_id=self.pad_token_id,
+                        ignore_index=self.ignore_index,
+                        device=self.device,
+                        non_blocking=self.non_blocking,
+                    ),
+                    self._chunk_straddle(chunk),
                 )
             )
         else:
             self._ready_rows.clear()
         return batches
+
+    def flush(self) -> list[TokenBatch]:
+        return [batch for batch, _ in self.flush_with_meta()]
 
 
 __all__ = ["SequencePacker", "TokenBatch"]

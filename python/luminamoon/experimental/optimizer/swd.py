@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Any, List, Optional
 
 from .._warnings import warn_experimental
@@ -18,8 +19,8 @@ def apply_scaled_weight_decay(
     """
     if warn:
         warn_experimental("luminamoon.experimental.optimizer.apply_scaled_weight_decay", stacklevel=3)
-    if lr_max <= 0.0:
-        raise ValueError(f"lr_max must be positive, got {lr_max}.")
+    if not math.isfinite(lr_max) or lr_max <= 0.0:
+        raise ValueError(f"lr_max must be finite and positive, got {lr_max}.")
 
     groups = optimizer.param_groups
     if base_weight_decays is not None and len(base_weight_decays) != len(groups):
@@ -60,8 +61,8 @@ class ScaledWeightDecayScheduler:
         warn: bool = True,
     ) -> None:
         warn_experimental("luminamoon.experimental.optimizer.ScaledWeightDecayScheduler", warn=warn, stacklevel=3)
-        if lr_max <= 0.0:
-            raise ValueError(f"lr_max must be positive, got {lr_max}.")
+        if not math.isfinite(lr_max) or lr_max <= 0.0:
+            raise ValueError(f"lr_max must be finite and positive, got {lr_max}.")
         self.optimizer = optimizer
         self.lr_max = float(lr_max)
         if base_weight_decays is not None:
@@ -87,8 +88,17 @@ class ScaledWeightDecayScheduler:
         }
 
     def load_state_dict(self, state_dict: dict[str, Any]) -> None:
-        self.lr_max = float(state_dict["lr_max"])
-        self.base_weight_decays = [float(w) for w in state_dict["base_weight_decays"]]
+        lr_max = float(state_dict["lr_max"])
+        if not math.isfinite(lr_max) or lr_max <= 0.0:
+            raise ValueError(f"lr_max must be finite and positive, got {lr_max}.")
+        base_wds = [float(w) for w in state_dict["base_weight_decays"]]
+        if len(base_wds) != len(self.optimizer.param_groups):
+            raise ValueError(
+                f"base_weight_decays length ({len(base_wds)}) does not match "
+                f"optimizer.param_groups length ({len(self.optimizer.param_groups)})."
+            )
+        self.lr_max = lr_max
+        self.base_weight_decays = base_wds
 
 
 __all__ = ["ScaledWeightDecayScheduler", "apply_scaled_weight_decay"]

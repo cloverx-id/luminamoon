@@ -45,8 +45,13 @@ def tmac_2bit_gemv_lut(
     Groups every 2 consecutive 2-bit weights (16 combinations -> 16-entry LUT per pair of
     input activations) so inner accumulation uses only table lookups and additions.
     """
+    if x.ndim < 1 or x.shape[-1] != in_features:
+        raise ValueError(f"tmac_2bit_gemv_lut expected x.shape[-1]=={in_features}, got shape {tuple(x.shape)}.")
     orig_shape = x.shape[:-1]
     orig_dtype = x.dtype
+    out_features = packed_weights.shape[0]
+    if x.numel() == 0:
+        return torch.empty((*orig_shape, out_features), dtype=orig_dtype, device=x.device)
     x2d = x.reshape(-1, in_features).to(torch.float32)
     batch = x2d.shape[0]
     pad = (-in_features) % 4
@@ -104,7 +109,7 @@ class TMac2BitLinear(nn.Module):
         """Quantize a trained dense nn.Linear into a 2-bit packed TMac2BitLinear."""
         layer = cls(linear.in_features, linear.out_features, bias=linear.bias is not None, warn=warn)
         with torch.no_grad():
-            w = linear.weight.detach().to(torch.float32)
+            w = torch.nan_to_num(linear.weight.detach().to(torch.float32), nan=0.0, posinf=3.4e38, neginf=-3.4e38)
             scales = w.abs().amax(dim=-1).clamp(min=1e-12) / 1.5
             scaled = (w / scales.unsqueeze(-1)).clamp(-1.5, 1.5)
             # Nearest level in {-1.5, -0.5, +0.5, +1.5} -> code in {0, 1, 2, 3}.
