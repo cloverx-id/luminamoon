@@ -57,7 +57,7 @@ VISION_NO_DECAY_KEYWORDS: Tuple[str, ...] = (
 VISION_NO_DECAY_SEGMENT_TOKENS = frozenset({"bn", "ln", "grn", "ls", "ls1", "ls2", "dyt", "wpe", "rope"})
 
 # Terminal parameter names excluded when not a linear/conv projection weight.
-VISION_NO_DECAY_LEAF_NAMES = frozenset({"gamma", "beta", "alpha", "gain", "d"})
+VISION_NO_DECAY_LEAF_NAMES = frozenset({"gamma", "beta", "alpha", "gain"})
 
 _LINEAR_CONV_MODULE_TYPES: Tuple[type, ...] = (
     nn.Linear,
@@ -84,12 +84,26 @@ VISION_NORM_MODULE_TYPES: Tuple[type, ...] = (
 if hasattr(nn, "RMSNorm"):
     VISION_NORM_MODULE_TYPES = VISION_NORM_MODULE_TYPES + (nn.RMSNorm,)
 
-_CUSTOM_NORM_CLASS_KEYWORDS: Tuple[str, ...] = (
+_CUSTOM_NORM_CLASS_NAMES = frozenset(
+    {
+        "rmsnorm",
+        "layernorm",
+        "groupnorm",
+        "batchnorm",
+        "instancenorm",
+        "grn",
+        "globalresponsenorm",
+        "layerscale",
+        "dyt",
+        "dynamictanh",
+    }
+)
+_CUSTOM_NORM_CLASS_SUFFIXES: Tuple[str, ...] = (
     "norm",
-    "rmsnorm",
-    "grn",
+    "norm1d",
+    "norm2d",
+    "norm3d",
     "layerscale",
-    "dyt",
     "dynamictanh",
 )
 
@@ -170,50 +184,75 @@ def split_vision_parameter_groups(
     model: nn.Module,
     weight_decay: float = 0.08,
     exclude_embeddings: bool = False,
+    extra_proj_types: Tuple[type, ...] = (),
 ) -> List[Dict[str, Any]]:
     """
     LSE-Methodology v2.0.0 Decoupled Weight Decay Parameter Grouping:
     - Decayed (weight_decay > 0): >= 2D weight matrices and conv kernels (protecting
-      nn.Linear and nn.Conv* weights from singleton-squeeze false exclusions and raw
-      substring collisions such as adaLN_modulation.1.weight).
+      nn.Linear, nn.Conv*, and optional extra_proj_types weights from singleton-squeeze
+      false exclusions and raw substring collisions such as adaLN_modulation.1.weight).
     - No-Decay (weight_decay = 0.0): 0D/1D tensors, non-linear/conv singleton broadcast
       scales, direct parameters of normalization/scaling modules, positional/register/query
-      tables, SSM/MoE decay/bias terms, and explicit model/parameter hooks.
+      tables, SSM/MoE decay/bias terms, and recursive model/submodule hooks.
     """
+    proj_types = _LINEAR_CONV_MODULE_TYPES + tuple(extra_proj_types)
     norm_param_ids: set[int] = set()
     linear_conv_weight_ids: set[int] = set()
-    for module in model.modules():
-        if isinstance(module, _LINEAR_CONV_MODULE_TYPES):
+    emb_param_ids: set[int] = set()
+    explicit_no_decay_names: set[str] = set()
+    keyword_no_decay_set: set[str] = set()
+
+    for mod_name, module in model.named_modules():
+        if callable(getattr(module, "no_weight_decay", None)):
+            try:
+                for k in module.no_weight_decay():
+                    full_k = f"{mod_name}.{k}" if mod_name else k
+                    explicit_no_decay_names.add(full_k)
+                    if not mod_name:
+                        explicit_no_decay_names.add(k)
+            except Exception:
+                pass
+        if callable(getattr(module, "no_weight_decay_keywords", None)):
+            try:
+                for kw in module.no_weight_decay_keywords():
+                    keyword_no_decay_set.add(str(kw).lower())
+            except Exception:
+                pass
+
+        if isinstance(module, nn.Embedding):
+            for p in module.parameters(recurse=False):
+                emb_param_ids.add(id(p))
+            continue
+        if isinstance(module, nn.MultiheadAttention):
+            for attr in ("in_proj_weight", "q_proj_weight", "k_proj_weight", "v_proj_weight"):
+                w = getattr(module, attr, None)
+                if isinstance(w, nn.Parameter):
+                    linear_conv_weight_ids.add(id(w))
+            continue
+        if isinstance(module, proj_types):
             w = getattr(module, "weight", None)
             if isinstance(w, nn.Parameter):
                 linear_conv_weight_ids.add(id(w))
+            parametrizations = getattr(module, "parametrizations", None)
+            if isinstance(parametrizations, nn.ModuleDict) and "weight" in parametrizations:
+                for p in parametrizations["weight"].parameters():
+                    if isinstance(p, nn.Parameter):
+                        linear_conv_weight_ids.add(id(p))
             continue
         cls_name = type(module).__name__.lower()
-        if isinstance(module, VISION_NORM_MODULE_TYPES) or any(
-            kw in cls_name for kw in _CUSTOM_NORM_CLASS_KEYWORDS
+        if (
+            isinstance(module, VISION_NORM_MODULE_TYPES)
+            or cls_name in _CUSTOM_NORM_CLASS_NAMES
+            or cls_name.endswith(_CUSTOM_NORM_CLASS_SUFFIXES)
         ):
             for p in module.parameters(recurse=False):
                 norm_param_ids.add(id(p))
 
-    explicit_no_decay_names: set[str] = set()
-    if callable(getattr(model, "no_weight_decay", None)):
-        try:
-            explicit_no_decay_names = set(model.no_weight_decay())
-        except Exception:
-            explicit_no_decay_names = set()
-
-    keyword_no_decay: Tuple[str, ...] = ()
-    if callable(getattr(model, "no_weight_decay_keywords", None)):
-        try:
-            keyword_no_decay = tuple(k.lower() for k in model.no_weight_decay_keywords())
-        except Exception:
-            keyword_no_decay = ()
+    keyword_no_decay: Tuple[str, ...] = tuple(sorted(keyword_no_decay_set))
 
     substrings = VISION_NO_DECAY_KEYWORDS
     seg_tokens = set(VISION_NO_DECAY_SEGMENT_TOKENS)
-    if exclude_embeddings:
-        substrings = substrings + ("tok_embeddings", "embed_tokens", "word_embeddings")
-        seg_tokens.add("wte")
+    emb_substrings = ("tok_embeddings", "embed_tokens", "word_embeddings")
 
     decay_params: List[nn.Parameter] = []
     no_decay_params: List[nn.Parameter] = []
@@ -229,20 +268,30 @@ def split_vision_parameter_groups(
         leaf_name = lower_name.rsplit(".", 1)[-1]
         raw_segments = set(lower_name.replace(".", "_").split("_"))
         stripped_segments = {seg.rstrip("0123456789") for seg in raw_segments}
-        token_hit = bool((raw_segments | stripped_segments) & seg_tokens)
+        all_segments = raw_segments | stripped_segments
+        token_hit = bool(all_segments & seg_tokens)
+        is_emb_excluded = bool(
+            exclude_embeddings
+            and (
+                pid in emb_param_ids
+                or "wte" in all_segments
+                or any(kw in lower_name for kw in emb_substrings)
+            )
+        )
         is_no_decay = (
-            param.ndim <= 1
+            is_emb_excluded
+            or param.ndim <= 1
             or (not is_proj_weight and param.squeeze().ndim <= 1)
             or bool(getattr(param, "_no_weight_decay", False))
             or bool(getattr(param, "no_weight_decay", False))
             or name in explicit_no_decay_names
             or pid in norm_param_ids
-            or name == "D"
-            or name.endswith(".D")
             or (
                 not is_proj_weight
                 and (
-                    token_hit
+                    name == "D"
+                    or name.endswith(".D")
+                    or token_hit
                     or leaf_name in VISION_NO_DECAY_LEAF_NAMES
                     or any(kw in lower_name for kw in substrings)
                 )
@@ -260,6 +309,10 @@ def split_vision_parameter_groups(
     if no_decay_params:
         groups.append({"params": no_decay_params, "weight_decay": 0.0})
     return groups
+
+
+# Domain-agnostic alias (split_vision_parameter_groups retained for v1.x compatibility).
+split_parameter_groups = split_vision_parameter_groups
 
 
 class FP32MasterOptimizerWrapper:
@@ -346,7 +399,7 @@ def build_veval_optimizer(
     track: str = "V-A",
 ) -> Any:
     """
-    Instantiate one of the 8 LSO-Eval V-Eval optimizer contenders with
+    Instantiate one of the 8 LSE-Methodology V-Eval optimizer contenders with
     decoupled weight decay vision parameter grouping.
     """
     is_finetune = track.upper().startswith("V-B")

@@ -124,8 +124,11 @@ def decompress_bf16_lossless(
     )
     offset += shape_bytes_len
 
+    max_dim = (1 << 62) - 1
     prod = 1
     for dim in shape:
+        if dim > max_dim:
+            raise ValueError(f"LMZ1 shape dimension ({dim}) exceeds safe int64 range.")
         prod *= dim
     if prod != numel:
         raise ValueError(f"Shape product ({prod}) does not match declared numel ({numel}).")
@@ -143,9 +146,13 @@ def decompress_bf16_lossless(
         exp_raw = _rle_decode_u8(comp_exp, numel)
     else:
         # Bounded zlib decompression prevents zip-bomb memory expansion.
+        # Never pass max_length=0 to zlib.decompressobj().decompress() (0 means unlimited).
         dobj = zlib.decompressobj()
-        exp_raw = dobj.decompress(comp_exp, numel)
-        if dobj.unconsumed_tail or not dobj.eof or len(exp_raw) != numel:
+        try:
+            exp_raw = dobj.decompress(comp_exp, max(numel, 1))
+        except zlib.error as exc:
+            raise ValueError(f"Corrupted LMZ1 zlib exponent stream: {exc}") from exc
+        if dobj.unconsumed_tail or dobj.unused_data or not dobj.eof or len(exp_raw) != numel:
             raise ValueError("Decompressed exponent plane size mismatch or trailing zip-bomb data.")
 
     exp_u16 = np.frombuffer(exp_raw, dtype=np.uint8).astype(np.uint16)

@@ -100,15 +100,18 @@ mod tests {
     #[test]
     fn h16_is_involution_and_preserves_l2_norm() {
         let orig: [f32; 16] = [
-            1.5, -2.25, 0.75, 4.0, -0.5, 3.25, -1.75, 2.0,
-            0.25, -3.5, 1.0, -0.125, 2.5, -1.0, 0.5, -2.75,
+            1.5, -2.25, 0.75, 4.0, -0.5, 3.25, -1.75, 2.0, 0.25, -3.5, 1.0, -0.125, 2.5, -1.0, 0.5,
+            -2.75,
         ];
         let mut x = orig;
         let norm_orig: f32 = orig.iter().map(|v| v * v).sum();
 
         h16_inplace(&mut x);
         let norm_rot: f32 = x.iter().map(|v| v * v).sum();
-        assert!((norm_orig - norm_rot).abs() < 1e-4, "Parseval mismatch: {norm_orig} vs {norm_rot}");
+        assert!(
+            (norm_orig - norm_rot).abs() < 1e-4,
+            "Parseval mismatch: {norm_orig} vs {norm_rot}"
+        );
 
         h16_inplace(&mut x);
         for (a, b) in orig.iter().zip(x.iter()) {
@@ -121,7 +124,9 @@ mod tests {
         let in_features = 13usize;
         let out_features = 7usize;
         let packed_cols = in_features.div_ceil(4);
-        let x: Vec<f32> = (0..in_features).map(|i| ((i as f32) - 6.0) * 0.35).collect();
+        let x: Vec<f32> = (0..in_features)
+            .map(|i| ((i as f32) - 6.0) * 0.35)
+            .collect();
         let row_scales: Vec<f32> = (0..out_features).map(|r| 0.25 + (r as f32) * 0.1).collect();
 
         let mut packed = vec![0u8; out_features * packed_cols];

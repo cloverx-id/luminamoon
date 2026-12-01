@@ -1,6 +1,6 @@
 # LSE-Methodology: Lumina Moon Standard Evaluation Methodology (v2.0.0)
 
-This guide is the concise execution index for `eval/` in **Loomy (`luminamoon`)**. For the complete 24-page specification — including hierarchical statistical rules, 0D/1D parameter-grouping rules, numbered evaluation equations, protocol matrices, JSON output schema, primary publisher references, and non-normative reference instantiation — read [**`eval/LSE_Methodology.pdf`**](LSE_Methodology.pdf).
+This guide is the concise execution index for `eval/` in **Loomy (`luminamoon`)**. For the complete 20-page specification — including hierarchical statistical rules, 0D/1D parameter-grouping rules, numbered evaluation equations, protocol matrices, JSON output schema, primary publisher references, and non-normative reference instantiation — read [**`eval/LSE_Methodology.pdf`**](LSE_Methodology.pdf).
 
 > **Verification Scope**: Protocols distinguish **Active** checks (executed locally, in CI, or on single-GPU L4), **v2.0.0 Spec** contracts (formal invariants or extended diagnostic harnesses specified for implementation), **Procedure** entries (standardized multi-GPU or large-scale protocols not claimed as published results until executed), and **Experimental** checks (opt-in `luminamoon.experimental`, `default = []`).
 
@@ -23,7 +23,7 @@ This guide is the concise execution index for `eval/` in **Loomy (`luminamoon`)*
 
 | File | Protocol | Role |
 | :--- | :--- | :--- |
-| [`LSE_Methodology.pdf`](LSE_Methodology.pdf) | `P1–P10` | Full 24-page technical methodology handbook (`v2.0.0`). |
+| [`LSE_Methodology.pdf`](LSE_Methodology.pdf) | `P1–P10` | Full 20-page technical methodology handbook (`v2.0.0`). |
 | [`run_all.py`](run_all.py) | `P1–P3`, `P8` | Main CLI runner (`python -m eval`). |
 | [`modules/smt.py`](modules/smt.py) | `P1.1` | 28 negated Z3 SMT queries (`Q1–Q20`, `SMT-BV1–BV5`, `SMT-FP1–FP3`). |
 | [`modules/math_verification.py`](modules/math_verification.py) | `P1.5` | SymPy limits/continuity checks, `200k`-sample SR TOST (`S4`), and `M=500` sub-ULP drift (`S5`). |

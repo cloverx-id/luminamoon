@@ -38,7 +38,7 @@ def _precompute_fsdp_pass1(
     opt: Any,
     pass1_indices: List[int],
     params: List[Tensor],
-    grads: List[Tensor],
+    grads: List[Optional[Tensor]],
     exp_avgs: List[Tensor],
     exp_avg_sqs: List[Optional[Tensor]],
     master_params: Optional[List[Tensor]],
@@ -49,9 +49,10 @@ def _precompute_fsdp_pass1(
 ) -> Dict[int, float]:
     for idx in pass1_indices:
         p = params[idx]
+        g_idx = grads[idx]
         sc = scratches[idx]
         sc[:3].zero_()
-        if p.numel() == 0:
+        if p.numel() == 0 or g_idx is None:
             continue
         st_raw = steps[idx]
         step = int(st_raw.item() if isinstance(st_raw, torch.Tensor) else st_raw)
@@ -63,7 +64,7 @@ def _precompute_fsdp_pass1(
             (
                 n_elements, b_size, n_warps, c_grid, dt_mode, s_dt_mode, _,
                 p_c, g_c, m_c, v_c, mp_c,
-            ) = prepare_triton_buffers(opt, p, grads[idx], exp_avgs[idx], v_ref, mp_ref, param_has_master)
+            ) = prepare_triton_buffers(opt, p, g_idx, exp_avgs[idx], v_ref, mp_ref, param_has_master)
             launch_pass1(
                 c_grid, p_c, mp_c, g_c, m_c, v_c, sc, n_elements,
                 opts, c1, c2, dt_mode, s_dt_mode, param_has_master, b_size, n_warps,
@@ -71,25 +72,27 @@ def _precompute_fsdp_pass1(
             )
         except Exception:
             ref_p = mp_ref if (param_has_master and mp_ref is not None) else p
-            compute_pass1_eager_one(p, grads[idx], exp_avgs[idx], v_ref, ref_p, sc, opts, step)
+            compute_pass1_eager_one(p, g_idx, exp_avgs[idx], v_ref, ref_p, sc, opts, step)
 
     totals = sync_fsdp_scratch_batch(
         [scratches[idx] for idx in pass1_indices],
-        [params[idx].numel() for idx in pass1_indices],
+        [0 if (params[idx].numel() == 0 or grads[idx] is None) else params[idx].numel() for idx in pass1_indices],
         process_groups_list=[shard_groups[idx] for idx in pass1_indices],
     )
     return dict(zip(pass1_indices, totals))
 
 
 def _finalize_coalesced_fsdp_ema(
-    pending_ema: List[Tuple[Tensor, int, bool, ProcessGroupTuple]],
+    pending_ema: List[Tuple[int, Tensor, int, bool, ProcessGroupTuple]],
     opts: StepOptions,
 ) -> None:
     if not pending_ema:
         return
-    sc_list = [item[0] for item in pending_ema]
-    numels = [item[1] for item in pending_ema]
-    pg_list = [item[3] for item in pending_ema]
+    # Sort by parameter index so all FSDP ranks reduce in identical order.
+    ordered = sorted(pending_ema, key=lambda item: item[0])
+    sc_list = [item[1] for item in ordered]
+    numels = [item[2] for item in ordered]
+    pg_list = [item[4] for item in ordered]
     try:
         totals = sync_fsdp_scratch_batch(sc_list, numels, process_groups_list=pg_list)
         batch_synced = True
@@ -97,21 +100,21 @@ def _finalize_coalesced_fsdp_ema(
         totals = [max(float(n), 1.0) for n in numels]
         batch_synced = False
 
-    if batch_synced and len(pending_ema) >= 2 and all(
-        allow_triton and n_el_p > 0 for _, n_el_p, allow_triton, _ in pending_ema
+    if batch_synced and len(ordered) >= 2 and all(
+        allow_triton and n_el_p > 0 for _, _, n_el_p, allow_triton, _ in ordered
     ):
         try:
-            launch_multi_tensor_post_step_ema(
+            if launch_multi_tensor_post_step_ema(
                 sc_list[0].device,
                 opts,
                 sc_list,
                 [max(int(round(t)), 1) for t in totals],
-            )
-            return
+            ):
+                return
         except Exception:
             pass
 
-    for (sc_p, n_el_p, allow_triton, pg_p), tot_el in zip(pending_ema, totals):
+    for (_, sc_p, n_el_p, allow_triton, pg_p), tot_el in zip(ordered, totals):
         if batch_synced and allow_triton and n_el_p > 0:
             try:
                 launch_post_step_ema(sc_p, tot_el, opts)
@@ -127,7 +130,7 @@ def _step_triton_single_device(
     opt: Any,
     opts: StepOptions,
     params: List[Tensor],
-    grads: List[Tensor],
+    grads: List[Optional[Tensor]],
     exp_avgs: List[Tensor],
     exp_avg_sqs: List[Optional[Tensor]],
     master_params: Optional[List[Tensor]],
@@ -136,21 +139,22 @@ def _step_triton_single_device(
     orig_indices: Optional[List[int]],
     completed_indices: Optional[Set[int]],
     shard_groups: List[ProcessGroupTuple],
+    shard_offsets: List[int],
 ) -> None:
-    pending_ema: List[Tuple[Tensor, int, bool, ProcessGroupTuple]] = []
+    pending_ema: List[Tuple[int, Tensor, int, bool, ProcessGroupTuple]] = []
     batched_totals: Dict[int, float] = {}
     handled_indices: Set[int] = set()
 
     if len(params) >= 2:
         mt_groups: Dict[Tuple[int, int, bool, int, bool], List[int]] = {}
         for i, p in enumerate(params):
-            if p.numel() == 0:
+            g_i = grads[i]
+            if p.numel() == 0 or g_i is None:
                 continue
             step_raw = steps[i]
             step_v = int(step_raw.item() if isinstance(step_raw, torch.Tensor) else step_raw)
             if opts.needs_ema_sync and not (opts.fused_single_pass and step_v > 1):
                 continue
-            g_i = grads[i]
             m_i = exp_avgs[i]
             v_i = exp_avg_sqs[i] if opts.is_dual else None
             has_mp = (master_params is not None) and (master_params[i] is not p)
@@ -160,7 +164,7 @@ def _step_triton_single_device(
                 and p.is_contiguous()
                 and g_i.is_contiguous()
                 and m_i.is_contiguous()
-                and (v_i is None or v_i.is_contiguous())
+                and (v_i is None or (v_i.is_contiguous() and v_i.dtype == m_i.dtype))
                 and (not has_mp or mp_i.is_contiguous())
             ):
                 continue
@@ -188,12 +192,12 @@ def _step_triton_single_device(
                         completed_indices.add(orig_indices[j] if orig_indices is not None else j)
 
             try:
-                launch_multi_tensor_step(
+                launched = launch_multi_tensor_step(
                     params[idxs[0]].device,
                     opts,
                     [params[j] for j in idxs],
                     [master_params[j] if (has_mp and master_params is not None) else params[j] for j in idxs],
-                    [grads[j] for j in idxs],
+                    [grads[j] for j in idxs],  # type: ignore[misc]
                     [exp_avgs[j] for j in idxs],
                     [exp_avg_sqs[j] if opts.is_dual else None for j in idxs],
                     [scratches[j] for j in idxs],
@@ -204,11 +208,12 @@ def _step_triton_single_device(
                     has_mp,
                     fused_ema=fused_ema_flag,
                     defer_ema=defer_mt_ema,
+                    shard_offsets=[shard_offsets[j] for j in idxs],
                     on_step_committed=_mark_committed,
                 )
-                if defer_mt_ema:
+                if launched and defer_mt_ema:
                     for j in idxs:
-                        pending_ema.append((scratches[j], int(params[j].numel()), True, shard_groups[j]))
+                        pending_ema.append((j, scratches[j], int(params[j].numel()), True, shard_groups[j]))
             except Exception:
                 if step_committed:
                     raise
@@ -234,18 +239,19 @@ def _step_triton_single_device(
         step_raw = steps[i]
         sc = scratches[i]
         pg_i = shard_groups[i]
+        so_i = shard_offsets[i]
         step = int(step_raw.item() if isinstance(step_raw, torch.Tensor) else step_raw)
         global_idx = orig_indices[i] if orig_indices is not None else i
         cur_synced = i in batched_totals
         cur_total = batched_totals[i] if cur_synced else float(p.numel())
 
-        if p.numel() == 0:
+        if p.numel() == 0 or grad is None:
             if opts.fsdp_sync:
                 if not cur_synced:
                     sc[:3].zero_()
                 sc[5].zero_()
                 if opts.fused_single_pass and step > 1 and opts.needs_ema_sync:
-                    pending_ema.append((sc, 0, False, pg_i))
+                    pending_ema.append((i, sc, 0, False, pg_i))
                 else:
                     sync_empty_fsdp_shard(
                         sc, step, opts, scratch_synced=cur_synced, synced_total_elements=cur_total, process_groups=pg_i
@@ -284,6 +290,7 @@ def _step_triton_single_device(
                     c_grid, p_c, mp_c, g_c, m_c, v_c, sc, n_elements, opts, c1, c2,
                     opts.lr, opts.weight_decay, kernel_seed, step_i32, dt_mode, s_dt_mode,
                     eff_use_sr, param_has_master, b_size, n_warps, fused_ema=False, step=step,
+                    shard_offset=so_i,
                 )
                 param_updated = True
                 ema_updated = True
@@ -292,10 +299,11 @@ def _step_triton_single_device(
                     c_grid, p_c, mp_c, g_c, m_c, v_c, sc, n_elements, opts, c1, c2,
                     opts.lr, opts.weight_decay, kernel_seed, step_i32, dt_mode, s_dt_mode,
                     eff_use_sr, param_has_master, b_size, n_warps, fused_ema=True, step=step,
+                    shard_offset=so_i,
                 )
                 param_updated = True
                 if defer_ema:
-                    pending_ema.append((sc, n_elements, True, pg_i))
+                    pending_ema.append((i, sc, n_elements, True, pg_i))
                 else:
                     total_elements = float(n_elements)
                     if opts.fsdp_sync:
@@ -318,7 +326,7 @@ def _step_triton_single_device(
                 launch_pass2(
                     c_grid, p_c, mp_c, g_c, m_c, v_c, sc, n_elements, total_elements, opts,
                     c1, c2, opts.lr, opts.weight_decay, kernel_seed, step_i32, dt_mode, s_dt_mode,
-                    eff_use_sr, param_has_master, b_size, n_warps, step=step,
+                    eff_use_sr, param_has_master, b_size, n_warps, step=step, shard_offset=so_i,
                 )
                 param_updated = True
                 sc[:3].zero_()
@@ -364,9 +372,10 @@ def _step_triton_single_device(
                     orig_indices=[global_idx],
                     defer_fsdp_post_ema=defer_ema,
                     shard_groups=[pg_i],
+                    shard_offsets=[so_i],
                 )
                 if defer_ema:
-                    pending_ema.append((sc, n_elements, False, pg_i))
+                    pending_ema.append((i, sc, n_elements, False, pg_i))
             if completed_indices is not None:
                 completed_indices.add(global_idx)
 
@@ -381,7 +390,7 @@ def dispatch_triton_group(
     opt: Any,
     opts: StepOptions,
     params: List[Tensor],
-    grads: List[Tensor],
+    grads: List[Optional[Tensor]],
     exp_avgs: List[Tensor],
     exp_avg_sqs: List[Optional[Tensor]],
     master_params: Optional[List[Tensor]],
@@ -391,14 +400,16 @@ def dispatch_triton_group(
     orig_indices: Optional[List[int]] = None,
     completed_indices: Optional[Set[int]] = None,
     shard_groups: Optional[List[ProcessGroupTuple]] = None,
+    shard_offsets: Optional[List[int]] = None,
 ) -> None:
     pg_all: List[ProcessGroupTuple] = shard_groups if shard_groups is not None else [(None,)] * len(params)
+    so_all: List[int] = shard_offsets if shard_offsets is not None else [0] * len(params)
     primary_dev = params[0].device
     if all(p.device == primary_dev for p in params):
         with _get_device_context(primary_dev):
             _step_triton_single_device(
                 opt, opts, params, grads, exp_avgs, exp_avg_sqs, master_params,
-                steps, scratches, orig_indices, completed_indices, pg_all,
+                steps, scratches, orig_indices, completed_indices, pg_all, so_all,
             )
         return
 
@@ -420,6 +431,7 @@ def dispatch_triton_group(
                 [orig_indices[i] if orig_indices is not None else i for i in indices],
                 completed_indices,
                 [pg_all[i] for i in indices],
+                [so_all[i] for i in indices],
             )
 
 

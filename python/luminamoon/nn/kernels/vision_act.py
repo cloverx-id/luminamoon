@@ -34,10 +34,11 @@ elif HAS_TRITON:
         x = tl.load(x_ptr + offsets, mask=mask, other=0.0).to(tl.float32)
         z = k_val * x
         abs_z = tl.abs(z)
+        is_inf = abs_z == float("inf")
         inv_m = 1.0 / tl.maximum(1.0, abs_z)
         ub = inv_m
-        ua = abs_z * inv_m
-        uz = z * inv_m
+        ua = tl.where(is_inf, 1.0, abs_z * inv_m)
+        uz = tl.where(is_inf, tl.where(z >= 0.0, 1.0, -1.0), z * inv_m)
         inv_dn = 1.0 / (ub * (ub + ua) + ua * ua)
         q = (0.5 * ub * ub) * inv_dn
         out = tl.where(z >= 0.0, x * (1.0 - q), (inv_2k * ub) * uz * inv_dn)
@@ -60,9 +61,10 @@ elif HAS_TRITON:
         x = tl.load(x_ptr + offsets, mask=mask, other=0.0).to(tl.float32)
         z = k_val * x
         abs_z = tl.abs(z)
+        is_inf = abs_z == float("inf")
         inv_m = 1.0 / tl.maximum(1.0, abs_z)
         ub = inv_m
-        ua = abs_z * inv_m
+        ua = tl.where(is_inf, 1.0, abs_z * inv_m)
         inv_dn = 1.0 / (ub * (ub + ua) + ua * ua)
         q = (0.5 * ub * ub) * inv_dn
         is_pos = z >= 0.0
@@ -309,7 +311,8 @@ def triton_ra_gelu(x: Any) -> Any:
 def triton_ra_gelu_backward(grad_out: Any, x: Any) -> Any:
     """Dispatches RaGELU backward execution to a fused Triton GPU kernel."""
     if not (
-        HAS_TRITON and _HAS_TORCH and isinstance(x, torch.Tensor) and x.is_cuda
+        HAS_TRITON and _HAS_TORCH and isinstance(x, torch.Tensor) and isinstance(grad_out, torch.Tensor)
+        and x.is_cuda and grad_out.device == x.device and grad_out.shape == x.shape
         and x.dtype in (torch.float16, torch.bfloat16, torch.float32)
     ):
         return None

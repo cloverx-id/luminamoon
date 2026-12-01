@@ -124,7 +124,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install maturin "numpy>=2.0.0" pytest
 
-      - name: Build & Install LuminaMoon (Native CPython Extension)
+      - name: Build & Install Lumina Moon (Native CPython Extension)
         run: python tools/build_wheel.py --install
 
       - name: Run Standalone NumPy Verification

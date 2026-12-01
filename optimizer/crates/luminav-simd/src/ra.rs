@@ -196,7 +196,12 @@ pub fn ra_norm_slice_scalar(
     for &x in input {
         sum_abs += x.abs();
     }
-    let l1_mean = sum_abs / (len as f32);
+    let l1_mean = if sum_abs.is_finite() {
+        sum_abs / (len as f32)
+    } else {
+        let sum_f64: f64 = input.iter().map(|&x| f64::from(x.abs())).sum();
+        (sum_f64 / (len as f64)) as f32
+    };
     let inv_scale = 1.0_f32 / (l1_mean + eps);
 
     match (weight, bias) {
@@ -300,7 +305,12 @@ unsafe fn ra_norm_slice_avx2(
         total_sum += x.abs();
     }
 
-    let l1_mean = total_sum / (len as f32);
+    let l1_mean = if total_sum.is_finite() {
+        total_sum / (len as f32)
+    } else {
+        let sum_f64: f64 = input.iter().map(|&x| f64::from(x.abs())).sum();
+        (sum_f64 / (len as f64)) as f32
+    };
     let inv_scale = 1.0_f32 / (l1_mean + eps);
     let inv_scale_vec = _mm256_set1_ps(inv_scale);
 

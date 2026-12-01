@@ -193,9 +193,10 @@ def _quantize_fp4_tile_mean(
         valid = None
     tiles = flat_pad.reshape(-1, tile_size)
     if valid is not None:
-        means = tiles.sum(dim=-1) / valid.sum(dim=-1).clamp(min=1.0)
+        denom = valid.sum(dim=-1, keepdim=True).clamp(min=1.0)
+        means = (tiles / denom).sum(dim=-1)
     else:
-        means = tiles.mean(dim=-1)
+        means = (tiles / float(tile_size)).sum(dim=-1)
     res = (tiles - means.unsqueeze(-1)).reshape(-1)[:numel]
     packed, exp_i8, _ = _quantize_e8m0(res, grid, block_size, pack_nibbles=True, stochastic=stochastic)
     return packed, exp_i8, means.to(torch.float32), numel
@@ -359,13 +360,34 @@ class LuminaVL1Experimental(Optimizer):
                         total += int(val.numel() * val.element_size())
         return total
 
+    def state_dict(self) -> Dict[str, Any]:
+        """Export optimizer state including fused bucket tensors when fuse_tensors=True."""
+        sd = super().state_dict()
+        if self._fused_buckets:
+            fused_export: Dict[int, list[Dict[str, Any]]] = {}
+            for g_idx, buckets in self._fused_buckets.items():
+                fused_export[g_idx] = [
+                    {
+                        "step": int(blk["step"]),
+                        "state": {
+                            sk: (sv.detach().clone() if isinstance(sv, torch.Tensor) else sv)
+                            for sk, sv in blk["state"].items()
+                        },
+                    }
+                    for blk in buckets
+                ]
+            sd["_fused_buckets_state"] = fused_export
+        return sd
+
     def load_state_dict(self, state_dict: Dict[str, Any]) -> None:
         """Reload state while preserving integer/packed quantized dtypes and float32 metadata."""
         preserved_keys = {
             "ms_i16", "m_u8", "s_pack", "ms_u8", "m_code", "s_code",
             "m_exp", "s_exp", "s_tm", "m_tm", "s_row", "s_col", "m", "s",
         }
-        raw_states = state_dict.get("state", {})
+        fused_saved = state_dict.get("_fused_buckets_state")
+        sd_clean = {k: v for k, v in state_dict.items() if k != "_fused_buckets_state"}
+        raw_states = sd_clean.get("state", {})
         saved_raw: Dict[Any, Dict[str, torch.Tensor]] = {}
         for k_id, st_dict in raw_states.items():
             if not isinstance(st_dict, dict):
@@ -378,10 +400,10 @@ class LuminaVL1Experimental(Optimizer):
             if kept:
                 saved_raw[k_id] = kept
 
-        super().load_state_dict(state_dict)
+        super().load_state_dict(sd_clean)
 
         param_ids = [
-            p_id for grp in state_dict.get("param_groups", []) for p_id in grp.get("params", [])
+            p_id for grp in sd_clean.get("param_groups", []) for p_id in grp.get("params", [])
         ]
         params_flat = [p for grp in self.param_groups for p in grp.get("params", [])]
         for p_id, p in zip(param_ids, params_flat):
@@ -394,10 +416,20 @@ class LuminaVL1Experimental(Optimizer):
             if raw_for_p:
                 for sk, sv in raw_for_p.items():
                     st[sk] = sv.to(device=p.device, dtype=sv.dtype, copy=True).contiguous()
-        for buckets in self._fused_buckets.values():
-            for blk in buckets:
+        for g_idx, buckets in self._fused_buckets.items():
+            saved_blks = fused_saved.get(g_idx) if isinstance(fused_saved, dict) else None
+            for blk_idx, blk in enumerate(buckets):
                 blk["state"].clear()
                 blk["step"] = 0
+                if isinstance(saved_blks, list) and blk_idx < len(saved_blks):
+                    entry = saved_blks[blk_idx]
+                    blk["step"] = int(entry.get("step", 0))
+                    dev = blk["flat_w"].device
+                    for sk, sv in entry.get("state", {}).items():
+                        blk["state"][sk] = (
+                            sv.to(device=dev, dtype=sv.dtype, copy=True).contiguous()
+                            if isinstance(sv, torch.Tensor) else sv
+                        )
 
     @torch.no_grad()
     def step(self, closure: Optional[Callable[[], float]] = None) -> Optional[float]:
@@ -444,10 +476,10 @@ class LuminaVL1Experimental(Optimizer):
                         else:
                             grads_present.append(p.grad.detach())
                             dst_present.append(vg)
-                    if not grads_present:
+                    if not grads_present or has_missing:
+                        # Fall back to per-parameter stepping when any parameter in the bucket has grad=None
+                        # so frozen/unused parameters never receive spurious momentum decay or weight decay.
                         continue
-                    if has_missing:
-                        flat_g.zero_()
                     torch._foreach_copy_(dst_present, grads_present)
 
                     blk["step"] += 1
@@ -603,14 +635,15 @@ class LuminaVL1Experimental(Optimizer):
                     w_u16 = p.detach().contiguous().view(torch.uint16).reshape(-1).tolist()
                     g_clean = torch.nan_to_num(p.grad.detach(), nan=0.0, posinf=0.0, neginf=0.0)
                     g_u16 = g_clean.contiguous().view(torch.uint16).reshape(-1).tolist()
-                    ms_u16 = st["ms_i16"].view(torch.uint16).reshape(-1).tolist()
+                    ms_view = st["ms_i16"].reshape(-1)[:n_elems]
+                    ms_u16 = ms_view.view(torch.uint16).tolist()
                     w_out, ms_out, em_out, es_out = self._rust_fp8_step(
                         w_u16, g_u16, ms_u16, st["m_exp"].tolist(), st["s_exp"].tolist(),
                         float(lr), float(beta1), float(beta2), float(eps), float(wd), float(var_temper),
                         int(step_num), var_type == "rtv", use_bound, use_cautious, use_cwd,
                     )
                     p.copy_(torch.tensor(w_out, dtype=torch.uint16).view(torch.bfloat16).reshape(p.shape))
-                    st["ms_i16"].copy_(torch.tensor(ms_out, dtype=torch.uint16).view(torch.int16))
+                    ms_view.copy_(torch.tensor(ms_out, dtype=torch.uint16).view(torch.int16))
                     st["m_exp"].copy_(torch.tensor(em_out, dtype=torch.int8))
                     st["s_exp"].copy_(torch.tensor(es_out, dtype=torch.int8))
                     continue
@@ -627,12 +660,17 @@ class LuminaVL1Experimental(Optimizer):
                     s_prev = st["s"]
                 elif mode == "fp8_packed16":
                     fp8_g = _get_grid("fp8", device)
-                    m_code, s_code = unpack_int16_to_2x8(st["ms_i16"])
+                    ms_raw = st["ms_i16"].reshape(-1)
+                    n_elems = int(p.numel())
+                    padded_n = ((n_elems + bsize - 1) // bsize) * bsize
+                    if ms_raw.numel() < padded_n:
+                        ms_raw = torch.nn.functional.pad(ms_raw, (0, padded_n - ms_raw.numel()))
+                    m_code, s_code = unpack_int16_to_2x8(ms_raw)
                     m_prev = _dequantize_e8m0(
-                        m_code, st["m_exp"], int(p.numel()), fp8_g, bsize, pack_nibbles=False
+                        m_code, st["m_exp"], n_elems, fp8_g, bsize, pack_nibbles=False
                     ).reshape(g.shape)
                     s_prev = _dequantize_e8m0(
-                        s_code, st["s_exp"], int(p.numel()), fp8_g, bsize, pack_nibbles=False
+                        s_code, st["s_exp"], n_elems, fp8_g, bsize, pack_nibbles=False
                     ).clamp(min=0.0).reshape(g.shape)
                 elif mode == "factored2d":
                     m_prev = st["m"].to(torch.float32)
@@ -646,11 +684,13 @@ class LuminaVL1Experimental(Optimizer):
                 elif mode == "mix_fp8_fp4":
                     fp8_g = _get_grid("fp8", device)
                     fp4_g = _get_grid("fp4", device)
+                    m_key = "m_u8" if "m_u8" in st else "m_code"
+                    s_key = "s_pack" if "s_pack" in st else "s_code"
                     m_prev = _dequantize_e8m0(
-                        st["m_code"], st["m_exp"], int(p.numel()), fp8_g, bsize, pack_nibbles=False
+                        st[m_key], st["m_exp"], int(p.numel()), fp8_g, bsize, pack_nibbles=False
                     ).reshape(g.shape)
                     s_prev = _dequantize_fp4_tile_mean(
-                        st["s_code"], st["s_exp"], st["s_tm"], int(p.numel()), fp4_g, bsize, bsize, non_negative=True
+                        st[s_key], st["s_exp"], st["s_tm"], int(p.numel()), fp4_g, bsize, bsize, non_negative=True
                     ).reshape(g.shape)
                 elif mode == "fp4_packed8":
                     fp4_g = _get_grid("fp4", device)
@@ -718,8 +758,8 @@ class LuminaVL1Experimental(Optimizer):
                     s_code, s_exp, s_tm, _ = _quantize_fp4_tile_mean(
                         s_new, fp4_g, bsize, bsize, non_negative=True, stochastic=use_sr
                     )
-                    st["m_code"], st["m_exp"] = m_code, m_exp
-                    st["s_code"], st["s_exp"], st["s_tm"] = s_code, s_exp, s_tm
+                    st["m_u8"], st["m_exp"] = m_code, m_exp
+                    st["s_pack"], st["s_exp"], st["s_tm"] = s_code, s_exp, s_tm
                     m_eff, s_eff = m_new, s_new.clamp(min=0.0)
                 elif mode == "fp4_packed8":
                     fp4_g = _get_grid("fp4", device)
@@ -754,7 +794,7 @@ class LuminaVL1Experimental(Optimizer):
                 s_hat = s_eff / bc2
 
                 raw_u = m_hat / (s_hat + eps)
-                u = raw_u / (1.0 + raw_u.abs()) if use_bound else raw_u
+                u = torch.where(torch.isinf(raw_u), raw_u.sign(), raw_u / (1.0 + raw_u.abs())) if use_bound else raw_u
 
                 if use_cautious:
                     if mode in ("fp8_packed16", "mix_fp8_fp4", "fp4_packed8"):
@@ -783,7 +823,7 @@ class LuminaVL1Experimental(Optimizer):
 
                 if wd != 0.0:
                     if use_cwd:
-                        wd_mask = (u * w >= 0.0).to(torch.float32)
+                        wd_mask = (((u >= 0.0) & (w >= 0.0)) | ((u <= 0.0) & (w <= 0.0))).to(torch.float32)
                         w = w - lr * wd * w * wd_mask
                     else:
                         w = w - lr * wd * w
@@ -799,6 +839,8 @@ class LuminaVL1Experimental(Optimizer):
                     sign_bit = bits & -2147483648
                     out_int = torch.where(is_nan, (bits | 0x00400000) & -65536, sign_bit | rounded_abs)
                     p.copy_(out_int.view(torch.float32).to(torch.bfloat16))
+                elif p.dtype == torch.float16:
+                    p.copy_(torch.clamp(w_next, -65504.0, 65504.0).to(torch.float16))
                 else:
                     p.copy_(w_next.to(p.dtype))
 

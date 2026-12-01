@@ -77,8 +77,13 @@ if HAS_TRITON:
         sub_shift = tl.minimum(tl.maximum(113 - exp_f32, 0), 11)
         total_shift = 13 + sub_shift
         mask_bits = (1 << total_shift) - 1
-        noise = (_prng_weyl(seed, offsets, step_offset) >> (32 - total_shift)) & mask_bits
-        rounded_abs = tl.where(exp_f32 < 103, 0, (abs_int + noise) & (~mask_bits))
+        raw_rand = _prng_weyl(seed, offsets, step_offset)
+        noise = (raw_rand >> (32 - total_shift)) & mask_bits
+        # Unbiased stochastic rounding across (0, 2^-24) toward FP16 minimum subnormal (0x33800000).
+        rand24 = ((raw_rand >> 8) & 0x00FFFFFF).to(tl.float32)
+        thresh = rand24 * 3.552713678800501e-15
+        sub_under = tl.where(abs_int.to(tl.float32, bitcast=True) > thresh, 0x33800000, 0)
+        rounded_abs = tl.where(exp_f32 < 103, sub_under, (abs_int + noise) & (~mask_bits))
         rounded_abs = tl.minimum(rounded_abs, 0x477FE000)
         sign_bit = p_int & -2147483648
         out_int = tl.where(is_nan, p_int | 0x00400000, sign_bit | rounded_abs)
@@ -86,13 +91,13 @@ if HAS_TRITON:
 
     @triton.jit
     def _store_param(
-        p_ptr, offsets, p_val, mask, seed, step_offset, dtype_mode: tl.constexpr, use_sr: tl.constexpr
+        p_ptr, offsets, prng_offsets, p_val, mask, seed, step_offset, dtype_mode: tl.constexpr, use_sr: tl.constexpr
     ):
         if use_sr:
             if dtype_mode == 1:
-                tl.store(p_ptr + offsets, _sr_bf16_bits(p_val, seed, offsets, step_offset), mask=mask)
+                tl.store(p_ptr + offsets, _sr_bf16_bits(p_val, seed, prng_offsets, step_offset), mask=mask)
             elif dtype_mode == 2:
-                tl.store(p_ptr + offsets, _sr_fp16_bits(p_val, seed, offsets, step_offset), mask=mask)
+                tl.store(p_ptr + offsets, _sr_fp16_bits(p_val, seed, prng_offsets, step_offset), mask=mask)
             else:
                 tl.store(p_ptr + offsets, p_val, mask=mask)
         else:
@@ -141,13 +146,13 @@ if HAS_TRITON:
 
     @triton.jit
     def _store_state_buffer(
-        ptr, offsets, val, mask, seed, step_offset, state_dtype_mode: tl.constexpr, use_sr: tl.constexpr
+        ptr, offsets, prng_offsets, val, mask, seed, step_offset, state_dtype_mode: tl.constexpr, use_sr: tl.constexpr
     ):
         if use_sr:
             if state_dtype_mode == 1:
-                tl.store(ptr + offsets, _sr_bf16_bits(val, seed, offsets, step_offset), mask=mask)
+                tl.store(ptr + offsets, _sr_bf16_bits(val, seed, prng_offsets, step_offset), mask=mask)
             elif state_dtype_mode == 2:
-                tl.store(ptr + offsets, _sr_bf16_in_fp16_container(val, seed, offsets, step_offset), mask=mask)
+                tl.store(ptr + offsets, _sr_bf16_in_fp16_container(val, seed, prng_offsets, step_offset), mask=mask)
             else:
                 tl.store(ptr + offsets, val, mask=mask)
         else:
@@ -199,9 +204,19 @@ if HAS_TRITON:
     def _triton_apply_rpm(m, g, beta1, eps, BLOCK_SIZE: tl.constexpr):
         m0, m1 = tl.split(tl.reshape(m, [BLOCK_SIZE // 2, 2]))
         g0, g1 = tl.split(tl.reshape(g, [BLOCK_SIZE // 2, 2]))
-        c = m0 * g1 - m1 * g0
-        d = m0 * g0 + m1 * g1
-        s = (1.0 - beta1) * c / (2.0 * tl.abs(d) + tl.abs(c) + eps)
+        # Rescale by pair infinity-norms so large finite m*g never overflows to Inf/Inf = NaN.
+        sm = tl.maximum(tl.abs(m0), tl.abs(m1))
+        sg = tl.maximum(tl.abs(g0), tl.abs(g1))
+        safe_sm = tl.where(sm > 0.0, sm, 1.0)
+        safe_sg = tl.where(sg > 0.0, sg, 1.0)
+        eps_scaled = (eps / safe_sm) / safe_sg
+        active = (sm > 0.0) & (sg > 0.0) & (eps_scaled == eps_scaled) & (eps_scaled < 3.4028235e38)
+        nm0, nm1 = m0 / safe_sm, m1 / safe_sm
+        ng0, ng1 = g0 / safe_sg, g1 / safe_sg
+        c = nm0 * ng1 - nm1 * ng0
+        d = nm0 * ng0 + nm1 * ng1
+        denom = 2.0 * tl.abs(d) + tl.abs(c) + tl.where(active, eps_scaled, 1.0)
+        s = tl.where(active, ((1.0 - beta1) * c) / denom, 0.0)
         s2 = s * s
         inv = 1.0 / (1.0 + s2)
         c_rot = (1.0 - s2) * inv
@@ -210,12 +225,29 @@ if HAS_TRITON:
 
     @triton.jit
     def _triton_apply_wd(p_init, step_val, lr, weight_decay, cautious_wd: tl.constexpr):
-        if weight_decay != 0.0:
-            p_dec = p_init * (1.0 - lr * weight_decay)
+        lr_wd = lr * weight_decay
+        if lr_wd != 0.0:
+            p_dec = p_init * (1.0 - lr_wd)
             if cautious_wd:
-                return tl.where((step_val * p_init) >= 0.0, p_dec, p_init)
+                same_sign = ((step_val >= 0.0) & (p_init >= 0.0)) | ((step_val <= 0.0) & (p_init <= 0.0))
+                return tl.where(same_sign, p_dec, p_init)
             return p_dec
         return p_init
+
+    @triton.jit
+    def _triton_radial_scale(r, is_triangle: tl.constexpr):
+        is_nan = r != r
+        is_inf = r > 3.4028235e38
+        if is_triangle:
+            inv_r = 1.0 / tl.where(r > 1.0, r, 1.0)
+            inv_r2 = inv_r * inv_r
+            large_scale = (inv_r + inv_r2) / (1.0 + inv_r + inv_r2)
+            small_scale = (1.0 + r) / (1.0 + r + r * r)
+            raw_scale = tl.where(r > 1.0, large_scale, small_scale)
+            raw_scale = tl.where(r <= 0.0, 1.0, raw_scale)
+            return tl.where(is_nan, 1.0, tl.where(is_inf, 0.0, raw_scale))
+        raw_scale = tl.where(r < 1e-4, 1.0, _triton_tanh_fast(r) / tl.maximum(r, 1e-8))
+        return tl.where(is_nan, 1.0, tl.where(is_inf, 0.0, raw_scale))
 
     @triton.jit
     def _triton_apply_step_bounds(
@@ -234,7 +266,11 @@ if HAS_TRITON:
             if is_triangle:
                 b_i = bound_ratio * (tl.abs(p_init) + bound_floor)
             else:
-                b_i = bound_ratio * tl.sqrt(p_init * p_init + bound_floor * bound_floor)
+                abs_p = tl.abs(p_init)
+                hi = tl.maximum(abs_p, bound_floor)
+                lo = tl.minimum(abs_p, bound_floor)
+                ratio = tl.where(hi > 0.0, lo / tl.where(hi > 0.0, hi, 1.0), 0.0)
+                b_i = bound_ratio * (hi * tl.sqrt(1.0 + ratio * ratio))
             if dtype_mode == 2:
                 b_safe = tl.maximum(tl.abs(p_init) * 0.01, 1.5e-4)
                 b_i = tl.minimum(b_i, b_safe)
@@ -285,10 +321,7 @@ if HAS_TRITON:
                 norm_delta = tl.sqrt(tl.maximum(u_sq_sum, 0.0)) * c_scale
                 radius = bound_ratio * tl.maximum(norm_p, 1.0)
                 r = (lr * norm_delta) / radius
-                if is_triangle:
-                    target_scale = (1.0 + r) / (1.0 + r + r * r)
-                else:
-                    target_scale = tl.where(r < 1e-4, 1.0, _triton_tanh_fast(r) / tl.maximum(r, 1e-8))
+                target_scale = _triton_radial_scale(r, is_triangle)
                 old_bound = tl.load(bound_scale_ptr)
                 gamma_eff = tl.where(target_scale < old_bound, tl.minimum(ema_decay, 0.10), ema_decay)
                 tl.store(bound_scale_ptr, gamma_eff * old_bound + (1.0 - gamma_eff) * target_scale)
@@ -314,5 +347,6 @@ else:
     _triton_temper_defect: Any = None
     _triton_apply_rpm: Any = None
     _triton_apply_wd: Any = None
+    _triton_radial_scale: Any = None
     _triton_apply_step_bounds: Any = None
     _lumina_post_step_ema_kernel: Any = None

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use parking_lot::Mutex;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyBytes;
+use pyo3::types::{PyBytes, PyDict};
 
 use crate::coord::StreamCoordinate;
 use crate::dedup::TwoStageDeduplicator;
@@ -94,6 +94,17 @@ impl PyStreamCoordinate {
         }
         let arr: &[u8; StreamCoordinate::BYTE_LEN] = raw.try_into().unwrap();
         Ok(StreamCoordinate::from_bytes(arr).into())
+    }
+
+    pub fn to_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let d = PyDict::new(py);
+        d.set_item("shard_id", self.shard_id)?;
+        d.set_item("byte_offset", self.byte_offset)?;
+        d.set_item("row_group_idx", self.row_group_idx)?;
+        d.set_item("page_idx", self.page_idx)?;
+        d.set_item("row_offset_in_page", self.row_offset_in_page)?;
+        d.set_item("global_row_idx", self.global_row_idx)?;
+        Ok(d)
     }
 
     pub fn __repr__(&self) -> String {
@@ -281,8 +292,28 @@ impl PyStreamDeduplicator {
     /// so crash recovery can discard hashes flushed before `.state.json` was committed.
     pub fn truncate_wal(&self, py: Python<'_>, path: &str, max_count: usize) -> PyResult<usize> {
         let target = PathBuf::from(path);
-        py.detach(|| truncate_wal_file(&target, max_count))
-            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+        let keep = py
+            .detach(|| truncate_wal_file(&target, max_count))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        let should_resync = py.detach(|| {
+            let state = self.inner.lock();
+            state.wal_target.as_deref() == Some(target.as_path())
+        });
+        if should_resync {
+            let reloaded = py
+                .detach(|| read_wal_file(&target, path))
+                .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+            if let WalRead::Loaded(hashes) = reloaded {
+                py.detach(|| {
+                    let mut state = self.inner.lock();
+                    state.dedup.clear_all();
+                    state.dedup.import_committed_hashes(hashes);
+                    state.pending_wal_hashes.clear();
+                    state.wal_target = Some(target);
+                });
+            }
+        }
+        Ok(keep)
     }
 }
 
@@ -296,7 +327,7 @@ impl PyStateTracker {
     #[new]
     pub fn new(py: Python<'_>, meta_path: &str) -> PyResult<Self> {
         let mgr = py
-            .detach(|| DualMetadataManager::open(Path::new(meta_path)))
+            .detach(|| DualMetadataManager::open_coordinate_only(Path::new(meta_path)))
             .map_err(to_py_err)?;
         Ok(Self {
             inner: Mutex::new(mgr),

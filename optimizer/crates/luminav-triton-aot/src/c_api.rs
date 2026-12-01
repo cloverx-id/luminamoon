@@ -45,12 +45,26 @@ pub unsafe extern "C" fn luminav_triton_get_platform(
 }
 
 const KNOWN_ARCH_CSTRS: &[(&str, &std::ffi::CStr)] = &[
-    ("sm_75", c"sm_75"), ("sm_80", c"sm_80"), ("sm_86", c"sm_86"), ("sm_89", c"sm_89"),
-    ("sm_90", c"sm_90"), ("sm_100", c"sm_100"), ("sm_103", c"sm_103"), ("sm_107", c"sm_107"),
-    ("sm_110", c"sm_110"), ("sm_120", c"sm_120"), ("sm_121", c"sm_121"),
-    ("gfx908", c"gfx908"), ("gfx90a", c"gfx90a"), ("gfx942", c"gfx942"), ("gfx950", c"gfx950"),
-    ("gfx1100", c"gfx1100"), ("gfx1103", c"gfx1103"), ("gfx1200", c"gfx1200"),
-    ("gfx1201", c"gfx1201"), ("gfx1250", c"gfx1250"),
+    ("sm_75", c"sm_75"),
+    ("sm_80", c"sm_80"),
+    ("sm_86", c"sm_86"),
+    ("sm_89", c"sm_89"),
+    ("sm_90", c"sm_90"),
+    ("sm_100", c"sm_100"),
+    ("sm_103", c"sm_103"),
+    ("sm_107", c"sm_107"),
+    ("sm_110", c"sm_110"),
+    ("sm_120", c"sm_120"),
+    ("sm_121", c"sm_121"),
+    ("gfx908", c"gfx908"),
+    ("gfx90a", c"gfx90a"),
+    ("gfx942", c"gfx942"),
+    ("gfx950", c"gfx950"),
+    ("gfx1100", c"gfx1100"),
+    ("gfx1103", c"gfx1103"),
+    ("gfx1200", c"gfx1200"),
+    ("gfx1201", c"gfx1201"),
+    ("gfx1250", c"gfx1250"),
 ];
 
 /// # Safety
@@ -234,21 +248,20 @@ pub unsafe extern "C" fn luminav_triton_step_f32_ex(
         Err(code) => return code,
     };
     let byte_len = num_elements.saturating_mul(std::mem::size_of::<f32>());
+    let opt_region = |enabled: bool, p: *mut f32| {
+        if enabled {
+            (p as usize, byte_len, true)
+        } else {
+            (0, 0, false)
+        }
+    };
     let regions = [
         (param as usize, byte_len, true),
         (grad as usize, byte_len, false),
         (exp_avg as usize, byte_len, true),
         (scratch as usize, 6 * std::mem::size_of::<f32>(), true),
-        if config.buffer.is_dual_state() {
-            (exp_avg_sq as usize, byte_len, true)
-        } else {
-            (0, 0, false)
-        },
-        if !master_param.is_null() {
-            (master_param as usize, byte_len, true)
-        } else {
-            (0, 0, false)
-        },
+        opt_region(config.buffer.is_dual_state(), exp_avg_sq),
+        opt_region(!master_param.is_null(), master_param),
     ];
     if !validate_host_f32_buffers(num_elements, &regions) {
         return -1;
@@ -258,25 +271,14 @@ pub unsafe extern "C" fn luminav_triton_step_f32_ex(
     let param_slice = unsafe { std::slice::from_raw_parts_mut(param, num_elements) };
     let grad_slice = unsafe { std::slice::from_raw_parts(grad, num_elements) };
     let exp_avg_slice = unsafe { std::slice::from_raw_parts_mut(exp_avg, num_elements) };
-    let exp_avg_sq_slice = if config.buffer.is_dual_state() {
-        Some(unsafe { std::slice::from_raw_parts_mut(exp_avg_sq, num_elements) })
-    } else {
-        None
-    };
-    let master_param_slice = if !master_param.is_null() {
-        Some(unsafe { std::slice::from_raw_parts_mut(master_param, num_elements) })
-    } else {
-        None
-    };
+    let exp_avg_sq_slice = config
+        .buffer
+        .is_dual_state()
+        .then(|| unsafe { std::slice::from_raw_parts_mut(exp_avg_sq, num_elements) });
+    let master_param_slice = (!master_param.is_null())
+        .then(|| unsafe { std::slice::from_raw_parts_mut(master_param, num_elements) });
     let scratch_slice = unsafe { std::slice::from_raw_parts_mut(scratch, 6) };
-    let mut scratch_buf = ScratchBuffer::from_array([
-        scratch_slice[0],
-        scratch_slice[1],
-        scratch_slice[2],
-        scratch_slice[3],
-        scratch_slice[4],
-        scratch_slice[5],
-    ]);
+    let mut scratch_buf = ScratchBuffer::from_array(scratch_slice.try_into().unwrap_or([0.0; 6]));
 
     let mut view = TensorViewMut {
         param: param_slice,
@@ -291,7 +293,7 @@ pub unsafe extern "C" fn luminav_triton_step_f32_ex(
 
     let res = match engine_ref.step(&mut view, &config, step, param_index) {
         Ok(()) => 0,
-        Err(TritonAotError::UnsupportedRuntimeConfig { .. }) if allow_cpu_fallback != 0 => {
+        Err(ref e) if allow_cpu_fallback != 0 && e.is_fallback_eligible() => {
             step_scalar_fallback(&mut view, &config, step, param_index)
         }
         Err(TritonAotError::UnsupportedRuntimeConfig { .. }) => -5,

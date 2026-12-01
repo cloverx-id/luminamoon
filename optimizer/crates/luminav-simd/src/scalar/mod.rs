@@ -9,7 +9,7 @@ use luminav_core::{
 #[inline(always)]
 pub(crate) fn finalize_param_step(
     u: f32,
-    m_mask: f32,
+    mask_active: bool,
     p_init: f32,
     config: &LuminaVConfig,
     bound_mode: BoundType,
@@ -21,7 +21,11 @@ pub(crate) fn finalize_param_step(
     lr_wd: f32,
 ) -> f32 {
     let delta_theta = if cautious_enabled {
-        (u * m_mask) * cautious_scale
+        if mask_active {
+            u * cautious_scale
+        } else {
+            0.0_f32
+        }
     } else {
         u
     };

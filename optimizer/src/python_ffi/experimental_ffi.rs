@@ -14,8 +14,7 @@ pub fn is_experimental_rust_available_pyo3() -> bool {
 #[pyfunction]
 pub fn exp_h16_inplace_f32_pyo3(data: Vec<f32>) -> PyResult<Vec<f32>> {
     let mut out = data;
-    luminav_experimental::nn::h16_blocks_inplace(&mut out)
-        .map_err(PyValueError::new_err)?;
+    luminav_experimental::nn::h16_blocks_inplace(&mut out).map_err(PyValueError::new_err)?;
     Ok(out)
 }
 
@@ -29,7 +28,11 @@ pub fn exp_h16_inplace_f32_pyo3(_data: Vec<f32>) -> PyResult<Vec<f32>> {
 
 #[cfg(feature = "experimental")]
 #[pyfunction]
-pub fn exp_f2_hash_batch_pyo3(num_shards: usize, seed: u64, keys: Vec<u64>) -> PyResult<Vec<usize>> {
+pub fn exp_f2_hash_batch_pyo3(
+    num_shards: usize,
+    seed: u64,
+    keys: Vec<u64>,
+) -> PyResult<Vec<usize>> {
     let hasher = luminav_experimental::data::F2LinearHasher::from_seed(num_shards, seed)
         .map_err(PyValueError::new_err)?;
     Ok(keys.into_iter().map(|k| hasher.partition_one(k)).collect())
@@ -49,10 +52,7 @@ pub fn exp_f2_hash_batch_pyo3(
 
 #[cfg(feature = "experimental")]
 #[pyfunction]
-pub fn exp_compress_bf16_lmz1_pyo3<'py>(
-    py: Python<'py>,
-    bits: Vec<u16>,
-) -> Bound<'py, PyBytes> {
+pub fn exp_compress_bf16_lmz1_pyo3<'py>(py: Python<'py>, bits: Vec<u16>) -> Bound<'py, PyBytes> {
     let payload = luminav_experimental::data::compress_bf16_bits(&bits);
     PyBytes::new(py, &payload)
 }
@@ -114,6 +114,8 @@ pub fn exp_tmac_2bit_gemv_f32_pyo3(
     ))
 }
 
+type PackedFp8StepOutput = (Vec<u16>, Vec<u16>, Vec<i8>, Vec<i8>);
+
 #[cfg(feature = "experimental")]
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
@@ -134,7 +136,7 @@ pub fn exp_t2_l1_fp8_packed16_bf16_step_pyo3(
     use_bound: bool,
     use_cautious: bool,
     use_cwd: bool,
-) -> PyResult<(Vec<u16>, Vec<u16>, Vec<i8>, Vec<i8>)> {
+) -> PyResult<PackedFp8StepOutput> {
     let cfg = luminav_experimental::fp8_simd::T2L1Fp8Config {
         lr,
         beta1,
@@ -180,7 +182,7 @@ pub fn exp_t2_l1_fp8_packed16_bf16_step_pyo3(
     _use_bound: bool,
     _use_cautious: bool,
     _use_cwd: bool,
-) -> PyResult<(Vec<u16>, Vec<u16>, Vec<i8>, Vec<i8>)> {
+) -> PyResult<PackedFp8StepOutput> {
     Err(PyRuntimeError::new_err(
         "luminav-experimental was not enabled at compile time (rebuild with --features experimental).",
     ))

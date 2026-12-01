@@ -28,36 +28,44 @@ unsafe fn ra_norm_bwd_row_avx2(
         _mm_cvtss_f32(s32)
     };
 
-    // Pass 1: accumulate sum(|x|) and sum(dy_w * x) together so c = inv_denom * sum(dy_w * x) / len.
-    let mut sum_abs_v = _mm256_setzero_ps();
-    let mut sum_dywx_v = _mm256_setzero_ps();
+    // Pass 1: accumulate mean(|x|) using inv_len scaling so |x| near FLT_MAX never overflows.
+    let inv_len = 1.0_f32 / (len as f32);
+    let inv_len_v = _mm256_set1_ps(inv_len);
+    let mut mean_abs_v = _mm256_setzero_ps();
+    for c in 0..chunks {
+        let off = c * 8;
+        let xv = _mm256_loadu_ps(x.as_ptr().add(off));
+        mean_abs_v = _mm256_fmadd_ps(_mm256_andnot_ps(sign_mask, xv), inv_len_v, mean_abs_v);
+    }
+    let mut mean_abs = hsum(mean_abs_v);
+    for &xi in &x[(chunks * 8)..len] {
+        mean_abs += xi.abs() * inv_len;
+    }
+
+    let inv_denom = 1.0_f32 / (mean_abs + eps);
+    let inv_d_vec = _mm256_set1_ps(inv_denom);
+
+    // Pass 2: accumulate mean(dy_w * x_hat) where x_hat = x * inv_denom is O(1), preventing dy_w * x overflow.
+    let mut c_acc_v = _mm256_setzero_ps();
     for c in 0..chunks {
         let off = c * 8;
         let xv = _mm256_loadu_ps(x.as_ptr().add(off));
         let gyv = _mm256_loadu_ps(gy.as_ptr().add(off));
-        sum_abs_v = _mm256_add_ps(sum_abs_v, _mm256_andnot_ps(sign_mask, xv));
         let dyw = match weight {
             Some(w) => _mm256_mul_ps(gyv, _mm256_loadu_ps(w.as_ptr().add(off))),
             None => gyv,
         };
-        sum_dywx_v = _mm256_fmadd_ps(dyw, xv, sum_dywx_v);
+        let x_hat = _mm256_mul_ps(xv, inv_d_vec);
+        c_acc_v = _mm256_fmadd_ps(dyw, _mm256_mul_ps(x_hat, inv_len_v), c_acc_v);
     }
-    let mut sum_abs = hsum(sum_abs_v);
-    let mut sum_dywx = hsum(sum_dywx_v);
+    let mut c_val = hsum(c_acc_v);
     for i in (chunks * 8)..len {
-        let xi = x[i];
-        sum_abs += xi.abs();
         let dyw = match weight {
             Some(w) => gy[i] * w[i],
             None => gy[i],
         };
-        sum_dywx += dyw * xi;
+        c_val += dyw * (x[i] * inv_denom) * inv_len;
     }
-
-    let inv_len = 1.0_f32 / (len as f32);
-    let inv_denom = 1.0_f32 / (sum_abs * inv_len + eps);
-    let c_val = (sum_dywx * inv_denom) * inv_len;
-    let inv_d_vec = _mm256_set1_ps(inv_denom);
     let c_vec = _mm256_set1_ps(c_val);
 
     for c in 0..chunks {
@@ -118,20 +126,20 @@ fn ra_norm_bwd_row_scalar(
     eps: f32,
 ) {
     let len = x.len();
-    let mut sum_abs = 0.0_f32;
-    let mut sum_dywx = 0.0_f32;
+    let inv_len = 1.0_f32 / (len as f32);
+    let mut mean_abs = 0.0_f32;
+    for &xi in x {
+        mean_abs += xi.abs() * inv_len;
+    }
+    let inv_denom = 1.0_f32 / (mean_abs + eps);
+    let mut c_val = 0.0_f32;
     for i in 0..len {
-        let xi = x[i];
-        sum_abs += xi.abs();
         let dyw = match weight {
             Some(w) => gy[i] * w[i],
             None => gy[i],
         };
-        sum_dywx += dyw * xi;
+        c_val += dyw * (x[i] * inv_denom) * inv_len;
     }
-    let inv_len = 1.0_f32 / (len as f32);
-    let inv_denom = 1.0_f32 / (sum_abs * inv_len + eps);
-    let c_val = (sum_dywx * inv_denom) * inv_len;
     for i in 0..len {
         let xi = x[i];
         let gyi = gy[i];

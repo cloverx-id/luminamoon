@@ -110,12 +110,18 @@ class _TritonH16Fn(torch.autograd.Function):
 def _launch_triton_h16(x: torch.Tensor) -> torch.Tensor:
     if _TRITON_H16_KERNEL is None or not x.is_cuda:
         raise RuntimeError("Triton H_16 kernel requires CUDA and Triton.")
+    if x.ndim < 1 or x.shape[-1] % 16 != 0:
+        raise ValueError(f"triton_h16_transform requires x.shape[-1] divisible by 16, got shape {tuple(x.shape)}.")
+    if x.dtype not in (torch.float32, torch.bfloat16, torch.float16):
+        raise ValueError(f"triton_h16_transform supports float32/bfloat16/float16, got {x.dtype}.")
+    if x.numel() == 0:
+        return x.clone()
     x_contig = x.contiguous()
     y = torch.empty_like(x_contig)
     n_blocks = x_contig.numel() // 16
     block_pairs = 128
     grid = ((n_blocks + block_pairs - 1) // block_pairs,)
-    _TRITON_H16_KERNEL[grid](x_contig, y, n_blocks, BLOCK_PAIRS=block_pairs)
+    _TRITON_H16_KERNEL[grid](x_contig, y, n_blocks, BLOCK_PAIRS=block_pairs)  # type: ignore[index]
     return y
 
 

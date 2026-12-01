@@ -1,12 +1,12 @@
-# LuminaMoon Data Engine v2.0.0
+# Lumina Moon Data Engine v2.0.0
 
-LuminaMoon Data (`luminamoon.data`) provides text cleaning, SIMD normalization, heuristic quality filtering, exact and fuzzy deduplication, and crash-resilient checkpointing for Python and Rust data pipelines, including PyTorch, Hugging Face datasets, Ray, and WebDataset.
+Lumina Moon Data (`luminamoon.data`) provides text cleaning, SIMD normalization, heuristic quality filtering, exact and fuzzy deduplication, and crash-resilient checkpointing for Python and Rust data pipelines, including PyTorch, Hugging Face datasets, Ray, and WebDataset.
 
 ---
 
 ## 1. Modular Architecture & Responsibilities
 
-LuminaMoon Data focuses on in-memory text processing and deterministic state tracking, integrating smoothly with existing dataset readers:
+Lumina Moon Data focuses on in-memory text processing and deterministic state tracking, integrating smoothly with existing dataset readers:
 
 ```mermaid
 flowchart TD
@@ -209,4 +209,4 @@ import luminamoon as lm
 print(lm.get_version())
 ```
 
-> **Note**: LuminaMoon Data uses a Rust SIMD engine. Package releases follow `luminamoon.__version__`.
+> **Note**: Lumina Moon Data uses a Rust SIMD engine. Package releases follow `luminamoon.__version__`.

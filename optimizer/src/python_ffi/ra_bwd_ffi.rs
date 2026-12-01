@@ -9,7 +9,7 @@ use luminav_simd::{
 };
 
 use super::extract::{extract_i64_tensor_info, extract_tensor_info, extract_tensor_info_mut};
-use super::ra_ffi::{check_disjoint_bytes, check_non_null, ranges_overlap};
+use super::ra_ffi::{check_disjoint_bytes, check_non_null, check_positive_finite, ranges_overlap};
 
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
@@ -24,6 +24,7 @@ pub fn ra_norm_bwd_f32_pyo3<'py>(
     eps: f32,
     cols: usize,
 ) -> PyResult<()> {
+    check_positive_finite(eps, "eps")?;
     let (gy_ptr, gy_len, gy_dt) = extract_tensor_info(&grad_y, "grad_y")?;
     let (x_ptr, x_len, x_dt) = extract_tensor_info(&input, "input")?;
     let (dx_ptr, dx_len, dx_dt) = extract_tensor_info_mut(&dx, "dx")?;
@@ -150,6 +151,7 @@ pub fn ra_tanh_bwd_f32_pyo3<'py>(
     dx: Bound<'py, PyAny>,
     b: f32,
 ) -> PyResult<()> {
+    check_positive_finite(b, "b")?;
     let (g_ptr, g_len, g_dt) = extract_tensor_info(&grad_out, "grad_out")?;
     let (x_ptr, x_len, x_dt) = extract_tensor_info(&input, "input")?;
     let (dx_ptr, dx_len, dx_dt) = extract_tensor_info_mut(&dx, "dx")?;
@@ -194,6 +196,7 @@ fn run_ra_gated_bwd_f32_pyo3<'py>(
     fn_name: &str,
     is_swiglu: bool,
 ) -> PyResult<()> {
+    check_positive_finite(b, "b")?;
     let (g_ptr, g_len, g_dt) = extract_tensor_info(&grad_out, "grad_out")?;
     let (z_ptr, z_len, z_dt) = extract_tensor_info(&gate, "gate")?;
     let (u_ptr, u_len, u_dt) = extract_tensor_info(&up, "up")?;
@@ -300,6 +303,7 @@ pub fn ra_gated_packed_fwd_f32_pyo3<'py>(
     b: f32,
     is_swiglu: bool,
 ) -> PyResult<()> {
+    check_positive_finite(b, "b")?;
     let (gu_ptr, gu_len, gu_dt) = extract_tensor_info(&gu, "gu")?;
     let (out_ptr, out_len, out_dt) = extract_tensor_info_mut(&output, "output")?;
     if gu_dt != DTypeMode::Float32 || out_dt != DTypeMode::Float32 {
@@ -351,6 +355,7 @@ pub fn ra_gated_packed_bwd_f32_pyo3<'py>(
     b: f32,
     is_swiglu: bool,
 ) -> PyResult<()> {
+    check_positive_finite(b, "b")?;
     let (g_ptr, g_len, g_dt) = extract_tensor_info(&grad_out, "grad_out")?;
     let (gu_ptr, gu_len, gu_dt) = extract_tensor_info(&gu, "gu")?;
     let (dgu_ptr, dgu_len, dgu_dt) = extract_tensor_info_mut(&dgu, "dgu")?;
@@ -504,6 +509,7 @@ pub fn ra_attn_scores_bwd_f32_pyo3<'py>(
     is_causal: bool,
     scale: f32,
 ) -> PyResult<()> {
+    check_positive_finite(scale, "scale")?;
     let (s_ptr, s_len, s_dt) = extract_tensor_info(&scores, "scores")?;
     let (dp_ptr, dp_len, dp_dt) = extract_tensor_info(&dp, "dp")?;
     let (m_ptr, m_len, m_dt) = extract_tensor_info(&m_vals, "m_vals")?;

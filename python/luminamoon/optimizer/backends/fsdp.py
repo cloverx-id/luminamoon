@@ -38,28 +38,123 @@ def extract_shard_process_groups(p: Any) -> ProcessGroupTuple:
     return tuple(groups)
 
 
+def sync_fsdp_grad_presence(
+    state_map: Any,
+    group: Dict[str, Any],
+    group_params: List[Any],
+    raw_grads: List[Any],
+    *,
+    fallback_seed: int = 1337,
+) -> Tuple[Optional[List[bool]], Optional[List[int]]]:
+    """Synchronize cross-rank active gradient presence and shared step hints for FSDP."""
+    if not (
+        group_params
+        and hasattr(torch, "distributed")
+        and torch.distributed.is_available()
+        and torch.distributed.is_initialized()
+        and torch.distributed.get_world_size() > 1
+    ):
+        return None, None
+    opts_peek = StepOptions.from_group(group, fallback_seed=fallback_seed)
+    if not (opts_peek.needs_ema_sync or opts_peek.use_sr):
+        return None, None
+    sync_dev = next(
+        (p.device for p in group_params if isinstance(p, torch.Tensor) and hasattr(p, "device")),
+        torch.device("cpu"),
+    )
+    meta = torch.zeros((len(group_params), 2), dtype=torch.int64, device=sync_dev)
+    for idx, (p, g) in enumerate(zip(group_params, raw_grads)):
+        if g is not None:
+            meta[idx, 0] = 1
+            st_existing = state_map.get(p)
+            c_st: Any = st_existing.get("step", 0) if isinstance(st_existing, dict) else 0
+            c_int = int(c_st.item()) if hasattr(c_st, "item") else int(c_st)
+            meta[idx, 1] = c_int + 1
+    torch.distributed.all_reduce(meta, op=torch.distributed.ReduceOp.MAX)
+    meta_list = meta.cpu().tolist()
+    return [int(row[0]) != 0 for row in meta_list], [max(int(row[1]), 1) for row in meta_list]
+
+
+def extract_shard_element_offsets(
+    local_params: List[Tensor],
+    shard_groups: List[ProcessGroupTuple],
+    *,
+    fsdp_sync: bool,
+    use_sr: bool,
+) -> List[int]:
+    """Compute global flat-element start offsets for each local shard so SR PRNG stays world-size invariant."""
+    n_params = len(local_params)
+    if n_params == 0:
+        return []
+    if not (fsdp_sync and use_sr and torch.distributed.is_available() and torch.distributed.is_initialized()):
+        return [0] * n_params
+
+    buckets: Dict[Tuple[int, ...], Tuple[ProcessGroupTuple, List[int]]] = {}
+    for idx, groups in enumerate(shard_groups):
+        key = tuple(0 if g is None else id(g) for g in groups)
+        if key not in buckets:
+            buckets[key] = (groups, [idx])
+        else:
+            buckets[key][1].append(idx)
+
+    offsets: List[int] = [0] * n_params
+    for groups, idxs in buckets.values():
+        if not groups:
+            continue
+        device = local_params[idxs[0]].device
+        cur_sizes = torch.tensor([int(local_params[idx].numel()) for idx in idxs], dtype=torch.int64, device=device)
+        acc_offsets = torch.zeros_like(cur_sizes)
+        # Accumulate inner-to-outer shard offsets across each shard dimension process group.
+        for pg in reversed(groups):
+            ws = torch.distributed.get_world_size() if pg is None else torch.distributed.get_world_size(group=pg)
+            if ws <= 1:
+                continue
+            rank = torch.distributed.get_rank() if pg is None else torch.distributed.get_rank(group=pg)
+            gathered = [torch.empty_like(cur_sizes) for _ in range(ws)]
+            if pg is None:
+                torch.distributed.all_gather(gathered, cur_sizes)
+            else:
+                torch.distributed.all_gather(gathered, cur_sizes, group=pg)
+            if rank > 0:
+                prefix = torch.stack(gathered[:rank], dim=0).sum(dim=0)
+                acc_offsets = acc_offsets + prefix
+            cur_sizes = torch.stack(gathered, dim=0).sum(dim=0)
+        acc_list = acc_offsets.cpu().tolist()
+        for pos, idx in enumerate(idxs):
+            offsets[idx] = int(acc_list[pos])
+    return offsets
+
+
 def prepare_fsdp_local_views(
     params: List[Tensor],
-    grads: List[Tensor],
+    grads: List[Optional[Tensor]],
     exp_avgs: List[Tensor],
     exp_avg_sqs: List[Optional[Tensor]],
     master_params: Optional[List[Tensor]],
+    *,
+    fsdp_sync: bool = False,
+    use_sr: bool = False,
 ) -> Tuple[
     List[Tensor],
-    List[Tensor],
+    List[Optional[Tensor]],
     List[Tensor],
     List[Optional[Tensor]],
     Optional[List[Tensor]],
     List[ProcessGroupTuple],
+    List[int],
 ]:
-    """Unwrap FSDP2 DTensor shards to local Tensor views while extracting per-param shard groups."""
+    """Unwrap FSDP2 DTensor shards to local Tensor views while extracting per-param shard groups and element offsets."""
     shard_groups = [extract_shard_process_groups(p) for p in params]
     if not any(is_dtensor(p) for p in params):
-        return params, grads, exp_avgs, exp_avg_sqs, master_params, shard_groups
+        shard_offsets = extract_shard_element_offsets(params, shard_groups, fsdp_sync=fsdp_sync, use_sr=use_sr)
+        return params, grads, exp_avgs, exp_avg_sqs, master_params, shard_groups, shard_offsets
 
     loc_p: List[Tensor] = [_to_local_tensor(p) for p in params]
-    loc_g: List[Tensor] = []
+    loc_g: List[Optional[Tensor]] = []
     for g in grads:
+        if g is None:
+            loc_g.append(None)
+            continue
         g_l = _to_local_tensor(g)
         loc_g.append(g_l if g_l.is_contiguous() else g_l.contiguous())
     loc_m: List[Tensor] = [_to_local_tensor(m) for m in exp_avgs]
@@ -70,7 +165,8 @@ def prepare_fsdp_local_views(
             loc_p[i] if (mp is params[i]) else _to_local_tensor(mp)
             for i, mp in enumerate(master_params)
         ]
-    return loc_p, loc_g, loc_m, loc_v, loc_mp, shard_groups
+    shard_offsets = extract_shard_element_offsets(loc_p, shard_groups, fsdp_sync=fsdp_sync, use_sr=use_sr)
+    return loc_p, loc_g, loc_m, loc_v, loc_mp, shard_groups, shard_offsets
 
 
 def tanh_pade_f32(x_in: float) -> float:
@@ -91,8 +187,20 @@ def tanh_pade_f32(x_in: float) -> float:
 
 
 def radial_scale_scalar(r: float, is_triangle: bool) -> float:
+    if math.isnan(r):
+        return 1.0
     if is_triangle:
+        if r <= 0.0:
+            return 1.0
+        if not math.isfinite(r):
+            return 0.0
+        if r > 1.0:
+            inv_r = 1.0 / r
+            inv_r2 = inv_r * inv_r
+            return (inv_r + inv_r2) / (1.0 + inv_r + inv_r2)
         return (1.0 + r) / (1.0 + r + r * r)
+    if not math.isfinite(r):
+        return 0.0
     if r < 1e-4:
         return 1.0
     return tanh_pade_f32(r) / max(r, 1e-8)

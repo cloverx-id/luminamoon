@@ -33,7 +33,7 @@ __version__: str = _detect_version()
 
 
 def get_version() -> str:
-    """Return the active LuminaMoon package version."""
+    """Return the active Lumina Moon package version."""
     return __version__
 
 

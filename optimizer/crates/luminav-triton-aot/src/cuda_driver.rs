@@ -114,7 +114,10 @@ pub fn resolve_cuda_cubin_arch(major: i32, minor: i32, available: &[&str]) -> Op
             && best_cubin.is_none_or(|(m, _)| c_min > m)
         {
             best_cubin = Some((c_min, cand));
-        } else if let Some((c_maj, c_min)) = cand.strip_prefix("compute_").and_then(parse_arch_major_minor) {
+        } else if let Some((c_maj, c_min)) = cand
+            .strip_prefix("compute_")
+            .and_then(parse_arch_major_minor)
+        {
             let cc = c_maj * 10 + c_min;
             if cc <= target_cc && best_ptx.is_none_or(|(m, _)| cc > m) {
                 best_ptx = Some((cc, cand));
@@ -177,7 +180,13 @@ impl CudaDriver {
         let lib = unsafe {
             #[cfg(target_os = "windows")]
             {
-                Library::new("nvcuda.dll")?
+                // Restrict nvcuda.dll probing to System32 to prevent CWD DLL search-order hijacking.
+                const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x0000_0800;
+                libloading::os::windows::Library::load_with_flags(
+                    "nvcuda.dll",
+                    LOAD_LIBRARY_SEARCH_SYSTEM32,
+                )
+                .map(Library::from)?
             }
             #[cfg(not(target_os = "windows"))]
             {
@@ -370,10 +379,7 @@ impl CudaDriver {
         );
 
         let func: CUfunction = {
-            let mut cache = self
-                .module_cache
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut cache = self.module_cache.lock().unwrap_or_else(|p| p.into_inner());
             if let Some(&(_, func_addr)) = cache.get(&cache_key) {
                 func_addr as CUfunction
             } else {
@@ -381,12 +387,10 @@ impl CudaDriver {
                 let mut loaded_func: CUfunction = std::ptr::null_mut();
                 let sym = CString::new(meta.symbol_name.as_str())?;
                 unsafe {
+                    let raw = cubin_bytes.as_ptr().cast();
                     check_cu(
                         "cuModuleLoadData",
-                        (self.cu_module_load_data)(
-                            &mut module,
-                            cubin_bytes.as_ptr() as *const c_void,
-                        ),
+                        (self.cu_module_load_data)(&mut module, raw),
                     )?;
                     let res = (self.cu_module_get_function)(&mut loaded_func, module, sym.as_ptr());
                     if res != CUDA_SUCCESS {

@@ -1,5 +1,5 @@
 //! Local CPU microbenchmark comparing explicit AVX-512 ZMM `fp8_packed16 + RTV` vs T2 BF16 & FP32.
-use luminav_experimental::fp8_simd::{step_t2_l1_fp8_packed16_bf16, T2L1Fp8Config};
+use luminav_experimental::fp8_simd::{T2L1Fp8Config, step_t2_l1_fp8_packed16_bf16};
 use std::thread;
 use std::time::Instant;
 
@@ -86,7 +86,12 @@ fn run_bench(nb_total: usize, threads: usize) {
 
     let t0 = Instant::now();
     thread::scope(|sc| {
-        for (((wc, gc), mc), scs) in w32.chunks_mut(chunk).zip(g32.chunks(chunk)).zip(m32.chunks_mut(chunk)).zip(s32.chunks_mut(chunk)) {
+        for (((wc, gc), mc), scs) in w32
+            .chunks_mut(chunk)
+            .zip(g32.chunks(chunk))
+            .zip(m32.chunks_mut(chunk))
+            .zip(s32.chunks_mut(chunk))
+        {
             sc.spawn(move || step_fp32_slice(wc, gc, mc, scs));
         }
     });
@@ -94,7 +99,12 @@ fn run_bench(nb_total: usize, threads: usize) {
 
     let t1 = Instant::now();
     thread::scope(|sc| {
-        for (((wc, gc), mc), scs) in w16.chunks_mut(chunk).zip(g16.chunks(chunk)).zip(m16.chunks_mut(chunk)).zip(s16.chunks_mut(chunk)) {
+        for (((wc, gc), mc), scs) in w16
+            .chunks_mut(chunk)
+            .zip(g16.chunks(chunk))
+            .zip(m16.chunks_mut(chunk))
+            .zip(s16.chunks_mut(chunk))
+        {
             sc.spawn(move || step_bf16_slice(wc, gc, mc, scs));
         }
     });
@@ -102,7 +112,13 @@ fn run_bench(nb_total: usize, threads: usize) {
 
     let t2 = Instant::now();
     thread::scope(|sc| {
-        for ((((wc, gc), msc), emc), esc) in w8.chunks_mut(chunk).zip(g16.chunks(chunk)).zip(ms8.chunks_mut(chunk)).zip(em8.chunks_mut(bchunk)).zip(es8.chunks_mut(bchunk)) {
+        for ((((wc, gc), msc), emc), esc) in w8
+            .chunks_mut(chunk)
+            .zip(g16.chunks(chunk))
+            .zip(ms8.chunks_mut(chunk))
+            .zip(em8.chunks_mut(bchunk))
+            .zip(es8.chunks_mut(bchunk))
+        {
             sc.spawn(move || {
                 step_t2_l1_fp8_packed16_bf16(wc, gc, msc, emc, esc, cfg).unwrap();
             });
@@ -113,11 +129,31 @@ fn run_bench(nb_total: usize, threads: usize) {
     let rw_f32 = (n as f64) * 28.0 / 1e6;
     let rw_bf16 = (n as f64) * 14.0 / 1e6;
     let rw_fp8 = (n as f64) * 10.25 / 1e6;
-    println!("=== {} THREAD(S) EXPLICIT AVX-512 ZMM (N={:.2}M params) ===", threads, n as f64 / 1e6);
-    println!("T2 FP32             : {:6.2} ms | RW={:6.1} MB | {:5.1} GB/s", ms_f32, rw_f32, rw_f32 / ms_f32);
-    println!("T2 BF16             : {:6.2} ms | RW={:6.1} MB | {:5.1} GB/s", ms_bf16, rw_bf16, rw_bf16 / ms_bf16);
-    println!("T2 fp8_packed16 ZMM : {:6.2} ms | RW={:6.1} MB | {:5.1} GB/s | vs FP32={:.2}x | vs BF16={:.2}x",
-        ms_fp8, rw_fp8, rw_fp8 / ms_fp8, ms_f32 / ms_fp8, ms_bf16 / ms_fp8);
+    println!(
+        "=== {} THREAD(S) EXPLICIT AVX-512 ZMM (N={:.2}M params) ===",
+        threads,
+        n as f64 / 1e6
+    );
+    println!(
+        "T2 FP32             : {:6.2} ms | RW={:6.1} MB | {:5.1} GB/s",
+        ms_f32,
+        rw_f32,
+        rw_f32 / ms_f32
+    );
+    println!(
+        "T2 BF16             : {:6.2} ms | RW={:6.1} MB | {:5.1} GB/s",
+        ms_bf16,
+        rw_bf16,
+        rw_bf16 / ms_bf16
+    );
+    println!(
+        "T2 fp8_packed16 ZMM : {:6.2} ms | RW={:6.1} MB | {:5.1} GB/s | vs FP32={:.2}x | vs BF16={:.2}x",
+        ms_fp8,
+        rw_fp8,
+        rw_fp8 / ms_fp8,
+        ms_f32 / ms_fp8,
+        ms_bf16 / ms_fp8
+    );
 }
 
 fn main() {

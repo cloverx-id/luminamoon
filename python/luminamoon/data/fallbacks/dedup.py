@@ -176,15 +176,24 @@ class StreamDeduplicator:
             return 0
         size = p.stat().st_size
         if size < len(_WAL_HEADER):
-            return 0
-        current = (size - len(_WAL_HEADER)) // _HASH_WIDTH
-        keep = min(current, max(0, int(max_count)))
-        target_len = len(_WAL_HEADER) + keep * _HASH_WIDTH
-        if target_len < size:
-            with open(p, "r+b") as f:
+            raise RuntimeError(f"Refusing to truncate non-LMWP file '{path}': length {size} < {len(_WAL_HEADER)}")
+        with open(p, "r+b") as f:
+            hdr = f.read(len(_WAL_HEADER))
+            if hdr != _WAL_HEADER:
+                raise RuntimeError(f"Refusing to truncate '{path}': invalid LMWP header")
+            current = (size - len(_WAL_HEADER)) // _HASH_WIDTH
+            keep = min(current, max(0, int(max_count)))
+            target_len = len(_WAL_HEADER) + keep * _HASH_WIDTH
+            if target_len < size:
                 f.truncate(target_len)
                 f.flush()
                 os.fsync(f.fileno())
+        with self._lock:
+            if self._wal_target == p:
+                self._seen.clear()
+                self._pending_wal.clear()
+                self._wal_target = None
+                self.load_wal(str(p))
         return keep
 
     def export_hashes(self) -> List[int]:

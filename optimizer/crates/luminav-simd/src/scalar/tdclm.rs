@@ -71,7 +71,6 @@ pub(crate) fn tdclm_update_range<const USE_16_LANE: bool, const ACCUMULATE: bool
         };
         let (m_new, u) = tdclm_compute_u(g, m_in, &p, ctx.config.lam);
         let mask_active = (u * g) > 0.0_f32;
-        let m_mask = if mask_active { 1.0_f32 } else { 0.0_f32 };
 
         exp_avg[idx] = quantize_value_weyl(
             m_new,
@@ -84,7 +83,7 @@ pub(crate) fn tdclm_update_range<const USE_16_LANE: bool, const ACCUMULATE: bool
 
         let p_updated = finalize_param_step(
             u,
-            m_mask,
+            mask_active,
             p_init,
             ctx.config,
             p.bound_mode,
@@ -124,7 +123,11 @@ pub(crate) fn tdclm_update_range<const USE_16_LANE: bool, const ACCUMULATE: bool
                 mask_count += 1;
             }
             if p.bound_mode == BoundType::Radial {
-                let u_eff = if ctx.config.cautious { u * m_mask } else { u };
+                let u_eff = if ctx.config.cautious {
+                    if mask_active { u } else { 0.0_f32 }
+                } else {
+                    u
+                };
                 let u_sq = u_eff * u_eff;
                 let p_sq = p_init * p_init;
                 if USE_16_LANE && idx < simd_len {
@@ -208,13 +211,16 @@ pub(crate) fn tdclm_pass1_range<const USE_16_LANE: bool>(
         };
         let (_, u) = tdclm_compute_u(g, m_in, &p, config.lam);
         let mask_active = (u * g) > 0.0_f32;
-        let m_mask = if mask_active { 1.0_f32 } else { 0.0_f32 };
 
         if config.cautious && mask_active {
             mask_count += 1;
         }
         if p.bound_mode == BoundType::Radial {
-            let u_eff = if config.cautious { u * m_mask } else { u };
+            let u_eff = if config.cautious {
+                if mask_active { u } else { 0.0_f32 }
+            } else {
+                u
+            };
             let p_val = match master_param {
                 Some(mp) if has_master => mp[idx],
                 _ => param[idx],

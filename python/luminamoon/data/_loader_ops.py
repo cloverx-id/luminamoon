@@ -24,6 +24,7 @@ def iter_staged_batches(
         int,
         list[tuple[str, int]],
         list[tuple[str, int]],
+        tuple[str, int, int] | None,
     ]
 ]:
     """Yield staged batches along with source refs, skipped refs, and deferred dedup items."""
@@ -65,7 +66,7 @@ def iter_staged_batches(
                 )
                 text_buf.clear()
                 payload: list[str] | StringTensor = StringTensor(texts) if pipeline.return_string_tensor else texts
-                yield payload, refs, 0, skipped_refs, dedup_items
+                yield payload, refs, 0, skipped_refs, dedup_items, None
                 skipped_refs = []
         if text_buf and not pipeline.drop_last and not pipeline._closed and (stop_event is None or not stop_event.is_set()):
             refs = [(n, i) for n, i, _, _, _ in text_buf]
@@ -77,7 +78,7 @@ def iter_staged_batches(
             )
             text_buf.clear()
             payload = StringTensor(texts) if pipeline.return_string_tensor else texts
-            yield payload, refs, 0, skipped_refs, dedup_items
+            yield payload, refs, 0, skipped_refs, dedup_items, None
         return
 
     packer = SequencePacker(
@@ -93,6 +94,9 @@ def iter_staged_batches(
     )
     pending_dedup: dict[tuple[str, int], tuple[str, int]] = {}
     skipped_refs = []
+    pending_straddle: tuple[str, int, int] | None = (
+        pipeline._committed_concat_straddle if pipeline.packing == "concat" else None
+    )
 
     def _extract_batch_dedup(batch: TokenBatch) -> list[tuple[str, int]]:
         if pipeline.deduplicator is None:
@@ -127,20 +131,29 @@ def iter_staged_batches(
         if not toks:
             skipped_refs.append((name, idx))
             continue
+        pos_offset = 0
+        if pending_straddle is not None and pending_straddle[0] == name and pending_straddle[1] == idx:
+            tok_off = pending_straddle[2]
+            pending_straddle = None
+            if tok_off >= len(toks):
+                skipped_refs.append((name, idx))
+                continue
+            toks = toks[tok_off:]
+            pos_offset = tok_off
         if pipeline.deduplicator is not None and dedup_txt is not None and dedup_h is not None:
             with pipeline._lock:
                 seen_hashes.add(dedup_h)
             pending_dedup[(name, idx)] = (dedup_txt, dedup_h)
-        packer.add_document(toks, source_name=name, row_idx=idx)
-        for batch in packer.pop_ready_batches():
+        packer.add_document(toks, source_name=name, row_idx=idx, pos_offset=pos_offset)
+        for batch, straddle in packer.pop_ready_batches_with_meta():
             n_toks = int(batch.attention_mask.sum().item()) if hasattr(batch.attention_mask, "sum") else 0
-            yield batch, list(batch.source_refs), n_toks, skipped_refs, _extract_batch_dedup(batch)
+            yield batch, list(batch.source_refs), n_toks, skipped_refs, _extract_batch_dedup(batch), straddle
             skipped_refs = []
 
     if not pipeline._closed and (stop_event is None or not stop_event.is_set()):
-        for batch in packer.flush():
+        for batch, straddle in packer.flush_with_meta():
             n_toks = int(batch.attention_mask.sum().item()) if hasattr(batch.attention_mask, "sum") else 0
-            yield batch, list(batch.source_refs), n_toks, skipped_refs, _extract_batch_dedup(batch)
+            yield batch, list(batch.source_refs), n_toks, skipped_refs, _extract_batch_dedup(batch), straddle
             skipped_refs = []
 
 
@@ -192,8 +205,10 @@ def run_prefetched_batches(
                 if error_holder:
                     raise error_holder[0]
                 break
-            payload, refs, n_toks, skipped, dedup_items = item
-            pipeline._finalize_yielded_batch(refs, n_toks, skipped, dedup_items, window_seen=window_seen)
+            payload, refs, n_toks, skipped, dedup_items, straddle = item
+            pipeline._finalize_yielded_batch(
+                refs, n_toks, skipped, dedup_items, window_seen=window_seen, concat_straddle=straddle
+            )
             yield payload
     finally:
         stop_event.set()

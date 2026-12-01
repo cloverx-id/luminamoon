@@ -182,6 +182,7 @@ def resolve_cpu_backend_label(
     *,
     has_rust: bool,
     is_torch: bool,
+    aot_eligible: bool = True,
 ) -> str:
     """Resolve the active CPU/host backend label executed for telemetry (`opt.last_backend`)."""
     if exec_mode == "eager":
@@ -195,10 +196,10 @@ def resolve_cpu_backend_label(
     if exec_mode == "cubecl":
         return "cubecl"
     if exec_mode == "triton":
-        return "triton_aot"
+        return "triton_aot" if aot_eligible else "simd"
     threshold = int(hw.get("gpu_dispatch_threshold", 16_384))
     if max_numel >= threshold:
-        if hw.get("triton_aot_available", False):
+        if aot_eligible and hw.get("triton_aot_available", False):
             return "triton_aot"
         if hw.get("cubecl_available", False):
             return "cubecl"
@@ -401,8 +402,13 @@ def dispatch_cpu_batch(
             params, grads, exp_avgs, exp_avg_sqs, master_params, scratches,
             steps, param_indices, build_rust_config_fn(cfg_group),
         )
+        aot_eligible = (
+            str(cfg_group.get("momentum_type", "standard")) == "standard"
+            and str(cfg_group.get("variance_type", "standard")) == "standard"
+            and not bool(cfg_group.get("cautious_weight_decay", False))
+        )
         opt._last_backend = resolve_cpu_backend_label(
-            exec_mode, max_numel, hw, has_rust=True, is_torch=is_cpu_torch
+            exec_mode, max_numel, hw, has_rust=True, is_torch=is_cpu_torch, aot_eligible=aot_eligible
         )
         return
 

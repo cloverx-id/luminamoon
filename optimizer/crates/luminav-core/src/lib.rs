@@ -17,8 +17,10 @@ pub use math::{
     apply_decoupled_weight_decay, apply_fp16_safety_bound, apply_fp16_safety_bound_t2,
     apply_rational_bound, apply_rpm_pair, apply_step_bounds, compute_bias_correction,
     compute_cautious_scale, compute_inv_sqrt_bc2_prev, compute_radial_bound_scale,
-    compute_radial_bound_scale_t2, compute_t2_sigma_coeff, reduce_sum_16, sanitize_gradient,
-    tanh_pade_f32, temper_belief_defect, update_post_step_ema,
+    compute_radial_bound_scale_from_norm_p, compute_radial_bound_scale_t2,
+    compute_radial_bound_scale_t2_from_norm_p, compute_slice_l2_norm_f64, compute_t2_sigma_coeff,
+    reduce_sum_16, sanitize_gradient, tanh_pade_f32, temper_belief_defect, update_post_step_ema,
+    update_post_step_ema_with_norm_p,
 };
 pub use prng::{
     _prng, _prng_weyl, WEYL_C_PHI, WEYL_C_SQRT2, WEYL_C_SQRT3, derive_kernel_seeds,

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""LuminaMoon Universal Pure-Python Wheel Builder.
+"""Lumina Moon Universal Pure-Python Wheel Builder.
 
 Builds a PEP 427 compliant universal wheel (py3-none-any) containing the pure-Python
-implementation of LuminaMoon. This wheel acts as Tier-2 zero-failure distribution
+implementation of Lumina Moon. This wheel acts as Tier-2 zero-failure distribution
 fallback for platforms without pre-compiled native Rust binaries or C compilers.
 """
 
@@ -288,7 +288,7 @@ def verify_wheel(wheel_path: Path) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build LuminaMoon Universal Pure-Python Wheel")
+    parser = argparse.ArgumentParser(description="Build Lumina Moon Universal Pure-Python Wheel")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent, help="Repository root path")
     parser.add_argument("--out", "-o", type=Path, default=Path("dist"), help="Output directory for wheel")
     parser.add_argument("--verify", action="store_true", default=True, help="Verify wheel structure after build")

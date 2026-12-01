@@ -4,12 +4,12 @@ pub mod tdclm;
 #[cfg(target_arch = "aarch64")]
 use std::arch::aarch64::{
     float32x4_t, uint32x4_t, vabsq_f32, vadd_f32, vaddq_f32, vaddq_s32, vaddq_u32, vandq_u32,
-    vbicq_u32, vbslq_f32, vceqq_f32, vcgeq_f32, vcgtq_f32, vcgtq_u32, vcltq_f32, vcltq_u32,
-    vdivq_f32, vdupq_n_f32, vdupq_n_s32, vdupq_n_u32, veorq_u32, vfmaq_f32, vfmsq_f32,
-    vget_high_f32, vget_lane_f32, vget_low_f32, vld1q_f32, vld1q_u32, vmaxq_f32, vmaxq_s32,
-    vminq_f32, vminq_s32, vminq_u32, vminvq_u32, vmulq_f32, vmulq_u32, vnegq_s32, vorrq_u32,
-    vreinterpretq_f32_u32, vreinterpretq_s32_u32, vreinterpretq_u32_f32, vrev64q_f32, vshlq_u32,
-    vshrq_n_u32, vsqrtq_f32, vst1q_f32, vst1q_u32, vsubq_f32, vsubq_s32, vsubq_u32,
+    vbicq_u32, vbslq_f32, vceqq_f32, vceqq_u32, vcgeq_f32, vcgtq_f32, vcgtq_u32, vcleq_f32,
+    vcltq_f32, vcltq_u32, vdivq_f32, vdupq_n_f32, vdupq_n_s32, vdupq_n_u32, veorq_u32, vfmaq_f32,
+    vfmsq_f32, vget_high_f32, vget_lane_f32, vget_low_f32, vld1q_f32, vld1q_u32, vmaxq_f32,
+    vmaxq_s32, vminq_f32, vminq_s32, vminq_u32, vminvq_u32, vmulq_f32, vmulq_u32, vnegq_s32,
+    vorrq_u32, vreinterpretq_f32_u32, vreinterpretq_s32_u32, vreinterpretq_u32_f32, vrev64q_f32,
+    vshlq_u32, vshrq_n_u32, vsqrtq_f32, vst1q_f32, vst1q_u32, vsubq_f32, vsubq_s32, vsubq_u32,
 };
 
 #[cfg(target_arch = "aarch64")]
@@ -156,14 +156,19 @@ pub unsafe fn stochastic_round_fp16_weyl_neon(
     let added = vbicq_u32(vaddq_u32(abs_u, noise), mask_bits);
 
     let m_not_underflow = vcgtq_u32(exp_f32, vdupq_n_u32(102));
+    let m_zero = vceqq_u32(abs_u, vdupq_n_u32(0));
+    let m_fast_lo = vorrq_u32(m_not_underflow, m_zero);
     let rounded_abs = vandq_u32(added, m_not_underflow);
     let sign_bit = vandq_u32(p_u, vdupq_n_u32(0x8000_0000));
     let out_u = vorrq_u32(sign_bit, rounded_abs);
 
     let exp_out = vshrq_n_u32::<23>(rounded_abs);
     let m_valid = vandq_u32(
-        vcltq_u32(exp_f32, vdupq_n_u32(143)),
-        vcltq_u32(exp_out, vdupq_n_u32(143)),
+        m_fast_lo,
+        vandq_u32(
+            vcltq_u32(exp_f32, vdupq_n_u32(143)),
+            vcltq_u32(exp_out, vdupq_n_u32(143)),
+        ),
     );
 
     if vminvq_u32(m_valid) != 0 {
@@ -305,7 +310,9 @@ pub(super) unsafe fn apply_rational_bound_neon(
     let v_one_plus_t = vaddq_f32(v_one, v_t);
     let v_den = vfmaq_f32(v_one_plus_t, v_t, v_t);
     let v_mag = vmulq_f32(v_m, vdivq_f32(v_one_plus_t, v_den));
-    vbslq_f32(vdupq_n_u32(0x8000_0000), v_step, v_mag)
+    let v_out = vbslq_f32(vdupq_n_u32(0x8000_0000), v_step, v_mag);
+    let m_not_nan = vandq_u32(vceqq_f32(v_step, v_step), vceqq_f32(v_bound, v_bound));
+    vbslq_f32(m_not_nan, v_out, vdupq_n_f32(f32::NAN))
 }
 
 #[cfg(target_arch = "aarch64")]
@@ -319,7 +326,10 @@ pub(super) unsafe fn apply_decoupled_weight_decay_neon(
 ) -> float32x4_t {
     let v_decayed = vfmsq_f32(v_p_init, v_lr_wd, v_p_init);
     if cautious_wd {
-        let m_ge = vcgeq_f32(vmulq_f32(v_step, v_p_init), vdupq_n_f32(0.0_f32));
+        let v_zero = vdupq_n_f32(0.0_f32);
+        let m_both_ge = vandq_u32(vcgeq_f32(v_step, v_zero), vcgeq_f32(v_p_init, v_zero));
+        let m_both_le = vandq_u32(vcleq_f32(v_step, v_zero), vcleq_f32(v_p_init, v_zero));
+        let m_ge = vorrq_u32(m_both_ge, m_both_le);
         vbslq_f32(m_ge, v_decayed, v_p_init)
     } else {
         v_decayed
@@ -336,12 +346,20 @@ pub(super) unsafe fn apply_coordinate_bound_neon(
     v_bound_floor: float32x4_t,
     is_fp16: bool,
 ) -> float32x4_t {
-    let v_eps = vmulq_f32(v_bound_floor, v_bound_floor);
-    let v_norm = vsqrtq_f32(vfmaq_f32(v_eps, v_p_init, v_p_init));
+    let v_abs_p = vabsq_f32(v_p_init);
+    let v_abs_f = vabsq_f32(v_bound_floor);
+    let v_hi = vmaxq_f32(v_abs_p, v_abs_f);
+    let v_lo = vminq_f32(v_abs_p, v_abs_f);
+    let v_zero = vdupq_n_f32(0.0_f32);
+    let v_one = vdupq_n_f32(1.0_f32);
+    let m_pos = vcgtq_f32(v_hi, v_zero);
+    let v_safe_hi = vbslq_f32(m_pos, v_hi, v_one);
+    let v_r = vbslq_f32(m_pos, vdivq_f32(v_lo, v_safe_hi), v_zero);
+    let v_norm = vmulq_f32(v_hi, vsqrtq_f32(vfmaq_f32(v_one, v_r, v_r)));
     let mut v_bi = vmulq_f32(v_bound_ratio, v_norm);
     if is_fp16 {
         let v_bsafe = vmaxq_f32(
-            vmulq_f32(vabsq_f32(v_p_init), vdupq_n_f32(0.01_f32)),
+            vmulq_f32(v_abs_p, vdupq_n_f32(0.01_f32)),
             vdupq_n_f32(1.5e-4_f32),
         );
         v_bi = vminq_f32(v_bi, v_bsafe);
@@ -411,19 +429,41 @@ pub(super) unsafe fn apply_rpm_neon(
 ) -> float32x4_t {
     let v_mp = vrev64q_f32(v_m);
     let v_gp = vrev64q_f32(v_g);
-    let v_c = vsubq_f32(vmulq_f32(v_m, v_gp), vmulq_f32(v_mp, v_g));
-    let v_d = vfmaq_f32(vmulq_f32(v_mp, v_gp), v_m, v_g);
+    let v_zero = vdupq_n_f32(0.0_f32);
+    let v_one = vdupq_n_f32(1.0_f32);
+    let v_two = vdupq_n_f32(2.0_f32);
+    let v_inf = vdupq_n_f32(f32::INFINITY);
+
+    let v_sm = vmaxq_f32(vabsq_f32(v_m), vabsq_f32(v_mp));
+    let v_sg = vmaxq_f32(vabsq_f32(v_g), vabsq_f32(v_gp));
+    let m_sm_pos = vcgtq_f32(v_sm, v_zero);
+    let m_sg_pos = vcgtq_f32(v_sg, v_zero);
+    let v_safe_sm = vbslq_f32(m_sm_pos, v_sm, v_one);
+    let v_safe_sg = vbslq_f32(m_sg_pos, v_sg, v_one);
+
+    let v_eps_scaled = vdivq_f32(vdivq_f32(v_eps, v_safe_sm), v_safe_sg);
+    let m_active = vandq_u32(
+        vandq_u32(m_sm_pos, m_sg_pos),
+        vcltq_f32(vabsq_f32(v_eps_scaled), v_inf),
+    );
+
+    let v_nm = vdivq_f32(v_m, v_safe_sm);
+    let v_nmp = vdivq_f32(v_mp, v_safe_sm);
+    let v_ng = vdivq_f32(v_g, v_safe_sg);
+    let v_ngp = vdivq_f32(v_gp, v_safe_sg);
+
+    let v_c = vsubq_f32(vmulq_f32(v_nm, v_ngp), vmulq_f32(v_nmp, v_ng));
+    let v_d = vfmaq_f32(vmulq_f32(v_nmp, v_ngp), v_nm, v_ng);
     let v_abs_d = vabsq_f32(v_d);
     let v_abs_c = vabsq_f32(v_c);
-    let v_two = vdupq_n_f32(2.0_f32);
-    let v_one = vdupq_n_f32(1.0_f32);
-    let v_denom = vaddq_f32(vfmaq_f32(v_abs_c, v_two, v_abs_d), v_eps);
+    let v_denom = vaddq_f32(vfmaq_f32(v_abs_c, v_two, v_abs_d), v_eps_scaled);
     let v_s = vmulq_f32(v_one_minus_beta1, vdivq_f32(v_c, v_denom));
     let v_s2 = vmulq_f32(v_s, v_s);
     let v_inv = vdivq_f32(v_one, vaddq_f32(v_one, v_s2));
     let v_c_rot = vmulq_f32(vsubq_f32(v_one, v_s2), v_inv);
     let v_s_rot = vmulq_f32(vmulq_f32(v_two, v_s), v_inv);
-    vsubq_f32(vmulq_f32(v_m, v_c_rot), vmulq_f32(v_mp, v_s_rot))
+    let v_rot = vsubq_f32(vmulq_f32(v_m, v_c_rot), vmulq_f32(v_mp, v_s_rot));
+    vbslq_f32(m_active, v_rot, v_m)
 }
 
 #[cfg(target_arch = "aarch64")]

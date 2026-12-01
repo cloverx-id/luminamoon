@@ -22,9 +22,13 @@ def quantize_fp4_2d_block(
     Uses square ``(block_size, block_size)`` tiles with shared E8M0 power-of-two scales
     so ``quantize_fp4_2d_block(W).T == quantize_fp4_2d_block(W.T)`` when ``stochastic=False``.
     """
+    if block_size <= 0:
+        raise ValueError(f"block_size must be positive, got {block_size}.")
     if weight.ndim != 2:
         raise ValueError(f"quantize_fp4_2d_block requires a 2D tensor, got shape {tuple(weight.shape)}.")
     rows, cols = weight.shape
+    if rows == 0 or cols == 0:
+        return weight.to(torch.float32)
     w32 = weight.to(torch.float32)
 
     pad_r = (-rows) % block_size
@@ -82,6 +86,8 @@ class _FP42DLinearFn(torch.autograd.Function):
         ctx.bias_dtype = bias.dtype if bias is not None else None
         ctx.orig_dtype = orig_dtype
         ctx.weight_dtype = weight.dtype
+        if orig_dtype == torch.float16:
+            out = torch.clamp(out, -65504.0, 65504.0)
         return out.to(orig_dtype)
 
     @staticmethod
@@ -89,11 +95,17 @@ class _FP42DLinearFn(torch.autograd.Function):
         x, w_q = ctx.saved_tensors
         dy32 = grad_output.to(torch.float32)
         # Because w_q is 2D square-block quantized, w_q.T matches Q_2D(W.T) exactly.
-        grad_x = torch.matmul(dy32, w_q).to(x.dtype)
+        gx = torch.matmul(dy32, w_q)
+        grad_x = (torch.clamp(gx, -65504.0, 65504.0) if x.dtype == torch.float16 else gx).to(x.dtype)
         dy_2d = dy32.reshape(-1, dy32.shape[-1])
         x_2d = x.to(torch.float32).reshape(-1, x.shape[-1])
-        grad_w = torch.matmul(dy_2d.transpose(0, 1), x_2d).to(ctx.weight_dtype)
-        grad_b = dy_2d.sum(dim=0).to(ctx.bias_dtype) if ctx.bias_dtype is not None else None
+        gw = torch.matmul(dy_2d.transpose(0, 1), x_2d)
+        grad_w = (torch.clamp(gw, -65504.0, 65504.0) if ctx.weight_dtype == torch.float16 else gw).to(ctx.weight_dtype)
+        if ctx.bias_dtype is not None:
+            gb = dy_2d.sum(dim=0)
+            grad_b = (torch.clamp(gb, -65504.0, 65504.0) if ctx.bias_dtype == torch.float16 else gb).to(ctx.bias_dtype)
+        else:
+            grad_b = None
         return grad_x, grad_w, grad_b, None
 
 

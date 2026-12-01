@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-Security updates and bug fixes are maintained for the active **2.x** development and release line of **LuminaMoon** (`luminamoon`) and the **LuminaV Optimizer** (`luminav`). All versions below `2.0.0` (including the `1.x.x` series) have reached End of Life and are no longer maintained.
+Security updates and bug fixes are maintained for the active **2.x** development and release line of **Lumina Moon** (`luminamoon`) and the **LuminaV Optimizer** (`luminav`). All versions below `2.0.0` (including the `1.x.x` series) have reached End of Life and are no longer maintained.
 
 | Component / Package | Version | Security Support Status |
 | :--- | :--- | :--- |

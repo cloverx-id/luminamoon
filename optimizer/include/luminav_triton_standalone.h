@@ -1,5 +1,5 @@
 /*
- * LuminaMoon: LuminaV Optimizer Suite v2.0.0
+ * Lumina Moon: LuminaV Optimizer Suite v2.0.0
  * Standalone C/C++ ABI Header for Triton AOT GPU Acceleration
  *
  * Enables native CUDA and ROCm HIP execution of LuminaV optimizer kernels

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Literal, Optional, Tuple
 
-import torch
+if TYPE_CHECKING:
+    import torch
 
 LinearPrecisionMode = Literal["w8a8g8", "w4a8g8", "w4a4g8", "w4a4g4", "fp16_e8m0"]
 OptimizerStateMode = Literal["fp8_packed16", "mix_fp8_fp4", "fp4_packed8", "fp4_tm", "factored2d", "fp32"]
@@ -42,8 +43,18 @@ def _probe_triton_t2_l1() -> bool:
         return False
 
 
-def _cuda_capability(device: torch.device) -> Optional[Tuple[int, int]]:
-    if device.type != "cuda" or not torch.cuda.is_available():
+def _import_torch() -> Any:
+    try:
+        import torch
+
+        return torch
+    except ImportError:
+        return None
+
+
+def _cuda_capability(device_type: str, device: Any) -> Optional[Tuple[int, int]]:
+    torch = _import_torch()
+    if torch is None or device_type != "cuda" or not torch.cuda.is_available():
         return None
     try:
         major, minor = torch.cuda.get_device_capability(device)
@@ -52,16 +63,26 @@ def _cuda_capability(device: torch.device) -> Optional[Tuple[int, int]]:
         return None
 
 
-def _resolve_device(device: Optional[torch.device | str]) -> torch.device:
-    if isinstance(device, torch.device):
-        return device
+def _resolve_device(device: Optional[torch.device | str]) -> Tuple[str, Any]:
+    torch = _import_torch()
+    if torch is None:
+        if isinstance(device, str) and device.strip():
+            dev_type = device.strip().split(":", 1)[0].lower()
+            return dev_type, device
+        return "cpu", "cpu"
     if isinstance(device, str):
-        return torch.device(device)
+        dev = torch.device(device)
+        return str(dev.type), dev
+    if device is not None and isinstance(device, torch.device):
+        return str(device.type), device
     if torch.cuda.is_available():
-        return torch.device("cuda", torch.cuda.current_device())
+        dev = torch.device("cuda", torch.cuda.current_device())
+        return str(dev.type), dev
     if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
-        return torch.device("mps")
-    return torch.device("cpu")
+        dev = torch.device("mps")
+        return str(dev.type), dev
+    dev = torch.device("cpu")
+    return str(dev.type), dev
 
 
 def detect_lowbit_capabilities(
@@ -78,11 +99,11 @@ def detect_lowbit_capabilities(
       - Portable bit-shift FP8/FP4 works across all CUDA SMs and CPUs, defaulting to
         ``"mix_fp8_fp4"`` (~1.69 B/param with block Tile-Mean).
     """
-    dev = _resolve_device(device)
-    cc = _cuda_capability(dev)
+    dev_type, dev = _resolve_device(device)
+    cc = _cuda_capability(dev_type, dev)
     native_fp8_tc = False
     native_fp4_tc = False
-    arch = dev.type
+    arch = dev_type
 
     if cc is not None:
         major, minor = cc
@@ -98,11 +119,11 @@ def detect_lowbit_capabilities(
         linear_mode = "fp16_e8m0"
 
     return LowBitCapabilities(
-        device_type=dev.type,
+        device_type=dev_type,
         arch=arch,
         native_fp8_tc=native_fp8_tc,
         native_fp4_tc=native_fp4_tc,
-        triton_t2_l1=(dev.type == "cuda" and _probe_triton_t2_l1()),
+        triton_t2_l1=(dev_type == "cuda" and _probe_triton_t2_l1()),
         rust_experimental_ffi=_probe_rust_experimental_ffi(),
         recommended_optimizer_mode="mix_fp8_fp4",
         recommended_linear_mode=linear_mode,

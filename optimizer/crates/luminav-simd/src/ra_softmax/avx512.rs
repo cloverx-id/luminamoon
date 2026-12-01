@@ -255,8 +255,10 @@ pub(super) unsafe fn ra_softmax_row_bwd_avx512(
         sum_ds += ds_val;
     }
 
-    if m_idx >= 0 && (m_idx as usize) < eff_len {
-        out_ds[m_idx as usize] -= sum_ds;
+    if let Ok(idx) = usize::try_from(m_idx)
+        && idx < eff_len
+    {
+        out_ds[idx] -= sum_ds;
     }
 }
 
@@ -339,7 +341,9 @@ pub(super) unsafe fn ra_softmax_row_bwd_inplace_avx512(
         sum_ds += ds_val;
     }
 
-    if m_idx >= 0 && (m_idx as usize) < eff_len {
-        dp_to_ds[m_idx as usize] -= sum_ds;
+    if let Ok(idx) = usize::try_from(m_idx)
+        && idx < eff_len
+    {
+        dp_to_ds[idx] -= sum_ds;
     }
 }

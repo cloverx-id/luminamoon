@@ -30,12 +30,18 @@ def tiled_newton_schulz(
     rows, cols = x.shape
 
     def _ns_block(block: torch.Tensor) -> torch.Tensor:
+        if block.numel() == 0:
+            return block.clone()
         transposed = block.shape[0] > block.shape[1]
         b = block.T if transposed else block
-        norm = b.norm()
+        max_abs = b.abs().max()
+        if not torch.isfinite(max_abs) or float(max_abs.item()) <= eps:
+            return torch.zeros_like(block)
+        b_scaled = b / max_abs
+        norm = b_scaled.norm()
         if float(norm.item()) <= eps:
             return torch.zeros_like(block)
-        y = b / (norm + eps)
+        y = b_scaled / (norm + eps)
         # Quintic Newton-Schulz polynomial coefficients (Muon / Polar-Switch standard).
         a, b_coef, c_coef = 3.4445, -4.7750, 2.0315
         for _ in range(steps):
@@ -71,8 +77,11 @@ def project_l1_sphere(
     orig_dtype = weight.dtype
     w32 = weight.to(torch.float32)
     target = float(radius) if radius is not None else float(w32.shape[-1])
-    l1 = w32.abs().sum(dim=-1, keepdim=True).clamp(min=eps)
-    return (w32 * (target / l1)).to(orig_dtype)
+    # Infinity-norm rescaling prevents FP32 sum overflow on extreme-scale slices.
+    scale = w32.abs().amax(dim=-1, keepdim=True).clamp(min=eps)
+    w_scaled = w32 / scale
+    l1 = w_scaled.abs().sum(dim=-1, keepdim=True).clamp(min=eps)
+    return (w_scaled * (target / l1)).to(orig_dtype)
 
 
 class L1SphereConstraint:
@@ -144,7 +153,7 @@ class LuminaVHybridSpectralExperimental(Optimizer):
             for p in group["params"]:
                 if p.grad is None:
                     continue
-                g = p.grad.detach().to(torch.float32)
+                g = torch.nan_to_num(p.grad.detach().to(torch.float32), nan=0.0, posinf=0.0, neginf=0.0)
                 w = p.detach().to(torch.float32)
                 st = self.state[p]
                 step_num = int(st.get("step", 0)) + 1
@@ -167,7 +176,7 @@ class LuminaVHybridSpectralExperimental(Optimizer):
                 m_hat = m / bc1
                 s_hat = s / bc2
                 raw_u = m_hat / (s_hat + eps)
-                bounded_u = raw_u / (1.0 + raw_u.abs())
+                bounded_u = torch.where(torch.isinf(raw_u), raw_u.sign(), raw_u / (1.0 + raw_u.abs()))
 
                 if raw_u.ndim == 2 and min(raw_u.shape) >= 2:
                     # Orthogonalize momentum directly so rotated ill-conditioned eigenspaces

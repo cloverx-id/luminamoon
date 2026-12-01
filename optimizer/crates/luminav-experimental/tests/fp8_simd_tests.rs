@@ -1,5 +1,5 @@
 use luminav_experimental::fp8_simd::{
-    step_t2_l1_fp8_packed16_bf16, step_t2_l1_fp8_packed16_bf16_scalar, T2L1Fp8Config,
+    T2L1Fp8Config, step_t2_l1_fp8_packed16_bf16, step_t2_l1_fp8_packed16_bf16_scalar,
 };
 
 fn bf16_to_f32(b: u16) -> f32 {
@@ -16,8 +16,12 @@ fn f32_to_bf16(v: f32) -> u16 {
 fn avx512_zmm_fp8_packed16_matches_scalar_reference() {
     let n = 1037usize; // tests full 16-lane ZMM blocks + non-aligned tail (13 elems)
     let n_blocks = n.div_ceil(16);
-    let w_init: Vec<u16> = (0..n).map(|i| f32_to_bf16(((i as f32) - 500.0) * 1e-3)).collect();
-    let g: Vec<u16> = (0..n).map(|i| f32_to_bf16((((i * 7) % 101) as f32 - 50.0) * 2e-3)).collect();
+    let w_init: Vec<u16> = (0..n)
+        .map(|i| f32_to_bf16(((i as f32) - 500.0) * 1e-3))
+        .collect();
+    let g: Vec<u16> = (0..n)
+        .map(|i| f32_to_bf16((((i * 7) % 101) as f32 - 50.0) * 2e-3))
+        .collect();
 
     for &(use_cautious, use_cwd) in &[(false, false), (true, true)] {
         let mut w_simd = w_init.clone();
@@ -44,8 +48,23 @@ fn avx512_zmm_fp8_packed16_matches_scalar_reference() {
                 use_cautious,
                 use_cwd,
             };
-            step_t2_l1_fp8_packed16_bf16(&mut w_simd, &g, &mut ms_simd, &mut em_simd, &mut es_simd, cfg).unwrap();
-            step_t2_l1_fp8_packed16_bf16_scalar(&mut w_ref, &g, &mut ms_ref, &mut em_ref, &mut es_ref, cfg);
+            step_t2_l1_fp8_packed16_bf16(
+                &mut w_simd,
+                &g,
+                &mut ms_simd,
+                &mut em_simd,
+                &mut es_simd,
+                cfg,
+            )
+            .unwrap();
+            step_t2_l1_fp8_packed16_bf16_scalar(
+                &mut w_ref,
+                &g,
+                &mut ms_ref,
+                &mut em_ref,
+                &mut es_ref,
+                cfg,
+            );
         }
 
         assert_eq!(em_simd, em_ref);

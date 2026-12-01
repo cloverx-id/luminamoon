@@ -151,7 +151,13 @@ def triton_ra_softmax_backward(
         HAS_TRITON
         and _HAS_TORCH
         and isinstance(scores, torch.Tensor)
+        and isinstance(out, torch.Tensor)
+        and isinstance(grad_out, torch.Tensor)
         and scores.is_cuda
+        and out.device == scores.device
+        and grad_out.device == scores.device
+        and out.shape == scores.shape
+        and grad_out.shape == scores.shape
         and scores.ndim >= 1
         and scores.dtype in (torch.float16, torch.bfloat16, torch.float32)
     ):

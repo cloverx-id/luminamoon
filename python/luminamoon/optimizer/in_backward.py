@@ -281,6 +281,7 @@ class InBackwardController:
             is_dist_auto = _is_distributed_multi_rank()
 
             try:
+                group_param_offset = 0
                 for group in opt.param_groups:
                     if group.get("_validated_sig") != compute_group_sig(group):
                         validate_and_normalize_group(group)
@@ -301,6 +302,7 @@ class InBackwardController:
                         if pid in seen_ids:
                             continue
                         seen_ids.add(pid)
+                        global_param_idx = group_param_offset + param_idx
 
                         def _make_hook(grp_id: int, p_idx: int) -> Any:
                             def _post_accum_hook(tensor: Any) -> None:
@@ -334,7 +336,8 @@ class InBackwardController:
 
                             return _post_accum_hook
 
-                        handles.append(p.register_post_accumulate_grad_hook(_make_hook(id(group), param_idx)))
+                        handles.append(p.register_post_accumulate_grad_hook(_make_hook(id(group), global_param_idx)))
+                    group_param_offset += len(group.get("params", []))
             except Exception:
                 _remove_handles(handles)
                 self._resolved_group_exec.clear()
@@ -379,15 +382,9 @@ class InBackwardController:
             return self.attach()
 
     def finish_step(self) -> int:
-        """Mark the current backward pass complete and advance optimizer._step_count.
-
-        Returns the number of parameters updated since the previous finish_step() call.
-        Calling finish_step() before ``scheduler.step()`` keeps PyTorch LR schedulers
-        synchronized without requiring a separate ``optimizer.step()`` call.
-        """
+        """Mark the current backward pass complete and advance optimizer._step_count."""
         with self._lock:
-            stepped = self._stepped_in_pass
-            self._stepped_in_pass = 0
+            stepped, self._stepped_in_pass = self._stepped_in_pass, 0
             opt = self._optimizer_ref()
             if stepped > 0 and opt is not None:
                 opt._step_count = int(getattr(opt, "_step_count", 0)) + 1
@@ -398,13 +395,18 @@ class InBackwardController:
     def accumulate(self) -> Iterator[None]:
         """Pause in-backward stepping inside this block for gradient accumulation micro-batches."""
         with self._lock:
-            prev = self._enabled
-            self._enabled = False
+            prev, self._enabled = self._enabled, False
         try:
             yield
         finally:
             with self._lock:
                 self._enabled = prev
+
+    def reset_pass(self) -> int:
+        """Discard the in-progress backward step counter (e.g. after an aborted backward pass)."""
+        with self._lock:
+            discarded, self._stepped_in_pass = self._stepped_in_pass, 0
+            return discarded
 
     def __enter__(self) -> InBackwardController:
         if not self._attached:
@@ -415,6 +417,8 @@ class InBackwardController:
         try:
             if exc_type is None and self.stepped_in_pass > 0:
                 self.finish_step()
+            elif exc_type is not None:
+                self.reset_pass()
         finally:
             self.detach()
 
@@ -435,10 +439,7 @@ def attach_in_backward(
     pre_resolve_execution: bool = True, warn: bool = True,
 ) -> InBackwardController:
     """Attach in-backward parameter stepping to a PyTorch LuminaV optimizer."""
-    return InBackwardController(
-        optimizer, clear_grad=clear_grad, enabled=enabled,
-        pre_resolve_execution=pre_resolve_execution, warn=warn,
-    )
+    return InBackwardController(optimizer, clear_grad=clear_grad, enabled=enabled, pre_resolve_execution=pre_resolve_execution, warn=warn)
 
 
 __all__ = ["InBackwardController", "attach_in_backward"]

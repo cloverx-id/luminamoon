@@ -138,9 +138,9 @@ def compute_pass1_eager_one(
             inv_sqrt_bc2_prev,
         )
         if opts.cautious:
-            m_mask = (u * g_clean > 0.0).float()
-            mask_sum_acc += m_mask.sum().item()
-            u_eff = u * m_mask
+            m_active = u * g_clean > 0.0
+            mask_sum_acc += m_active.sum().item()
+            u_eff = torch.where(m_active, u, torch.zeros_like(u))
         else:
             u_eff = u
         if opts.bound_mode == 1:
@@ -170,6 +170,7 @@ def _step_eager_param(
     scratch_total_elements: float,
     defer_fsdp_post_ema: bool,
     process_groups: Tuple[Any, ...] = (None,),
+    shard_offset: int = 0,
     chunk_size: int = EAGER_ELEM_CHUNK_SIZE,
 ) -> None:
     n_elem = p.numel()
@@ -228,7 +229,10 @@ def _step_eager_param(
 
         bound_scale = 1.0
         if opts.bound_mode == 1:
-            norm_p = math.sqrt(max(p_sq_sum_acc, 0.0))
+            if math.isinf(p_sq_sum_acc) and not opts.fsdp_sync:
+                norm_p = float(torch.linalg.vector_norm(flat_ref.double()).item())
+            else:
+                norm_p = math.sqrt(max(p_sq_sum_acc, 0.0))
             norm_u = math.sqrt(max(u_sq_sum_acc, 0.0)) * cautious_scale
             radius = opts.bound_ratio * max(norm_p, 1.0)
             bound_scale = radial_scale_scalar((opts.lr * norm_u) / radius, opts.is_triangle)
@@ -242,19 +246,21 @@ def _step_eager_param(
         end = min(offset + chunk_size, n_elem)
         p_c, g_c, m_c, ref_c = flat_p[offset:end], flat_g[offset:end], flat_m[offset:end], flat_ref[offset:end]
         v_c = flat_v[offset:end] if flat_v is not None else None
+        elem_offset = shard_offset + offset
 
         u, g_clean, m_new, v_new = _compute_update_chunk(g_c, m_c, v_c, opts, c1, c2, use_rtv, inv_sqrt_bc2_prev)
-        _encode_state_from_f32(m_c, m_new, use_sr=opts.use_sr, seed=seed_m, offset_base=offset, step_offset=weyl_m)
+        _encode_state_from_f32(m_c, m_new, use_sr=opts.use_sr, seed=seed_m, offset_base=elem_offset, step_offset=weyl_m)
         if v_c is not None and v_new is not None:
-            _encode_state_from_f32(v_c, v_new, use_sr=opts.use_sr, seed=seed_v, offset_base=offset, step_offset=weyl_v)
+            _encode_state_from_f32(v_c, v_new, use_sr=opts.use_sr, seed=seed_v, offset_base=elem_offset, step_offset=weyl_v)
 
         if opts.cautious:
-            m_mask = (u * g_clean > 0.0).float()
-            delta_theta = u * m_mask * cautious_scale
+            m_active = u * g_clean > 0.0
+            u_masked = torch.where(m_active, u, torch.zeros_like(u))
+            delta_theta = u_masked * cautious_scale
             if use_single_pass:
-                mask_sum_post += m_mask.sum().item()
+                mask_sum_post += m_active.sum().item()
         else:
-            m_mask, delta_theta = None, u
+            u_masked, delta_theta = u, u
 
         step_val = opts.lr * delta_theta
         if opts.lr == 0.0:
@@ -266,7 +272,7 @@ def _step_eager_param(
             )
 
         if use_single_pass and opts.bound_mode == 1:
-            u_eff = (u * m_mask) if (opts.cautious and m_mask is not None) else u
+            u_eff = u_masked
             u_sq_sum_post += torch.sum(u_eff * u_eff).item()
             p_sq_sum_post += torch.sum(ref_c.float() ** 2).item()
 
@@ -275,7 +281,7 @@ def _step_eager_param(
         else:
             _sr_apply_step_val(
                 p_c, step_val, opts.lr, opts.weight_decay, opts.use_sr,
-                seed=seed_p, offset_base=offset, step_offset=weyl_p,
+                seed=seed_p, offset_base=elem_offset, step_offset=weyl_p,
                 cautious_weight_decay=opts.cautious_weight_decay,
             )
 
@@ -311,7 +317,7 @@ def step_eager_group(
     opt: Any,
     opts: StepOptions,
     params: List[Tensor],
-    grads: List[Tensor],
+    grads: List[Optional[Tensor]],
     exp_avgs: List[Tensor],
     exp_avg_sqs: List[Optional[Tensor]],
     master_params: Optional[List[Tensor]],
@@ -323,8 +329,10 @@ def step_eager_group(
     orig_indices: Optional[List[int]] = None,
     defer_fsdp_post_ema: bool = False,
     shard_groups: Optional[List[Tuple[Any, ...]]] = None,
+    shard_offsets: Optional[List[int]] = None,
 ) -> None:
     pg_all: List[Tuple[Any, ...]] = shard_groups if shard_groups is not None else [(None,)] * len(params)
+    so_all: List[int] = shard_offsets if shard_offsets is not None else [0] * len(params)
     batch_post_ema = bool(
         opts.fsdp_sync and not scratch_synced and not defer_fsdp_post_ema
         and scratches is not None and len(params) > 1 and opts.needs_ema_sync
@@ -338,19 +346,19 @@ def step_eager_group(
         ]
         if len(pass1_indices) > 1:
             for idx in pass1_indices:
-                p, sc = params[idx], scratches[idx]
+                p, g_idx, sc = params[idx], grads[idx], scratches[idx]
                 sc[:3].zero_()
-                if p.numel() == 0:
+                if p.numel() == 0 or g_idx is None:
                     continue
                 st_raw = steps[idx]
                 st_int = int(st_raw.item() if isinstance(st_raw, torch.Tensor) else st_raw)
                 ref_p = master_params[idx] if (master_params is not None and master_params[idx] is not p) else p
                 compute_pass1_eager_one(
-                    p, grads[idx], exp_avgs[idx], exp_avg_sqs[idx] if opts.is_dual else None, ref_p, sc, opts, st_int
+                    p, g_idx, exp_avgs[idx], exp_avg_sqs[idx] if opts.is_dual else None, ref_p, sc, opts, st_int
                 )
             totals = sync_fsdp_scratch_batch(
                 [scratches[idx] for idx in pass1_indices],
-                [params[idx].numel() for idx in pass1_indices],
+                [0 if (params[idx].numel() == 0 or grads[idx] is None) else params[idx].numel() for idx in pass1_indices],
                 process_groups_list=[pg_all[idx] for idx in pass1_indices],
             )
             batched_totals = dict(zip(pass1_indices, totals))
@@ -366,8 +374,9 @@ def step_eager_group(
         cur_synced = scratch_synced or (i in batched_totals)
         cur_total = batched_totals[i] if i in batched_totals else scratch_total_elements
         defer_cur = defer_fsdp_post_ema or (batch_post_ema and opts.fused_single_pass and step > 1)
+        g_i = grads[i]
 
-        if p.numel() == 0:
+        if p.numel() == 0 or g_i is None:
             if opts.fsdp_sync and sc is not None:
                 if not cur_synced:
                     sc[:3].zero_()
@@ -383,9 +392,10 @@ def step_eager_group(
             continue
 
         _step_eager_param(
-            opt, p, grads[i], exp_avgs[i], exp_avg_sqs[i] if opts.is_dual else None,
+            opt, p, g_i, exp_avgs[i], exp_avg_sqs[i] if opts.is_dual else None,
             ref_p, step, sc, opts, param_idx=global_idx, scratch_synced=cur_synced,
             scratch_total_elements=cur_total, defer_fsdp_post_ema=defer_cur, process_groups=pg_i,
+            shard_offset=so_all[i],
         )
         if batch_post_ema and defer_cur and sc is not None:
             pending_ema.append((sc, p.numel(), pg_i))

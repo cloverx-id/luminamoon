@@ -3,16 +3,17 @@ pub mod tdclm;
 
 #[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::{
-    __m256, __m256i, _CMP_GE_OQ, _CMP_GT_OQ, _CMP_LT_OQ, _CMP_ORD_Q, _mm_add_ps, _mm_add_ss,
-    _mm_cvtss_f32, _mm_movehdup_ps, _mm_movehl_ps, _mm256_add_epi32, _mm256_add_ps, _mm256_and_ps,
-    _mm256_and_si256, _mm256_andnot_ps, _mm256_andnot_si256, _mm256_blendv_ps, _mm256_castps_si256,
-    _mm256_castps256_ps128, _mm256_castsi256_ps, _mm256_cmp_ps, _mm256_cmpgt_epi32, _mm256_div_ps,
-    _mm256_extractf128_ps, _mm256_fmadd_ps, _mm256_fnmadd_ps, _mm256_loadu_ps, _mm256_max_epi32,
-    _mm256_max_ps, _mm256_min_epi32, _mm256_min_ps, _mm256_movemask_ps, _mm256_mul_ps,
-    _mm256_mullo_epi32, _mm256_or_ps, _mm256_or_si256, _mm256_permute_ps, _mm256_set_epi32,
-    _mm256_set1_epi32, _mm256_set1_ps, _mm256_setzero_ps, _mm256_setzero_si256, _mm256_sllv_epi32,
-    _mm256_sqrt_ps, _mm256_srli_epi32, _mm256_srlv_epi32, _mm256_storeu_ps, _mm256_storeu_si256,
-    _mm256_sub_epi32, _mm256_sub_ps, _mm256_xor_si256,
+    __m256, __m256i, _CMP_GE_OQ, _CMP_GT_OQ, _CMP_LE_OQ, _CMP_LT_OQ, _CMP_ORD_Q, _CMP_UNORD_Q,
+    _mm_add_ps, _mm_add_ss, _mm_cvtss_f32, _mm_movehdup_ps, _mm_movehl_ps, _mm256_add_epi32,
+    _mm256_add_ps, _mm256_and_ps, _mm256_and_si256, _mm256_andnot_ps, _mm256_andnot_si256,
+    _mm256_blendv_ps, _mm256_castps_si256, _mm256_castps256_ps128, _mm256_castsi256_ps,
+    _mm256_cmp_ps, _mm256_cmpeq_epi32, _mm256_cmpgt_epi32, _mm256_div_ps, _mm256_extractf128_ps,
+    _mm256_fmadd_ps, _mm256_fnmadd_ps, _mm256_loadu_ps, _mm256_max_epi32, _mm256_max_ps,
+    _mm256_min_epi32, _mm256_min_ps, _mm256_movemask_ps, _mm256_mul_ps, _mm256_mullo_epi32,
+    _mm256_or_ps, _mm256_or_si256, _mm256_permute_ps, _mm256_set_epi32, _mm256_set1_epi32,
+    _mm256_set1_ps, _mm256_setzero_ps, _mm256_setzero_si256, _mm256_sllv_epi32, _mm256_sqrt_ps,
+    _mm256_srli_epi32, _mm256_srlv_epi32, _mm256_storeu_ps, _mm256_storeu_si256, _mm256_sub_epi32,
+    _mm256_sub_ps, _mm256_xor_si256,
 };
 
 #[cfg(target_arch = "x86_64")]
@@ -175,6 +176,8 @@ pub unsafe fn stochastic_round_fp16_weyl_avx2(
         let added = _mm256_andnot_si256(mask_bits, _mm256_add_epi32(abs_int, noise));
 
         let m_not_underflow = _mm256_cmpgt_epi32(exp_f32, _mm256_set1_epi32(102));
+        let m_zero = _mm256_cmpeq_epi32(abs_int, _mm256_setzero_si256());
+        let m_fast_lo = _mm256_or_si256(m_not_underflow, m_zero);
         let rounded_abs = _mm256_and_si256(added, m_not_underflow);
         let sign_bit = _mm256_and_si256(p_int, _mm256_set1_epi32(i32::MIN));
         let out_int = _mm256_or_si256(sign_bit, rounded_abs);
@@ -183,8 +186,8 @@ pub unsafe fn stochastic_round_fp16_weyl_avx2(
         let m_valid_in = _mm256_cmpgt_epi32(_mm256_set1_epi32(143), exp_f32);
         let m_valid_out = _mm256_cmpgt_epi32(_mm256_set1_epi32(143), exp_out);
         let valid_mask = _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_and_si256(
-            m_valid_in,
-            m_valid_out,
+            m_fast_lo,
+            _mm256_and_si256(m_valid_in, m_valid_out),
         )));
 
         if valid_mask == 0xFF {
@@ -333,7 +336,12 @@ unsafe fn apply_rational_bound_avx2(v_step: __m256, v_bound: __m256) -> __m256 {
         let v_den = _mm256_fmadd_ps(v_t, v_t, v_one_plus_t);
         let v_mag = _mm256_mul_ps(v_m, _mm256_div_ps(v_one_plus_t, v_den));
         let v_sign = _mm256_and_ps(v_step, _mm256_set1_ps(-0.0_f32));
-        _mm256_or_ps(v_mag, v_sign)
+        let v_out = _mm256_or_ps(v_mag, v_sign);
+        let v_nan = _mm256_or_ps(
+            _mm256_cmp_ps(v_step, v_step, _CMP_UNORD_Q),
+            _mm256_cmp_ps(v_bound, v_bound, _CMP_UNORD_Q),
+        );
+        _mm256_blendv_ps(v_out, _mm256_set1_ps(f32::NAN), v_nan)
     }
 }
 
@@ -348,11 +356,16 @@ unsafe fn apply_decoupled_weight_decay_avx2(
 ) -> __m256 {
     let v_decayed = _mm256_fnmadd_ps(v_lr_wd, v_p_init, v_p_init);
     if cautious_wd {
-        let v_ge = _mm256_cmp_ps(
-            _mm256_mul_ps(v_step, v_p_init),
-            _mm256_setzero_ps(),
-            _CMP_GE_OQ,
+        let v_zero = _mm256_setzero_ps();
+        let v_both_ge = _mm256_and_ps(
+            _mm256_cmp_ps(v_step, v_zero, _CMP_GE_OQ),
+            _mm256_cmp_ps(v_p_init, v_zero, _CMP_GE_OQ),
         );
+        let v_both_le = _mm256_and_ps(
+            _mm256_cmp_ps(v_step, v_zero, _CMP_LE_OQ),
+            _mm256_cmp_ps(v_p_init, v_zero, _CMP_LE_OQ),
+        );
+        let v_ge = _mm256_or_ps(v_both_ge, v_both_le);
         _mm256_blendv_ps(v_p_init, v_decayed, v_ge)
     } else {
         v_decayed
@@ -370,12 +383,19 @@ unsafe fn apply_coordinate_bound_avx2(
     is_fp16: bool,
 ) -> __m256 {
     unsafe {
-        let v_eps = _mm256_mul_ps(v_bound_floor, v_bound_floor);
-        let v_norm = _mm256_sqrt_ps(_mm256_fmadd_ps(v_p_init, v_p_init, v_eps));
+        let v_abs_p = abs_ps_avx2(v_p_init);
+        let v_abs_f = abs_ps_avx2(v_bound_floor);
+        let v_hi = _mm256_max_ps(v_abs_p, v_abs_f);
+        let v_lo = _mm256_min_ps(v_abs_p, v_abs_f);
+        let v_one = _mm256_set1_ps(1.0_f32);
+        let v_pos = _mm256_cmp_ps(v_hi, _mm256_setzero_ps(), _CMP_GT_OQ);
+        let v_safe_hi = _mm256_blendv_ps(v_one, v_hi, v_pos);
+        let v_r = _mm256_and_ps(v_pos, _mm256_div_ps(v_lo, v_safe_hi));
+        let v_norm = _mm256_mul_ps(v_hi, _mm256_sqrt_ps(_mm256_fmadd_ps(v_r, v_r, v_one)));
         let mut v_bi = _mm256_mul_ps(v_bound_ratio, v_norm);
         if is_fp16 {
             let v_bsafe = _mm256_max_ps(
-                _mm256_mul_ps(abs_ps_avx2(v_p_init), _mm256_set1_ps(0.01_f32)),
+                _mm256_mul_ps(v_abs_p, _mm256_set1_ps(0.01_f32)),
                 _mm256_set1_ps(1.5e-4_f32),
             );
             v_bi = _mm256_min_ps(v_bi, v_bsafe);
@@ -444,19 +464,41 @@ pub(super) unsafe fn apply_rpm_avx2(
 ) -> __m256 {
     let v_mp = _mm256_permute_ps::<0xB1>(v_m);
     let v_gp = _mm256_permute_ps::<0xB1>(v_g);
-    let v_c = _mm256_sub_ps(_mm256_mul_ps(v_m, v_gp), _mm256_mul_ps(v_mp, v_g));
-    let v_d = _mm256_fmadd_ps(v_m, v_g, _mm256_mul_ps(v_mp, v_gp));
+    let v_zero = _mm256_setzero_ps();
+    let v_one = _mm256_set1_ps(1.0_f32);
+    let v_two = _mm256_set1_ps(2.0_f32);
+    let v_inf = _mm256_set1_ps(f32::INFINITY);
+
+    let v_sm = _mm256_max_ps(abs_ps_avx2(v_m), abs_ps_avx2(v_mp));
+    let v_sg = _mm256_max_ps(abs_ps_avx2(v_g), abs_ps_avx2(v_gp));
+    let v_sm_pos = _mm256_cmp_ps(v_sm, v_zero, _CMP_GT_OQ);
+    let v_sg_pos = _mm256_cmp_ps(v_sg, v_zero, _CMP_GT_OQ);
+    let v_safe_sm = _mm256_blendv_ps(v_one, v_sm, v_sm_pos);
+    let v_safe_sg = _mm256_blendv_ps(v_one, v_sg, v_sg_pos);
+
+    let v_eps_scaled = _mm256_div_ps(_mm256_div_ps(v_eps, v_safe_sm), v_safe_sg);
+    let v_active = _mm256_and_ps(
+        _mm256_and_ps(v_sm_pos, v_sg_pos),
+        _mm256_cmp_ps(abs_ps_avx2(v_eps_scaled), v_inf, _CMP_LT_OQ),
+    );
+
+    let v_nm = _mm256_div_ps(v_m, v_safe_sm);
+    let v_nmp = _mm256_div_ps(v_mp, v_safe_sm);
+    let v_ng = _mm256_div_ps(v_g, v_safe_sg);
+    let v_ngp = _mm256_div_ps(v_gp, v_safe_sg);
+
+    let v_c = _mm256_sub_ps(_mm256_mul_ps(v_nm, v_ngp), _mm256_mul_ps(v_nmp, v_ng));
+    let v_d = _mm256_fmadd_ps(v_nm, v_ng, _mm256_mul_ps(v_nmp, v_ngp));
     let v_abs_d = abs_ps_avx2(v_d);
     let v_abs_c = abs_ps_avx2(v_c);
-    let v_two = _mm256_set1_ps(2.0_f32);
-    let v_one = _mm256_set1_ps(1.0_f32);
-    let v_denom = _mm256_add_ps(_mm256_fmadd_ps(v_two, v_abs_d, v_abs_c), v_eps);
+    let v_denom = _mm256_add_ps(_mm256_fmadd_ps(v_two, v_abs_d, v_abs_c), v_eps_scaled);
     let v_s = _mm256_mul_ps(v_one_minus_beta1, _mm256_div_ps(v_c, v_denom));
     let v_s2 = _mm256_mul_ps(v_s, v_s);
     let v_inv = _mm256_div_ps(v_one, _mm256_add_ps(v_one, v_s2));
     let v_c_rot = _mm256_mul_ps(_mm256_sub_ps(v_one, v_s2), v_inv);
     let v_s_rot = _mm256_mul_ps(_mm256_mul_ps(v_two, v_s), v_inv);
-    _mm256_sub_ps(_mm256_mul_ps(v_m, v_c_rot), _mm256_mul_ps(v_mp, v_s_rot))
+    let v_rot = _mm256_sub_ps(_mm256_mul_ps(v_m, v_c_rot), _mm256_mul_ps(v_mp, v_s_rot));
+    _mm256_blendv_ps(v_m, v_rot, v_active)
 }
 
 #[cfg(target_arch = "x86_64")]
