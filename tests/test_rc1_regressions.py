@@ -390,9 +390,14 @@ def test_sync_huggingface_config_and_pdf_path():
 def _gloo_fsdp_sync_worker(rank: int, world_size: int, store_path: str, out_dir: str) -> None:
     import os
     import pickle
+    import sys
     import torch.distributed as dist
     from luminamoon.optimizer.config import StepOptions
     from luminamoon.optimizer.backends.triton.dispatcher import _finalize_coalesced_fsdp_ema
+
+    # Bind Gloo to loopback on macOS runners so non-loopback interfaces do not stall handshake.
+    if sys.platform == "darwin":
+        os.environ.setdefault("GLOO_SOCKET_IFNAME", "lo0")
 
     store = dist.FileStore(store_path, world_size)
     dist.init_process_group(backend="gloo", store=store, rank=rank, world_size=world_size)
@@ -457,6 +462,7 @@ def _gloo_fsdp_sync_worker(rank: int, world_size: int, store_path: str, out_dir:
 def test_fsdp_gloo_asymmetric_none_grad_sr_offset_and_pending_ema_order(tmp_path: Path):
     import multiprocessing as mp
     import pickle
+    import time
 
     if not torch.distributed.is_available() or not torch.distributed.is_gloo_available():
         pytest.skip("torch.distributed gloo backend unavailable")
@@ -467,8 +473,9 @@ def test_fsdp_gloo_asymmetric_none_grad_sr_offset_and_pending_ema_order(tmp_path
     procs = [ctx.Process(target=_gloo_fsdp_sync_worker, args=(r, 2, store_path, out_dir)) for r in range(2)]
     for pr in procs:
         pr.start()
+    deadline = time.monotonic() + 120.0
     for pr in procs:
-        pr.join(timeout=30.0)
+        pr.join(timeout=max(0.1, deadline - time.monotonic()))
     alive = [r for r, pr in enumerate(procs) if pr.is_alive()]
     for pr in procs:
         if pr.is_alive():
@@ -513,5 +520,39 @@ def test_native_fp8_supported_accepts_string_device():
     assert native_fp8_supported("cpu") is False
     assert native_fp8_supported(torch.device("cpu")) is False
     assert isinstance(native_fp8_supported("cuda"), bool)
+
+
+def test_in_backward_warns_in_multi_rank_non_dtensor_mode(monkeypatch):
+    import warnings
+
+    monkeypatch.setattr(torch.distributed, "is_available", lambda: True)
+    monkeypatch.setattr(torch.distributed, "is_initialized", lambda: True)
+    monkeypatch.setattr(torch.distributed, "get_world_size", lambda *args, **kwargs: 2)
+    monkeypatch.delenv("LUMINAMOON_SUPPRESS_WARNINGS", raising=False)
+
+    p = torch.nn.Parameter(torch.ones(8, dtype=torch.float32))
+    opt = LuminaV([p], lr=1e-3, execution="eager", fsdp_sync=False)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        ctrl = opt.attach_in_backward(pre_resolve_execution=False, warn=True)
+    ctrl.detach()
+    ddp_msgs = [str(w.message) for w in caught if "DistributedDataParallel" in str(w.message)]
+    assert len(ddp_msgs) == 1
+
+    # warn=False suppresses the DDP warning.
+    with warnings.catch_warnings(record=True) as caught_quiet:
+        warnings.simplefilter("always")
+        ctrl_quiet = opt.attach_in_backward(pre_resolve_execution=False, warn=False)
+    ctrl_quiet.detach()
+    assert not any("DistributedDataParallel" in str(w.message) for w in caught_quiet)
+
+    # fsdp_sync=True does not trigger the non-FSDP multi-rank warning.
+    opt_fsdp = LuminaV([p], lr=1e-3, execution="eager", fsdp_sync=True)
+    with warnings.catch_warnings(record=True) as caught_fsdp:
+        warnings.simplefilter("always")
+        ctrl_fsdp = opt_fsdp.attach_in_backward(pre_resolve_execution=False, warn=True)
+    ctrl_fsdp.detach()
+    assert not any("DistributedDataParallel" in str(w.message) for w in caught_fsdp)
+
 
 
