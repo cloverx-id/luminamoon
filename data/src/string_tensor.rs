@@ -238,7 +238,7 @@ impl StringTensor {
         for v in &self.views {
             let s = v.as_str(&self.buffers);
             payload.extend_from_slice(s.as_bytes());
-            current_offset += v.len;
+            current_offset += s.len() as u32;
             offsets.push(current_offset);
         }
         Ok((offsets, payload))

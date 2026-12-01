@@ -8,7 +8,7 @@ use rayon::prelude::*;
 use crate::dedup::TwoStageDeduplicator;
 use crate::error::find_closest_matches;
 use crate::postprocess::PostProcessConfig;
-use crate::serialize::{DataValue, classify_string_or_json, serialize_columns_by_format};
+use crate::serialize::{DataValue, serialize_columns_by_format};
 
 use super::state::PyStreamDeduplicator;
 use super::text::PyStringTensor;
@@ -87,7 +87,7 @@ fn extract_py_data_value(item: &Bound<'_, PyAny>, depth: usize) -> PyResult<Data
     } else if let Ok(f) = item.cast::<PyFloat>() {
         Ok(DataValue::Float(f.extract::<f64>()?))
     } else if let Ok(s) = item.cast::<PyString>() {
-        Ok(classify_string_or_json(&s.to_string_lossy()))
+        Ok(DataValue::Text(s.to_string_lossy().into_owned()))
     } else if let Ok(bytes) = item.cast::<PyBytes>() {
         Ok(DataValue::Bytes(bytes.as_bytes().to_vec()))
     } else if let Ok(bytes) = item.cast::<PyByteArray>() {
@@ -117,7 +117,7 @@ fn extract_py_data_value(item: &Bound<'_, PyAny>, depth: usize) -> PyResult<Data
         Ok(DataValue::Json(json_str))
     } else {
         let py_str = item.str()?;
-        Ok(classify_string_or_json(&py_str.to_string_lossy()))
+        Ok(DataValue::Text(py_str.to_string_lossy().into_owned()))
     }
 }
 

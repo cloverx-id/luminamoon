@@ -5,11 +5,21 @@ use pyo3::types::PyDict;
 use luminav_core::DTypeMode;
 
 fn check_cpu_device(tensor: &Bound<'_, PyAny>, name: &str) -> PyResult<()> {
-    if let Ok(dev) = tensor.getattr("device")
-        && let Ok(dev_type) = dev.getattr("type")
-    {
-        let dt: String = dev_type.extract()?;
-        if dt != "cpu" {
+    if tensor.hasattr("__cuda_array_interface__")? {
+        return Err(PyValueError::new_err(format!(
+            "Tensor '{}' exposes __cuda_array_interface__. Expected a CPU tensor.",
+            name
+        )));
+    }
+    if let Ok(dev) = tensor.getattr("device") {
+        let dt = if let Ok(dev_type) = dev.getattr("type") {
+            dev_type.extract::<String>()?
+        } else if let Ok(dev_str) = dev.extract::<String>() {
+            dev_str
+        } else {
+            dev.str()?.to_string()
+        };
+        if !dt.eq_ignore_ascii_case("cpu") {
             return Err(PyValueError::new_err(format!(
                 "Tensor '{}' resides on device '{}'. Expected 'cpu' tensor.",
                 name, dt
@@ -46,15 +56,26 @@ fn check_contiguous_and_writable(
         )));
     }
 
-    if require_writeable
-        && let Ok(flags) = tensor.getattr("flags")
-        && let Ok(writeable) = flags.getattr("writeable")
-        && !writeable.extract::<bool>()?
-    {
-        return Err(PyValueError::new_err(format!(
-            "Mutable buffer '{}' is read-only (flags.writeable == False).",
-            name
-        )));
+    if require_writeable {
+        if let Ok(flags) = tensor.getattr("flags")
+            && let Ok(writeable) = flags.getattr("writeable")
+            && !writeable.extract::<bool>()?
+        {
+            return Err(PyValueError::new_err(format!(
+                "Mutable buffer '{}' is read-only (flags.writeable == False).",
+                name
+            )));
+        }
+        if let Ok(array_iface) = tensor.getattr("__array_interface__")
+            && let Ok(data_tuple) = array_iface.get_item("data")
+            && let Ok(ro_flag) = data_tuple.get_item(1)
+            && ro_flag.extract::<bool>().unwrap_or(false)
+        {
+            return Err(PyValueError::new_err(format!(
+                "Mutable buffer '{}' is read-only (__array_interface__['data'][1] == True).",
+                name
+            )));
+        }
     }
 
     Ok(())

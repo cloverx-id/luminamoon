@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import os
 import threading
 from typing import Any, Dict, Iterator, List, Optional, Tuple
+import warnings
 import weakref
 
 from .backends import resolve_auto_execution, step_gpu_group
@@ -35,6 +37,13 @@ def _is_distributed_multi_rank() -> bool:
         return False
     dist = torch.distributed
     return bool(dist.is_available() and dist.is_initialized() and dist.get_world_size() > 1)
+
+
+_SUPPRESS_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
+def _warnings_suppressed() -> bool:
+    return os.environ.get("LUMINAMOON_SUPPRESS_WARNINGS", "").strip().lower() in _SUPPRESS_VALUES
 
 
 def _remove_handles(handles: List[Any]) -> None:
@@ -170,6 +179,7 @@ class InBackwardController:
         clear_grad: bool = True,
         enabled: bool = True,
         pre_resolve_execution: bool = True,
+        warn: bool = True,
     ) -> None:
         if not getattr(optimizer, "_is_torch_mode", False):
             raise RuntimeError("LuminaV in-backward stepping requires PyTorch parameters with autograd support.")
@@ -185,6 +195,8 @@ class InBackwardController:
         self._clear_grad = bool(clear_grad)
         self._enabled = bool(enabled)
         self._pre_resolve_execution = bool(pre_resolve_execution)
+        self._warn = bool(warn)
+        self._warned_clip_grad = False
         self._lock = threading.RLock()
         self._handles: List[Any] = []
         self._finalizer: Optional[weakref.finalize] = None
@@ -221,6 +233,15 @@ class InBackwardController:
     def clear_grad(self, value: bool) -> None:
         with self._lock:
             self._clear_grad = bool(value)
+
+    @property
+    def warn(self) -> bool:
+        return self._warn
+
+    @warn.setter
+    def warn(self, value: bool) -> None:
+        with self._lock:
+            self._warn = bool(value)
 
     @property
     def num_hooks(self) -> int:
@@ -260,6 +281,7 @@ class InBackwardController:
             is_dist_auto = _is_distributed_multi_rank()
 
             try:
+                group_param_offset = 0
                 for group in opt.param_groups:
                     if group.get("_validated_sig") != compute_group_sig(group):
                         validate_and_normalize_group(group)
@@ -280,6 +302,7 @@ class InBackwardController:
                         if pid in seen_ids:
                             continue
                         seen_ids.add(pid)
+                        global_param_idx = group_param_offset + param_idx
 
                         def _make_hook(grp_id: int, p_idx: int) -> Any:
                             def _post_accum_hook(tensor: Any) -> None:
@@ -313,7 +336,8 @@ class InBackwardController:
 
                             return _post_accum_hook
 
-                        handles.append(p.register_post_accumulate_grad_hook(_make_hook(id(group), param_idx)))
+                        handles.append(p.register_post_accumulate_grad_hook(_make_hook(id(group), global_param_idx)))
+                    group_param_offset += len(group.get("params", []))
             except Exception:
                 _remove_handles(handles)
                 self._resolved_group_exec.clear()
@@ -323,6 +347,17 @@ class InBackwardController:
             self._finalizer = weakref.finalize(self, _remove_handles, handles)
             self._attached = True
             opt._in_backward_controller = self
+            if self._warn and not self._warned_clip_grad and not _warnings_suppressed():
+                self._warned_clip_grad = True
+                warnings.warn(
+                    "LuminaV is designed without global clip_grad_norm_. "
+                    "While in-backward stepping is active, calling clip_grad_norm_ after backward() "
+                    "observes cleared (clear_grad=True) or already-applied (clear_grad=False) gradients; "
+                    "use per-parameter bound=True, cautious=True, or variance_type='rtv' instead. "
+                    "Pass warn=False or set LUMINAMOON_SUPPRESS_WARNINGS=1 to suppress.",
+                    UserWarning,
+                    stacklevel=3,
+                )
             return self
 
     def detach(self) -> None:
@@ -347,15 +382,9 @@ class InBackwardController:
             return self.attach()
 
     def finish_step(self) -> int:
-        """Mark the current backward pass complete and advance optimizer._step_count.
-
-        Returns the number of parameters updated since the previous finish_step() call.
-        Calling finish_step() before ``scheduler.step()`` keeps PyTorch LR schedulers
-        synchronized without requiring a separate ``optimizer.step()`` call.
-        """
+        """Mark the current backward pass complete and advance optimizer._step_count."""
         with self._lock:
-            stepped = self._stepped_in_pass
-            self._stepped_in_pass = 0
+            stepped, self._stepped_in_pass = self._stepped_in_pass, 0
             opt = self._optimizer_ref()
             if stepped > 0 and opt is not None:
                 opt._step_count = int(getattr(opt, "_step_count", 0)) + 1
@@ -366,13 +395,18 @@ class InBackwardController:
     def accumulate(self) -> Iterator[None]:
         """Pause in-backward stepping inside this block for gradient accumulation micro-batches."""
         with self._lock:
-            prev = self._enabled
-            self._enabled = False
+            prev, self._enabled = self._enabled, False
         try:
             yield
         finally:
             with self._lock:
                 self._enabled = prev
+
+    def reset_pass(self) -> int:
+        """Discard the in-progress backward step counter (e.g. after an aborted backward pass)."""
+        with self._lock:
+            discarded, self._stepped_in_pass = self._stepped_in_pass, 0
+            return discarded
 
     def __enter__(self) -> InBackwardController:
         if not self._attached:
@@ -383,24 +417,29 @@ class InBackwardController:
         try:
             if exc_type is None and self.stepped_in_pass > 0:
                 self.finish_step()
+            elif exc_type is not None:
+                self.reset_pass()
         finally:
             self.detach()
 
+    def warn_if_double_step(self, param_groups: List[Dict[str, Any]]) -> None:
+        if not (self._attached and self._stepped_in_pass > 0 and self._warn and not _warnings_suppressed()):
+            return
+        if any(getattr(p, "grad", None) is not None for g in param_groups for p in g["params"]):
+            warnings.warn(
+                "LuminaV.step() was called after in-backward stepping already updated parameters "
+                "with clear_grad=False; this applies a second step with the same gradients. "
+                "Call controller.finish_step() instead of optimizer.step().",
+                UserWarning, stacklevel=3,
+            )
+
 
 def attach_in_backward(
-    optimizer: Any,
-    *,
-    clear_grad: bool = True,
-    enabled: bool = True,
-    pre_resolve_execution: bool = True,
+    optimizer: Any, *, clear_grad: bool = True, enabled: bool = True,
+    pre_resolve_execution: bool = True, warn: bool = True,
 ) -> InBackwardController:
     """Attach in-backward parameter stepping to a PyTorch LuminaV optimizer."""
-    return InBackwardController(
-        optimizer,
-        clear_grad=clear_grad,
-        enabled=enabled,
-        pre_resolve_execution=pre_resolve_execution,
-    )
+    return InBackwardController(optimizer, clear_grad=clear_grad, enabled=enabled, pre_resolve_execution=pre_resolve_execution, warn=warn)
 
 
 __all__ = ["InBackwardController", "attach_in_backward"]

@@ -88,7 +88,10 @@ if _HAS_TORCH and torch is not None:
             inv_denom = ctx.saved_tensors[2] if len(ctx.saved_tensors) > 2 else None
             weight = saved_w if ctx.has_weight else None
             need_w, need_b = bool(ctx.has_weight and ctx.needs_input_grad[1]), bool(ctx.has_bias and ctx.needs_input_grad[2])
-            res = triton_ra_norm_backward(grad_y, x, weight=weight, has_bias=ctx.has_bias, eps=ctx.eps, inv_denom=inv_denom)
+            res = triton_ra_norm_backward(
+                grad_y, x, weight=weight, has_bias=ctx.has_bias, eps=ctx.eps, inv_denom=inv_denom,
+                bias_dtype=getattr(ctx, "bias_dtype", None),
+            )
             if res is not None:
                 return res[0].reshape(x.shape), (res[1] if need_w else None), (res[2] if need_b else None), None
             cpu_res = _cpu_ra_norm_bwd(grad_y, x, weight, need_w, need_b, ctx.eps)
@@ -369,6 +372,8 @@ class RaBatchNorm2d(BaseModule):
         if _HAS_NUMPY and isinstance(x, np.ndarray):
             if x.ndim != 4:
                 raise ValueError(f"RaBatchNorm2d expects a 4D array (B, C, H, W), got {x.ndim}D.")
+            if x.shape[1] != self.num_features:
+                raise ValueError(f"Expected {self.num_features} channels, got {x.shape[1]}.")
 
             if self.training or not self.track_running_stats:
                 mean = np.mean(x, axis=(0, 2, 3), keepdims=True)
@@ -376,15 +381,17 @@ class RaBatchNorm2d(BaseModule):
                 if self.track_running_stats and self.running_mean is not None and self.running_mad is not None:
                     self.num_batches_tracked += 1
                     exp_avg = self.momentum if self.momentum is not None else 1.0 / float(self.num_batches_tracked)
+                    mean_1d = mean.reshape(-1)
+                    mad_1d = mad.reshape(-1)
                     if _HAS_TORCH and isinstance(self.running_mean, torch.Tensor):
                         with torch.no_grad():
-                            mean_t = torch.as_tensor(mean.squeeze(), dtype=self.running_mean.dtype, device=self.running_mean.device)
-                            mad_t = torch.as_tensor(mad.squeeze(), dtype=self.running_mad.dtype, device=self.running_mad.device)
+                            mean_t = torch.as_tensor(mean_1d, dtype=self.running_mean.dtype, device=self.running_mean.device)
+                            mad_t = torch.as_tensor(mad_1d, dtype=self.running_mad.dtype, device=self.running_mad.device)
                             self.running_mean.lerp_(mean_t, exp_avg)
                             self.running_mad.lerp_(mad_t, exp_avg)
                     else:
-                        self.running_mean = (1.0 - exp_avg) * self.running_mean + exp_avg * mean.squeeze()
-                        self.running_mad = (1.0 - exp_avg) * self.running_mad + exp_avg * mad.squeeze()
+                        self.running_mean = (1.0 - exp_avg) * self.running_mean + exp_avg * mean_1d
+                        self.running_mad = (1.0 - exp_avg) * self.running_mad + exp_avg * mad_1d
             else:
                 mean = _as_numpy(self.running_mean).reshape(1, -1, 1, 1)
                 mad = _as_numpy(self.running_mad).reshape(1, -1, 1, 1)

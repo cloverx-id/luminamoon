@@ -91,10 +91,16 @@ class StandaloneOptimizer:
             return packed
 
         param_groups = [pack_group(g) for g in self.param_groups]
-        packed_state = {
-            (param_mappings[k] if k in param_mappings else k): v
-            for k, v in self.state.items()
-        }
+        packed_state: Dict[Any, Any] = {}
+        for k, v in self.state.items():
+            dst_k = param_mappings[k] if k in param_mappings else k
+            if isinstance(v, dict):
+                packed_state[dst_k] = {
+                    sk: (sv.copy() if hasattr(sv, "copy") else sv)
+                    for sk, sv in v.items()
+                }
+            else:
+                packed_state[dst_k] = v.copy() if hasattr(v, "copy") else v
         return {"state": packed_state, "param_groups": param_groups}
 
     def load_state_dict(self, state_dict: Dict[str, Any]) -> None:

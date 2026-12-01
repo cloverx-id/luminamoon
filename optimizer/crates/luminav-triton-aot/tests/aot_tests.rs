@@ -298,6 +298,21 @@ fn test_cuda_sm_arch_matching_and_blackwell_isolation() {
         "sm_75", "sm_80", "sm_86", "sm_89", "sm_90", "sm_100", "sm_103",
     ];
     assert_eq!(resolve_cuda_cubin_arch(12, 0, without_120), None);
+    // CUDA 13.5: sm_110 (Thor) is major 11 and must stay isolated from sm_10x/sm_12x cubins,
+    // but can use a virtual PTX compute_XX fallback when present.
+    assert_eq!(resolve_cuda_cubin_arch(11, 0, SUPPORTED_CUDA_ARCHS), None);
+    assert_eq!(
+        resolve_cuda_cubin_arch(11, 0, &["sm_100", "sm_110", "sm_120"]).as_deref(),
+        Some("sm_110")
+    );
+    assert_eq!(
+        resolve_cuda_cubin_arch(11, 0, &["sm_100", "compute_100", "sm_120"]).as_deref(),
+        Some("compute_100")
+    );
+    assert_eq!(
+        resolve_cuda_cubin_arch(10, 7, &["sm_100", "sm_103", "sm_107"]).as_deref(),
+        Some("sm_107")
+    );
 }
 
 #[test]
@@ -310,13 +325,23 @@ fn test_rocm_gcn_arch_parsing_and_wavefront_size() {
         resolve_amd_gfx_arch("gfx950:sramecc+:xnack-", SUPPORTED_ROCM_ARCHS).as_deref(),
         Some("gfx942")
     );
+    // RDNA 4 (gfx120x) has an incompatible ISA with RDNA 3 (gfx1100); only map to gfx1200 when bundled.
+    assert_eq!(resolve_amd_gfx_arch("gfx1201", SUPPORTED_ROCM_ARCHS), None);
     assert_eq!(
-        resolve_amd_gfx_arch("gfx1201", SUPPORTED_ROCM_ARCHS).as_deref(),
-        Some("gfx1100")
+        resolve_amd_gfx_arch("gfx1201", &["gfx1100", "gfx1200"]).as_deref(),
+        Some("gfx1200")
+    );
+    // ROCm 10.x: gfx1250 (MI450) must never fall back to RDNA 3 gfx1100.
+    assert_eq!(resolve_amd_gfx_arch("gfx1250", SUPPORTED_ROCM_ARCHS), None);
+    assert_eq!(
+        resolve_amd_gfx_arch("gfx1251:sramecc+", &["gfx1100", "gfx1250"]).as_deref(),
+        Some("gfx1250")
     );
     assert_eq!(wavefront_size_for_arch("gfx942"), 64);
     assert_eq!(wavefront_size_for_arch("gfx1100"), 32);
-    assert!(!hip_driver::candidate_hip_lib_names().is_empty());
+    let libs = hip_driver::candidate_hip_lib_names();
+    assert!(!libs.is_empty());
+    assert!(libs[0].contains("10"));
 }
 
 #[test]

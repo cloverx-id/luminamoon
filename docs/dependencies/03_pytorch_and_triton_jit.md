@@ -15,7 +15,7 @@
     - `torch.accelerator.device(dev)` (device-agnostic context manager)
     - `torch.accelerator.current_device_index()` (active device index resolution)
 - **Adaptation in `python/luminamoon/optimizer/torch_ops.py`**:
-    - `_get_device_context(device)` selects `torch.cuda.device(device)` on CUDA, `torch.xpu.device(device)` on Intel XPU, and `torch.accelerator.device(device)` on other PyTorch accelerators so Triton and device operations run on the active device cleanly across multi-GPU setups.
+    - `_get_device_context(device)` selects `torch.cuda.device(device)` on CUDA, `torch.xpu.device(device)` on Intel XPU, and `torch.accelerator.device(device)` on other PyTorch accelerators so Triton and device operations run on the active device across multi-GPU setups.
 
 ---
 

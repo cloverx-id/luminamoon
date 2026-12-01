@@ -32,11 +32,12 @@ def _eval_unbiasedness(samples: np.ndarray, target: float, tol: float = 1e-6) ->
     mean_val = float(np.mean(arr))
     bias = abs(mean_val - ref)
     se = float(np.std(arr, ddof=1) / math.sqrt(len(arr)))
-    _, p_ttest = stats.ttest_1samp(arr, ref)
 
     if se == 0.0:
+        p_ttest = 1.0 if bias == 0.0 else 0.0
         p_tost = 0.0 if bias < tol else 1.0
     else:
+        _, p_ttest = stats.ttest_1samp(arr, ref)
         t_up = (mean_val - ref - tol) / se
         t_lo = (mean_val - ref + tol) / se
         p_tost = max(float(stats.t.cdf(t_up, df=len(arr) - 1)), float(stats.t.sf(t_lo, df=len(arr) - 1)))
@@ -59,11 +60,24 @@ def test_rounding():
     offsets = np.arange(n_samples, dtype=np.uint32)
     prng_u32 = _murmur3_weyl_prng(seed_p1, offsets, weyl_p1)
 
-    normal_vals = [np.float32(0.12345678), np.float32(-0.12345678)]
-    subnormal_fp16_vals = [np.float32(3.0e-5), np.float32(-3.0e-5)]
+    # Include exact BF16 ULP midpoints inside [1e-3, 1e-1] (worst-case f = 0.5 variance)
+    normal_vals = [
+        np.float32(0.062744140625),
+        np.float32(-0.062744140625),
+        np.float32(0.12345678),
+        np.float32(-0.12345678),
+    ]
+    subnormal_fp16_vals = [
+        np.float32(3.0e-5),
+        np.float32(-3.0e-5),
+        np.float32(2.0**-25),
+        np.float32(-(2.0**-25)),
+        np.float32(2.0**-26),
+    ]
     all_passed = seed_ok
     max_bias = 0.0
-    min_p_tost = 1.0
+    max_p_tost = 0.0
+    z3_min_pval = 0.0027
 
     for val in normal_vals:
         u_val = int(val.view(np.uint32))
@@ -75,7 +89,7 @@ def test_rounding():
         noise_bf16 = prng_u32 >> np.uint32(16)
         r_abs_bf16 = np.minimum((abs_u32 + noise_bf16) & np.uint32(0xFFFF0000), np.uint32(0x7F7F0000))
         rounded_bf16 = (sign_bit | r_abs_bf16).view(np.float32)
-        tol_bf16 = max(1e-6, 2.5e-3 * ulp_bf16)
+        tol_bf16 = max(1e-6, 6.0e-3 * ulp_bf16)
         bias_bf16, p_val_bf16, p_tost_bf16 = _eval_unbiasedness(rounded_bf16, float(val), tol=tol_bf16)
 
         sub_shift = int(np.clip(113 - exp_f32, 0, 11))
@@ -83,20 +97,20 @@ def test_rounding():
         dyn_mask = np.uint32((1 << total_shift) - 1)
         ulp_fp16 = 2.0 ** (exp_f32 - 127 - 10 + sub_shift)
         noise_fp16 = prng_u32 >> np.uint32(32 - total_shift)
-        r_abs_fp16 = (
-            np.zeros_like(prng_u32)
-            if exp_f32 < 103
-            else np.minimum((abs_u32 + noise_fp16) & (~dyn_mask), np.uint32(0x477FE000))
-        )
+        if exp_f32 < 103:
+            thresh = (prng_u32 >> np.uint32(8)).astype(np.float32) * np.float32(2.0**-48)
+            r_abs_fp16 = np.where(abs(float(val)) > thresh, np.uint32(0x33800000), np.uint32(0))
+        else:
+            r_abs_fp16 = np.minimum((abs_u32 + noise_fp16) & (~dyn_mask), np.uint32(0x477FE000))
         rounded_fp16 = (sign_bit | r_abs_fp16).view(np.float32).astype(np.float16).astype(np.float32)
-        tol_fp16 = max(1e-6, 2.5e-3 * ulp_fp16)
+        tol_fp16 = max(1e-6, 6.0e-3 * ulp_fp16)
         bias_fp16, p_val_fp16, p_tost_fp16 = _eval_unbiasedness(rounded_fp16, float(val), tol=tol_fp16)
 
         max_bias = max(max_bias, bias_bf16, bias_fp16)
-        min_p_tost = min(min_p_tost, p_tost_bf16, p_tost_fp16)
+        max_p_tost = max(max_p_tost, p_tost_bf16, p_tost_fp16)
 
-        bf16_ok = (bias_bf16 < tol_bf16) and ((p_tost_bf16 < 0.01) or (p_val_bf16 >= 0.01))
-        fp16_ok = (bias_fp16 < tol_fp16) and ((p_tost_fp16 < 0.01) or (p_val_fp16 >= 0.01))
+        bf16_ok = (bias_bf16 < tol_bf16) and (p_tost_bf16 < 0.01) and (p_val_bf16 > z3_min_pval)
+        fp16_ok = (bias_fp16 < tol_fp16) and (p_tost_fp16 < 0.01) and (p_val_fp16 > z3_min_pval)
         if not (bf16_ok and fp16_ok):
             all_passed = False
 
@@ -109,17 +123,19 @@ def test_rounding():
         total_shift = 13 + sub_shift
         dyn_mask = np.uint32((1 << total_shift) - 1)
         noise_sub = prng_u32 >> np.uint32(32 - total_shift)
-        r_abs_sub = (
-            np.zeros_like(prng_u32)
-            if exp_f32 < 103
-            else np.minimum((abs_u32 + noise_sub) & (~dyn_mask), np.uint32(0x477FE000))
-        )
+        if exp_f32 < 103:
+            thresh = (prng_u32 >> np.uint32(8)).astype(np.float32) * np.float32(2.0**-48)
+            r_abs_sub = np.where(abs(float(sub_val)) > thresh, np.uint32(0x33800000), np.uint32(0))
+            tol_sub = 0.02 * (2.0**-24)
+        else:
+            r_abs_sub = np.minimum((abs_u32 + noise_sub) & (~dyn_mask), np.uint32(0x477FE000))
+            tol_sub = 1e-6
         rounded_sub = (sign_bit | r_abs_sub).view(np.float32).astype(np.float16).astype(np.float32)
-        bias_sub, p_val_sub, p_tost_sub = _eval_unbiasedness(rounded_sub, float(sub_val), tol=1e-6)
+        bias_sub, p_val_sub, p_tost_sub = _eval_unbiasedness(rounded_sub, float(sub_val), tol=tol_sub)
 
         max_bias = max(max_bias, bias_sub)
-        min_p_tost = min(min_p_tost, p_tost_sub)
-        sub_ok = (sub_shift > 0) and (bias_sub < 1e-6) and ((p_tost_sub < 0.01) or (p_val_sub >= 0.01))
+        max_p_tost = max(max_p_tost, p_tost_sub)
+        sub_ok = (sub_shift > 0) and (bias_sub < tol_sub) and (p_tost_sub < 0.01) and (p_val_sub > z3_min_pval)
         if not sub_ok:
             all_passed = False
 
@@ -132,7 +148,46 @@ def test_rounding():
     if not (decoded_v > 0.0 and abs(decoded_v - float(v_tiny)) / float(v_tiny) < 1e-2):
         all_passed = False
 
-    return all_passed, max_bias, min_p_tost
+    return all_passed, max_bias, max_p_tost
+
+
+def test_sub_ulp_stagnation() -> tuple[bool, float, float]:
+    """
+    S5 Sub-ULP Drift Verification: contrasts deterministic BF16 RTNE stagnation
+    against stochastic rounding across M=500 independent vectorized trajectories
+    over T=10,000 steps with fixed increment dw = 0.1 * ULP_BF16(w0=1.0).
+    """
+    w0 = 1.0
+    n_traj = 500
+    n_steps = 10_000
+    dw = np.float32(0.1 * (2.0 ** -7))
+    expected_drift = float(n_steps) * float(dw)
+
+    w_rtne = np.float32(w0)
+    for _ in range(n_steps):
+        x_u32 = np.float32(w_rtne + dw).view(np.uint32)
+        lsb = (x_u32 >> np.uint32(16)) & np.uint32(1)
+        r_u32 = (x_u32 + np.uint32(0x7FFF) + lsb) & np.uint32(0xFFFF0000)
+        w_rtne = r_u32.view(np.float32)
+    rtne_drift = abs(float(w_rtne) - w0)
+
+    _, seed_p, _, _, _, _ = _compute_seeds_and_weyl(1337, 1, 0)
+    offsets = np.arange(n_traj, dtype=np.uint32)
+    w_sr = np.full(n_traj, w0, dtype=np.float32)
+    for step_t in range(1, n_steps + 1):
+        x = w_sr + dw
+        u = x.view(np.uint32)
+        abs_u = u & np.uint32(0x7FFFFFFF)
+        sign_u = u & np.uint32(0x80000000)
+        weyl_t = (step_t * 0x9E3779B9) & 0xFFFFFFFF
+        noise = _murmur3_weyl_prng(seed_p, offsets, weyl_t) >> np.uint32(16)
+        r_abs = np.minimum((abs_u + noise) & np.uint32(0xFFFF0000), np.uint32(0x7F7F0000))
+        w_sr = (sign_u | r_abs).view(np.float32)
+
+    sr_drift = float(np.mean(w_sr.astype(np.float64)) - w0)
+    rel_err = abs(sr_drift - expected_drift) / expected_drift
+    passed = (rtne_drift == 0.0) and (rel_err <= 0.05)
+    return passed, rtne_drift, rel_err
 
 
 def test_tanh_clamping():
@@ -302,7 +357,10 @@ def run_math_verification() -> bool:
     p9, min_decay, max_decay = test_weight_decay()
     print(f"9. Weight decay multiplier          : {'PASSED' if p9 else 'FAILED'} | Range: [{min_decay:.5f}, {max_decay:.5f}]")
 
-    return all([p1, p2, p3, p4, p5, p6, p7, p8, p9])
+    p10, rtne_drift, sr_rel_err = test_sub_ulp_stagnation()
+    print(f"10. Sub-ULP drift & stagnation (S5) : {'PASSED' if p10 else 'FAILED'} | RTNE drift: {rtne_drift:.1e}, SR rel err: {sr_rel_err:.2%}")
+
+    return all([p1, p2, p3, p4, p5, p6, p7, p8, p9, p10])
 
 
 run_stage1_math_audit = run_math_verification

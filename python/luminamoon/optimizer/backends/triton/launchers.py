@@ -71,6 +71,11 @@ def prepare_triton_buffers(
     n_elements = p.numel()
     dt_mode = dtype_mode_code(p.dtype)
     s_dt_mode = dtype_mode_code(exp_avg.dtype)
+    if exp_avg_sq is not None and exp_avg_sq.dtype != exp_avg.dtype:
+        raise ValueError(
+            f"LuminaV Triton kernel requires exp_avg_sq dtype ({exp_avg_sq.dtype}) "
+            f"to match exp_avg dtype ({exp_avg.dtype})."
+        )
 
     cached_plan = state.get("_plan") if state is not None else None
     if (
@@ -223,6 +228,7 @@ def launch_pass2(
     n_warps: int,
     *,
     step: int = 1,
+    shard_offset: int = 0,
 ) -> None:
     use_rtv = opts.use_rtv(step)
     inv_sqrt_bc2_prev = opts.inv_sqrt_bc2_prev(step)
@@ -231,7 +237,7 @@ def launch_pass2(
             p, mp, g, m, v, sc, n_elements, total_elements,
             opts.beta1, opts.beta2, c1, c2, lr, weight_decay, opts.eps, opts.clamp_min,
             opts.bound_mode, opts.bound_ratio, opts.bound_floor, opts.variance_temper, inv_sqrt_bc2_prev,
-            kernel_seed, step_i32, dt_mode, s_dt_mode, eff_use_sr, opts.cautious, has_master,
+            kernel_seed, step_i32, shard_offset, dt_mode, s_dt_mode, eff_use_sr, opts.cautious, has_master,
             use_rtv, opts.use_rpm, opts.cautious_weight_decay, BLOCK_SIZE=b_size, num_warps=n_warps, enable_fp_fusion=True,
         )
     elif opts.buffer == 2:
@@ -239,14 +245,14 @@ def launch_pass2(
             p, mp, g, m, v, sc, n_elements, total_elements,
             opts.beta1, opts.beta2, c1, c2, lr, weight_decay, opts.eps, opts.clamp_min,
             opts.bound_mode, opts.bound_ratio, opts.bound_floor, opts.variance_temper, inv_sqrt_bc2_prev,
-            kernel_seed, step_i32, dt_mode, s_dt_mode, eff_use_sr, opts.cautious, has_master,
+            kernel_seed, step_i32, shard_offset, dt_mode, s_dt_mode, eff_use_sr, opts.cautious, has_master,
             use_rtv, opts.use_rpm, opts.cautious_weight_decay, BLOCK_SIZE=b_size, num_warps=n_warps, enable_fp_fusion=True,
         )
     else:
         _lumina_tdclm_pass2_kernel[grid](
             p, mp, g, m, sc, n_elements, total_elements,
             opts.beta1, lr, weight_decay, opts.eps, opts.lam, opts.clamp_min,
-            opts.bound_mode, opts.bound_ratio, opts.bound_floor, kernel_seed, step_i32, dt_mode, s_dt_mode,
+            opts.bound_mode, opts.bound_ratio, opts.bound_floor, kernel_seed, step_i32, shard_offset, dt_mode, s_dt_mode,
             eff_use_sr, opts.cautious, has_master, opts.use_rpm, opts.cautious_weight_decay, BLOCK_SIZE=b_size,
             is_triangle=opts.is_triangle, num_warps=n_warps, enable_fp_fusion=True,
         )
@@ -277,6 +283,7 @@ def launch_single_pass(
     *,
     fused_ema: bool,
     step: int = 1,
+    shard_offset: int = 0,
 ) -> None:
     use_rtv = opts.use_rtv(step)
     inv_sqrt_bc2_prev = opts.inv_sqrt_bc2_prev(step)
@@ -285,14 +292,14 @@ def launch_single_pass(
             _lumina_t2_fused_single_pass_kernel[grid](
                 p, mp, g, m, v, sc, n_elements, opts.beta1, opts.beta2, c1, c2, lr, weight_decay, opts.eps,
                 opts.bound_mode, opts.bound_ratio, opts.bound_floor, opts.variance_temper, inv_sqrt_bc2_prev,
-                kernel_seed, step_i32, dt_mode, s_dt_mode, eff_use_sr, opts.cautious, has_master,
+                kernel_seed, step_i32, shard_offset, dt_mode, s_dt_mode, eff_use_sr, opts.cautious, has_master,
                 use_rtv, opts.use_rpm, opts.cautious_weight_decay, BLOCK_SIZE=b_size, num_warps=n_warps, enable_fp_fusion=True,
             )
         else:
             _lumina_t2_single_pass_kernel[grid](
                 p, mp, g, m, v, sc, n_elements, opts.beta1, opts.beta2, c1, c2, lr, weight_decay, opts.eps,
                 opts.bound_mode, opts.bound_ratio, opts.bound_floor, opts.variance_temper, inv_sqrt_bc2_prev,
-                kernel_seed, step_i32, dt_mode, s_dt_mode, eff_use_sr, has_master,
+                kernel_seed, step_i32, shard_offset, dt_mode, s_dt_mode, eff_use_sr, has_master,
                 use_rtv, opts.use_rpm, opts.cautious_weight_decay, BLOCK_SIZE=b_size, num_warps=n_warps, enable_fp_fusion=True,
             )
     elif opts.buffer == 2:
@@ -300,21 +307,21 @@ def launch_single_pass(
             _lumina_dual_fused_single_pass_kernel[grid](
                 p, mp, g, m, v, sc, n_elements, opts.beta1, opts.beta2, c1, c2, lr, weight_decay, opts.eps,
                 opts.bound_mode, opts.bound_ratio, opts.bound_floor, opts.variance_temper, inv_sqrt_bc2_prev,
-                kernel_seed, step_i32, dt_mode, s_dt_mode, eff_use_sr, opts.cautious, has_master,
+                kernel_seed, step_i32, shard_offset, dt_mode, s_dt_mode, eff_use_sr, opts.cautious, has_master,
                 use_rtv, opts.use_rpm, opts.cautious_weight_decay, BLOCK_SIZE=b_size, num_warps=n_warps, enable_fp_fusion=True,
             )
         else:
             _lumina_dual_single_pass_kernel[grid](
                 p, mp, g, m, v, sc, n_elements, opts.beta1, opts.beta2, c1, c2, lr, weight_decay, opts.eps,
                 opts.bound_mode, opts.bound_ratio, opts.bound_floor, opts.variance_temper, inv_sqrt_bc2_prev,
-                kernel_seed, step_i32, dt_mode, s_dt_mode, eff_use_sr, has_master,
+                kernel_seed, step_i32, shard_offset, dt_mode, s_dt_mode, eff_use_sr, has_master,
                 use_rtv, opts.use_rpm, opts.cautious_weight_decay, BLOCK_SIZE=b_size, num_warps=n_warps, enable_fp_fusion=True,
             )
     else:
         kernel = _lumina_t1_single_pass_kernel if opts.is_triangle else _lumina_tdclm_single_pass_kernel
         kernel[grid](
             p, mp, g, m, sc, n_elements, opts.beta1, lr, weight_decay, opts.eps, opts.lam,
-            opts.bound_mode, opts.bound_ratio, opts.bound_floor, kernel_seed, step_i32, dt_mode, s_dt_mode,
+            opts.bound_mode, opts.bound_ratio, opts.bound_floor, kernel_seed, step_i32, shard_offset, dt_mode, s_dt_mode,
             eff_use_sr, opts.cautious, has_master, opts.use_rpm, opts.cautious_weight_decay,
             BLOCK_SIZE=b_size, num_warps=n_warps, enable_fp_fusion=True,
         )

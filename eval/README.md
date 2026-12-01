@@ -1,112 +1,57 @@
-# LSO-Eval: Optimizer Evaluation & Verification
+# LSE-Methodology: Lumina Moon Standard Evaluation Methodology (v2.0.0)
 
-**LSO-Eval** is an algorithm-agnostic mathematical verification, Z3 SMT solver invariant check, 2D trajectory benchmark, hyperparameter/ablation sweep, and evaluation procedure developed by **Silver Moon ([@cloverxion](https://github.com/cloverxion))** and **Lumina Moon ([@cloverx-id](https://github.com/cloverx-id)) contributors**.
+This directory holds the algorithm-agnostic evaluation standard [**`eval/LSE_Methodology.pdf`**](LSE_Methodology.pdf) and the live implementation/execution status for **Loomy (`luminamoon`)**. Keeping the methodology PDF separate from repository test status lets the standard stay stable while empirical coverage grows step by step.
 
-> **Verification Scope Note**: Stages I–II (28 Z3 SMT solver queries, SymPy symbolic verification, 2D surfaces, and single-pass / checkpoint parity) run directly as reproducible local verification checks. Stages III–IV (`4B` LLM) and `V-Eval` define standardized multi-GPU evaluation protocols; formal comparative training benchmarks are not published in this release.
+## Live Verification Status in `luminamoon`
 
----
+### Already Implemented & Tested (`Active` / `Experimental`)
+- **`P1.1` & `P1.5` (Formal & Math — `eval/modules/smt.py`, `eval/modules/math_verification.py`)**: 28 negated Z3 SMT queries (`Q1–Q20`, `SMT-BV1–BV5`, `SMT-FP1–FP3`), SymPy limits/continuity (`S1–S3`), `200k`-sample SR TOST (`S4`), and `M=500` sub-ULP drift (`S5`).
+- **`P2.1–P2.3`, `P2.5` (`S-B1–S-B5`), `P2.6` (Numerical & Synthetic)**: `float64` `gradcheck`, ULP/multi-layer drift, synthetic diagnostic surfaces (`benchmarks_2d.py`, `stochastic.py`), and hyperparameter sweeps (`hyperparam_sweeps.py`, `ablation_sweep.py`).
+- **`P3.1`, `P3.2`, `P3.3` (`Tier D2`, `Tier D3a`)**: Single-pass vs two-pass parity (`parity_audit.py`), `72`-config checkpoint roundtrip (`checkpoint_test.py`), in-backward hooks, multi-process CPU `gloo` (`Tier D2`), and single-GPU `nccl` (`Tier D3a`).
+- **`P4.1–P4.3` (Neural Layers & Kernels)**: Tail masking on non-power-of-2 shapes, determinism checks, `torch.compile(fullgraph=True)`, and CUDA Graph replay safety.
+- **`P5.4–P5.6` (Data Engine & Lossless Codec)**: Shard resume rollback, Arrow PyCapsule zero-copy export, and bit-exact 65,536-pattern 16-bit codec roundtrip.
+- **`P6.1–P6.3` (Runtime, AOT & Security)**: CUDA (`sm_75..sm_121`) / ROCm (`gfx908..gfx1250`) resolver routing, SHA-256 verification of 182 bundled ELF64 AOT kernels, `default = []` feature-gate isolation, memory soak, and zero-leakage checks.
+- **`P8` Harness Verification (`eval/v_eval_suite.py`)**: Vision backbone wiring, module-aware parameter grouping (`split_parameter_groups`), and CI contender smoke checks (`--verify-architecture`).
+- **`P9.1–P9.3` (Opt-In `Experimental` — `--features experimental`)**: Low-bit state parity (`fp8_packed16`, `mix_fp8_fp4`, `fp4_packed8`), `PrecisionWrapper` $3 \times 3$ dtype matrix, and Python/Rust experimental FFI parity.
+- **`P10` (Release Regression Gate)**: 4-gate local/CI checks (`cargo test --workspace`, `pytest tests/ optimizer/tests/`, `python -m eval`, and numerical boundary tests).
 
-## LSO-Eval Staged Evaluation Pipeline
+### Specified / Not Yet Implemented (`v2.0.0 Spec`)
+- **`P1.2–P1.4`**: Extended Z3 SMT queries for neural layers (`SMT-N1–N6`), data engine (`SMT-D1–D3`), and low-bit experimental (`SMT-E1–E4`).
+- **`P2.4` & `P2.5` (`S-B6–S-B8`)**: Automated Lipschitz/spectral/rank-1 bias harness and rotated quadratic, Beale/Himmelblau, and heavy-tailed Student-$t$ diagnostic surfaces.
 
-```mermaid
-flowchart TD
-    Vars["Symbolic Reals, BitVectors & IEEE-754"] --> Z3["Stage I-A: Z3 SMT 28 Negated Queries -> UNSAT"]
-    Z3 --> Math["Stage I-B: SymPy Limits, Pade & Weyl SR TOST"]
-    Math --> Surf["Stage II-A: 2D Surfaces & Noise"]
-    Math --> Sweeps["Stage II-B: Balance, Hyperparam & Ablation Sweeps"]
-    Math --> Parity["Stage II-C: 1-Pass Fusion & 72-Config Roundtrip"]
-    Surf & Sweeps & Parity --> Stage3["Stage III: MProxyLLM & BF16 Underflow Check"]
-    Surf & Sweeps & Parity --> VEval["V-Eval: Track V-A & Track V-B Vision Matrix"]
-    Stage3 --> Stage4["Stage IV: 4B LLM (ctx 512 / 2048) Two-Class Eval"]
-    Stage4 & VEval --> DEval["D-Eval: 4-Gate Version Regression Check"]
-```
+### Large-Scale / Multi-GPU Procedures Not Yet Executed (`Procedure`)
+- **`P3.3` (`Tier D1`, `Tier D3b`)**: Optional `FakeProcessGroup` tier (`D1`) and multi-GPU ($\ge 2$ physical GPUs) NCCL collective/VRAM-balance runs (`D3b`).
+- **`P4.4`**: Hardware-counter Roofline profiling ($B _ {\text{DRAM}}$ vs $B _ {\text{alg}}$) across target GPUs.
+- **`P5.1–P5.3`**: Full streaming multi-domain deduplication/packing runs (`DATA-1–DATA-6`), `SMHasher`, `PractRand`, and `TestU01 (BigCrush)` external test harnesses.
+- **`P7.1–P7.3`**: Multi-seed language modeling screening (`P7.1`), Standard `68M–350M` (`P7.2`), and Extended `350M–4B+` (`P7.3`) pretraining runs.
+- **`P8.1–P8.7`**: Multi-seed computer vision pretraining and transfer runs (Core Subset `P8.1, P8.4, P8.7` and Full Matrix `P8.1–P8.7`).
+- **`P9.4`**: Scale-level low-bit factual/rare-entity retention evaluation on `P7.3`.
 
----
+## Executable Modules in `eval/`
 
-## Reference Case Mathematical Specification
+| File | Protocol | Role |
+| :--- | :--- | :--- |
+| [`LSE_Methodology.pdf`](LSE_Methodology.pdf) | `P1–P10` | Full 18-page algorithm-agnostic evaluation standard (`v2.0.0`). |
+| [`run_all.py`](run_all.py) | `P1–P3`, `P8` | Main CLI runner (`python -m eval`). |
+| [`modules/smt.py`](modules/smt.py) | `P1.1` | 28 negated Z3 SMT queries (`Q1–Q20`, `SMT-BV1–BV5`, `SMT-FP1–FP3`). |
+| [`modules/math_verification.py`](modules/math_verification.py) | `P1.5` | SymPy limits/continuity checks, `200k`-sample SR TOST (`S4`), and `M=500` sub-ULP drift (`S5`). |
+| [`modules/benchmarks_2d.py`](modules/benchmarks_2d.py), [`modules/stochastic.py`](modules/stochastic.py) | `P2.5` | Diagnostic synthetic surfaces (`S-B1–S-B5`) and sweep helpers (`lambda_sweep.py`, `hyperparam_sweeps.py`, `ablation_sweep.py`). |
+| [`modules/parity_audit.py`](modules/parity_audit.py), [`modules/checkpoint_test.py`](modules/checkpoint_test.py) | `P3.1–P3.2` | Single-pass vs two-pass parity and `72`-config `state_dict` resumption. |
+| [`v_eval_suite.py`](v_eval_suite.py), [`modules/v_eval.py`](modules/v_eval.py), [`modules/v_eval_optimizers.py`](modules/v_eval_optimizers.py) | `P8` | Vision evaluation runner, backbone factories, and module-aware parameter-group splitting. |
+| [`stage1_smt_and_precision.py`](stage1_smt_and_precision.py) | `P1–P3` | Compatibility wrapper delegating to `eval.run_all.run_all()`. |
 
-1. **Dual-Buffer Convex Lookahead Momentum (`buffer=2` / `CLM`)**:
-    - Moments:
-
-     $\displaystyle m_t = \beta_1 m _ {t-1} + (1 - \beta_1) g_t, \qquad \tilde{m} _ t = \beta_1 m_t + (1 - \beta_1) g_t$
-
-     $\displaystyle d_t^{(\text{B2})} = g_t - m_t, \qquad v_t = \beta_2 v _ {t-1} + (1 - \beta_2) \left(d_t^{(\text{B2})}\right)^2$
-
-    - Bias-corrected scalars:
-
-     $\displaystyle \hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}, \qquad \hat{\beta} _ {2,t} = \max(1 - \beta_2^t, 10^{-15}), \qquad c_1 = \frac{\hat{\beta} _ {1,t} \tau}{\sqrt{\hat{\beta} _ {2,t}}}, \qquad c_2 = \epsilon _ {\text{eff}} \hat{\beta} _ {1,t} \tau$
-
-    - Velocity:
-
-     $\displaystyle \sigma_t = c_1 \sqrt{\max(v_t, 0)} + c_2, \qquad u_t^{(\text{B2})} = \tanh _ {\text{Pade}}\left(\frac{\tilde{m} _ t}{\max(\sigma_t, 10^{-12})}\right) \in (-1, 1)$
-
-2. **Single-Buffer Triangle-Defect Convex Lookahead Momentum (`buffer=1` / `TD-CLM`)**:
-    - Convex weights: $w_1 = \beta_1^2, \quad w_2 = 1 - \beta_1^2 \quad (w_1 + w_2 = 1)$
-    - Lookahead numerator & gradient-momentum residual:
-
-     $\displaystyle \tilde{m} _ t = w_1 m _ {t-1} + w_2 g_t, \qquad d_t^{(\text{B1})} = g_t - m _ {t-1}$
-
-    - **Triangle Inequality Envelope**:
-
-     $\displaystyle \mathcal{E} _ t = w_1 |m _ {t-1}| + w_2 |g_t| + \lambda |d_t^{(\text{B1})}| + \epsilon _ {\text{eff}}, \qquad u_t^{(\text{B1})} = \frac{\tilde{m} _ t}{\mathcal{E} _ t} \in (-1, 1), \qquad m_t = \beta_1 m _ {t-1} + (1 - \beta_1) g_t$
-
-> **LuminaV v2.0.0 Note**: `LuminaV v2.0.0` retains the verified CLM (`buffer=2`), TD-CLM (`buffer=1`), and Triangle Family (`buffer="T1"`, `"T2"`) formulations above and adds optional Cautious Weight Decay (`cautious_weight_decay`), Rational-Tempered Variance (`variance_type="rtv"`), configurable coordinate `bound_floor`, and `FSDP2`/`DTensor` synchronization.
-
----
-
-## V-Eval: Vision Evaluation Matrix (Track V-A & Track V-B)
-
-| Code | Track | Model Backbone | Dataset & Resolution | Default Schedule (`bs=256` / FT) | Contenders Evaluated |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **`V-A1`** | From-Scratch | `ResNet-50` (CIFAR 3x3 stem, ~23.7M) | **CIFAR-100** (`32x32`, 100 cls) | `100 Ep` (`19.5k` steps, `5 Ep` warmup) | 6 Contenders (`LuminaV Buf 1/2`, `AdamW BF16/FP32`, `Lion BF16/FP32`) |
-| **`V-A2`** | From-Scratch | `NF-ResNet-50` (Norm-Free, ~25.6M) | **ImageWoof** (`224x224`, 10 cls) | `100 Ep` (`3.6k` steps, `5 Ep` warmup) | 6 Contenders (`LuminaV Buf 1/2`, `AdamW BF16/FP32`, `Lion BF16/FP32`) |
-| **`V-A3`** | From-Scratch | `ConvNeXt-V2-Tiny` (~28.6M) | **Mini-ImageNet** (`128x128`, 100 cls) | `100 Ep` (`19.5k` steps, `10 Ep` warmup) | 6 Contenders (`LuminaV Buf 1/2`, `AdamW BF16/FP32`, `Lion BF16/FP32`) |
-| **`V-A4`** | From-Scratch | `ViT-Small` (Patch 8x8, ~22.0M) | **Mini-ImageNet** (`128x128`, 100 cls) | `100 Ep` (`19.5k` steps, `10 Ep` warmup) | 6 Contenders (`LuminaV Buf 1/2`, `AdamW BF16/FP32`, `Lion BF16/FP32`) |
-| **`V-A5`** | From-Scratch | `SiT-S/2` (Flow Matching, ~33.0M) | **CIFAR-10** (`32x32`, 10 cls) | `100 Ep` (`19.5k` steps, `5 Ep` warmup) | 6 Contenders (`LuminaV Buf 1/2`, `AdamW BF16/FP32`, `Lion BF16/FP32`) |
-| **`V-B1`** | Fine-Tuning | `RT-DETR-R18` / `YOLOv11-S` / `FCOS` | **cppe-5 / VOC 2007** (`480x480`) | `25 Ep` (`bs=16`, `2 Ep` warmup) | 6 Contenders (`LuminaV Buf 1/2`, `AdamW BF16/FP32`, `Lion BF16/FP32`) |
-| **`V-B2`** | Fine-Tuning | `ViT-Base/16` & `ConvNeXt-Base` | **Oxford-IIIT Pet** (`224x224`, 37 cls) | `20 Ep` (`bs=64`, `2 Ep` warmup) | 6 Contenders (`LuminaV Buf 1/2`, `AdamW BF16/FP32`, `Lion BF16/FP32`) |
-
----
-
-## Repository Components
-
-| Component | Path | Stage | Description |
-| :--- | :--- | :--- | :--- |
-| **Execution Harness** | [`run_all.py`](run_all.py) | Stages I–II & V-Eval | Master evaluation runner executing all Stage I, Stage II, and V-Eval CI verification modules (`python -m eval`). |
-| **Z3 SMT Solver** | [`modules/smt.py`](modules/smt.py) | Stage I-A | Z3 theorem prover checks across 28 negated queries: 20 Real (`Q1–Q20`: `CLM`/`TD-CLM`/`T2`, Padé `[13/6]`, rational bounds, `bound_floor`, `RTV`, `CWD`) and 8 `QF_BV`/IEEE-754 (`B1–B5`, `F1–F3`: unsigned `LShR` MurmurHash3 + 3D Weyl bijectivity, BF16/FP16 SR safety, Bitwise-BF16 container retention, Float32 gradient sanitization). |
-| **Calculus & Bitwise Checks** | [`modules/math_verification.py`](modules/math_verification.py) | Stage I-B | SymPy large-gradient limit (`u_∞`), radial `C⁰/C¹` continuity, `[13/6]` Padé `tanh` error, and `200k`-sample unsigned 3D Weyl-Kronecker MurmurHash3 stochastic rounding TOST unbiasedness. |
-| **2D Surface & Noise** | [`modules/benchmarks_2d.py`](modules/benchmarks_2d.py), [`modules/stochastic.py`](modules/stochastic.py) | Stage II-A | 5-optimizer trajectory comparisons (`Legacy_BCLM`, `LuminaV_Buffer1_TDCLM`, `LuminaV_Buffer2_Dual`, `AdamW_FP32_Master`, `AdamW_Native_BF16`) across `B1–B5` surfaces. |
-| **Balance & Ablation Sweeps** | [`modules/lambda_sweep.py`](modules/lambda_sweep.py), [`modules/hyperparam_sweeps.py`](modules/hyperparam_sweeps.py), [`modules/ablation_sweep.py`](modules/ablation_sweep.py) | Stage II-B | Proposition 1 balance (`λ* = 0.3008`), `±30%` stability sweeps, and 12-combination feature ablation matrix. |
-| **1-Pass EMA & State Roundtrip** | [`modules/parity_audit.py`](modules/parity_audit.py), [`modules/checkpoint_test.py`](modules/checkpoint_test.py) | Stage II-C | 1-Pass Fused Scratchpad vs 2-Pass EMA trajectory convergence and 72-configuration (`FP32`/`BF16`/`FP16` × 4 buffers × 3 `master_weights` × `fuse_tensors`) `state_dict` deterministic resumption. |
-| **Compatibility Wrapper** | [`stage1_smt_and_precision.py`](stage1_smt_and_precision.py) | Stages I–II & V-Eval | Thin wrapper calling `eval.run_all.run_all()` to run the full Stage I, Stage II, and V-Eval checks. |
-| **Vision Evaluation (`V-Eval`)** | [`v_eval_suite.py`](v_eval_suite.py), [`modules/v_eval.py`](modules/v_eval.py), [`modules/v_eval_optimizers.py`](modules/v_eval_optimizers.py) | V-Eval (V-A & V-B) | Standalone Vision Evaluation runner (`SimpleLion`, `split_vision_parameter_groups`, 6-contender factory, official upstream `timm`/`torchvision`/`transformers`/`SiT` loaders, and Two-Class acceptance evaluator). |
-| **Technical Specification** | [`lso_eval_specification.tex`](lso_eval_specification.tex) | Stages I–IV, V-Eval & D-Eval | Complete **LSO-Eval v1.1.1** technical specification, mathematical proofs, Two-Class acceptance criteria, and 32-reference bibliography. |
-| **PDF Manuscript (`v1.1.1`)** | [`LSO_Eval.pdf`](LSO_Eval.pdf) | All Stages | Compiled **LSO-Eval v1.1.1** specification document. |
-
----
-
-## Running Verification
+## Run Local Verification
 
 ```bash
-# Execute Stage I, Stage II & V-Eval verification
+# Run formal Z3 SMT, symbolic math, SR TOST/sub-ULP, 2D diagnostics, parity, and vision harness checks
 python -m eval
 
-# Or run via the compatibility wrapper script
-python eval/stage1_smt_and_precision.py
+# Run Rust workspace tests
+cargo test --workspace -q
 
-# Run V-Eval (Vision Evaluation) 6-contender CI verification
+# Run Python core, neural layer, data engine, distributed (gloo), and experimental tests
+pytest tests/ optimizer/tests/ -q
+
+# Verify vision backbones and parameter-group wiring
 python eval/v_eval_suite.py --verify-architecture
 ```
-
----
-
-## References
-
-- **Decoupled Weight Decay (`AdamW`)**: I. Loshchilov and F. Hutter, "Decoupled weight decay regularization," *ICLR*, 2019.
-- **Sign-Momentum Optimization (`Lion`)**: X. Chen *et al.*, "Symbolic discovery of optimization algorithms," *NeurIPS*, vol. 36, pp. 49205–49233, 2023.
-- **Belief Variance & Lagged Decorrelation (`AdaBelief`, `ADOPT`)**: J. Zhuang *et al.*, "AdaBelief optimizer: Adapting stepsizes by the belief in observed gradients," *NeurIPS*, 2020; S. Taniguchi *et al.*, "ADOPT: Modified Adam can converge with any β₂ with the optimal rate," *NeurIPS*, 2024.
-- **Triangle Inequality Defect & Lookahead**: L. Maligranda, "Some remarks on the triangle inequality for norms," *Banach J. Math. Anal.*, vol. 2, no. 2, pp. 31–41, 2008; T. Dozat, "Incorporating Nesterov momentum into Adam," *ICLR Workshop*, pp. 1–4, 2016; M. R. Zhang *et al.*, "Lookahead optimizer: k steps forward, 1 step back," *NeurIPS*, 2019.
-- **Cautious Alignment, Cautious Weight Decay & Adaptive Gradient Clipping**: K. Liang *et al.*, "Cautious optimizers: Improving training with one line of code," *ICLR*, 2026; L. Chen *et al.*, "Cautious weight decay," *ICLR*, 2026 (`arXiv:2510.12402`); A. Brock *et al.*, "High-performance large-scale image recognition without normalization," *ICML*, 2021.
-- **Memory-Efficient Optimizers & Low-Precision Rounding**: T. Dettmers *et al.*, "8-bit optimizers via block-wise quantization," *ICLR*, 2022; J. Zhao *et al.*, "GaLore: Memory-efficient LLM training by gradient low-rank projection," *ICML*, 2024; S. Gupta *et al.*, "Deep learning with limited numerical precision," *ICML*, 2015; P. Zamirai *et al.*, "Revisiting BFloat16 training," *arXiv:2010.06192*, 2021; T. Yu *et al.*, "COLLAGE: Light-weight low-precision strategy for LLM training," *ICML*, 2024; K. Ozkara *et al.*, "Stochastic rounding for LLM training: Theory and practice," *AISTATS*, 2025.
-- **Formal Verification & Rational Approximations**: L. de Moura and N. Bjørner, "Z3: An efficient SMT solver," *TACAS*, 2008; A. Meurer *et al.*, "SymPy: Symbolic computing in Python," *PeerJ Comput. Sci.*, 2017; A. Molina *et al.*, "Padé activation units," *ICLR*, 2020.
-- **Vision Evaluation Backbones (`V-Eval`)**: K. He *et al.*, "Deep residual learning for image recognition," *CVPR*, 2016; S. Woo *et al.*, "ConvNeXt V2: Co-designing and scaling ConvNets with masked autoencoders," *CVPR*, pp. 16133–16142, 2023; A. Dosovitskiy *et al.*, "An image is worth 16x16 words," *ICLR*, 2021; Y. Lipman *et al.*, "Flow matching for generative modeling," *ICLR*, 2023; N. Ma *et al.*, "SiT: Exploring flow and diffusion-based generative models with scalable interpolant transformers," *ECCV*, 2024.

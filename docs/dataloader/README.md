@@ -1,6 +1,6 @@
-# LuminaMoon Data Engine Architecture
+# Lumina Moon Data Engine Architecture
 
-Technical architecture and module reference for the **LuminaMoon Data Engine (`luminamoon.data` / `luminamoon-dataloader`)**.
+Technical architecture and module reference for the **Lumina Moon Data Engine (`luminamoon.data` / `luminamoon-dataloader`)**.
 
 ---
 

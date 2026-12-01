@@ -14,7 +14,7 @@ def get_math_version() -> str:
 
 
 def get_package_version() -> str:
-    """Return the installed LuminaMoon package version."""
+    """Return the installed Lumina Moon package version."""
     return PACKAGE_VERSION
 
 

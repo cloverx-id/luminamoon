@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 from ._version import __version__, get_version
 
 if TYPE_CHECKING:
-    from . import cli, data, nn, optimizer
+    from . import cli, data, experimental, nn, optimizer
     from .data import (
         DataPipeline,
         FusedPipeline,
@@ -60,7 +60,7 @@ if TYPE_CHECKING:
     from .optimizer import AutoTune, LuminaV
     from .cli import format_help, help
 
-_SUBMODULES = frozenset({"cli", "data", "nn", "optimizer"})
+_SUBMODULES = frozenset({"cli", "data", "experimental", "nn", "optimizer"})
 
 _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "AutoTune": (".optimizer", "AutoTune"),
@@ -124,6 +124,7 @@ __all__ = [
     "format_help",
     "cli",
     "data",
+    "experimental",
     "nn",
     "optimizer",
     "AutoTune",

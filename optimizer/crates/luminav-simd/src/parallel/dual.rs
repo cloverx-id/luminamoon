@@ -1,6 +1,7 @@
 use luminav_core::{
     BoundType, BufferMode, DTypeMode, LuminaError, LuminaVConfig, TensorViewMut,
-    compute_bias_correction, derive_spatial_seeds, derive_weyl_step_offsets, update_post_step_ema,
+    compute_bias_correction, compute_slice_l2_norm_f64, derive_spatial_seeds,
+    derive_weyl_step_offsets, update_post_step_ema_with_norm_p,
 };
 use rayon::prelude::*;
 
@@ -150,7 +151,16 @@ pub fn dual_step_parallel_chunked(
         view.scratch.set_mask_sum(reduced.mask_count as f32);
         view.scratch.set_u_sq_sum(reduced.u_sq_sum);
         view.scratch.set_p_sq_sum(reduced.p_sq_sum);
-        update_post_step_ema(view.scratch, total_elements, config);
+        let norm_p_f64 = if bound_mode == BoundType::Radial && reduced.p_sq_sum.is_infinite() {
+            let p_slice: &[f32] = match &view.master_param {
+                Some(mp) if has_master => mp,
+                _ => view.param,
+            };
+            Some(compute_slice_l2_norm_f64(p_slice))
+        } else {
+            None
+        };
+        update_post_step_ema_with_norm_p(view.scratch, total_elements, config, norm_p_f64);
     } else {
         view.scratch.reset_accumulators();
         let chunk_metrics: Vec<ChunkMetrics> = match view.master_param.as_deref() {
@@ -207,8 +217,12 @@ pub fn dual_step_parallel_chunked(
         view.scratch.set_mask_sum(reduced.mask_count as f32);
         view.scratch.set_u_sq_sum(reduced.u_sq_sum);
         view.scratch.set_p_sq_sum(reduced.p_sq_sum);
+        let p_slice: &[f32] = match &view.master_param {
+            Some(mp) if has_master => mp,
+            _ => view.param,
+        };
         let (cautious_scale, bound_scale) =
-            resolve_pass2_scales(reduced, total_elements, bound_mode, config);
+            resolve_pass2_scales(reduced, total_elements, bound_mode, config, p_slice);
 
         match view.master_param.as_deref_mut() {
             Some(mp) if has_master => (

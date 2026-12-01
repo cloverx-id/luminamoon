@@ -75,6 +75,7 @@ def build_config_json(package_version: str, math_version: str) -> dict:
             "eps": 1e-08,
             "weight_decay": 0.08,
             "cautious_weight_decay": False,
+            "momentum_type": "standard",
             "variance_type": "standard",
             "variance_temper": 3.0,
             "tau": 0.8,
@@ -365,7 +366,7 @@ def verify_staged_luminav(repo_root: Path, stage_dir: Path) -> None:
         "optimizer/Cargo.toml",
         "data/Cargo.toml",
         "eval/README.md",
-        "eval/LSO_Eval.pdf",
+        "eval/LSE_Methodology.pdf",
         "python/luminamoon/__init__.py",
         "docs/README.md",
         "changelogs/README.md",
@@ -422,7 +423,7 @@ def verify_staged_luminav(repo_root: Path, stage_dir: Path) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Stage and sync LuminaMoon repository artifacts to Hugging Face Hub.")
+    parser = argparse.ArgumentParser(description="Stage and sync Lumina Moon repository artifacts to Hugging Face Hub.")
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--stage-root", type=Path, default=Path(__file__).resolve().parents[1] / "dist" / "hf_stage")
     parser.add_argument("--push", action="store_true", help="Upload staged directories to Hugging Face Hub.")

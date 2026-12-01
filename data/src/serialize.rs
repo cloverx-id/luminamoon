@@ -57,10 +57,16 @@ pub fn build_arrow_record_batch(
     }
 
     let num_rows = columns[0].1.len();
+    let mut seen_names = std::collections::HashSet::with_capacity(columns.len());
     let mut fields = Vec::with_capacity(columns.len());
     let mut arrays: Vec<Arc<dyn Array>> = Vec::with_capacity(columns.len());
 
     for (name, vals) in columns {
+        if !seen_names.insert(name.as_str()) {
+            return Err(DataLoaderError::InvalidConfig(format!(
+                "Duplicate column name '{name}' in serialization input"
+            )));
+        }
         if vals.len() != num_rows {
             return Err(DataLoaderError::InvalidConfig(format!(
                 "Column '{name}' length mismatch: expected {num_rows}, got {}",

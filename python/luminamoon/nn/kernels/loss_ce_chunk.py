@@ -165,7 +165,16 @@ def triton_fused_ce_chunk_fwd(
         HAS_TRITON
         and _HAS_TORCH
         and isinstance(z_chunk, torch.Tensor)
+        and isinstance(target_chunk, torch.Tensor)
+        and isinstance(losses_out, torch.Tensor)
+        and isinstance(lse_out, torch.Tensor)
         and z_chunk.is_cuda
+        and target_chunk.device == z_chunk.device
+        and losses_out.device == z_chunk.device
+        and lse_out.device == z_chunk.device
+        and losses_out.is_contiguous()
+        and lse_out.is_contiguous()
+        and (bias is None or (isinstance(bias, torch.Tensor) and bias.device == z_chunk.device))
         and z_chunk.ndim == 2
         and z_chunk.stride(1) == 1
         and z_chunk.dtype in (torch.float16, torch.bfloat16, torch.float32)
@@ -173,7 +182,7 @@ def triton_fused_ce_chunk_fwd(
         return False
 
     C, V = z_chunk.shape
-    if C == 0 or V == 0:
+    if C == 0 or V == 0 or target_chunk.numel() != C or losses_out.numel() != C or lse_out.numel() != C:
         return False
 
     has_bias = bias is not None
@@ -213,7 +222,14 @@ def triton_fused_ce_chunk_bwd_inplace(
         HAS_TRITON
         and _HAS_TORCH
         and isinstance(z_chunk, torch.Tensor)
+        and isinstance(target_chunk, torch.Tensor)
+        and isinstance(lse_chunk, torch.Tensor)
+        and isinstance(grad_loss_chunk, torch.Tensor)
         and z_chunk.is_cuda
+        and target_chunk.device == z_chunk.device
+        and lse_chunk.device == z_chunk.device
+        and grad_loss_chunk.device == z_chunk.device
+        and (bias is None or (isinstance(bias, torch.Tensor) and bias.device == z_chunk.device))
         and z_chunk.ndim == 2
         and z_chunk.stride(1) == 1
         and z_chunk.dtype in (torch.float16, torch.bfloat16, torch.float32)
@@ -221,18 +237,20 @@ def triton_fused_ce_chunk_bwd_inplace(
         return False
 
     C, V = z_chunk.shape
-    if C == 0 or V == 0:
+    if C == 0 or V == 0 or target_chunk.numel() != C or lse_chunk.numel() != C or grad_loss_chunk.numel() != C:
         return False
 
     has_bias = bias is not None
     b_c = (bias if bias.is_contiguous() else bias.contiguous()) if has_bias else z_chunk
     t_c = target_chunk if target_chunk.is_contiguous() else target_chunk.contiguous()
+    lse_c = lse_chunk if lse_chunk.is_contiguous() else lse_chunk.contiguous()
+    gl_c = grad_loss_chunk if grad_loss_chunk.is_contiguous() else grad_loss_chunk.contiguous()
     _fused_ce_chunk_bwd_inplace_kernel[(C,)](
         z_chunk,
         b_c,
         t_c,
-        lse_chunk,
-        grad_loss_chunk,
+        lse_c,
+        gl_c,
         z_chunk.stride(0),
         V,
         int(ignore_index),

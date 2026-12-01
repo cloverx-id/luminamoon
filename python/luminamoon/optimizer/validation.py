@@ -133,9 +133,14 @@ def _quantize_numpy(target: Any, val_f32: Any, use_sr: bool, seed: int, step_off
         sub_shift = np.clip(113 - exp_f32, 0, 11)
         total_shift = 13 + sub_shift
         mask_bits = (np.left_shift(1, total_shift) - 1).astype(np.int32)
+        raw_rand = _prng_weyl_numpy(seed, offsets, step_offset)
         rshift = (np.uint32(32) - total_shift.astype(np.uint32)).astype(np.uint32)
-        noise = (_prng_weyl_numpy(seed, offsets, step_offset) >> rshift).astype(np.int32)
-        rounded_abs = np.where(exp_f32 < 103, np.int32(0), (abs_int + noise) & (~mask_bits))
+        noise = (raw_rand >> rshift).astype(np.int32)
+        # Unbiased stochastic rounding across (0, 2^-24) toward FP16 minimum subnormal (0x33800000).
+        rand24 = (raw_rand >> np.uint32(8)).astype(np.float32)
+        thresh = rand24 * np.float32(3.552713678800501e-15)
+        sub_under = np.where(abs_int.view(np.float32) > thresh, np.int32(0x33800000), np.int32(0))
+        rounded_abs = np.where(exp_f32 < 103, sub_under, (abs_int + noise) & (~mask_bits))
         rounded_abs = np.minimum(rounded_abs, np.int32(0x477FE000))
         sign_bit = p_int & np.int32(-2147483648)
         out_int = np.where(is_nan, p_int | np.int32(0x00400000), sign_bit | rounded_abs).astype(np.int32)

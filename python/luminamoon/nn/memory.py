@@ -191,8 +191,10 @@ class DirectiveGate(BaseModule):
     def forward(self, chunks: Any, directive_tokens: Optional[Any] = None) -> Any:
         if chunks.shape[1] == 0:
             return chunks
-        d_in = chunks[:, -min(2, int(chunks.shape[1])) :] if directive_tokens is None else directive_tokens
         h = self.chunk_norm(chunks)
+        d_in = chunks[:, -min(2, int(chunks.shape[1])) :] if directive_tokens is None else directive_tokens
+        if d_in.shape[1] == 0:
+            return h
         d_vec = self.directive_norm(self.directive_proj(d_in.mean(dim=1, keepdim=True)))
         align = torch.nn.functional.cosine_similarity(h, d_vec, dim=-1, eps=self.eps).unsqueeze(-1)
         gate = torch.sigmoid(self.logit_scale * align)
@@ -291,6 +293,10 @@ class TwoTierMemory(BaseModule):
             return empty, empty
         q_src = chunks[:, -min(2, num_chunks) :] if query is None else query
         q_len = q_src.shape[1]
+        if q_len == 0:
+            l1 = self.norm_l1(chunks[:, : min(num_chunks, self.max_l1), :])
+            empty_l2 = torch.empty((batch, 0, hidden_dim), device=chunks.device, dtype=chunks.dtype)
+            return l1, empty_l2
         compute_dtype = torch.float64 if (chunks.dtype == torch.float64 or q_src.dtype == torch.float64) else torch.float32
 
         q_in = self.q_proj(q_src) if self.q_proj is not None else q_src

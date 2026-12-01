@@ -2,8 +2,9 @@ use crate::LuminaError;
 use crate::config::{BoundType, BufferMode, DTypeMode, LuminaVConfig};
 use crate::math::{
     apply_decoupled_weight_decay, apply_rpm_pair, apply_step_bounds, compute_cautious_scale,
-    compute_radial_bound_scale, compute_radial_bound_scale_t2, reduce_sum_16, sanitize_gradient,
-    update_post_step_ema,
+    compute_radial_bound_scale, compute_radial_bound_scale_from_norm_p,
+    compute_radial_bound_scale_t2, compute_radial_bound_scale_t2_from_norm_p,
+    compute_slice_l2_norm_f64, reduce_sum_16, sanitize_gradient, update_post_step_ema_with_norm_p,
 };
 use crate::prng::{derive_spatial_seeds, derive_weyl_step_offsets, quantize_value_weyl};
 use crate::state::TensorViewMut;
@@ -132,7 +133,7 @@ fn single_step_single_buffer_impl<const IS_T1: bool>(
                 let clm_env = config.lam.mul_add(diff.abs(), env1);
                 let u = clm_m / clm_env;
                 let mask_active = (u * g) > 0.0_f32;
-                let m_mask = if mask_active { 1.0_f32 } else { 0.0_f32 };
+                let u_masked = if mask_active { u } else { 0.0_f32 };
 
                 view.exp_avg[idx] = quantize_value_weyl(
                     m_new,
@@ -144,7 +145,7 @@ fn single_step_single_buffer_impl<const IS_T1: bool>(
                 );
 
                 let delta_theta = if config.cautious {
-                    (u * m_mask) * cautious_scale
+                    u_masked * cautious_scale
                 } else {
                     u
                 };
@@ -194,7 +195,7 @@ fn single_step_single_buffer_impl<const IS_T1: bool>(
                     mask_count_total += 1;
                 }
                 if bound_mode == BoundType::Radial {
-                    let u_eff = if config.cautious { u * m_mask } else { u };
+                    let u_eff = if config.cautious { u_masked } else { u };
                     let u_sq = u_eff * u_eff;
                     let p_sq = p_init * p_init;
                     if local_i < simd_len {
@@ -220,12 +221,21 @@ fn single_step_single_buffer_impl<const IS_T1: bool>(
         view.scratch.set_p_sq_sum(p_sq_sum_total);
 
         if config.cautious || bound_mode == BoundType::Radial {
+            let norm_p_f64 = if bound_mode == BoundType::Radial && p_sq_sum_total.is_infinite() {
+                let p_slice: &[f32] = match &view.master_param {
+                    Some(mp) if has_master => mp,
+                    _ => view.param,
+                };
+                Some(compute_slice_l2_norm_f64(p_slice))
+            } else {
+                None
+            };
             if IS_T1 && !config.buffer.is_triangle_family() {
                 let mut cfg_t1 = config.clone();
                 cfg_t1.buffer = BufferMode::T1;
-                update_post_step_ema(view.scratch, total_elements, &cfg_t1);
+                update_post_step_ema_with_norm_p(view.scratch, total_elements, &cfg_t1, norm_p_f64);
             } else {
-                update_post_step_ema(view.scratch, total_elements, config);
+                update_post_step_ema_with_norm_p(view.scratch, total_elements, config, norm_p_f64);
             }
         } else {
             view.scratch.reset_accumulators();
@@ -283,13 +293,13 @@ fn single_step_single_buffer_impl<const IS_T1: bool>(
                 let clm_env = config.lam.mul_add(diff.abs(), env1);
                 let u = clm_m / clm_env;
                 let mask_active = (u * g) > 0.0_f32;
-                let m_mask = if mask_active { 1.0_f32 } else { 0.0_f32 };
+                let u_masked = if mask_active { u } else { 0.0_f32 };
 
                 if config.cautious && mask_active {
                     mask_count_total += 1;
                 }
                 if bound_mode == BoundType::Radial {
-                    let u_eff = if config.cautious { u * m_mask } else { u };
+                    let u_eff = if config.cautious { u_masked } else { u };
                     let p_val = match &view.master_param {
                         Some(mp) if has_master => mp[idx],
                         _ => view.param[idx],
@@ -326,7 +336,30 @@ fn single_step_single_buffer_impl<const IS_T1: bool>(
         };
 
         let bound_scale = if bound_mode == BoundType::Radial {
-            if IS_T1 {
+            if p_sq_sum_total.is_infinite() {
+                let p_slice: &[f32] = match &view.master_param {
+                    Some(mp) if has_master => mp,
+                    _ => view.param,
+                };
+                let norm_p = compute_slice_l2_norm_f64(p_slice);
+                if IS_T1 {
+                    compute_radial_bound_scale_t2_from_norm_p(
+                        u_sq_sum_total,
+                        norm_p,
+                        cautious_scale,
+                        config.lr,
+                        config.bound_ratio,
+                    )
+                } else {
+                    compute_radial_bound_scale_from_norm_p(
+                        u_sq_sum_total,
+                        norm_p,
+                        cautious_scale,
+                        config.lr,
+                        config.bound_ratio,
+                    )
+                }
+            } else if IS_T1 {
                 compute_radial_bound_scale_t2(
                     u_sq_sum_total,
                     p_sq_sum_total,
@@ -385,7 +418,7 @@ fn single_step_single_buffer_impl<const IS_T1: bool>(
             let env1 = one_minus_beta1_sq.mul_add(g.abs(), env0);
             let clm_env = config.lam.mul_add(diff.abs(), env1);
             let u = clm_m / clm_env;
-            let m_mask = if (u * g) > 0.0_f32 { 1.0_f32 } else { 0.0_f32 };
+            let u_masked = if (u * g) > 0.0_f32 { u } else { 0.0_f32 };
 
             view.exp_avg[idx] = quantize_value_weyl(
                 m_new,
@@ -397,7 +430,7 @@ fn single_step_single_buffer_impl<const IS_T1: bool>(
             );
 
             let delta_theta = if config.cautious {
-                (u * m_mask) * cautious_scale
+                u_masked * cautious_scale
             } else {
                 u
             };

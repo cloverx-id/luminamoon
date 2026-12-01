@@ -1,6 +1,4 @@
-/* ==========================================================================
-   LuminaMoon Quiet Editorial Landing Page — Minimalist, Clean, Zero-Slop
-   ========================================================================== */
+/* Lumina Moon landing page styles */
 
 .md-grid:has(.lm-home) {
   max-width: 100% !important;
@@ -43,9 +41,7 @@
   padding-right: clamp(1rem, 3.5vw, 2.5rem);
 }
 
-/* ==========================================================================
-   1. Hero — Architectural Precision with Subtle Depth & Verified Metrics
-   ========================================================================== */
+/* 1. Hero */
 .lm-hero {
   position: relative;
   overflow: hidden;
@@ -367,9 +363,7 @@
   }
 }
 
-/* ==========================================================================
-   2. Shared Sections
-   ========================================================================== */
+/* 2. Shared sections */
 .lm-section {
   padding: clamp(3rem, 5.5vw, 4.5rem) 0;
 }
@@ -414,9 +408,7 @@
   color: var(--md-default-fg-color--light);
 }
 
-/* ==========================================================================
-   3. Core Components Grid
-   ========================================================================== */
+/* 3. Core components grid */
 .lm-pillar-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -535,9 +527,7 @@
   transform: translateX(2px);
 }
 
-/* ==========================================================================
-   4. Ecosystem Showcase (Architectural Stack + Syntax-Highlighted Code Tabs)
-   ========================================================================== */
+/* 4. Ecosystem showcase */
 .lm-eco-layout {
   display: grid;
   grid-template-columns: minmax(0, 0.86fr) minmax(0, 1.24fr);
@@ -760,9 +750,7 @@
 .lm-code-panel .tok-cm { color: var(--l-tok-cm); font-style: italic; }
 .lm-code-panel .tok-op { color: var(--l-tok-op); }
 
-/* ==========================================================================
-   5. References & API 2.0 Split Cards
-   ========================================================================== */
+/* 5. References and API 2.0 split cards */
 .lm-split-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -830,9 +818,7 @@
   text-decoration: underline !important;
 }
 
-/* ==========================================================================
-   6. Directory Strip Footer
-   ========================================================================== */
+/* 6. Directory strip footer */
 .lm-section-footer-nav {
   padding-top: 2.5rem;
   padding-bottom: 3rem;
@@ -887,9 +873,7 @@
   color: var(--md-default-fg-color);
 }
 
-/* ==========================================================================
-   7. Calm, Unhurried Motion System (Low Cognitive Load, Reduced-Motion Safe)
-   ========================================================================== */
+/* 7. Reduced-motion safe transitions */
 @keyframes lmHeroSettle {
   from {
     opacity: 0;

@@ -5,15 +5,15 @@ search:
 
 # Configuration & API Reference
 
-Class and function signatures, parameter tables, public methods, and validation rules for **LuminaV (`luminamoon.optimizer`)**, **LuminaMoon Data Engine (`luminamoon.data`)**, **Ra-Family (`luminamoon.nn`)**, and the **CLI (`luminamoon.cli`)**.
+Class and function signatures, parameter tables, public methods, and validation rules for **LuminaV (`luminamoon.optimizer`)**, **Lumina Moon Data Engine (`luminamoon.data`)**, **Ra-Family (`luminamoon.nn`)**, and the **CLI (`luminamoon.cli`)**.
 
 ---
 
 ## API 2.0 Stability and Deprecation Policy
 
-> **Pre-Release Notice (`v2.0.0rc1`)**: This release is a **Release Candidate (`rc1`)** prior to `2.0.0` GA. While the core structure is nearing completion, **public APIs, argument names, and defaults may still change across `2.0.0rc*` builds** without a deprecation window. The full `5–8` minor-release stability contract below takes effect starting from **`2.0.0` GA**.
+> **Pre-Release Notice (`v2.0.0rc2`)**: This release is a **Release Candidate (`rc2`)** prior to `2.0.0` GA. While the core structure is nearing completion, **public APIs, argument names, and defaults may still change across `2.0.0rc*` builds** without a deprecation window. The full `5–8` minor-release stability contract below takes effect starting from **`2.0.0` GA**.
 
-The **LuminaMoon 2.0** public API aims to remain stable across the `2.x.y` release line once `2.0.0` GA ships. Breaking changes to documented public signatures, default behaviors, or return contracts are avoided across minor and patch updates.
+The **Lumina Moon 2.0** public API aims to remain stable across the `2.x.y` release line once `2.0.0` GA ships. Breaking changes to documented public signatures, default behaviors, or return contracts are avoided across minor and patch updates.
 
 ### Deprecation Window (`5–8` Minor Releases, Effective at `2.0.0` GA)
 
@@ -105,7 +105,7 @@ optimizer = LuminaV(
 | `ema_decay` | `float \| str \| None` | `"auto"` | `"auto"`, `None`, or float $(0.0, 1.0)$ | EMA tracking coefficient for mask and bounding. `"auto"` or `None` sets `0.95` (`buffer=1`, `"T1"`) or `0.80` (`buffer=2`, `"T2"`). |
 | `fsdp_sync` | `bool` | `False` | `True`, `False` | Enables global sync across distributed GPU ranks (FSDP1, FSDP2/`DTensor`, HSDP, DDP). |
 | `seed` | `int` | `1337` | $0 \le \text{seed} \le 4294967295$ | Base seed for deterministic MurmurHash3 + 3D Weyl-Kronecker stochastic rounding. |
-| `tuning` | `AutoTune \| dict \| None` | `None` | `AutoTune(model[, loss_fn=...])`, dict, `None` | Overrides default hyperparameters (`lr`, `betas`, `weight_decay`, `cautious_weight_decay`, `variance_type`, `buffer`, `stochastic_rounding`, `bound_type`, `bound_ratio`, `bound_floor`, `master_weights`, `execution`, `fuse_tensors`, `fused_single_pass`, `prewarm_jit`) without clobbering explicit user arguments, and saves resolved settings under `state_dict()["luminav_tuning"]`. |
+| `tuning` | `AutoTune \| dict \| None` | `None` | `AutoTune(model[, loss_fn=...])`, dict, `None` | Overrides default hyperparameters (`lr`, `betas`, `weight_decay`, `cautious_weight_decay`, `variance_type`, `buffer`, `stochastic_rounding`, `bound_type`, `bound_ratio`, `bound_floor`, `master_weights`, `execution`, `fuse_tensors`, `fused_single_pass`, `prewarm_jit`) without overriding explicit user arguments, and saves resolved settings under `state_dict()["luminav_tuning"]`. |
 
 ### 3. Optimizer Public Methods & `AutoTune`
 
@@ -137,7 +137,7 @@ LuminaV(model.parameters(), bound_type="radal")
 
 ---
 
-## Part II: LuminaMoon Data Engine API (`luminamoon.data`)
+## Part II: Lumina Moon Data Engine API (`luminamoon.data`)
 
 ### 1. `DataPipeline`, `TokenBatch`, and `SequencePacker`
 

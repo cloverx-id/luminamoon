@@ -1,4 +1,4 @@
-"""LuminaMoon Neural Network Architecture Components (Ra-Family)."""
+"""Lumina Moon Neural Network Architecture Components (Ra-Family)."""
 
 from __future__ import annotations
 

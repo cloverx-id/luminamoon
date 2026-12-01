@@ -266,9 +266,9 @@ def import_state_dict(
                 st["scratch"] = torch.tensor([0.0, 0.0, 0.0, 1.0, 1.0, 0.0], device=p.device, dtype=torch.float32)
 
             if not cautious_g:
-                st["scratch"][3] = 1.0
+                st["scratch"][3:4].fill_(1.0)
             if not radial_g:
-                st["scratch"][4] = 1.0
+                st["scratch"][4:5].fill_(1.0)
 
             if master_mode == 0 or p.dtype == torch.float32:
                 st.pop("master_param", None)
@@ -377,14 +377,14 @@ def ensure_param_state(
             state["buf_count"] = buf_count
         elif state.get("buf_count", buf_count) != buf_count:
             state["scratch"].zero_()
-            state["scratch"][3] = 1.0
-            state["scratch"][4] = 1.0
+            state["scratch"][3:4].fill_(1.0)
+            state["scratch"][4:5].fill_(1.0)
             state["buf_count"] = buf_count
 
         if not cautious:
-            state["scratch"][3] = 1.0
+            state["scratch"][3:4].fill_(1.0)
         if not radial_active:
-            state["scratch"][4] = 1.0
+            state["scratch"][4:5].fill_(1.0)
 
         if "exp_avg" not in state:
             state["exp_avg"] = torch.zeros_like(p_for_step, dtype=state_dtype, memory_format=torch.contiguous_format)

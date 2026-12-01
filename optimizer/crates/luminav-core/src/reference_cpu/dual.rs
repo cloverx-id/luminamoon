@@ -2,8 +2,9 @@ use crate::LuminaError;
 use crate::config::{BoundType, BufferMode, DTypeMode, LuminaVConfig};
 use crate::math::{
     apply_decoupled_weight_decay, apply_rpm_pair, apply_step_bounds, compute_bias_correction,
-    compute_cautious_scale, compute_inv_sqrt_bc2_prev, compute_radial_bound_scale, reduce_sum_16,
-    sanitize_gradient, tanh_pade_f32, temper_belief_defect, update_post_step_ema,
+    compute_cautious_scale, compute_inv_sqrt_bc2_prev, compute_radial_bound_scale,
+    compute_radial_bound_scale_from_norm_p, compute_slice_l2_norm_f64, reduce_sum_16,
+    sanitize_gradient, tanh_pade_f32, temper_belief_defect, update_post_step_ema_with_norm_p,
 };
 use crate::prng::{
     derive_spatial_seeds, derive_variance_seed, derive_weyl_step_offsets, quantize_value_weyl,
@@ -239,7 +240,7 @@ pub fn single_step_dual_scalar(
                 let sigma = v_new.max(0.0_f32).sqrt().mul_add(coeffs.c1, coeffs.c2);
                 let u = tanh_pade_f32(clm_m / sigma.max(1.0e-12_f32));
                 let mask_active = (u * g) > 0.0_f32;
-                let m_mask = if mask_active { 1.0_f32 } else { 0.0_f32 };
+                let u_masked = if mask_active { u } else { 0.0_f32 };
 
                 view.exp_avg[idx] = quantize_value_weyl(
                     m_new,
@@ -259,7 +260,7 @@ pub fn single_step_dual_scalar(
                 );
 
                 let delta_theta = if config.cautious {
-                    (u * m_mask) * cautious_scale
+                    u_masked * cautious_scale
                 } else {
                     u
                 };
@@ -309,7 +310,7 @@ pub fn single_step_dual_scalar(
                     mask_count_total += 1;
                 }
                 if bound_mode == BoundType::Radial {
-                    let u_eff = if config.cautious { u * m_mask } else { u };
+                    let u_eff = if config.cautious { u_masked } else { u };
                     let u_sq = u_eff * u_eff;
                     let p_sq = p_init * p_init;
                     if local_i < simd_len {
@@ -334,7 +335,16 @@ pub fn single_step_dual_scalar(
         view.scratch.set_u_sq_sum(u_sq_sum_total);
         view.scratch.set_p_sq_sum(p_sq_sum_total);
 
-        update_post_step_ema(view.scratch, total_elements, config);
+        let norm_p_f64 = if bound_mode == BoundType::Radial && p_sq_sum_total.is_infinite() {
+            let p_slice: &[f32] = match &view.master_param {
+                Some(mp) if has_master => mp,
+                _ => view.param,
+            };
+            Some(compute_slice_l2_norm_f64(p_slice))
+        } else {
+            None
+        };
+        update_post_step_ema_with_norm_p(view.scratch, total_elements, config, norm_p_f64);
     } else {
         view.scratch.set_mask_sum(0.0);
         view.scratch.set_u_sq_sum(0.0);
@@ -403,13 +413,13 @@ pub fn single_step_dual_scalar(
                 let sigma = v_new.max(0.0_f32).sqrt().mul_add(coeffs.c1, coeffs.c2);
                 let u = tanh_pade_f32(clm_m / sigma.max(1.0e-12_f32));
                 let mask_active = (u * g) > 0.0_f32;
-                let m_mask = if mask_active { 1.0_f32 } else { 0.0_f32 };
+                let u_masked = if mask_active { u } else { 0.0_f32 };
 
                 if config.cautious && mask_active {
                     mask_count_total += 1;
                 }
                 if bound_mode == BoundType::Radial {
-                    let u_eff = if config.cautious { u * m_mask } else { u };
+                    let u_eff = if config.cautious { u_masked } else { u };
                     let p_val = match &view.master_param {
                         Some(mp) if has_master => mp[idx],
                         _ => view.param[idx],
@@ -446,13 +456,27 @@ pub fn single_step_dual_scalar(
         };
 
         let bound_scale = if bound_mode == BoundType::Radial {
-            compute_radial_bound_scale(
-                u_sq_sum_total,
-                p_sq_sum_total,
-                cautious_scale,
-                config.lr,
-                config.bound_ratio,
-            )
+            if p_sq_sum_total.is_infinite() {
+                let p_slice: &[f32] = match &view.master_param {
+                    Some(mp) if has_master => mp,
+                    _ => view.param,
+                };
+                compute_radial_bound_scale_from_norm_p(
+                    u_sq_sum_total,
+                    compute_slice_l2_norm_f64(p_slice),
+                    cautious_scale,
+                    config.lr,
+                    config.bound_ratio,
+                )
+            } else {
+                compute_radial_bound_scale(
+                    u_sq_sum_total,
+                    p_sq_sum_total,
+                    cautious_scale,
+                    config.lr,
+                    config.bound_ratio,
+                )
+            }
         } else {
             1.0_f32
         };
@@ -509,7 +533,7 @@ pub fn single_step_dual_scalar(
 
             let sigma = v_new.max(0.0_f32).sqrt().mul_add(coeffs.c1, coeffs.c2);
             let u = tanh_pade_f32(clm_m / sigma.max(1.0e-12_f32));
-            let m_mask = if (u * g) > 0.0_f32 { 1.0_f32 } else { 0.0_f32 };
+            let u_masked = if (u * g) > 0.0_f32 { u } else { 0.0_f32 };
 
             view.exp_avg[idx] = quantize_value_weyl(
                 m_new,
@@ -529,7 +553,7 @@ pub fn single_step_dual_scalar(
             );
 
             let delta_theta = if config.cautious {
-                (u * m_mask) * cautious_scale
+                u_masked * cautious_scale
             } else {
                 u
             };

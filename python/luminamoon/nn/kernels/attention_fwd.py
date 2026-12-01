@@ -6,6 +6,19 @@ from typing import TYPE_CHECKING, Any, Optional, Tuple
 
 from ._base import HAS_FDIV_APPROX, HAS_TRITON, _HAS_TORCH, _dev_idx, _int_spec, _launch_ck_autotuned, _ptr_aligned, tl, torch, triton
 
+
+def _attn_seq_bucket(n: int) -> int:
+    """Map raw sequence lengths to coarse power-of-two autotune buckets to avoid re-tuning per length."""
+    if n <= 256:
+        return 256
+    if n <= 512:
+        return 512
+    if n <= 1024:
+        return 1024
+    if n <= 2048:
+        return 2048
+    return 4096
+
 if TYPE_CHECKING:
     _compute_decay_bias: Any = None
     _compute_causal_valid: Any = None
@@ -145,6 +158,7 @@ elif HAS_TRITON:
         offs_d,
         mask_m,
         mask_d,
+        start_m,
         start_n,
         N_K,
         qk_scale,
@@ -156,6 +170,10 @@ elif HAS_TRITON:
         m_scaled,
         l_i,
         acc,
+        bm_base,
+        n_q_blk,
+        n_k_blk,
+        BLOCK_M: tl.constexpr,
         BLOCK_N: tl.constexpr,
         EVEN_D: tl.constexpr,
         MASK_N: tl.constexpr,
@@ -166,6 +184,7 @@ elif HAS_TRITON:
         BIAS_IS_RATIONAL: tl.constexpr,
         CHECK_HUB_Q: tl.constexpr,
         USE_APPROX_DIV: tl.constexpr,
+        RECORD_BLOCK_MASK: tl.constexpr,
     ):
         offs_n = start_n + tl.arange(0, BLOCK_N)
         if HAS_DOC_IDS:
@@ -177,18 +196,14 @@ elif HAS_TRITON:
 
         if has_overlap:
             k_ptrs = k_base + offs_n[:, None] * stride_kn + offs_d[None, :]
-            v_ptrs = v_base + offs_n[:, None] * stride_vn + offs_d[None, :]
             if MASK_N:
                 mask_n = offs_n < N_K
                 kv_mask = mask_n[:, None] if EVEN_D else (mask_n[:, None] & mask_d[None, :])
                 k = tl.load(k_ptrs, mask=kv_mask, other=0.0)
-                v = tl.load(v_ptrs, mask=kv_mask, other=0.0)
             elif EVEN_D:
                 k = tl.load(k_ptrs)
-                v = tl.load(v_ptrs)
             else:
                 k = tl.load(k_ptrs, mask=mask_d[None, :], other=0.0)
-                v = tl.load(v_ptrs, mask=mask_d[None, :], other=0.0)
 
             score_scaled = tl.dot(q, tl.trans(k)) * qk_scale
             if HAS_DECAY_BIAS:
@@ -210,22 +225,49 @@ elif HAS_TRITON:
             else:
                 active = u < 1.0
 
-            safe_u = tl.where(active, u, 0.0)
-            if USE_APPROX_DIV:
-                q_rat = tl.fdiv(1.0 - safe_u, 1.0 + safe_u, approx=True)
+            if RECORD_BLOCK_MASK:
+                k_blk = start_n // 64
+                one_u8 = tl.full([], 1, dtype=tl.uint8)
+                if BLOCK_M == 64:
+                    any_active = tl.sum(active.to(tl.int32)) > 0
+                    tl.store(bm_base + start_m * n_k_blk + k_blk, one_u8, mask=any_active)
+                else:
+                    row_top = tl.arange(0, BLOCK_M)[:, None] < 64
+                    act0 = tl.sum((active & row_top).to(tl.int32)) > 0
+                    act1 = tl.sum((active & (~row_top)).to(tl.int32)) > 0
+                    q_blk0 = start_m * 2
+                    q_blk1 = q_blk0 + 1
+                    tl.store(bm_base + q_blk0 * n_k_blk + k_blk, one_u8, mask=act0)
+                    tl.store(bm_base + q_blk1 * n_k_blk + k_blk, one_u8, mask=(act1 & (q_blk1 < n_q_blk)))
+                    any_active = act0 | act1
             else:
-                q_rat = tl.fdiv(1.0 - safe_u, 1.0 + safe_u)
-            q2 = q_rat * q_rat
-            q4 = q2 * q2
-            phi = tl.where(active, q4 * q4, 0.0)
+                any_active = tl.sum(active.to(tl.int32)) > 0
 
-            l_i += tl.sum(phi, axis=1)
-            acc += tl.dot(phi.to(v.dtype), v)
+            if any_active:
+                v_ptrs = v_base + offs_n[:, None] * stride_vn + offs_d[None, :]
+                if MASK_N:
+                    v = tl.load(v_ptrs, mask=kv_mask, other=0.0)
+                elif EVEN_D:
+                    v = tl.load(v_ptrs)
+                else:
+                    v = tl.load(v_ptrs, mask=mask_d[None, :], other=0.0)
+
+                safe_u = tl.where(active, u, 0.0)
+                if USE_APPROX_DIV:
+                    q_rat = tl.fdiv(1.0 - safe_u, 1.0 + safe_u, approx=True)
+                else:
+                    q_rat = tl.fdiv(1.0 - safe_u, 1.0 + safe_u)
+                q2 = q_rat * q_rat
+                q4 = q2 * q2
+                phi = tl.where(active, q4 * q4, 0.0)
+
+                l_i += tl.sum(phi, axis=1)
+                acc += tl.dot(phi.to(v.dtype), v)
         return l_i, acc
 
     @triton.autotune(
         configs=_ATTN_FWD_CONFIGS,
-        key=["N_Q", "N_K", "HEAD_DIM", "IS_CAUSAL", "HAS_DOC_IDS", "HAS_DECAY_BIAS", "HAS_HUB"],
+        key=["N_Q_BUCKET", "N_K_BUCKET", "HEAD_DIM", "IS_CAUSAL", "HAS_DOC_IDS", "HAS_DECAY_BIAS", "HAS_HUB"],
     )
     @triton.jit
     def _flash_ra_attn_fwd_kernel(
@@ -239,6 +281,7 @@ elif HAS_TRITON:
         doc_ids_ptr,
         bias_slopes_ptr,
         hub_penalty_ptr,
+        block_mask_ptr,
         stride_qb,
         stride_qh,
         stride_qn,
@@ -257,6 +300,10 @@ elif HAS_TRITON:
         N_K,
         hub_size,
         q_offset,
+        n_q_blk,
+        n_k_blk,
+        N_Q_BUCKET,
+        N_K_BUCKET,
         sm_scale: tl.constexpr,
         ra_scale: tl.constexpr,
         IS_CAUSAL: tl.constexpr,
@@ -265,6 +312,7 @@ elif HAS_TRITON:
         HAS_HUB: tl.constexpr,
         BIAS_IS_RATIONAL: tl.constexpr,
         CHECK_HUB_Q: tl.constexpr,
+        RECORD_BLOCK_MASK: tl.constexpr,
         HEAD_DIM: tl.constexpr,
         BLOCK_D: tl.constexpr,
         EVEN_D: tl.constexpr,
@@ -288,6 +336,7 @@ elif HAS_TRITON:
         o_base = out_ptr + b * stride_ob + h_q * stride_oh
         doc_base = doc_ids_ptr + b * stride_db
         stat_offset = bh_q.to(tl.int64) * N_Q
+        bm_base = block_mask_ptr + bh_q.to(tl.int64) * (n_q_blk * n_k_blk)
 
         s_h = tl.load(bias_slopes_ptr + h_q).to(tl.float32) if HAS_DECAY_BIAS else 0.0
         h_pen = tl.load(hub_penalty_ptr + h_q).to(tl.float32) if (HAS_DECAY_BIAS and HAS_HUB) else 0.0
@@ -349,18 +398,22 @@ elif HAS_TRITON:
             for start_n in range(0, hi_full, BLOCK_N):
                 l_i, acc = _ra_fwd_pass2_step(
                     q, k_base, v_base, stride_kn, stride_vn, doc_base, doc_m, offs_m, offs_d, mask_m, mask_d,
-                    start_n, N_K, qk_scale, ra_scale, s_h, h_pen, hub_size, q_offset, m_scaled, l_i, acc,
-                    BLOCK_N=BLOCK_N, EVEN_D=EVEN_D, MASK_N=False, MASK_CAUSAL=False,
+                    start_m, start_n, N_K, qk_scale, ra_scale, s_h, h_pen, hub_size, q_offset, m_scaled, l_i, acc,
+                    bm_base, n_q_blk, n_k_blk,
+                    BLOCK_M=BLOCK_M, BLOCK_N=BLOCK_N, EVEN_D=EVEN_D, MASK_N=False, MASK_CAUSAL=False,
                     HAS_DOC_IDS=HAS_DOC_IDS, HAS_DECAY_BIAS=HAS_DECAY_BIAS, HAS_HUB=HAS_HUB,
                     BIAS_IS_RATIONAL=BIAS_IS_RATIONAL, CHECK_HUB_Q=CHECK_HUB_Q, USE_APPROX_DIV=USE_APPROX_DIV,
+                    RECORD_BLOCK_MASK=RECORD_BLOCK_MASK,
                 )
             for start_n in range(hi_full, hi, BLOCK_N):
                 l_i, acc = _ra_fwd_pass2_step(
                     q, k_base, v_base, stride_kn, stride_vn, doc_base, doc_m, offs_m, offs_d, mask_m, mask_d,
-                    start_n, N_K, qk_scale, ra_scale, s_h, h_pen, hub_size, q_offset, m_scaled, l_i, acc,
-                    BLOCK_N=BLOCK_N, EVEN_D=EVEN_D, MASK_N=True, MASK_CAUSAL=IS_CAUSAL,
+                    start_m, start_n, N_K, qk_scale, ra_scale, s_h, h_pen, hub_size, q_offset, m_scaled, l_i, acc,
+                    bm_base, n_q_blk, n_k_blk,
+                    BLOCK_M=BLOCK_M, BLOCK_N=BLOCK_N, EVEN_D=EVEN_D, MASK_N=True, MASK_CAUSAL=IS_CAUSAL,
                     HAS_DOC_IDS=HAS_DOC_IDS, HAS_DECAY_BIAS=HAS_DECAY_BIAS, HAS_HUB=HAS_HUB,
                     BIAS_IS_RATIONAL=BIAS_IS_RATIONAL, CHECK_HUB_Q=CHECK_HUB_Q, USE_APPROX_DIV=USE_APPROX_DIV,
+                    RECORD_BLOCK_MASK=RECORD_BLOCK_MASK,
                 )
 
         safe_l = tl.where(l_i > 0.0, l_i, 1.0)
@@ -395,7 +448,8 @@ def triton_flash_ra_attention(
     hub_size: int = 0,
     q_offset: int = 0,
     check_hub_q: bool = False,
-) -> Optional[Tuple[Any, Any, Any, Any]]:
+    return_block_mask: bool = False,
+) -> Optional[Tuple[Any, ...]]:
     """Dispatches fused tiled Rational Attention forward pass to Triton SRAM kernel."""
     if not (
         HAS_TRITON
@@ -487,24 +541,36 @@ def triton_flash_ra_attention(
     l = torch.empty((B, H, N_Q), device=q_c.device, dtype=torch.float32)
     m_idx = torch.empty((B, H, N_Q), device=q_c.device, dtype=torch.int32)
 
+    record_bm = bool(return_block_mask)
+    n_q_blk = triton.cdiv(N_Q, 64) if record_bm else 1
+    n_k_blk = triton.cdiv(N_K, 64) if record_bm else 1
+    block_mask = (
+        torch.zeros((B, H, n_q_blk, n_k_blk), device=q_c.device, dtype=torch.uint8)
+        if record_bm
+        else q_c
+    )
+    nq_bucket = _attn_seq_bucket(N_Q)
+    nk_bucket = _attn_seq_bucket(N_K)
+
     fwd_args = (
-        q_c, k_c, v_c, out, m, l, m_idx, doc_c, slopes_c, hub_pen_c,
+        q_c, k_c, v_c, out, m, l, m_idx, doc_c, slopes_c, hub_pen_c, block_mask,
         q_c.stride(0), q_c.stride(1), q_c.stride(2),
         k_c.stride(0), k_c.stride(1), k_c.stride(2),
         v_c.stride(0), v_c.stride(1), v_c.stride(2),
         out.stride(0), out.stride(1), out.stride(2),
-        stride_db, H, N_Q, N_K, hub_sz, int(q_offset),
+        stride_db, H, N_Q, N_K, hub_sz, int(q_offset), n_q_blk, n_k_blk, nq_bucket, nk_bucket,
     )
     cfg_key = (
-        _dev_idx(q_c.device), N_Q, N_K, D, bool(is_causal), has_doc, has_decay, has_hub, bias_is_rational,
-        bool(check_hub_q and has_hub), GROUP_SIZE, float(sm_scale), float(ra_scale), q_c.dtype,
-        _ptr_aligned(q_c, k_c, v_c, out, m, l, m_idx, doc_c, slopes_c, hub_pen_c),
-        tuple(_int_spec(v) for v in fwd_args[10:]),
+        _dev_idx(q_c.device), nq_bucket, nk_bucket, D, bool(is_causal), has_doc, has_decay, has_hub, bias_is_rational,
+        bool(check_hub_q and has_hub), record_bm, GROUP_SIZE, float(sm_scale), float(ra_scale), q_c.dtype,
+        _ptr_aligned(q_c, k_c, v_c, out, m, l, m_idx, doc_c, slopes_c, hub_pen_c, block_mask),
+        tuple(_int_spec(v) for v in fwd_args[11:]),
     )
     fwd_kw = dict(
         sm_scale=float(sm_scale), ra_scale=float(ra_scale), IS_CAUSAL=bool(is_causal),
         HAS_DOC_IDS=has_doc, HAS_DECAY_BIAS=has_decay, HAS_HUB=has_hub,
         BIAS_IS_RATIONAL=bias_is_rational, CHECK_HUB_Q=bool(check_hub_q and has_hub),
+        RECORD_BLOCK_MASK=record_bm,
         HEAD_DIM=D, BLOCK_D=BLOCK_D, EVEN_D=EVEN_D, GROUP_SIZE=GROUP_SIZE,
         USE_APPROX_DIV=HAS_FDIV_APPROX, enable_fp_fusion=True,
     )
@@ -514,4 +580,6 @@ def triton_flash_ra_attention(
         lambda meta: (B * H, triton.cdiv(N_Q, meta["BLOCK_M"])),
         "BLOCK_M", fwd_args, fwd_kw,
     )
+    if record_bm:
+        return out, m, l, m_idx, block_mask
     return out, m, l, m_idx

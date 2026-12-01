@@ -32,7 +32,7 @@
 
 ## 3. Parallel Rayon Normalization Pipeline (`src/postprocess.rs`)
 
-`TextCleaner` and `FusedPipeline` govern parallel per-record sanitization across raw text batches:
+`TextCleaner` and `FusedPipeline` run parallel per-record sanitization across raw text batches:
 
 ```mermaid
 flowchart LR
@@ -45,4 +45,4 @@ flowchart LR
     Clean --> Drop["Below Min / Empty: Filter Out Record"]
 ```
 
-- **Order-Preserving Parallel Execution**: `process_batch_parallel_indexed` uses Rayon's indexed `par_iter().map(...)` to normalize batches across all CPU cores while preserving exact deterministic record ordering for `StreamCoordinate` progression.
+- **Order-Preserving Parallel Execution**: `process_batch_parallel_indexed` uses Rayon's indexed `par_iter().map(...)` to normalize batches across all CPU cores while preserving deterministic record ordering for `StreamCoordinate` progression.

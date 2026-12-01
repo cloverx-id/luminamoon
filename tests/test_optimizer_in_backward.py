@@ -389,3 +389,60 @@ def test_in_backward_invalidates_auto_exec_on_config_or_determinism_change(
     finally:
         torch.use_deterministic_algorithms(prev_det)
         ctrl.detach()
+
+
+def test_in_backward_clip_grad_norm_warning_and_suppression(monkeypatch: pytest.MonkeyPatch) -> None:
+    model = _make_mlp(hidden=16, depth=2)
+    opt = LuminaV(model.parameters(), lr=1e-3, buffer="t2")
+    monkeypatch.delenv("LUMINAMOON_SUPPRESS_WARNINGS", raising=False)
+
+    with pytest.warns(UserWarning, match="clip_grad_norm_"):
+        ctrl = opt.attach_in_backward(clear_grad=True)
+    try:
+        # Refreshing the same controller should not repeat the one-time notice.
+        import warnings
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            ctrl.refresh()
+        assert not [w for w in caught if "clip_grad_norm_" in str(w.message)]
+    finally:
+        ctrl.detach()
+
+    # Suppressible via warn=False
+    import warnings
+
+    with warnings.catch_warnings(record=True) as caught_kw:
+        warnings.simplefilter("always")
+        ctrl2 = opt.attach_in_backward(clear_grad=True, warn=False)
+    try:
+        assert not [w for w in caught_kw if "clip_grad_norm_" in str(w.message)]
+    finally:
+        ctrl2.detach()
+
+    # Suppressible via environment variable
+    monkeypatch.setenv("LUMINAMOON_SUPPRESS_WARNINGS", "1")
+    with warnings.catch_warnings(record=True) as caught_env:
+        warnings.simplefilter("always")
+        ctrl3 = opt.attach_in_backward(clear_grad=True, warn=True)
+    try:
+        assert not [w for w in caught_env if "clip_grad_norm_" in str(w.message)]
+    finally:
+        ctrl3.detach()
+
+
+def test_in_backward_warns_on_accidental_double_step_when_clear_grad_false(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = _make_mlp(hidden=16, depth=2)
+    opt = LuminaV(model.parameters(), lr=1e-3, buffer="t2")
+    monkeypatch.delenv("LUMINAMOON_SUPPRESS_WARNINGS", raising=False)
+
+    with pytest.warns(UserWarning, match="clip_grad_norm_"):
+        ctrl = opt.attach_in_backward(clear_grad=False)
+    try:
+        model(torch.randn(4, 16)).pow(2).mean().backward()
+        with pytest.warns(UserWarning, match="second step"):
+            opt.step()
+    finally:
+        ctrl.detach()

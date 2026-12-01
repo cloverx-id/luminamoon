@@ -30,7 +30,7 @@
 
 ---
 
-## 1.3 Adaptations in LuminaMoon Source Code
+## 1.3 Adaptations in Lumina Moon Source Code
 
 ### 1. Replacing `cfg-if` with `std::cfg_select!`
 - **Files**: `Cargo.toml`, `optimizer/crates/luminav-simd/Cargo.toml`, `optimizer/crates/luminav-simd/src/lib.rs`

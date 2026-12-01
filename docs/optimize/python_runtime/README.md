@@ -88,4 +88,4 @@ To prevent out-of-memory errors when coalescing large models:
 1. **Un-fused Bucket Cap Warning**:
    Emits a `UserWarning` if `bucket_cap_mb` is set to a non-default value (`!= 500.0`) or overridden in a parameter group while `fuse_tensors=False`, notifying users that bounded chunking requires contiguous fusion.
 2. **FSDP Environment Validation**:
-   Emits a `logger.warning` if `fsdp_sync=True` is requested without an initialized `torch.distributed` process group, falling back cleanly to local execution (`fsdp_sync = False`).
+   Emits a `logger.warning` if `fsdp_sync=True` is requested without an initialized `torch.distributed` process group, falling back to local execution (`fsdp_sync = False`).

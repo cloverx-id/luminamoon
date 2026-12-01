@@ -36,4 +36,4 @@ To maximize L1/L2 data cache locality and reduce thread contention:
 
 - **Chunk Partitioning**: Tensors are partitioned into contiguous slices of `ELEM_CHUNK_SIZE = 2,097,152` elements per Rayon task across `src/parallel/dual.rs` and `src/parallel/tdclm.rs`.
 - **Cache-Line Alignment**: Work slices are aligned to 64-byte boundaries.
-- **Scalar Tail Handling**: Remainder elements ($N \pmod{W} \ne 0$, where $W \in \{16, 8, 4\}$) finish in clean scalar tail loops without out-of-bounds page fault hazards.
+- **Scalar Tail Handling**: Remainder elements ($N \pmod{W} \ne 0$, where $W \in \{16, 8, 4\}$) finish in scalar tail loops without out-of-bounds page fault hazards.

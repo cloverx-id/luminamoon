@@ -186,7 +186,7 @@ def test_triton_optimizer_kernels_step1_specialization_and_ptx_compile():
         _lumina_t2_pass2_kernel,
     ]
     for k in weyl_kernels:
-        assert getattr(k, "do_not_specialize", None) == ["seed", "step_i32"]
+        assert getattr(k, "do_not_specialize", None) == ["seed", "step_i32", "shard_offset"]
 
     from triton.backends.compiler import GPUTarget
     from triton.compiler import ASTSource, compile as triton_compile
@@ -211,6 +211,7 @@ def test_triton_optimizer_kernels_step1_specialization_and_ptx_compile():
             "eps": "fp32",
             "bound_ratio": "fp32",
             "bound_floor": "fp32",
+            "shard_offset": "i32",
         }
         if has_v:
             sig["exp_avg_sq_ptr"] = "*bf16"

@@ -1,4 +1,4 @@
-# LuminaMoon Software Changelog
+# Lumina Moon Software Changelog
 
 All notable software, packaging, FFI, and infrastructure changes to the `luminamoon` monorepo and PyPI distribution (`pip install luminamoon`) are documented in this file.
 
@@ -10,13 +10,20 @@ For the mathematical and kernel evolution of the **LuminaV Optimizer** specifica
 
 ## [Unreleased]
 
+---
+
+## [2.0.0rc2] - 2026-12-01
+
 ### Added
 - **Opt-In In-Backward Parameter Stepping (`python/luminamoon/optimizer/in_backward.py`)**: Added `InBackwardController`, `attach_in_backward()`, and `LuminaV.attach_in_backward()` using PyTorch >= 2.1 `Tensor.register_post_accumulate_grad_hook` callbacks to update each trainable leaf parameter during `loss.backward()`, release `param.grad` immediately when `clear_grad=True`, support gradient accumulation via `accumulate()`, and synchronize PyTorch LR schedulers via `finish_step()` while keeping `MATH_VERSION = "2.0.0"` unchanged.
 - **Mandatory Triton AOT SHA-256 Verification (`optimizer/crates/luminav-triton-aot/src/sha256.rs`)**: Added SHA-256 digests for all 182 manifest-indexed `.cubin`/`.hsaco` binaries and fail-closed verification (`ArtifactChecksumMissing`, `ArtifactChecksumMismatch`) checked before synthetic-stub detection and propagated under `ExecutionMode::Auto`.
+- **Opt-In Experimental Low-Bit Modules (`python/luminamoon/experimental/`, `optimizer/crates/luminav-experimental/`)**: Added `LuminaVL1Experimental` (`fp8_packed16`, `mix_fp8_fp4`, `fp4_packed8`), `PrecisionWrapper` with `mode="auto"` routing (`detect_lowbit_capabilities`), `HadamardRaNorm`, `triton_h16_transform`, and optional Rust experimental FFI (`--features experimental`).
 
 ### Fixed
-- **Core NN, Optimizer & Data Pipeline Fixes**: Fixed `_ptr_aligned` bitmask keying, `restore_value=["z_ptr"]` on in-place CE chunk backward, FP16 `LinearCrossEntropy` chunk-0 overflow and shifted `label_smoothing > 0` sums, `ReversibleDKDBlock` `None` output grads, `LatentKVAttention` masks and thread-safe caches compatible with `torch.compile`, `±inf` handling and NumPy `float32` dtype preservation in `ra_tanh`/`ra_gelu`/`pos_ra_gate`, `NaN` lane masking in `ra_softmax`, `DualMetadataManager` rollback persistence, `StreamDeduplicator.load_wal` hash retention, and `ResumablePipeline` prefetched cursor checkpointing and staged dedup cleanup.
-- **Rust Soundness, Wheel Privacy & CLI Parity**: Replaced unsafe UTF-8 assumptions in `StringView16` with checked `[u8; 12]` slicing, added CUDA primary context binding/release and module unload in `CudaDriver` plus alignment/aliasing/null checks in `luminav-triton-aot` C-API host buffers, scoped `tools/build_wheel.py` metadata scrubbing to `.dist-info/` with fail-closed cleanup and `RUSTFLAGS` clearing, added `__dir__()` to `luminamoon.nn` and `luminamoon.data`, and aligned CLI help and documentation with current APIs.
+- **Core Math, PRNG, SIMD & CubeCL Parity**: Fixed infinity-norm rescaling in `apply_rpm_pair`, sign-comparison CWD underflow, `f64` fallback for overflowing `p_sq_sum` in radial bounds, NaN propagation in `apply_rational_bound`, `derive_weyl_step_offsets(0)` step clamping, unbiased FP16 stochastic rounding below $2^{-24}$, overflow-safe `ra_norm_bwd`, and `±inf` guards in `luminav-cubecl` neural kernels.
+- **Core NN, Optimizer & Data Pipeline Fixes**: Fixed `_ptr_aligned` bitmask keying, `restore_value=["z_ptr"]` on in-place CE chunk backward, FP16 `LinearCrossEntropy` chunk-0 overflow and shifted `label_smoothing > 0` sums, `ReversibleDKDBlock` `None` output grads, `LatentKVAttention` masks and thread-safe caches compatible with `torch.compile`, `±inf` handling and NumPy `float32` dtype preservation in `ra_tanh`/`ra_gelu`/`pos_ra_gate`, `NaN` lane masking in `ra_softmax`, FSDP `None`-grad rank sync (`sync_fsdp_grad_presence`) and world-size-invariant SR shard offsets, tied-weight bucket aliasing detection, `concat_straddle` exact-once resume across batch boundaries, `DualMetadataManager` rollback persistence and `open_coordinate_only`, `StreamDeduplicator.load_wal` hash retention, and `native_fp8_supported()` string device normalization plus torch-less lazy import safety in `luminamoon.experimental._capabilities`.
+- **Rust Soundness, Driver Safety, Wheel Privacy & Docs**: Replaced unsafe UTF-8 assumptions in `StringView16` with checked `[u8; 12]` slicing, restricted Windows CUDA/HIP DLL loading to trusted system paths (`LOAD_LIBRARY_SEARCH_SYSTEM32` / resolved `%HIP_PATH%\bin`), added stream synchronization and RDNA 4 (`gfx120x`) arch guards in `HipDriver`, added CUDA primary context binding/release and module unload in `CudaDriver` plus alignment/aliasing/null checks in `luminav-triton-aot` C-API host buffers, switched release profile to `panic = "unwind"` for PyO3 safety, scoped `tools/build_wheel.py` metadata scrubbing to `.dist-info/` with fail-closed cleanup, standardized `Lumina Moon` naming, and updated `references/README.md` and `references/bibliography.bib` with primary-source citations.
+  * *Internal Verification Note*: On a single NVIDIA L4 GPU (`sm_89`, CUDA 13.0, PyTorch 2.14, Triton 3.8), 514/514 non-CubeCL GPU tests passed, and single-run internal training checks converged with zero NaN/Inf on `SmolLM2-135M` + `WikiText-2` (60 steps, BF16, `LuminaV` `t2` Triton + `RaNorm` + `LinearCrossEntropy`, `val_loss` `14.65 -> 5.80`, ~2.94 GiB peak VRAM) and `Ra-ResNet18` + `CIFAR-10` (5 epochs, `val_acc` `9.94% -> 83.40%`, ~1.27 GiB peak VRAM), alongside `PrecisionWrapper(w8a8g8)` + `LuminaVL1Experimental`. These are single-GPU internal verification runs rather than full multi-seed LSE-Methodology benchmarks.
 
 ---
 
@@ -57,7 +64,7 @@ For the mathematical and kernel evolution of the **LuminaV Optimizer** specifica
   * Added upfront shape, boolean mask, empty/0-D, and FP16 safety guards across `RaNorm`, `ra_attention`, `ra_softmax`, `RaMoE`, and `luminav-cubecl`.
   * Added FFI scratch buffer contiguity checks, byte-range pointer anti-aliasing, thread-local workspace capacity capping, and `DTensor` bucket-fusion guarding.
   * Passed explicit `enable_fp_fusion=True` across all Triton optimizer and `luminamoon.nn` kernel launches and PTX compilation tests for compatibility without deprecation warnings across Triton 3.9 and 3.10+.
-  * Updated documentation, reference bibliography entries (`references/bibliography.bib`, `references/README.md`, `eval/lso_eval_specification.tex`), and MkDocs/GitHub raw-tree links to match the `v2.0.0rc1` API.
+  * Updated documentation, reference bibliography entries (`references/bibliography.bib`, `references/README.md`, `eval/LSE_Methodology.pdf`), and MkDocs/GitHub raw-tree links to match the `v2.0.0rc1` API.
   * Updated `tools/sync_version.py` for PEP 440 prerelease/Cargo SemVer syncing (`2.0.0rc1` <-> `2.0.0-rc.1`) and `tools/build_universal_wheel.py` to emit console script `entry_points.txt`.
 - **Informational OSV Advisory Handling**: Classified non-security RustSec `unmaintained`/`notice` advisories as non-blocking warnings while still blocking on all CVEs, GHSAs, CVSS scores, and `unsound` advisories.
 

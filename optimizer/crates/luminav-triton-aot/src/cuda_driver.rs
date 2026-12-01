@@ -95,32 +95,36 @@ type FnCuMemcpyDtoHV2 = unsafe extern "C" fn(
 ) -> CUresult;
 type FnCuStreamSynchronize = unsafe extern "C" fn(h_stream: CUstream) -> CUresult;
 
+fn parse_arch_major_minor(num_str: &str) -> Option<(i32, i32)> {
+    let d = num_str.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let (maj, min) = (d.len() >= 2).then(|| d.split_at(d.len() - 1))?;
+    Some((maj.parse().ok()?, min.parse().ok()?))
+}
+
 pub fn resolve_cuda_cubin_arch(major: i32, minor: i32, available: &[&str]) -> Option<String> {
     let exact = format!("sm_{major}{minor}");
     if available.contains(&exact.as_str()) {
         return Some(exact);
     }
-
-    let mut best_minor = -1;
-    let mut best_arch: Option<String> = None;
-
+    let (mut best_cubin, mut best_ptx, target_cc) = (None, None, major * 10 + minor);
     for &cand in available {
-        if let Some(num_str) = cand.strip_prefix("sm_")
-            && num_str.len() >= 2
+        if let Some((c_maj, c_min)) = cand.strip_prefix("sm_").and_then(parse_arch_major_minor)
+            && c_maj == major
+            && c_min <= minor
+            && best_cubin.is_none_or(|(m, _)| c_min > m)
         {
-            let (maj_s, min_s) = num_str.split_at(num_str.len() - 1);
-            if let (Ok(c_maj), Ok(c_min)) = (maj_s.parse::<i32>(), min_s.parse::<i32>())
-                && c_maj == major
-                && c_min <= minor
-                && c_min > best_minor
-            {
-                best_minor = c_min;
-                best_arch = Some(cand.to_string());
+            best_cubin = Some((c_min, cand));
+        } else if let Some((c_maj, c_min)) = cand
+            .strip_prefix("compute_")
+            .and_then(parse_arch_major_minor)
+        {
+            let cc = c_maj * 10 + c_min;
+            if cc <= target_cc && best_ptx.is_none_or(|(m, _)| cc > m) {
+                best_ptx = Some((cc, cand));
             }
         }
     }
-
-    best_arch
+    best_cubin.or(best_ptx).map(|(_, s)| s.to_string())
 }
 
 pub struct CudaDriver {
@@ -176,7 +180,13 @@ impl CudaDriver {
         let lib = unsafe {
             #[cfg(target_os = "windows")]
             {
-                Library::new("nvcuda.dll")?
+                // Restrict nvcuda.dll probing to System32 to prevent CWD DLL search-order hijacking.
+                const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x0000_0800;
+                libloading::os::windows::Library::load_with_flags(
+                    "nvcuda.dll",
+                    LOAD_LIBRARY_SEARCH_SYSTEM32,
+                )
+                .map(Library::from)?
             }
             #[cfg(not(target_os = "windows"))]
             {
@@ -369,10 +379,7 @@ impl CudaDriver {
         );
 
         let func: CUfunction = {
-            let mut cache = self
-                .module_cache
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut cache = self.module_cache.lock().unwrap_or_else(|p| p.into_inner());
             if let Some(&(_, func_addr)) = cache.get(&cache_key) {
                 func_addr as CUfunction
             } else {
@@ -380,12 +387,10 @@ impl CudaDriver {
                 let mut loaded_func: CUfunction = std::ptr::null_mut();
                 let sym = CString::new(meta.symbol_name.as_str())?;
                 unsafe {
+                    let raw = cubin_bytes.as_ptr().cast();
                     check_cu(
                         "cuModuleLoadData",
-                        (self.cu_module_load_data)(
-                            &mut module,
-                            cubin_bytes.as_ptr() as *const c_void,
-                        ),
+                        (self.cu_module_load_data)(&mut module, raw),
                     )?;
                     let res = (self.cu_module_get_function)(&mut loaded_func, module, sym.as_ptr());
                     if res != CUDA_SUCCESS {

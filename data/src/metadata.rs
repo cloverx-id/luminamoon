@@ -6,16 +6,13 @@ use std::path::{Path, PathBuf};
 use crc32fast::Hasher;
 
 use crate::constants::{
-    DEDUP_FILE_SUFFIX, DEDUP_HASH_BYTE_LEN, META_SLOT_MAGIC, META_SLOT_SIZE, META_SLOT_VERSION,
-    TOTAL_META_SIZE, WAL_HEADER_SIZE, WAL_MAGIC, WAL_VERSION,
+    DEDUP_FILE_SUFFIX, DEDUP_HASH_BYTE_LEN, META_SLOT_MAGIC as SLOT_MAGIC,
+    META_SLOT_SIZE as SLOT_SIZE, META_SLOT_VERSION as SLOT_VERSION, TOTAL_META_SIZE,
+    WAL_HEADER_SIZE, WAL_MAGIC, WAL_VERSION,
 };
 use crate::coord::StreamCoordinate;
 use crate::dedup::TwoStageDeduplicator;
 use crate::error::{DataLoaderError, Result};
-
-const SLOT_MAGIC: [u8; 4] = META_SLOT_MAGIC;
-const SLOT_VERSION: u32 = META_SLOT_VERSION;
-const SLOT_SIZE: usize = META_SLOT_SIZE;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct DiskSlot {
@@ -54,30 +51,23 @@ impl DiskSlot {
 
         let mut hasher = Hasher::new();
         hasher.update(&buf[0..124]);
-        let crc = hasher.finalize();
-        buf[124..128].copy_from_slice(&crc.to_le_bytes());
+        buf[124..128].copy_from_slice(&hasher.finalize().to_le_bytes());
         buf
     }
 
     fn decode(buf: &[u8; SLOT_SIZE]) -> Option<Self> {
-        if buf[0..4] != SLOT_MAGIC {
-            return None;
-        }
-        let version = u32::from_le_bytes(buf[4..8].try_into().ok()?);
-        if version != SLOT_VERSION {
+        if buf[0..4] != SLOT_MAGIC || u32::from_le_bytes(buf[4..8].try_into().ok()?) != SLOT_VERSION
+        {
             return None;
         }
         let expected_crc = u32::from_le_bytes(buf[124..128].try_into().ok()?);
         let mut hasher = Hasher::new();
         hasher.update(&buf[0..124]);
-        if hasher.finalize() != expected_crc {
+        let hash_width_bytes = u32::from_le_bytes(buf[72..76].try_into().ok()?);
+        if hasher.finalize() != expected_crc || hash_width_bytes != DEDUP_HASH_BYTE_LEN as u32 {
             return None;
         }
         let coord_bytes: &[u8; StreamCoordinate::BYTE_LEN] = buf[24..56].try_into().ok()?;
-        let hash_width_bytes = u32::from_le_bytes(buf[72..76].try_into().ok()?);
-        if hash_width_bytes != DEDUP_HASH_BYTE_LEN as u32 {
-            return None;
-        }
         Some(Self {
             epoch: u64::from_le_bytes(buf[8..16].try_into().ok()?),
             committed_batch_id: u64::from_le_bytes(buf[16..24].try_into().ok()?),
@@ -118,7 +108,8 @@ fn ensure_wal_header(dedup_file: &mut File) -> Result<u64> {
 
 pub struct DualMetadataManager {
     meta_file: File,
-    dedup_file: File,
+    dedup_file: Option<File>,
+    dedup_path: PathBuf,
     epoch: u64,
     committed_batch_id: u64,
     committed_coord: StreamCoordinate,
@@ -130,6 +121,15 @@ pub struct DualMetadataManager {
 
 impl DualMetadataManager {
     pub fn open(meta_path: impl AsRef<Path>) -> Result<Self> {
+        Self::open_with_wal_mode(meta_path, true)
+    }
+
+    /// Opens metadata in coordinate-only mode without creating or truncating an external `<meta>.dedup` WAL.
+    pub fn open_coordinate_only(meta_path: impl AsRef<Path>) -> Result<Self> {
+        Self::open_with_wal_mode(meta_path, false)
+    }
+
+    fn open_with_wal_mode(meta_path: impl AsRef<Path>, manage_wal: bool) -> Result<Self> {
         let meta_path = meta_path.as_ref();
         if let Some(parent) = meta_path.parent()
             && !parent.as_os_str().is_empty()
@@ -145,16 +145,26 @@ impl DualMetadataManager {
             .create(true)
             .truncate(false)
             .open(meta_path)?;
-
-        let mut dedup_file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&dedup_path)?;
-
+        let mut dedup_file = if manage_wal {
+            Some(
+                OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .create(true)
+                    .truncate(false)
+                    .open(&dedup_path)?,
+            )
+        } else if dedup_path.is_file() {
+            Some(OpenOptions::new().read(true).open(&dedup_path)?)
+        } else {
+            None
+        };
         let file_len = meta_file.metadata()?.len();
-        let wal_len = ensure_wal_header(&mut dedup_file)?;
+        let wal_len = match dedup_file.as_mut() {
+            Some(df) if manage_wal => ensure_wal_header(df)?,
+            Some(df) => df.metadata()?.len(),
+            None => 0,
+        };
 
         let candidates: Vec<DiskSlot> = if file_len == 0 {
             meta_file.set_len(TOTAL_META_SIZE)?;
@@ -204,6 +214,9 @@ impl DualMetadataManager {
         let active_slot = candidates
             .into_iter()
             .find(|slot| {
+                if !manage_wal && slot.dedup_count == 0 {
+                    return true;
+                }
                 slot.dedup_count
                     .checked_mul(DEDUP_HASH_BYTE_LEN as u64)
                     .and_then(|n| n.checked_add(WAL_HEADER_SIZE as u64))
@@ -211,35 +224,42 @@ impl DualMetadataManager {
             })
             .ok_or(DataLoaderError::CorruptedMetadata)?;
 
-        let valid_wal_bytes =
-            (WAL_HEADER_SIZE as u64) + active_slot.dedup_count * (DEDUP_HASH_BYTE_LEN as u64);
-        if wal_len > valid_wal_bytes {
-            dedup_file.set_len(valid_wal_bytes)?;
-            dedup_file.sync_data()?;
-        }
-
-        // Stream WAL in 64 KiB chunks to avoid 2x RAM spikes.
-        dedup_file.seek(SeekFrom::Start(WAL_HEADER_SIZE as u64))?;
-        let mut reader = BufReader::with_capacity(64 * 1024, &mut dedup_file);
-        let mut chunk = [0u8; 64 * 1024];
-        let mut remaining = (active_slot.dedup_count * (DEDUP_HASH_BYTE_LEN as u64)) as usize;
-        let mut restored = Vec::with_capacity(active_slot.dedup_count.min(1_000_000) as usize);
-
-        while remaining > 0 {
-            let to_read = remaining.min(chunk.len());
-            reader.read_exact(&mut chunk[..to_read])?;
-            for entry in chunk[..to_read].as_chunks::<DEDUP_HASH_BYTE_LEN>().0 {
-                restored.push(u128::from_le_bytes(*entry));
+        let mut restored = Vec::new();
+        if manage_wal {
+            let df = dedup_file.as_mut().expect("managed WAL file opened");
+            let valid_wal_bytes =
+                (WAL_HEADER_SIZE as u64) + active_slot.dedup_count * (DEDUP_HASH_BYTE_LEN as u64);
+            if wal_len > valid_wal_bytes {
+                df.set_len(valid_wal_bytes)?;
+                df.sync_data()?;
             }
-            remaining -= to_read;
+
+            // Stream WAL in 64 KiB chunks to avoid 2x RAM spikes.
+            df.seek(SeekFrom::Start(WAL_HEADER_SIZE as u64))?;
+            let mut reader = BufReader::with_capacity(64 * 1024, df);
+            let mut chunk = [0u8; 64 * 1024];
+            let mut remaining = (active_slot.dedup_count * (DEDUP_HASH_BYTE_LEN as u64)) as usize;
+            restored.reserve(active_slot.dedup_count.min(1_000_000) as usize);
+
+            while remaining > 0 {
+                let to_read = remaining.min(chunk.len());
+                reader.read_exact(&mut chunk[..to_read])?;
+                for entry in chunk[..to_read].as_chunks::<DEDUP_HASH_BYTE_LEN>().0 {
+                    restored.push(u128::from_le_bytes(*entry));
+                }
+                remaining -= to_read;
+            }
+        } else {
+            // Do not keep a handle to an external standalone WAL file.
+            dedup_file = None;
         }
-        drop(reader);
 
         let deduplicator = TwoStageDeduplicator::with_committed(restored);
 
         Ok(Self {
             meta_file,
             dedup_file,
+            dedup_path,
             epoch: active_slot.epoch,
             committed_batch_id: active_slot.committed_batch_id,
             committed_coord: active_slot.coord,
@@ -260,25 +280,25 @@ impl DualMetadataManager {
     pub fn committed_coordinate(&self) -> StreamCoordinate {
         self.committed_coord
     }
-
     #[inline]
     pub fn in_flight_coordinate(&self) -> StreamCoordinate {
         self.in_flight_coord
     }
-
     #[inline]
     pub fn committed_batch_id(&self) -> u64 {
         self.committed_batch_id
     }
-
     #[inline]
     pub fn consumed_tokens(&self) -> u64 {
         self.consumed_tokens
     }
-
     #[inline]
     pub fn set_consumed_tokens(&mut self, tokens: u64) {
         self.consumed_tokens = tokens;
+    }
+    #[inline]
+    pub fn set_in_flight_coordinate(&mut self, next_coord: StreamCoordinate) {
+        self.in_flight_coord = next_coord;
     }
 
     pub fn restore_snapshot(
@@ -300,11 +320,6 @@ impl DualMetadataManager {
         Ok(())
     }
 
-    #[inline]
-    pub fn set_in_flight_coordinate(&mut self, next_coord: StreamCoordinate) {
-        self.in_flight_coord = next_coord;
-    }
-
     pub fn stage_batch_in_ram(&mut self, batch_id: u64, next_coord: StreamCoordinate) {
         self.in_flight_coord = next_coord;
         self.staged_coords.insert(batch_id, next_coord);
@@ -324,17 +339,27 @@ impl DualMetadataManager {
 
         // Write-before-mutate: flush WAL + metadata slot to disk before mutating RAM state.
         if !pending_hashes.is_empty() {
+            if self.dedup_file.is_none() {
+                let mut df = OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .create(true)
+                    .truncate(false)
+                    .open(&self.dedup_path)?;
+                let _ = ensure_wal_header(&mut df)?;
+                self.dedup_file = Some(df);
+            }
+            let dedup_file = self.dedup_file.as_mut().expect("WAL file initialized");
             let mut hash_buf = Vec::with_capacity(pending_hashes.len() * DEDUP_HASH_BYTE_LEN);
             for &h in pending_hashes {
                 hash_buf.extend_from_slice(&h.to_le_bytes());
             }
             let write_offset =
                 (WAL_HEADER_SIZE as u64) + prev_dedup_count * (DEDUP_HASH_BYTE_LEN as u64);
-            self.dedup_file.seek(SeekFrom::Start(write_offset))?;
-            self.dedup_file.write_all(&hash_buf)?;
-            self.dedup_file
-                .set_len(write_offset + hash_buf.len() as u64)?;
-            self.dedup_file.sync_data()?;
+            dedup_file.seek(SeekFrom::Start(write_offset))?;
+            dedup_file.write_all(&hash_buf)?;
+            dedup_file.set_len(write_offset + hash_buf.len() as u64)?;
+            dedup_file.sync_data()?;
         }
 
         let new_dedup_count = prev_dedup_count + pending_hashes.len() as u64;
@@ -344,7 +369,6 @@ impl DualMetadataManager {
             } else {
                 (self.committed_batch_id, self.committed_coord)
             };
-
         let slot = DiskSlot {
             epoch: next_epoch,
             committed_batch_id: effective_batch_id,
@@ -353,15 +377,13 @@ impl DualMetadataManager {
             consumed_tokens: self.consumed_tokens,
             hash_width_bytes: DEDUP_HASH_BYTE_LEN as u32,
         };
-
         let slot_offset = if next_epoch % 2 == 1 {
             0
         } else {
             SLOT_SIZE as u64
         };
-        let encoded = slot.encode();
         self.meta_file.seek(SeekFrom::Start(slot_offset))?;
-        self.meta_file.write_all(&encoded)?;
+        self.meta_file.write_all(&slot.encode())?;
         self.meta_file.sync_data()?;
 
         self.epoch = next_epoch;
@@ -389,10 +411,11 @@ impl DualMetadataManager {
             .map(|(&k, _)| k)
             .collect();
         if keys.is_empty() {
-            if batch_id <= self.committed_batch_id {
-                return Ok(self.committed_coord);
-            }
-            return Err(DataLoaderError::UnknownBatchId(batch_id));
+            return if batch_id <= self.committed_batch_id {
+                Ok(self.committed_coord)
+            } else {
+                Err(DataLoaderError::UnknownBatchId(batch_id))
+            };
         }
         let latest_bid = *keys.last().unwrap();
         let latest_coord = self.staged_coords[&latest_bid];
@@ -412,10 +435,8 @@ impl DualMetadataManager {
         self.deduplicator.rollback_batch(batch_id);
         self.in_flight_coord = self
             .staged_coords
-            .iter()
-            .next_back()
-            .map(|(_, &coord)| coord)
-            .unwrap_or(self.committed_coord);
+            .last_key_value()
+            .map_or(self.committed_coord, |(_, &coord)| coord);
         Ok(self.in_flight_coord)
     }
 

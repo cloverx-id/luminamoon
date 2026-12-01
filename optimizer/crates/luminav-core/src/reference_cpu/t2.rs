@@ -2,8 +2,9 @@ use crate::LuminaError;
 use crate::config::{BoundType, BufferMode, DTypeMode, LuminaVConfig};
 use crate::math::{
     apply_decoupled_weight_decay, apply_rpm_pair, apply_step_bounds, compute_cautious_scale,
-    compute_inv_sqrt_bc2_prev, compute_radial_bound_scale_t2, compute_t2_sigma_coeff,
-    reduce_sum_16, sanitize_gradient, temper_belief_defect, update_post_step_ema,
+    compute_inv_sqrt_bc2_prev, compute_radial_bound_scale_t2,
+    compute_radial_bound_scale_t2_from_norm_p, compute_slice_l2_norm_f64, compute_t2_sigma_coeff,
+    reduce_sum_16, sanitize_gradient, temper_belief_defect, update_post_step_ema_with_norm_p,
 };
 use crate::prng::{
     derive_spatial_seeds, derive_variance_seed, derive_weyl_step_offsets, quantize_value_weyl,
@@ -11,6 +12,42 @@ use crate::prng::{
 use crate::state::TensorViewMut;
 
 use super::ELEM_CHUNK_SIZE;
+
+#[allow(clippy::too_many_arguments)]
+#[inline]
+fn load_rpm_m(
+    idx: usize,
+    n_elements: usize,
+    g: f32,
+    exp_avg: &[f32],
+    grad: &[f32],
+    use_rpm: bool,
+    one_minus_beta1: f32,
+    effective_eps: f32,
+    rpm_odd_m: &mut f32,
+) -> f32 {
+    if !use_rpm {
+        return exp_avg[idx];
+    }
+    if (idx & 1) == 0 {
+        if idx + 1 < n_elements {
+            let (m0_r, m1_r) = apply_rpm_pair(
+                exp_avg[idx],
+                exp_avg[idx + 1],
+                g,
+                sanitize_gradient(grad[idx + 1]),
+                one_minus_beta1,
+                effective_eps,
+            );
+            *rpm_odd_m = m1_r;
+            m0_r
+        } else {
+            exp_avg[idx]
+        }
+    } else {
+        *rpm_odd_m
+    }
+}
 
 pub fn single_step_t2_scalar(
     view: &mut TensorViewMut<'_>,
@@ -27,20 +64,18 @@ pub fn single_step_t2_scalar(
 
     let total_elements = n_elements as f32;
     let (beta1, beta2) = config.betas;
-    let one_minus_beta1 = 1.0_f32 - beta1;
-    let one_minus_beta2 = 1.0_f32 - beta2;
-    let beta1_sq = beta1 * beta1;
+    let (one_minus_beta1, one_minus_beta2) = (1.0_f32 - beta1, 1.0_f32 - beta2);
+    let (beta1_sq, lam1) = (beta1 * beta1, 0.5_f32 * config.lam);
     let one_minus_beta1_sq = 1.0_f32 - beta1_sq;
-    let lam1 = 0.5_f32 * config.lam;
     let c_sigma = compute_t2_sigma_coeff(step, beta2, config.lam);
-    let effective_eps = config.eps;
-    let bound_mode = config.effective_bound_type();
+    let (effective_eps, bound_mode) = (config.eps, config.effective_bound_type());
     let (seed_m, seed_p) = derive_spatial_seeds(config.seed, param_index);
-    let seed_v = derive_variance_seed(seed_m);
+    let (seed_v, lr_wd) = (
+        derive_variance_seed(seed_m),
+        config.lr * config.weight_decay,
+    );
     let (weyl_m, weyl_v, weyl_p) = derive_weyl_step_offsets(step);
-    let lr_wd = config.lr * config.weight_decay;
-    let use_rtv = config.uses_rtv() && step > 1;
-    let use_rpm = config.uses_rpm();
+    let (use_rtv, use_rpm) = (config.uses_rtv() && step > 1, config.uses_rpm());
     let inv_sqrt_bc2_prev = if use_rtv {
         compute_inv_sqrt_bc2_prev(step, beta2)
     } else {
@@ -51,7 +86,6 @@ pub fn single_step_t2_scalar(
     } else {
         view.state_dtype_mode
     };
-
     let exp_avg_sq = view
         .exp_avg_sq
         .as_deref_mut()
@@ -66,28 +100,17 @@ pub fn single_step_t2_scalar(
                 _ => view.param[idx],
             };
             let g = sanitize_gradient(view.grad[idx]);
-            let m = if use_rpm {
-                if (idx & 1) == 0 {
-                    if idx + 1 < n_elements {
-                        let (m0_r, m1_r) = apply_rpm_pair(
-                            view.exp_avg[idx],
-                            view.exp_avg[idx + 1],
-                            g,
-                            sanitize_gradient(view.grad[idx + 1]),
-                            one_minus_beta1,
-                            effective_eps,
-                        );
-                        rpm_odd_m = m1_r;
-                        m0_r
-                    } else {
-                        view.exp_avg[idx]
-                    }
-                } else {
-                    rpm_odd_m
-                }
-            } else {
-                view.exp_avg[idx]
-            };
+            let m = load_rpm_m(
+                idx,
+                n_elements,
+                g,
+                view.exp_avg,
+                view.grad,
+                use_rpm,
+                one_minus_beta1,
+                effective_eps,
+                &mut rpm_odd_m,
+            );
             let v = exp_avg_sq[idx];
 
             let m_new = beta1.mul_add(m, one_minus_beta1 * g);
@@ -195,28 +218,17 @@ pub fn single_step_t2_scalar(
                     _ => view.param[idx],
                 };
                 let g = sanitize_gradient(view.grad[idx]);
-                let m = if use_rpm {
-                    if (idx & 1) == 0 {
-                        if idx + 1 < n_elements {
-                            let (m0_r, m1_r) = apply_rpm_pair(
-                                view.exp_avg[idx],
-                                view.exp_avg[idx + 1],
-                                g,
-                                sanitize_gradient(view.grad[idx + 1]),
-                                one_minus_beta1,
-                                effective_eps,
-                            );
-                            rpm_odd_m = m1_r;
-                            m0_r
-                        } else {
-                            view.exp_avg[idx]
-                        }
-                    } else {
-                        rpm_odd_m
-                    }
-                } else {
-                    view.exp_avg[idx]
-                };
+                let m = load_rpm_m(
+                    idx,
+                    n_elements,
+                    g,
+                    view.exp_avg,
+                    view.grad,
+                    use_rpm,
+                    one_minus_beta1,
+                    effective_eps,
+                    &mut rpm_odd_m,
+                );
                 let v = exp_avg_sq[idx];
 
                 let m_new = beta1.mul_add(m, one_minus_beta1 * g);
@@ -243,7 +255,7 @@ pub fn single_step_t2_scalar(
                 let clm_env = c_sigma.mul_add(v_new.max(0.0_f32).sqrt(), env2);
                 let u = clm_m / clm_env;
                 let mask_active = (u * g) > 0.0_f32;
-                let m_mask = if mask_active { 1.0_f32 } else { 0.0_f32 };
+                let u_masked = if mask_active { u } else { 0.0_f32 };
 
                 view.exp_avg[idx] = quantize_value_weyl(
                     m_new,
@@ -263,7 +275,7 @@ pub fn single_step_t2_scalar(
                 );
 
                 let delta_theta = if config.cautious {
-                    (u * m_mask) * cautious_scale
+                    u_masked * cautious_scale
                 } else {
                     u
                 };
@@ -313,7 +325,7 @@ pub fn single_step_t2_scalar(
                     mask_count_total += 1;
                 }
                 if bound_mode == BoundType::Radial {
-                    let u_eff = if config.cautious { u * m_mask } else { u };
+                    let u_eff = if config.cautious { u_masked } else { u };
                     let u_sq = u_eff * u_eff;
                     let p_sq = p_init * p_init;
                     if local_i < simd_len {
@@ -338,12 +350,21 @@ pub fn single_step_t2_scalar(
         view.scratch.set_u_sq_sum(u_sq_sum_total);
         view.scratch.set_p_sq_sum(p_sq_sum_total);
 
+        let norm_p_f64 = if bound_mode == BoundType::Radial && p_sq_sum_total.is_infinite() {
+            let p_slice: &[f32] = match &view.master_param {
+                Some(mp) if has_master => mp,
+                _ => view.param,
+            };
+            Some(compute_slice_l2_norm_f64(p_slice))
+        } else {
+            None
+        };
         if !config.buffer.is_triangle_family() {
             let mut cfg_t2 = config.clone();
             cfg_t2.buffer = BufferMode::T2;
-            update_post_step_ema(view.scratch, total_elements, &cfg_t2);
+            update_post_step_ema_with_norm_p(view.scratch, total_elements, &cfg_t2, norm_p_f64);
         } else {
-            update_post_step_ema(view.scratch, total_elements, config);
+            update_post_step_ema_with_norm_p(view.scratch, total_elements, config, norm_p_f64);
         }
     } else {
         view.scratch.set_mask_sum(0.0);
@@ -368,28 +389,17 @@ pub fn single_step_t2_scalar(
             for local_i in 0..chunk_len {
                 let idx = chunk_start + local_i;
                 let g = sanitize_gradient(view.grad[idx]);
-                let m = if use_rpm {
-                    if (idx & 1) == 0 {
-                        if idx + 1 < n_elements {
-                            let (m0_r, m1_r) = apply_rpm_pair(
-                                view.exp_avg[idx],
-                                view.exp_avg[idx + 1],
-                                g,
-                                sanitize_gradient(view.grad[idx + 1]),
-                                one_minus_beta1,
-                                effective_eps,
-                            );
-                            rpm_odd_m = m1_r;
-                            m0_r
-                        } else {
-                            view.exp_avg[idx]
-                        }
-                    } else {
-                        rpm_odd_m
-                    }
-                } else {
-                    view.exp_avg[idx]
-                };
+                let m = load_rpm_m(
+                    idx,
+                    n_elements,
+                    g,
+                    view.exp_avg,
+                    view.grad,
+                    use_rpm,
+                    one_minus_beta1,
+                    effective_eps,
+                    &mut rpm_odd_m,
+                );
                 let v = exp_avg_sq[idx];
 
                 let clm_m = beta1_sq.mul_add(m, one_minus_beta1_sq * g);
@@ -415,13 +425,13 @@ pub fn single_step_t2_scalar(
                 let clm_env = c_sigma.mul_add(v_new.max(0.0_f32).sqrt(), env2);
                 let u = clm_m / clm_env;
                 let mask_active = (u * g) > 0.0_f32;
-                let m_mask = if mask_active { 1.0_f32 } else { 0.0_f32 };
+                let u_masked = if mask_active { u } else { 0.0_f32 };
 
                 if config.cautious && mask_active {
                     mask_count_total += 1;
                 }
                 if bound_mode == BoundType::Radial {
-                    let u_eff = if config.cautious { u * m_mask } else { u };
+                    let u_eff = if config.cautious { u_masked } else { u };
                     let p_val = match &view.master_param {
                         Some(mp) if has_master => mp[idx],
                         _ => view.param[idx],
@@ -458,13 +468,27 @@ pub fn single_step_t2_scalar(
         };
 
         let bound_scale = if bound_mode == BoundType::Radial {
-            compute_radial_bound_scale_t2(
-                u_sq_sum_total,
-                p_sq_sum_total,
-                cautious_scale,
-                config.lr,
-                config.bound_ratio,
-            )
+            if p_sq_sum_total.is_infinite() {
+                let p_slice: &[f32] = match &view.master_param {
+                    Some(mp) if has_master => mp,
+                    _ => view.param,
+                };
+                compute_radial_bound_scale_t2_from_norm_p(
+                    u_sq_sum_total,
+                    compute_slice_l2_norm_f64(p_slice),
+                    cautious_scale,
+                    config.lr,
+                    config.bound_ratio,
+                )
+            } else {
+                compute_radial_bound_scale_t2(
+                    u_sq_sum_total,
+                    p_sq_sum_total,
+                    cautious_scale,
+                    config.lr,
+                    config.bound_ratio,
+                )
+            }
         } else {
             1.0_f32
         };
@@ -477,28 +501,17 @@ pub fn single_step_t2_scalar(
                 _ => view.param[idx],
             };
             let g = sanitize_gradient(view.grad[idx]);
-            let m = if use_rpm {
-                if (idx & 1) == 0 {
-                    if idx + 1 < n_elements {
-                        let (m0_r, m1_r) = apply_rpm_pair(
-                            view.exp_avg[idx],
-                            view.exp_avg[idx + 1],
-                            g,
-                            sanitize_gradient(view.grad[idx + 1]),
-                            one_minus_beta1,
-                            effective_eps,
-                        );
-                        rpm_odd_m = m1_r;
-                        m0_r
-                    } else {
-                        view.exp_avg[idx]
-                    }
-                } else {
-                    rpm_odd_m
-                }
-            } else {
-                view.exp_avg[idx]
-            };
+            let m = load_rpm_m(
+                idx,
+                n_elements,
+                g,
+                view.exp_avg,
+                view.grad,
+                use_rpm,
+                one_minus_beta1,
+                effective_eps,
+                &mut rpm_odd_m,
+            );
             let v = exp_avg_sq[idx];
 
             let m_new = beta1.mul_add(m, one_minus_beta1 * g);
@@ -524,7 +537,7 @@ pub fn single_step_t2_scalar(
             let env2 = lam1.mul_add(diff.abs(), env1);
             let clm_env = c_sigma.mul_add(v_new.max(0.0_f32).sqrt(), env2);
             let u = clm_m / clm_env;
-            let m_mask = if (u * g) > 0.0_f32 { 1.0_f32 } else { 0.0_f32 };
+            let u_masked = if (u * g) > 0.0_f32 { u } else { 0.0_f32 };
 
             view.exp_avg[idx] = quantize_value_weyl(
                 m_new,
@@ -544,7 +557,7 @@ pub fn single_step_t2_scalar(
             );
 
             let delta_theta = if config.cautious {
-                (u * m_mask) * cautious_scale
+                u_masked * cautious_scale
             } else {
                 u
             };
@@ -558,11 +571,9 @@ pub fn single_step_t2_scalar(
                 view.dtype_mode,
                 true,
             );
-
-            let p_decayed =
-                apply_decoupled_weight_decay(p_init, step_val, lr_wd, config.cautious_weight_decay);
-            let p_updated = p_decayed - step_val;
-
+            let p_updated =
+                apply_decoupled_weight_decay(p_init, step_val, lr_wd, config.cautious_weight_decay)
+                    - step_val;
             if let Some(mp) = &mut view.master_param
                 && has_master
             {
@@ -580,11 +591,9 @@ pub fn single_step_t2_scalar(
                 );
             }
         }
-
         view.scratch.reset_accumulators();
         view.scratch.set_cautious_scale(cautious_scale);
         view.scratch.set_bound_scale(bound_scale);
     }
-
     Ok(())
 }

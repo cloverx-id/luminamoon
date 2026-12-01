@@ -51,16 +51,16 @@ def build_contiguous_buckets(opt: Any, force_rebuild: bool = False) -> None:
         opt._fused_buckets.clear()
 
     existing_groups = {id(b["group"]) for b in opt._fused_buckets}
-    seen_param_keys: Set[Any] = {
-        (p.device, p.data_ptr(), int(p.numel()))
-        for b in opt._fused_buckets
-        for p, *_ in b.get("slices", [])
+    seen_param_ids: Set[int] = {id(p) for b in opt._fused_buckets for p, *_ in b.get("slices", [])}
+    seen_storage_keys: Dict[Tuple[Any, int, int], int] = {
+        (p.device, p.data_ptr(), int(p.numel())): id(p) for b in opt._fused_buckets for p, *_ in b.get("slices", [])
     }
     is_compiling = _is_torch_compiling()
 
     for group in opt.param_groups:
         if id(group) in existing_groups:
             continue
+        group.pop("_skip_fuse_aliased", None)
         if not bool(group.get("fuse_tensors", False)) or bool(group.get("fsdp_sync", False)):
             continue
 
@@ -71,7 +71,9 @@ def build_contiguous_buckets(opt: Any, force_rebuild: bool = False) -> None:
             cap_bytes = int(DEFAULT_BUCKET_CAP_MB * 1024 * 1024)
 
         by_dev_dtype: Dict[Tuple[Any, Any], List[Tuple[int, Any]]] = {}
-        has_dtensor = False
+        has_dtensor = has_aliased_storage = False
+        group_seen_ids: Set[int] = set()
+        group_storage_keys: Dict[Tuple[Any, int, int], int] = {}
         for idx, p in enumerate(group.get("params", [])):
             if not isinstance(p, torch.Tensor) or (not p.requires_grad and p.grad is None):
                 continue
@@ -86,19 +88,33 @@ def build_contiguous_buckets(opt: Any, force_rebuild: bool = False) -> None:
                     "LuminaV: non-contiguous parameter tensor encountered with fuse_tensors=True; "
                     "call .contiguous() before constructing the optimizer."
                 )
-            p_identity = (p.device, p.data_ptr(), int(p.numel()))
-            if id(p) in seen_param_keys or p_identity in seen_param_keys:
+            pid = id(p)
+            if pid in seen_param_ids or pid in group_seen_ids:
                 continue
-            seen_param_keys.add(id(p))
-            seen_param_keys.add(p_identity)
+            p_identity = (p.device, p.data_ptr(), int(p.numel()))
+            prior_owner = seen_storage_keys.get(p_identity, group_storage_keys.get(p_identity))
+            if prior_owner is not None and prior_owner != pid:
+                has_aliased_storage = True
+                break
+            group_seen_ids.add(pid)
+            group_storage_keys[p_identity] = pid
             by_dev_dtype.setdefault((p.device, p.dtype), []).append((idx, p))
         if has_dtensor:
             warnings.warn(
                 "LuminaV: fuse_tensors=True is incompatible with FSDP2 DTensor parameters; skipping bucket fusion for this group.",
-                UserWarning,
-                stacklevel=2,
+                UserWarning, stacklevel=2,
             )
             continue
+        if has_aliased_storage:
+            group["_skip_fuse_aliased"] = True
+            warnings.warn(
+                "LuminaV: fuse_tensors=True detected distinct parameters aliasing the same storage; "
+                "skipping bucket fusion for this group to preserve weight tying.",
+                UserWarning, stacklevel=2,
+            )
+            continue
+        seen_param_ids.update(group_seen_ids)
+        seen_storage_keys.update(group_storage_keys)
 
         for (dev, dt), indexed_params in by_dev_dtype.items():
             for chunk_params in partition_into_bounded_chunks(indexed_params, cap_bytes):
@@ -115,8 +131,8 @@ def build_contiguous_buckets(opt: Any, force_rebuild: bool = False) -> None:
                 flat_v = torch.zeros(total_numel, dtype=state_dtype, device=dev) if is_dual_buffer(buf_count) else None
                 flat_mp = torch.empty(total_numel, dtype=torch.float32, device=dev) if has_master else None
                 flat_scratches = torch.zeros((n_tensors, 6), dtype=torch.float32, device=dev)
-                flat_scratches[:, 3] = 1.0
-                flat_scratches[:, 4] = 1.0
+                flat_scratches[:, 3].fill_(1.0)
+                flat_scratches[:, 4].fill_(1.0)
 
                 offset = 0
                 slices_meta: List[Tuple[Any, Any, Any, Any, Any, Any, int, Dict[str, Any], int]] = []
@@ -184,9 +200,16 @@ def build_contiguous_buckets(opt: Any, force_rebuild: bool = False) -> None:
                         "flat_mp": flat_mp,
                         "flat_scratches": flat_scratches,
                         "slices": slices_meta,
+                        "param_ids": frozenset(id(item[0]) for item in slices_meta),
+                        "group_param_ids_sig": tuple(id(p) for p in group.get("params", [])),
                     }
                 )
     gc.collect()
+
+
+def _bucket_slices_match(bucket: Dict[str, Any]) -> bool:
+    dt, dev = bucket["dtype"], bucket["device"]
+    return all(p.shape == ps.shape and p.dtype == dt and p.device == dev for p, ps, *_ in bucket.get("slices", []))
 
 
 def sync_or_rebuild_fused_buckets(opt: Any) -> None:
@@ -197,15 +220,9 @@ def sync_or_rebuild_fused_buckets(opt: Any) -> None:
     bucket_groups = {id(b["group"]) for b in opt._fused_buckets}
     bucket_param_ids = {id(p) for b in opt._fused_buckets for p, *_ in b.get("slices", [])}
     for group in opt.param_groups:
-        if bool(group.get("fuse_tensors", False)) and not bool(group.get("fsdp_sync", False)):
-            if id(group) not in bucket_groups:
-                need_rebuild = True
-                break
-            if any(
-                isinstance(p, torch.Tensor)
-                and p.numel() > 0
-                and (p.requires_grad or p.grad is not None)
-                and id(p) not in bucket_param_ids
+        if bool(group.get("fuse_tensors", False)) and not bool(group.get("fsdp_sync", False)) and not bool(group.get("_skip_fuse_aliased", False)):
+            if id(group) not in bucket_groups or any(
+                isinstance(p, torch.Tensor) and p.numel() > 0 and (p.requires_grad or p.grad is not None) and id(p) not in bucket_param_ids
                 for p in group.get("params", [])
             ):
                 need_rebuild = True
@@ -214,11 +231,11 @@ def sync_or_rebuild_fused_buckets(opt: Any) -> None:
         for bucket in opt._fused_buckets:
             grp = bucket["group"]
             if (
-                not bool(grp.get("fuse_tensors", False))
-                or bool(grp.get("fsdp_sync", False))
+                not bool(grp.get("fuse_tensors", False)) or bool(grp.get("fsdp_sync", False)) or bool(grp.get("_skip_fuse_aliased", False))
                 or grp.get("buffer", 2) != bucket.get("buf_count", 2)
                 or master_weight_code(grp["master_weights"]) != int(bucket.get("master_mode", 0))
                 or float(grp.get("bucket_cap_mb", DEFAULT_BUCKET_CAP_MB)) != float(bucket.get("bucket_cap_mb", DEFAULT_BUCKET_CAP_MB))
+                or not _bucket_slices_match(bucket)
             ):
                 need_rebuild = True
                 break
@@ -236,7 +253,8 @@ def sync_or_rebuild_fused_buckets(opt: Any) -> None:
         offset = 0
         for t_idx, (p, p_slice, _, _, _, _, p_ptr, _, param_idx) in enumerate(bucket["slices"]):
             n = int(p.numel())
-            if p.data_ptr() != p_ptr:
+            p_replaced = p.data_ptr() != p_ptr
+            if p_replaced:
                 p_slice.copy_(p.detach())
                 if not is_compiling:
                     p.data = p_slice
@@ -260,6 +278,8 @@ def sync_or_rebuild_fused_buckets(opt: Any) -> None:
                 if target_mp is not None:
                     if isinstance(st.get("master_param"), torch.Tensor) and st["master_param"].data_ptr() != target_mp.data_ptr():
                         target_mp.copy_(st["master_param"].detach())
+                    elif p_replaced:
+                        target_mp.copy_(p_slice.float())
                     st["master_param"] = target_mp
 
                 if "step" in st:
@@ -300,99 +320,105 @@ def step_fused_buckets(
     group_param_offset: int = 0,
 ) -> bool:
     """Steps active slices in 1D contiguous buckets with per-tensor scratch isolation (zero distortion)."""
+    if bool(group.get("_skip_fuse_aliased", False)):
+        return False
     buf_count = group["buffer"]
     master_mode = master_weight_code(group["master_weights"])
+    cap_mb = float(group.get("bucket_cap_mb", DEFAULT_BUCKET_CAP_MB))
     group_buckets = [b for b in getattr(opt, "_fused_buckets", []) if b.get("group") is group]
-    bucket_param_ids = {id(p) for b in group_buckets for p, *_ in b.get("slices", [])}
     params_list = group.get("params", [])
-    has_unbucketed = any(
-        isinstance(p, torch.Tensor)
-        and p.numel() > 0
-        and id(p) not in bucket_param_ids
-        and (
-            p.requires_grad
-            or p.grad is not None
-            or _has_explicit_grad(grads, p, group_param_offset + i)
-        )
-        for i, p in enumerate(params_list)
-    )
-    if has_unbucketed and any(
-        isinstance(p, torch.Tensor)
-        and p.numel() > 0
-        and id(p) not in bucket_param_ids
-        and not p.requires_grad
-        and p.grad is None
-        and _has_explicit_grad(grads, p, group_param_offset + i)
-        for i, p in enumerate(params_list)
-    ):
-        return False
-    if (
-        not group_buckets
-        or has_unbucketed
-        or any(
-            b.get("buf_count", buf_count) != buf_count or int(b.get("master_mode", master_mode)) != master_mode
+
+    # Fast-path topology check when every parameter in the group is already bucketed and unchanged.
+    total_bucketed = sum(len(b["slices"]) for b in group_buckets)
+    fast_topology_ok = (
+        bool(group_buckets)
+        and total_bucketed == len(params_list)
+        and all(
+            b.get("buf_count", buf_count) == buf_count
+            and int(b.get("master_mode", master_mode)) == master_mode
+            and float(b.get("bucket_cap_mb", DEFAULT_BUCKET_CAP_MB)) == cap_mb
+            and _bucket_slices_match(b)
             for b in group_buckets
         )
-    ):
-        sync_or_rebuild_fused_buckets(opt)
-        group_buckets = [b for b in getattr(opt, "_fused_buckets", []) if b.get("group") is group]
+        and tuple(id(p) for p in params_list) == group_buckets[0].get("group_param_ids_sig")
+    )
+
+    if not fast_topology_ok:
+        bucket_param_ids = set().union(*(b.get("param_ids", ()) for b in group_buckets)) if group_buckets else set()
+        unbucketed = [
+            (i, p) for i, p in enumerate(params_list)
+            if isinstance(p, torch.Tensor) and p.numel() > 0 and id(p) not in bucket_param_ids
+            and (p.requires_grad or p.grad is not None or _has_explicit_grad(grads, p, group_param_offset + i))
+        ]
+        if any(not p.requires_grad and p.grad is None and _has_explicit_grad(grads, p, group_param_offset + i) for i, p in unbucketed):
+            return False
+        if (
+            not group_buckets or unbucketed
+            or any(
+                b.get("buf_count", buf_count) != buf_count or int(b.get("master_mode", master_mode)) != master_mode
+                or float(b.get("bucket_cap_mb", DEFAULT_BUCKET_CAP_MB)) != cap_mb or not _bucket_slices_match(b)
+                for b in group_buckets
+            )
+        ):
+            sync_or_rebuild_fused_buckets(opt)
+            if bool(group.get("_skip_fuse_aliased", False)):
+                return False
+            group_buckets = [b for b in getattr(opt, "_fused_buckets", []) if b.get("group") is group]
     if not group_buckets:
         return False
 
     is_compiling = _is_torch_compiling()
     dual = is_dual_buffer(buf_count)
+    grads_is_none = grads is None
+    grads_is_seq = isinstance(grads, (list, tuple))
+    grads_is_dict = isinstance(grads, dict)
+    grads_len = len(grads) if grads_is_seq else 0
 
     for bucket in group_buckets:
-        active_p: List[Any] = []
-        active_g: List[Any] = []
-        active_m: List[Any] = []
-        active_v: List[Any] = []
-        active_mp: List[Any] = []
-        active_sc: List[Any] = []
+        active_p, active_g, active_m, active_v, active_mp, active_sc = [], [], [], [], [], []
         active_steps: List[int] = []
         active_idx: List[int] = []
         compiling_sync_pairs: List[Tuple[Any, Any]] = []
+        bucket_dt = bucket["dtype"]
 
         for p, p_slice, m_slice, v_slice, mp_slice, sc_slice, p_ptr, st, param_idx in bucket["slices"]:
             if p.data_ptr() != p_ptr:
                 p_slice.copy_(p.detach())
+                if mp_slice is not None:
+                    mp_slice.copy_(p_slice.float())
                 if is_compiling:
                     compiling_sync_pairs.append((p, p_slice))
                 else:
                     p.data = p_slice
 
-            g = None
             global_grad_idx = group_param_offset + param_idx
-            if grads is not None:
-                if isinstance(grads, (list, tuple)) and global_grad_idx < len(grads):
-                    g = grads[global_grad_idx]
-                elif isinstance(grads, dict):
+            if grads_is_none:
+                g = p.grad
+            else:
+                g = grads[global_grad_idx] if (grads_is_seq and global_grad_idx < grads_len) else None
+                if g is None and grads_is_dict:
                     try:
                         g = grads.get(p)
                     except TypeError:
                         g = grads.get(id(p))
-            if g is None:
-                g = p.grad
+                if g is None:
+                    g = p.grad
             if g is None:
                 continue
-            if getattr(g, "is_sparse", False):
+            if g.is_sparse:
                 raise RuntimeError("LuminaV does not support sparse gradients.")
-            _validate_supported_dtype(g, "grad")
-            if not _is_contiguous(g):
+            if g.dtype != bucket_dt:
+                _validate_supported_dtype(g, "grad")
+            if not g.is_contiguous():
                 g = _make_contiguous(g)
 
             curr_step = st.get("step", 0)
-            step_val = int(curr_step.item() if hasattr(curr_step, "item") else curr_step) + 1
+            step_val = (curr_step + 1) if type(curr_step) is int else int(curr_step.item() if hasattr(curr_step, "item") else curr_step) + 1
             st["step"] = step_val
 
-            active_p.append(p_slice)
-            active_g.append(g)
-            active_m.append(m_slice)
-            active_v.append(v_slice if dual else None)
-            active_mp.append(mp_slice)
-            active_sc.append(sc_slice)
-            active_steps.append(step_val)
-            active_idx.append(param_idx)
+            active_p.append(p_slice); active_g.append(g); active_m.append(m_slice)
+            active_v.append(v_slice if dual else None); active_mp.append(mp_slice); active_sc.append(sc_slice)
+            active_steps.append(step_val); active_idx.append(global_grad_idx)
 
         if not active_p:
             continue

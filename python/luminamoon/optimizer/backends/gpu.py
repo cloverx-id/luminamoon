@@ -19,7 +19,7 @@ def step_gpu_group(
     opt: Any,
     group: Dict[str, Any],
     params_with_grad: List[Tensor],
-    grads: List[Tensor],
+    grads: List[Optional[Tensor]],
     exp_avgs: List[Tensor],
     exp_avg_sqs: List[Optional[Tensor]],
     master_params: List[Optional[Tensor]],
@@ -100,8 +100,9 @@ def step_gpu_group(
         else None
     )
     v_list: List[Optional[Tensor]] = exp_avg_sqs if opts.is_dual else []
-    params_l, grads_l, exp_avgs_l, v_list_l, m_list_l, shard_groups = prepare_fsdp_local_views(
-        params_with_grad, grads, exp_avgs, v_list, m_list
+    params_l, grads_l, exp_avgs_l, v_list_l, m_list_l, shard_groups, shard_offsets = prepare_fsdp_local_views(
+        params_with_grad, grads, exp_avgs, v_list, m_list,
+        fsdp_sync=opts.fsdp_sync, use_sr=opts.use_sr,
     )
 
     if exec_mode == "triton" and HAS_TRITON and all_accelerator:
@@ -110,7 +111,7 @@ def step_gpu_group(
             dispatch_triton_group(
                 opt, opts, params_l, grads_l, exp_avgs_l, v_list_l, m_list_l,
                 steps, scratches, orig_indices=orig_indices, completed_indices=completed_indices,
-                shard_groups=shard_groups,
+                shard_groups=shard_groups, shard_offsets=shard_offsets,
             )
             opt._last_backend = "triton"
             return
@@ -135,8 +136,8 @@ def step_gpu_group(
                 scratches[idx_u][5].zero_()
                 st_u = int(steps[idx_u].item() if isinstance(steps[idx_u], torch.Tensor) else steps[idx_u])
                 if st_u <= 1:
-                    scratches[idx_u][3] = 1.0
-                    scratches[idx_u][4] = 1.0
+                    scratches[idx_u][3:4].fill_(1.0)
+                    scratches[idx_u][4:5].fill_(1.0)
             step_eager_group(
                 opt, opts,
                 [params_l[i] for i in uncompleted],
@@ -148,6 +149,7 @@ def step_gpu_group(
                 [scratches[i] for i in uncompleted],
                 orig_indices=[orig_indices[i] if orig_indices is not None else i for i in uncompleted],
                 shard_groups=[shard_groups[i] for i in uncompleted],
+                shard_offsets=[shard_offsets[i] for i in uncompleted],
             )
             opt._last_backend = "eager"
             return
@@ -155,5 +157,6 @@ def step_gpu_group(
     step_eager_group(
         opt, opts, params_l, grads_l, exp_avgs_l, v_list_l, m_list_l,
         steps, scratches, orig_indices=orig_indices, shard_groups=shard_groups,
+        shard_offsets=shard_offsets,
     )
     opt._last_backend = "eager"

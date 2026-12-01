@@ -28,6 +28,15 @@ pub(crate) fn check_non_null(ptr: usize, len: usize, name: &str) -> PyResult<()>
     Ok(())
 }
 
+pub(crate) fn check_positive_finite(val: f32, name: &str) -> PyResult<()> {
+    if !val.is_finite() || val <= 0.0_f32 {
+        return Err(PyValueError::new_err(format!(
+            "Parameter '{name}' must be finite and strictly positive, got {val}."
+        )));
+    }
+    Ok(())
+}
+
 pub(crate) fn check_disjoint_bytes(
     a_ptr: usize,
     a_bytes: usize,
@@ -55,6 +64,7 @@ pub fn ra_norm_f32_pyo3<'py>(
     eps: f32,
     cols: Option<usize>,
 ) -> PyResult<()> {
+    check_positive_finite(eps, "eps")?;
     let (in_ptr, in_len, in_dtype) = extract_tensor_info(&input, "input")?;
     let (out_ptr, out_len, out_dtype) = extract_tensor_info_mut(&output, "output")?;
 
@@ -177,6 +187,7 @@ pub fn ra_tanh_f32_pyo3<'py>(
     output: Bound<'py, PyAny>,
     b: f32,
 ) -> PyResult<()> {
+    check_positive_finite(b, "b")?;
     let (in_ptr, in_len, in_dtype) = extract_tensor_info(&input, "input")?;
     let (out_ptr, out_len, out_dtype) = extract_tensor_info_mut(&output, "output")?;
 
@@ -215,6 +226,7 @@ fn run_ra_gated_f32_pyo3<'py>(
     fn_name: &str,
     is_swiglu: bool,
 ) -> PyResult<()> {
+    check_positive_finite(b, "b")?;
     let (g_ptr, g_len, g_dtype) = extract_tensor_info(&gate, "gate")?;
     let (u_ptr, u_len, u_dtype) = extract_tensor_info(&up, "up")?;
     let (out_ptr, out_len, out_dtype) = extract_tensor_info_mut(&output, "output")?;
@@ -287,6 +299,7 @@ pub fn ra_softmax_f32_pyo3<'py>(
     cols: usize,
     scale: f32,
 ) -> PyResult<()> {
+    check_positive_finite(scale, "scale")?;
     let (s_ptr, s_len, s_dtype) = extract_tensor_info(&scores, "scores")?;
     let (out_ptr, out_len, out_dtype) = extract_tensor_info_mut(&output, "output")?;
 
@@ -331,6 +344,7 @@ pub fn ra_softmax_bwd_f32_pyo3<'py>(
     cols: usize,
     scale: f32,
 ) -> PyResult<()> {
+    check_positive_finite(scale, "scale")?;
     let (s_ptr, s_len, s_dt) = extract_tensor_info(&scores, "scores")?;
     let (p_ptr, p_len, p_dt) = extract_tensor_info(&p_in, "p_in")?;
     let (g_ptr, g_len, g_dt) = extract_tensor_info(&grad_out, "grad_out")?;
@@ -389,6 +403,7 @@ pub fn ra_attn_weights_fwd_f32_pyo3<'py>(
     is_causal: bool,
     scale: f32,
 ) -> PyResult<()> {
+    check_positive_finite(scale, "scale")?;
     let (s_ptr, s_len, s_dt) = extract_tensor_info(&scores, "scores")?;
     let (p_ptr, p_len, p_dt) = extract_tensor_info_mut(&out_p, "out_p")?;
     let (m_ptr, m_len, m_dt) = extract_tensor_info_mut(&out_m, "out_m")?;
@@ -412,14 +427,12 @@ pub fn ra_attn_weights_fwd_f32_pyo3<'py>(
             "Tensor dimensions mismatch in ra_attn_weights_fwd_f32_pyo3.",
         ));
     }
-    if expected == 0 {
+    if rows == 0 {
         return Ok(());
     }
     let mat_bytes = expected.saturating_mul(std::mem::size_of::<f32>());
     let row_f32_bytes = rows.saturating_mul(std::mem::size_of::<f32>());
     let row_i64_bytes = rows.saturating_mul(std::mem::size_of::<i64>());
-    check_non_null(s_ptr, s_len, "scores")?;
-    check_non_null(p_ptr, p_len, "out_p")?;
     check_non_null(m_ptr, m_len, "out_m")?;
     check_non_null(l_ptr, l_len, "out_l")?;
     check_non_null(idx_ptr, idx_len, "out_m_idx")?;
@@ -440,6 +453,19 @@ pub fn ra_attn_weights_fwd_f32_pyo3<'py>(
         row_i64_bytes,
         "out_m_idx",
     )?;
+    if cols == 0 {
+        py.detach(|| {
+            let m_slice = unsafe { std::slice::from_raw_parts_mut(m_ptr as *mut f32, m_len) };
+            let l_slice = unsafe { std::slice::from_raw_parts_mut(l_ptr as *mut f32, l_len) };
+            let idx_slice = unsafe { std::slice::from_raw_parts_mut(idx_ptr as *mut i64, idx_len) };
+            m_slice.fill(f32::NEG_INFINITY);
+            l_slice.fill(1e-38_f32);
+            idx_slice.fill(0);
+        });
+        return Ok(());
+    }
+    check_non_null(s_ptr, s_len, "scores")?;
+    check_non_null(p_ptr, p_len, "out_p")?;
     check_disjoint_bytes(p_ptr, mat_bytes, "out_p", m_ptr, row_f32_bytes, "out_m")?;
     check_disjoint_bytes(p_ptr, mat_bytes, "out_p", l_ptr, row_f32_bytes, "out_l")?;
     check_disjoint_bytes(

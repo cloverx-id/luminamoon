@@ -4,15 +4,8 @@ import warnings
 from typing import Any, Optional, Tuple
 
 from ._attention_gqa import (
-    _accum_attn_mask_grad,
-    _get_causal_mask,
-    _gqa_matmul_do_vt,
-    _gqa_matmul_ds_k,
-    _gqa_matmul_dst_q,
-    _gqa_matmul_pt_do,
-    _gqa_matmul_pv,
-    _gqa_matmul_qk,
-    _slice_attn_mask,
+    _accum_attn_mask_grad, _get_causal_mask, _gqa_matmul_do_vt, _gqa_matmul_ds_k,
+    _gqa_matmul_dst_q, _gqa_matmul_pt_do, _gqa_matmul_pv, _gqa_matmul_qk, _slice_attn_mask,
 )
 from ._compat import _HAS_RUST_SIMD, _HAS_TORCH, _HAS_TRITON, _is_torch_compiling, _rs_engine, torch
 from .kernels import triton_flash_ra_attention, triton_flash_ra_attention_backward
@@ -39,7 +32,7 @@ def _can_use_rust_attn_simd(tensor: Any, attn_mask: Optional[Any], fn_name: str)
     del attn_mask
     return bool(
         _HAS_RUST_SIMD and not _is_torch_compiling()
-        and tensor.device.type == "cpu" and tensor.dtype == torch.float32 and hasattr(_rs_engine, fn_name)
+        and tensor.device.type == "cpu" and not tensor.is_cuda and tensor.dtype == torch.float32 and hasattr(_rs_engine, fn_name)
     )
 
 
@@ -149,23 +142,26 @@ if _HAS_TORCH:
                     and attn_mask is None
                     and (doc_ids is not None or _should_prefer_triton_attn(B, H, N_Q, N_K, q_chunk_size))
                 ):
+                    # Keep block-sparsity bitmask opt-in at the kernel API: internal L4 measurements show
+                    # conditional skipping stalls Triton num_stages pipelining (-24..30%) on dense tiles.
                     triton_res = triton_flash_ra_attention(
-                        q, k, v, is_causal=is_causal, sm_scale=sm_scale, ra_scale=ra_scale, doc_ids=doc_ids
+                        q, k, v, is_causal=is_causal, sm_scale=sm_scale, ra_scale=ra_scale,
+                        doc_ids=doc_ids, return_block_mask=False,
                     )
                     if triton_res is not None:
-                        out, m, l, m_idx = triton_res
+                        out, m, l, m_idx = triton_res[:4]
+                        block_mask = triton_res[4] if len(triton_res) == 5 else None
+                        ctx.has_doc_ids, ctx.has_block_mask = doc_ids is not None, block_mask is not None
+                        saved = [q, k, v, out, m, l, m_idx]
                         if doc_ids is not None:
-                            ctx.save_for_backward(q, k, v, out, m, l, m_idx, doc_ids)
-                            ctx.has_doc_ids = True
-                        else:
-                            ctx.save_for_backward(q, k, v, out, m, l, m_idx)
-                            ctx.has_doc_ids = False
-                        ctx.mode = "triton_sram"
-                        ctx.used_triton = True
-                        ctx.is_causal = is_causal
-                        ctx.sm_scale = sm_scale
-                        ctx.ra_scale = ra_scale
-                        ctx.q_chunk_size = q_chunk_size
+                            saved.append(doc_ids)
+                        if block_mask is not None:
+                            saved.append(block_mask)
+                        ctx.save_for_backward(*saved)
+                        ctx.mode, ctx.used_triton = "triton_sram", True
+                        ctx.is_causal, ctx.sm_scale, ctx.ra_scale, ctx.q_chunk_size = (
+                            is_causal, sm_scale, ra_scale, q_chunk_size
+                        )
                         return out
 
                 # Fold doc_ids into additive attn_mask on non-Triton fallback paths.
@@ -228,7 +224,7 @@ if _HAS_TORCH:
                 ):
                     _WARNED_TRITON_ATTN_FALLBACK = True
                     warnings.warn(
-                        "LuminaMoon RaAttention: Triton SRAM kernel is unavailable in this environment; "
+                        "Lumina Moon RaAttention: Triton SRAM kernel is unavailable in this environment; "
                         "using dynamic fast-path / query-chunked PyTorch execution.",
                         RuntimeWarning,
                         stacklevel=2,
@@ -331,14 +327,13 @@ if _HAS_TORCH:
                     return dq, dk, dv, None, None, None, None, None, None
 
                 if ctx.used_triton:
-                    if getattr(ctx, "has_doc_ids", False):
-                        q, k, v, out, m, l, m_idx, doc_ids = ctx.saved_tensors
-                    else:
-                        q, k, v, out, m, l, m_idx = ctx.saved_tensors
-                        doc_ids = None
+                    q, k, v, out, m, l, m_idx, *extras = ctx.saved_tensors
+                    doc_ids = extras.pop(0) if (getattr(ctx, "has_doc_ids", False) and extras) else None
+                    block_mask = extras[0] if getattr(ctx, "has_block_mask", False) and extras else None
                     triton_bwd = triton_flash_ra_attention_backward(
                         grad_out, q, k, v, out, m, l, m_idx,
-                        is_causal=ctx.is_causal, sm_scale=ctx.sm_scale, ra_scale=ctx.ra_scale, doc_ids=doc_ids,
+                        is_causal=ctx.is_causal, sm_scale=ctx.sm_scale, ra_scale=ctx.ra_scale,
+                        doc_ids=doc_ids, block_mask=block_mask,
                     )
                     if triton_bwd is not None:
                         dq, dk, dv = triton_bwd
@@ -416,12 +411,8 @@ if _HAS_TORCH:
                         if attn_mask is not None:
                             s_chunk = s_chunk + _slice_attn_mask(attn_mask, q_start, q_end, k_limit).to(work_dtype)
                         p_gemm, ds_direct = _ra_attn_scores_bwd(
-                            s_chunk,
-                            m_all[:, :, q_start:q_end, :],
-                            l_all[:, :, q_start:q_end, :],
-                            m_idx_all[:, :, q_start:q_end, :],
-                            do_chunk, v_sub,
-                            d_all[:, :, q_start:q_end, :],
+                            s_chunk, m_all[:, :, q_start:q_end, :], l_all[:, :, q_start:q_end, :],
+                            m_idx_all[:, :, q_start:q_end, :], do_chunk, v_sub, d_all[:, :, q_start:q_end, :],
                             ra_scale, work_dtype, gemm_dtype,
                             q_start=q_start, is_causal=is_causal, use_simd=use_simd_bwd,
                         )
@@ -434,9 +425,7 @@ if _HAS_TORCH:
                     dq.mul_(sm_scale)
 
                 return (
-                    dq.to(orig_dtype),
-                    dk.to(orig_dtype),
-                    dv.to(orig_dtype),
+                    dq.to(orig_dtype), dk.to(orig_dtype), dv.to(orig_dtype),
                     d_mask.to(d_mask_dtype) if d_mask is not None else None,
                     None, None, None, None, None,
                 )

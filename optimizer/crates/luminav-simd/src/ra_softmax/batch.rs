@@ -10,7 +10,7 @@ const PARALLEL_ELEM_THRESHOLD: usize = 16_384;
 #[inline]
 fn row_active_len(r: usize, cols: usize, n_q: usize, q_start: usize, is_causal: bool) -> usize {
     if is_causal && n_q > 0 {
-        ((q_start + (r % n_q)) + 1).min(cols)
+        q_start.saturating_add(r % n_q).saturating_add(1).min(cols)
     } else {
         cols
     }
@@ -60,7 +60,13 @@ pub fn ra_attn_weights_fwd_batch_f32(
     is_causal: bool,
     scale: f32,
 ) {
-    if rows == 0 || cols == 0 {
+    if rows == 0 {
+        return;
+    }
+    if cols == 0 {
+        out_m[..rows].fill(f32::NEG_INFINITY);
+        out_l[..rows].fill(1e-38_f32);
+        out_m_idx[..rows].fill(0);
         return;
     }
     if rows * cols >= PARALLEL_ELEM_THRESHOLD && rows > 1 {
@@ -112,7 +118,13 @@ pub fn ra_attn_weights_fwd_inplace_batch_f32(
     is_causal: bool,
     scale: f32,
 ) {
-    if rows == 0 || cols == 0 {
+    if rows == 0 {
+        return;
+    }
+    if cols == 0 {
+        out_m[..rows].fill(f32::NEG_INFINITY);
+        out_l[..rows].fill(1e-38_f32);
+        out_m_idx[..rows].fill(0);
         return;
     }
     if rows * cols >= PARALLEL_ELEM_THRESHOLD && rows > 1 {
@@ -276,7 +288,7 @@ pub fn ra_softmax_bwd_batch_f32(
                 max_val = s;
                 m_idx = j as i64;
             }
-            if s.is_finite() {
+            if s.is_finite() && p_row[j] != 0.0_f32 {
                 sum_gp += g_row[j] * p_row[j];
             }
         }

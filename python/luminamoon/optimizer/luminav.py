@@ -7,13 +7,8 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple, Un
 from . import constants as _c
 from .autotune import _UNSET, _UnsetType, apply_tuning_to_defaults
 from .backends import (
-    benchmark_backends as _benchmark_backends,
-    dispatch_cpu_batch,
-    prewarm_all_configs,
-    probe_all_backends,
-    resolve_auto_execution,
-    step_gpu_group,
-    step_numpy_group,
+    benchmark_backends as _benchmark_backends, dispatch_cpu_batch, prewarm_all_configs,
+    probe_all_backends, resolve_auto_execution, step_gpu_group, step_numpy_group,
 )
 from .buckets import build_contiguous_buckets, step_fused_buckets, sync_or_rebuild_fused_buckets
 from .config import (
@@ -264,11 +259,15 @@ class LuminaV(OptimizerBase, metaclass=_LuminaVMeta):
                 prewarm_all_configs(self)
 
     def attach_in_backward(
-        self, *, clear_grad: bool = True, enabled: bool = True, pre_resolve_execution: bool = True,
+        self, *, clear_grad: bool = True, enabled: bool = True,
+        pre_resolve_execution: bool = True, warn: bool = True,
     ) -> InBackwardController:
         """Attach in-backward stepping hooks so each parameter updates during backward."""
         from .in_backward import attach_in_backward as _attach_in_backward
-        return _attach_in_backward(self, clear_grad=clear_grad, enabled=enabled, pre_resolve_execution=pre_resolve_execution)
+        return _attach_in_backward(
+            self, clear_grad=clear_grad, enabled=enabled,
+            pre_resolve_execution=pre_resolve_execution, warn=warn,
+        )
 
     def zero_grad(self, set_to_none: bool = True) -> None:
         if not getattr(self, "_is_torch_mode", False):
@@ -342,6 +341,10 @@ class LuminaV(OptimizerBase, metaclass=_LuminaVMeta):
             else:
                 loss = closure()
 
+        ctrl = getattr(self, "_in_backward_controller", None)
+        if ctrl is not None and grads is None and hasattr(ctrl, "warn_if_double_step"):
+            ctrl.warn_if_double_step(self.param_groups)
+
         group_param_offset = 0
         for group in self.param_groups:
             if group.get("_validated_sig") != compute_group_sig(group):
@@ -349,46 +352,56 @@ class LuminaV(OptimizerBase, metaclass=_LuminaVMeta):
 
             has_active_grad = grads is not None or any(getattr(p, "grad", None) is not None for p in group["params"])
             is_dist_auto = bool(
-                str(group.get("execution", "auto")) == "auto"
-                and HAS_TORCH and torch is not None and hasattr(torch, "distributed")
-                and torch.distributed.is_available() and torch.distributed.is_initialized()
-                and torch.distributed.get_world_size() > 1
+                str(group.get("execution", "auto")) == "auto" and HAS_TORCH and torch is not None
+                and hasattr(torch, "distributed") and torch.distributed.is_available()
+                and torch.distributed.is_initialized() and torch.distributed.get_world_size() > 1
             )
             # In distributed execution='auto', every rank enters resolve_auto_execution together
             # so rank-skewed None gradients (e.g. sparse MoE shards) do not deadlock broadcasts.
             self._active_auto_exec = resolve_auto_execution(self, group) if (has_active_grad or is_dist_auto) else None
             try:
-                buf_count = group["buffer"]
-                fsdp_sync = bool(group["fsdp_sync"])
+                buf_count, fsdp_sync = group["buffer"], bool(group["fsdp_sync"])
                 if (
-                    self._is_torch_mode
-                    and bool(group.get("fuse_tensors", False))
-                    and not fsdp_sync
+                    self._is_torch_mode and bool(group.get("fuse_tensors", False)) and not fsdp_sync
                     and step_gpu_group is not None
-                    and step_fused_buckets(
-                        self, group, grads, _luminamoon_rs, step_gpu_group, group_param_offset=group_param_offset
-                    )
+                    and step_fused_buckets(self, group, grads, _luminamoon_rs, step_gpu_group, group_param_offset=group_param_offset)
                 ):
                     group_param_offset += len(group["params"])
                     continue
 
                 cpu_batch: List[Tuple[Any, Any, Any, Any, Any, Any, int, int]] = []
                 gpu_batch: List[Tuple[Any, Any, Any, Any, Any, Any, int, int]] = []
+                group_params = group["params"]
+                raw_grads: List[Any] = []
+                for idx, p in enumerate(group_params):
+                    g = grads[group_param_offset + idx] if (isinstance(grads, (list, tuple)) and group_param_offset + idx < len(grads)) else None
+                    if g is None and isinstance(grads, dict):
+                        try:
+                            g = grads.get(p)
+                        except TypeError:
+                            g = grads.get(id(p))
+                    raw_grads.append(getattr(p, "grad", None) if g is None else g)
 
-                for idx, p in enumerate(group["params"]):
-                    g = None
+                global_active: Optional[List[bool]] = None
+                global_steps: Optional[List[int]] = None
+                if fsdp_sync and group_params and HAS_TORCH and torch is not None:
+                    from .backends.fsdp import sync_fsdp_grad_presence
+                    global_active, global_steps = sync_fsdp_grad_presence(
+                        self.state, group, group_params, raw_grads, fallback_seed=getattr(self, "seed", 1337)
+                    )
+
+                for idx, (p, g) in enumerate(zip(group_params, raw_grads)):
                     global_grad_idx = group_param_offset + idx
-                    if grads is not None:
-                        if isinstance(grads, (list, tuple)) and global_grad_idx < len(grads):
-                            g = grads[global_grad_idx]
-                        elif isinstance(grads, dict):
-                            try:
-                                g = grads.get(p)
-                            except TypeError:
-                                g = grads.get(id(p))
                     if g is None:
-                        g = getattr(p, "grad", None)
-                    if g is None:
+                        if global_active is None or not global_active[idx]:
+                            continue
+                        _validate_supported_dtype(p, "param")
+                        if not (HAS_TORCH and torch is not None and isinstance(p, torch.Tensor)):
+                            continue
+                        state = ensure_param_state(self, p, p, group, True)
+                        step_val = global_steps[idx] if global_steps is not None else 1
+                        sq = state.get("exp_avg_sq") if is_dual_buffer(buf_count) else None
+                        gpu_batch.append((p, None, state["exp_avg"], sq, state.get("master_param"), state["scratch"], step_val, global_grad_idx))
                         continue
                     if getattr(g, "is_sparse", False):
                         raise RuntimeError("LuminaV does not support sparse gradients.")
@@ -405,39 +418,27 @@ class LuminaV(OptimizerBase, metaclass=_LuminaVMeta):
 
                     dev_type = p.device.type if (is_torch_tensor and hasattr(p, "device")) else "cpu"
                     use_gpu_path = (dev_type != "cpu") or (is_torch_tensor and (fsdp_sync or is_dt))
-
                     if not use_gpu_path:
                         if hasattr(p, "is_contiguous") and not p.is_contiguous():
-                            raise ValueError(
-                                f"LuminaV requires contiguous parameters for native zero-copy execution. "
-                                f"Call .contiguous() on parameter {idx}."
-                            )
+                            raise ValueError(f"LuminaV requires contiguous parameters for native zero-copy execution. Call .contiguous() on parameter {idx}.")
                         if hasattr(p, "flags") and not getattr(getattr(p, "flags", None), "c_contiguous", True):
-                            raise ValueError(
-                                f"LuminaV requires contiguous parameters for native zero-copy execution. "
-                                f"Call np.ascontiguousarray() on parameter {idx}."
-                            )
+                            raise ValueError(f"LuminaV requires contiguous parameters for native zero-copy execution. Call np.ascontiguousarray() on parameter {idx}.")
 
                     state = ensure_param_state(self, p, p, group, is_torch_tensor)
                     curr_step = state["step"]
-                    step_val = (int(curr_step.item()) if hasattr(curr_step, "item") else int(curr_step)) + 1
+                    local_step_val = (int(curr_step.item()) if hasattr(curr_step, "item") else int(curr_step)) + 1
+                    step_val = global_steps[idx] if global_steps is not None else local_step_val
                     state["step"] = step_val
-
                     sq = state.get("exp_avg_sq") if is_dual_buffer(buf_count) else None
-                    entry = (p, g, state["exp_avg"], sq, state.get("master_param"), state["scratch"], step_val, idx)
-                    if not use_gpu_path:
-                        cpu_batch.append(entry)
-                    else:
-                        gpu_batch.append(entry)
+                    entry = (p, g, state["exp_avg"], sq, state.get("master_param"), state["scratch"], step_val, global_grad_idx)
+                    (gpu_batch if use_gpu_path else cpu_batch).append(entry)
 
                 if cpu_batch:
                     p_l, g_l, m_l, v_l, mp_l, sc_l, st_l, idx_l = map(list, zip(*cpu_batch))
                     self._dispatch_cpu_batch(group, p_l, g_l, m_l, v_l, mp_l, sc_l, st_l, idx_l)
-
                 if gpu_batch and step_gpu_group is not None:
                     p_l, g_l, m_l, v_l, mp_l, sc_l, st_l, idx_l = map(list, zip(*gpu_batch))
                     step_gpu_group(self, group, p_l, g_l, m_l, v_l, mp_l, sc_l, st_l, orig_indices=idx_l)
-
                 group_param_offset += len(group["params"])
             finally:
                 self._active_auto_exec = None

@@ -113,8 +113,13 @@ def extract_tokens_from_item(
     eos_token_id: int | None,
     torch_mod: Any,
     np_mod: Any,
+    _depth: int = 0,
 ) -> list[int]:
-    if isinstance(item, int) and not isinstance(item, bool):
+    if _depth > 32:
+        raise ValueError("Maximum container nesting depth exceeded in extract_tokens_from_item (possible cyclic reference).")
+    if isinstance(item, bool):
+        raise TypeError("Boolean values are not valid token IDs or text items.")
+    if isinstance(item, int):
         return [item]
     if isinstance(item, StringTensor):
         out: list[int] = []
@@ -153,16 +158,27 @@ def extract_tokens_from_item(
         raw_ids = item["input_ids"]
         if (torch_mod is not None and isinstance(raw_ids, torch_mod.Tensor)) or isinstance(raw_ids, np_mod.ndarray):
             return extract_tokens_from_item(
-                raw_ids, tokenizer=tokenizer, text_key=text_key, eos_token_id=eos_token_id, torch_mod=torch_mod, np_mod=np_mod
+                raw_ids,
+                tokenizer=tokenizer,
+                text_key=text_key,
+                eos_token_id=eos_token_id,
+                torch_mod=torch_mod,
+                np_mod=np_mod,
+                _depth=_depth + 1,
             )
         return extract_tokens_from_item(
-            list(raw_ids), tokenizer=tokenizer, text_key=text_key, eos_token_id=eos_token_id, torch_mod=torch_mod, np_mod=np_mod
+            list(raw_ids),
+            tokenizer=tokenizer,
+            text_key=text_key,
+            eos_token_id=eos_token_id,
+            torch_mod=torch_mod,
+            np_mod=np_mod,
+            _depth=_depth + 1,
         )
     if isinstance(item, (list, tuple)):
         if not item:
             return []
-        first = item[0]
-        if isinstance(first, int) and not isinstance(first, bool):
+        if all(isinstance(t, int) and not isinstance(t, bool) for t in item):
             toks = [int(t) for t in item]
             if eos_token_id is not None and toks and toks[-1] != int(eos_token_id):
                 toks.append(int(eos_token_id))
@@ -171,7 +187,13 @@ def extract_tokens_from_item(
         for elem in item:
             out.extend(
                 extract_tokens_from_item(
-                    elem, tokenizer=tokenizer, text_key=text_key, eos_token_id=eos_token_id, torch_mod=torch_mod, np_mod=np_mod
+                    elem,
+                    tokenizer=tokenizer,
+                    text_key=text_key,
+                    eos_token_id=eos_token_id,
+                    torch_mod=torch_mod,
+                    np_mod=np_mod,
+                    _depth=_depth + 1,
                 )
             )
         return out

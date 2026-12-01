@@ -26,14 +26,14 @@ def _detect_version() -> str:
     except Exception:
         pass
 
-    return "2.0.0rc1"
+    return "2.0.0rc2"
 
 
 __version__: str = _detect_version()
 
 
 def get_version() -> str:
-    """Return the active LuminaMoon package version."""
+    """Return the active Lumina Moon package version."""
     return __version__
 
 

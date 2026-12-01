@@ -74,7 +74,7 @@ def _build_ci_vision_probe() -> nn.Module:
 
 def verify_veval_architecture(seed: int = 42) -> bool:
     """
-    Executes a deterministic CI verification of the LSO-Eval Vision (V-Eval) protocol:
+    Executes a deterministic CI verification of the LSE-Methodology v2.0.0 Vision (V-Eval) protocol:
     1. Track V-A & Track V-B specification & epoch-range validation.
     2. Decoupled Weight Decay Vision Parameter Grouping (split_vision_parameter_groups).
     3. 6-Contender Symmetric Matrix execution in torch.bfloat16 (including SimpleLion
@@ -82,7 +82,7 @@ def verify_veval_architecture(seed: int = 42) -> bool:
     4. Two-Class Acceptance criteria (Class I & Class II, including Lion 1-buffer comparison).
     """
     torch.manual_seed(seed)
-    print("LSO-Eval Vision (V-Eval) Protocol & 6-Contender CI Verification")
+    print("LSE-Methodology v2.0.0 Vision (V-Eval) Protocol & 6-Contender CI Verification")
     print("-" * 76)
 
     all_tasks: Dict[str, VEvalTaskSpec] = {**TRACK_VA_TASKS, **TRACK_VB_TASKS}
@@ -112,10 +112,14 @@ def verify_veval_architecture(seed: int = 42) -> bool:
         def __init__(self) -> None:
             super().__init__()
             self.qkv = nn.Linear(16, 48, bias=False)
+            self.property_proj = nn.Linear(16, 16, bias=False)
+            self.adaLN_modulation = nn.Sequential(nn.SiLU(), nn.Linear(16, 32, bias=False))
+            self.grayscale_conv = nn.Conv2d(1, 16, kernel_size=1, bias=False)
             self.q_norm = nn.RMSNorm(16) if hasattr(nn, "RMSNorm") else nn.LayerNorm(16)
             self.grn_gamma = nn.Parameter(torch.zeros(1, 1, 1, 16))
             self.grn_beta = nn.Parameter(torch.zeros(1, 1, 1, 16))
             self.dyt_alpha = nn.Parameter(torch.tensor(0.5))
+            self.ls1_gamma = nn.Parameter(torch.ones(1, 16))
             self.cls_token = nn.Parameter(torch.zeros(1, 1, 16))
             self.register_tokens = nn.Parameter(torch.zeros(1, 4, 16))
             self.pos_embed = nn.Parameter(torch.zeros(1, 16, 16))
@@ -126,8 +130,66 @@ def verify_veval_architecture(seed: int = 42) -> bool:
     modern_probe = _ModernHybridProbe().to(dtype=torch.bfloat16)
     modern_groups = split_vision_parameter_groups(modern_probe, weight_decay=0.08)
     assert len(modern_groups) == 2
-    assert len(modern_groups[0]["params"]) == 1 and modern_groups[0]["params"][0] is modern_probe.qkv.weight
-    assert len(modern_groups[1]["params"]) == 10
+    decayed_ids = {id(p) for p in modern_groups[0]["params"]}
+    assert decayed_ids == {
+        id(modern_probe.qkv.weight),
+        id(modern_probe.property_proj.weight),
+        id(modern_probe.adaLN_modulation[1].weight),
+        id(modern_probe.grayscale_conv.weight),
+    }
+    assert len(modern_groups[1]["params"]) == 11
+
+    class _TiedLMProbe(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            # Register lm_head before wte to verify weight tying with exclude_embeddings=True.
+            self.lm_head = nn.Linear(16, 32, bias=False)
+            self.wte = nn.Embedding(32, 16)
+            self.lm_head.weight = self.wte.weight
+            self.fc = nn.Linear(16, 16, bias=False)
+
+    tied_probe = _TiedLMProbe().to(dtype=torch.bfloat16)
+    tied_groups = split_vision_parameter_groups(tied_probe, weight_decay=0.08, exclude_embeddings=True)
+    assert {id(p) for p in tied_groups[0]["params"]} == {id(tied_probe.fc.weight)}
+    assert {id(p) for p in tied_groups[1]["params"]} == {id(tied_probe.wte.weight)}
+
+    class _CustomProj(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.weight = nn.Parameter(torch.randn(1, 16))
+
+    class _NestedBackbone(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.custom_table = nn.Parameter(torch.zeros(4, 16))
+            self.proj = _CustomProj()
+
+        def no_weight_decay(self) -> set[str]:
+            return {"custom_table"}
+
+    class _DetectorWrapper(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.backbone = _NestedBackbone()
+
+    det_probe = _DetectorWrapper().to(dtype=torch.bfloat16)
+    det_groups = split_vision_parameter_groups(
+        det_probe, weight_decay=0.08, extra_proj_types=(_CustomProj,)
+    )
+    assert {id(p) for p in det_groups[0]["params"]} == {id(det_probe.backbone.proj.weight)}
+    assert {id(p) for p in det_groups[1]["params"]} == {id(det_probe.backbone.custom_table)}
+
+    class _ParametrizedAndMHAProbe(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.wn_proj = nn.utils.parametrizations.weight_norm(nn.Linear(1, 16, bias=False))
+            self.mha = nn.MultiheadAttention(16, 4, bias=False)
+
+    pm_probe = _ParametrizedAndMHAProbe()
+    pm_groups = split_vision_parameter_groups(pm_probe, weight_decay=0.08)
+    pm_decayed = {id(p) for p in pm_groups[0]["params"]}
+    assert id(pm_probe.mha.in_proj_weight) in pm_decayed
+    assert id(pm_probe.wn_proj.parametrizations.weight.original1) in pm_decayed
 
     sorted_labels = torch.arange(32, dtype=torch.long)
     dummy_ds = torch.utils.data.TensorDataset(sorted_labels)
@@ -224,6 +286,17 @@ def verify_veval_architecture(seed: int = 42) -> bool:
     verdict_c1 = evaluate_veval_pareto_verdict(cand_c1, baseline_bf16, ref_fp32)
     verdict_c2 = evaluate_veval_pareto_verdict(cand_c2, baseline_bf16, ref_fp32, baseline_lion)
     assert verdict_c1.passed and verdict_c2.passed
+
+    bad_c2 = VEvalRunMetrics(
+        contender="LuminaV_Buffer1_TDCLM",
+        task_code="V-A4",
+        passed_f1_f2=True,
+        vram_opt_gb=0.05,
+        opt_step_ms=3.40,
+        val_loss=10.95,
+        top1_acc=None,
+    )
+    assert not evaluate_veval_pareto_verdict(bad_c2, baseline_bf16, ref_fp32).passed
     print("-" * 76)
     print(f"Acceptance Check -> {verdict_c1.contender}: {verdict_c1.summary}")
     print(
@@ -232,7 +305,7 @@ def verify_veval_architecture(seed: int = 42) -> bool:
         f"vs FP32 Master: {verdict_c2.delta_vram_opt_pct_vs_fp32:.1f}%, "
         f"Top-1 vs Lion BF16: +{verdict_c2.delta_top1_acc_vs_lion_bf16:.2f}%)"
     )
-    print("LSO-Eval Vision (V-Eval) CI Verification : PASSED")
+    print("LSE-Methodology v2.0.0 Vision (V-Eval) CI Verification : PASSED")
     return True
 
 
@@ -242,7 +315,7 @@ def test_veval_protocol_and_contenders() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="LSO-Eval v1.1.1 Vision Evaluation (V-Eval)"
+        description="LSE-Methodology v2.0.0 Vision Evaluation (V-Eval)"
     )
     parser.add_argument(
         "--track",

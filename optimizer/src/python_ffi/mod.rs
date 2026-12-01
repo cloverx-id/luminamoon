@@ -1,5 +1,6 @@
 mod config_parser;
 mod cubecl_ffi;
+mod experimental_ffi;
 mod extract;
 mod ra_bwd_ffi;
 mod ra_ffi;
@@ -17,6 +18,11 @@ use config_parser::parse_config;
 pub use cubecl_ffi::{
     is_cubecl_available_pyo3, ra_glu_cubecl_f32_pyo3, ra_norm_cubecl_f32_pyo3,
     ra_softmax_cubecl_f32_pyo3, ra_swiglu_cubecl_f32_pyo3, ra_tanh_cubecl_f32_pyo3,
+};
+pub use experimental_ffi::{
+    exp_compress_bf16_lmz1_pyo3, exp_decompress_bf16_lmz1_pyo3, exp_f2_hash_batch_pyo3,
+    exp_h16_inplace_f32_pyo3, exp_t2_l1_fp8_packed16_bf16_step_pyo3, exp_tmac_2bit_gemv_f32_pyo3,
+    is_experimental_rust_available_pyo3,
 };
 pub use extract::detect_hardware_pyo3;
 use extract::{extract_scratch_ptr, extract_tensor_info, extract_tensor_info_mut};
@@ -71,9 +77,6 @@ pub fn step_pyo3<'py>(
         let (grad_ptr, grad_numel, grad_dtype_mode) = extract_tensor_info(&grads[i], "grad")?;
         let (exp_avg_ptr, exp_numel, state_dtype_mode) =
             extract_tensor_info_mut(&exp_avgs[i], "exp_avg")?;
-        if numel == 0 && grad_numel == 0 && exp_numel == 0 {
-            continue;
-        }
         let scratch_ptr = extract_scratch_ptr(&scratches[i])?;
 
         if grad_numel != numel || exp_numel != numel {
@@ -119,6 +122,10 @@ pub fn step_pyo3<'py>(
         } else {
             None
         };
+
+        if numel == 0 {
+            continue;
+        }
 
         items.push(WorkItem {
             param_ptr,
