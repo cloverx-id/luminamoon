@@ -28,10 +28,10 @@
 - **What changed**:
   - **CDNA 4 (`gfx950` - Instinct MI350X/MI355X/MI350P)**: Uses a wavefront size of `64` (*Wave64*), matching CDNA 3 (`gfx942`).
   - **RDNA 3.5 (`gfx1150`, `gfx1151` - Ryzen AI 300 Strix Point / Ryzen AI Max+ Strix Halo)** and **RDNA 4 (`gfx1200`, `gfx1201`, `gfx1250` - Radeon RX 9060/9070 XT, Radeon AI PRO R9700)**: Use a wavefront size of `32` (*Wave32*).
-  - **ROCm Generic Targets**: LLVM/ROCm introduced portable ELF machine identifiers (`gfx9-4-generic`, `gfx11-generic`, `gfx12-generic`) so one `.hsaco` code object can load across sub-variants within a generation without strict exact-stepping rejection.
+  - **ROCm Generic Targets**: LLVM/ROCm introduced portable ELF machine identifiers (`gfx9-4-generic`, `gfx11-generic`, `gfx12-generic`) so one `.hsaco` code object can load across sub-variants within a generation without exact-stepping rejection.
 - **Adaptation & Current Boundary in `hip_driver.rs`**:
   - `wavefront_size_for_arch(arch)` returns `32` for all `gfx10*`, `gfx11*`, and `gfx12*` families, and `64` for CDNA (`gfx9*`).
-  - `resolve_amd_gfx_arch(gcn_arch_raw, available)` maps `gfx940`/`gfx941`/`gfx950` to `gfx942` (Wave64) and `gfx11xx`/`gfx12xx` to `gfx1100` (Wave32) when dedicated sub-variant binaries are not bundled.
+  - `resolve_amd_gfx_arch(gcn_arch_raw, available)` maps `gfx940`/`gfx941`/`gfx950` to `gfx942` (Wave64), `gfx11*` to `gfx1100` (Wave32), `gfx120*` to `gfx1200` (Wave32), and `gfx125*` (Instinct MI450) to `gfx1250` (Wave32) when dedicated sub-variant binaries are not bundled—never falling back from `gfx12*` to `gfx1100`.
   - **ELF `EF_AMDGPU_MACH` Compatibility Note**: ROCm's `hipModuleLoadData` enforces strict `EF_AMDGPU_MACH` checks; loading a `gfx1100` `.hsaco` on RDNA 4 (`gfx1200`/`gfx1201`) or a `gfx942` `.hsaco` on CDNA 4 (`gfx950`) can fail with error `209`. `TritonAotError::Hip(209)` is marked `is_fallback_eligible()`, so `luminav-dispatch` falls back to CubeCL or CPU SIMD (while PyTorch Triton JIT compiles natively for the active GPU).
 
 ---

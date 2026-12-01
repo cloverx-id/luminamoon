@@ -6,7 +6,7 @@ Security updates and bug fixes are maintained for the active **2.x** development
 
 | Component / Package | Version | Security Support Status |
 | :--- | :--- | :--- |
-| **`luminamoon`** (Rust and Python Package) | `>= 2.0.0rc1` (`2.x` line) | Supported (Active — Pre-Release RC) |
+| **`luminamoon`** (Rust and Python Package) | `>= 2.0.0rc2` (`2.x` line) | Supported (Active — Pre-Release RC) |
 | **`luminav`** (Algorithm Math) | `>= 2.0.0` | Supported (Active) |
 | **`luminamoon`** | `< 2.0.0` (`1.x.x`) | Unsupported (End of Life; upgrade to `2.0.0` upon release) |
 | **`luminav`** | `< 2.0.0` (`1.x.x`) | Unsupported (End of Life; upgrade to `2.0.0` upon release) |

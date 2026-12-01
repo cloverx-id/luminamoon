@@ -1,6 +1,6 @@
 # Getting Started
 
-Setup guide, system requirements, source compilation, hardware verification, and framework integration examples for **Lumina Moon `v2.0.0rc1`** (**LuminaV Math `v2.0.0`**, **Ra-Family**, and **Data Engine**).
+Setup guide, system requirements, source compilation, hardware verification, and framework integration examples for **Lumina Moon `v2.0.0rc2`** (**LuminaV Math `v2.0.0`**, **Ra-Family**, and **Data Engine**).
 
 ## System Requirements
 
@@ -18,7 +18,7 @@ Setup guide, system requirements, source compilation, hardware verification, and
 
 ### 1. Standard Installation
 
-The core `luminamoon` package has no mandatory Python dependencies (`dependencies = []`), providing `LuminaV`, `luminamoon.nn`, `luminamoon.data`, and the `luminamoon` CLI. Because `2.0.0rc1` is currently a Release Candidate, pass `--pre` (once `2.0.0` GA ships, `pip install luminamoon` installs `2.0.0+` directly):
+The core `luminamoon` package has no mandatory Python dependencies (`dependencies = []`), providing `LuminaV`, `luminamoon.nn`, `luminamoon.data`, and the `luminamoon` CLI. Because `2.0.0rc2` is currently a Release Candidate, pass `--pre` (once `2.0.0` GA ships, `pip install luminamoon` installs `2.0.0+` directly):
 
 ```bash
 pip install --pre luminamoon
@@ -41,7 +41,7 @@ pip install --pre "luminamoon[data]"
 # NumPy 2.x standard
 pip install --pre "luminamoon[numpy]"
 
-# Complete stack (NumPy + PyTorch + Triton GPU + Apache Arrow & Polars)
+# All optional extras (NumPy + PyTorch + Triton GPU + Apache Arrow & Polars)
 pip install --pre "luminamoon[all]"
 ```
 
