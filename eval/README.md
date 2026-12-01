@@ -9,7 +9,7 @@ This directory holds the algorithm-agnostic evaluation standard [**`eval/LSE_Met
 - **`P2.1–P2.3`, `P2.5` (`S-B1–S-B5`), `P2.6` (Numerical & Synthetic)**: `float64` `gradcheck`, ULP/multi-layer drift, synthetic diagnostic surfaces (`benchmarks_2d.py`, `stochastic.py`), and hyperparameter sweeps (`hyperparam_sweeps.py`, `ablation_sweep.py`).
 - **`P3.1`, `P3.2`, `P3.3` (`Tier D2`, `Tier D3a`)**: Single-pass vs two-pass parity (`parity_audit.py`), `72`-config checkpoint roundtrip (`checkpoint_test.py`), in-backward hooks, multi-process CPU `gloo` (`Tier D2`), and single-GPU `nccl` (`Tier D3a`).
 - **`P4.1–P4.3` (Neural Layers & Kernels)**: Tail masking on non-power-of-2 shapes, determinism checks, `torch.compile(fullgraph=True)`, and CUDA Graph replay safety.
-- **`P5.4–P5.6` (Data Engine & Lossless Codec)**: Shard resume rollback, Arrow PyCapsule zero-copy export, and bit-exact 65,536-pattern 16-bit codec roundtrip.
+- **`P5.4–P5.6` (Data Engine & Lossless Codec)**: Shard resume rollback, Arrow C-Data Interface PyCapsule export, and bit-exact 65,536-pattern 16-bit codec roundtrip.
 - **`P6.1–P6.3` (Runtime, AOT & Security)**: CUDA (`sm_75..sm_121`) / ROCm (`gfx908..gfx1250`) resolver routing, SHA-256 verification of 182 bundled ELF64 AOT kernels, `default = []` feature-gate isolation, memory soak, and zero-leakage checks.
 - **`P8` Harness Verification (`eval/v_eval_suite.py`)**: Vision backbone wiring, module-aware parameter grouping (`split_parameter_groups`), and CI contender smoke checks (`--verify-architecture`).
 - **`P9.1–P9.3` (Opt-In `Experimental` — `--features experimental`)**: Low-bit state parity (`fp8_packed16`, `mix_fp8_fp4`, `fp4_packed8`), `PrecisionWrapper` $3 \times 3$ dtype matrix, and Python/Rust experimental FFI parity.

@@ -24,16 +24,16 @@ $$
 d_t^{(\text{B2})} = \mathrm{clamp}(g_t - m_t, -10^{18}, 10^{18}), \qquad v_t = \beta_2 v _ {t-1} + (1 - \beta_2) \left(d_t^{(\text{B2})}\right)^2
 $$
 
-*(Under FP16 parameter/state containers, optimizer states are encoded as Bitwise-BF16 inside the 16-bit container, retaining an 8-bit exponent range without capping $v_t$ at $65000.0$. When `variance_type="rtv"` is enabled on 2-buffer modes, large residual magnitudes $\lvert d_t\rvert$ are rationally tempered relative to `variance_temper` $\cdot \max(\sigma _ {\text{prev}}, \lvert m _ {\text{prev}}\rvert)$ before updating $v_t$.)*
+*(Under FP16 parameter/state containers, optimizer states are encoded as Bitwise-BF16 inside the 16-bit container, retaining an 8-bit exponent range without capping $v_t$ at $65000.0$. When `variance_type="rtv"` is enabled on 2-buffer modes for $t > 1$, large residual magnitudes $\lvert d_t\rvert$ are rationally tempered relative to `variance_temper` $\cdot \max(\sigma _ {\text{prev}}, \lvert m _ {\text{prev}}\rvert)$ before updating $v_t$.)*
 
-Bias-corrected scaling and rational Padé $[13/6]$ hyperbolic tangent projection (`tanh_pade_f32`):
+Bias-corrected scaling and degree-$(13, 6)$ minimax rational hyperbolic tangent projection (`tanh_pade_f32`):
 
 $$
 \hat{\beta} _ {1, t} = 1 - \beta_1^{t+1}, \qquad \hat{\beta} _ {2, t} = \max(1 - \beta_2^t, 10^{-15})
 $$
 
 $$
-\sigma_t = \left(\frac{\hat{\beta} _ {1, t} \cdot \tau}{\sqrt{\hat{\beta} _ {2, t}}}\right) \sqrt{\max(v_t, 0)} + \epsilon _ {\text{eff}} \cdot \hat{\beta} _ {1, t} \cdot \tau, \qquad u_t^{(\text{B2})} = \tanh _ {\mathrm{Pade}[13/6]}\left(\frac{\tilde{m}_t}{\max(\sigma_t, 10^{-12})}\right)
+\sigma_t = \left(\frac{\hat{\beta} _ {1, t} \cdot \tau}{\sqrt{\hat{\beta} _ {2, t}}}\right) \sqrt{\max(v_t, 0)} + \epsilon _ {\text{eff}} \cdot \hat{\beta} _ {1, t} \cdot \tau, \qquad u_t^{(\text{B2})} = \tanh _ {\mathrm{rat}[13/6]}\left(\frac{\tilde{m}_t}{\max(\sigma_t, 10^{-12})}\right)
 $$
 
 In `tanh_pade_f32`, $x$ is clamped to $[-7.9988117, 7.9988117]$ and evaluated via Horner's method as $\frac{x P(x^2)}{Q(x^2)} = \frac{x \sum _ {k=0}^6 a_k x^{2k}}{\sum _ {k=0}^3 b_k x^{2k}}$ using the following single-precision constants:
@@ -50,7 +50,7 @@ In `tanh_pade_f32`, $x$ is clamped to $[-7.9988117, 7.9988117]$ and evaluated vi
 
 ### 1.2 Single-Buffer Triangle-Defect Convex Lookahead Momentum (`buffer=1` / TD-CLM)
 
-Single-buffer mode drops the second-order variance buffer $v_t$ (cutting optimizer state memory by 50%) and bounds the convex lookahead numerator $\tilde{m}_t = w_1 m _ {t-1} + w_2 g_t$ ($w_1 + w_2 = 1$) via the **Triangle Inequality** $\lvert w_1 m _ {t-1} + w_2 g_t \rvert \le w_1 \lvert m _ {t-1} \rvert + w_2 \lvert g_t \rvert$ and the **triangle-defect penalty** $\delta_t = \lambda \lvert d_t^{(\text{B1})} \rvert$ over the gradient-momentum residual $d_t^{(\text{B1})} = \mathrm{clamp}(g_t - m _ {t-1}, -10^{18}, 10^{18})$:
+Single-buffer mode drops the second-order variance buffer $v_t$ (cutting optimizer state memory by 50%) and bounds the convex lookahead numerator $\tilde{m}_t = w_1 m _ {t-1} + w_2 g_t$ ($w_1 + w_2 = 1$) via the **Triangle Inequality** $\lvert w_1 m _ {t-1} + w_2 g_t \rvert \le w_1 \lvert m _ {t-1} \rvert + w_2 \lvert g_t \rvert$ and the **residual damping penalty** $\delta_t = \lambda \lvert d_t^{(\text{B1})} \rvert$ over the gradient-momentum residual $d_t^{(\text{B1})} = \mathrm{clamp}(g_t - m _ {t-1}, -10^{18}, 10^{18})$:
 
 $$
 w_1 = \beta_1^2, \qquad w_2 = 1 - \beta_1^2, \qquad \tilde{m}_t = w_1 m _ {t-1} + w_2 g_t
@@ -105,13 +105,13 @@ With `cautious=True`, the applied alignment scalar is $\gamma_t = \gamma _ {\tex
 - **Coordinate-Wise Bound (`bound_type="coordinate"`)** for `buffer=1` and `buffer=2` (with $\rho = \mathrm{bound} _ {\text{ratio}}$, $f = \mathrm{bound} _ {\text{floor}}$ defaulting to $10^{-2}$, and $s_t = \eta \cdot u _ {\text{eff}, t} \cdot \gamma_t$; T-Family uses the rational bound in Section 1.3):
 
 $$
-b_i = \rho \cdot \sqrt{p _ {\text{init}, i}^2 + f^2}, \qquad s _ {\text{bounded}, i} = b_i \cdot \tanh _ {\mathrm{Pade}[13/6]}\left(\frac{s _ {t, i}}{b_i}\right)
+b_i = \rho \cdot \sqrt{p _ {\text{init}, i}^2 + f^2}, \qquad s _ {\text{bounded}, i} = b_i \cdot \tanh _ {\mathrm{rat}[13/6]}\left(\frac{s _ {t, i}}{b_i}\right)
 $$
 
 - **Radial ($L_2$-Norm) Bound (`bound_type="radial"`)** (T-Family guards $R$ with $\max(R, 10^{-12})$ and computes $\beta _ {\text{target}, t} = \frac{1 + r_t}{1 + r_t + r_t^2}$):
 
 $$
-R = \rho \cdot \max(\lVert p _ {\text{init}} \rVert_2, 1.0), \qquad r_t = \frac{\eta \cdot \gamma _ {\text{eff}} \lVert u _ {\text{eff}, t} \rVert_2}{R}, \qquad \beta _ {\text{target}, t} = \begin{cases} 1.0 & \text{if } r_t < 10^{-4} \\ \dfrac{\tanh _ {\mathrm{Pade}[13/6]}(r_t)}{\max(r_t, 10^{-8})} & \text{otherwise} \end{cases}
+R = \rho \cdot \max(\lVert p _ {\text{init}} \rVert_2, 1.0), \qquad r_t = \frac{\eta \cdot \gamma _ {\text{eff}} \lVert u _ {\text{eff}, t} \rVert_2}{R}, \qquad \beta _ {\text{target}, t} = \begin{cases} 1.0 & \text{if } r_t < 10^{-4} \\ \dfrac{\tanh _ {\mathrm{rat}[13/6]}(r_t)}{\max(r_t, 10^{-8})} & \text{otherwise} \end{cases}
 $$
 
 Here $\gamma _ {\text{eff}} = 1.0$ when `cautious=False`, $\gamma _ {\text{target}, t}$ in 2-Pass mode (or $t = 1$), and the updated $\mathrm{sc}[3]_t$ when computing the post-step radial target in 1-Pass mode ($t > 1$). The applied radial factor scales the step as $s _ {\text{bounded}} = s_t \cdot \beta_t$, where $\beta_t = \beta _ {\text{target}, t}$ in 2-Pass mode (or $t = 1$) and $\beta_t = \mathrm{sc}[4] _ {t-1}$ in 1-Pass mode for $t > 1$.
@@ -122,19 +122,19 @@ $$
 \mathrm{sc}[3]_t = \alpha\,\mathrm{sc}[3] _ {t-1} + (1 - \alpha)\,\gamma _ {\text{target}, t}, \qquad \mathrm{sc}[4]_t = \alpha _ {\text{eff}}\,\mathrm{sc}[4] _ {t-1} + (1 - \alpha _ {\text{eff}})\,\beta _ {\text{target}, t}
 $$
 
-- **FP16 Safety Bound & Decoupled / Cautious Weight Decay**: When the parameter dtype is `Float16`, safety radius $b _ {\text{safe}, i} = \max(0.01 \lvert p _ {\text{init}, i} \rvert, 1.5 \times 10^{-4})$ is enforced. Under `BoundType::Coordinate`, it is folded into a single bounding pass via $b _ {\text{eff}, i} = \min(b _ {\text{coord}, i}, b _ {\text{safe}, i})$; under `BoundType::Radial` and `BoundType::None`, it is applied directly to the scaled step using the active mode's bound (`apply_rational_bound` for T-Family or Padé $[13/6]$ $\tanh$ otherwise). Decoupled weight decay then applies $p_t = p _ {\text{init}} (1 - \eta\,\mathrm{wd}) - s _ {\text{bounded}}$ (or only on coordinates where $s _ {\text{bounded}, i} \cdot p _ {\text{init}, i} \ge 0$ when `cautious_weight_decay=True`).
+- **FP16 Safety Bound & Decoupled / Cautious Weight Decay**: When the parameter dtype is `Float16`, safety radius $b _ {\text{safe}, i} = \max(0.01 \lvert p _ {\text{init}, i} \rvert, 1.5 \times 10^{-4})$ is enforced. Under `BoundType::Coordinate`, it is folded into a single bounding pass via $b _ {\text{eff}, i} = \min(b _ {\text{coord}, i}, b _ {\text{safe}, i})$; under `BoundType::Radial` and `BoundType::None`, it is applied directly to the scaled step using the active mode's bound (`apply_rational_bound` for T-Family or degree-$(13, 6)$ minimax rational $\tanh$ otherwise). Decoupled weight decay then applies $p_t = p _ {\text{init}} (1 - \eta\,\mathrm{wd}) - s _ {\text{bounded}}$ (or only on coordinates where $s _ {\text{bounded}, i} \cdot p _ {\text{init}, i} \ge 0$ when `cautious_weight_decay=True`).
 
 ---
 
 ## 2. Unbiased Bitwise Stochastic Rounding
 
-When operating in BF16 or FP16 without FP32 master weights, standard Round-to-Nearest-Even (RNE) causes gradient stagnation under small learning rates $\lvert \Delta w \rvert < 2^{-13} \lvert w \rvert$. `luminav-core` implements bitwise stochastic rounding:
+When operating in BF16 or FP16 without FP32 master weights, standard Round-to-Nearest-Even (RNE) causes gradient stagnation under small updates $\lvert \Delta w \rvert < 2^{-8} \lvert w \rvert$ (`BF16`) or $\lvert \Delta w \rvert < 2^{-11} \lvert w \rvert$ (`FP16`). `luminav-core` implements bitwise stochastic rounding:
 
 $$
 x_{\text{sr}} = \mathcal{Q}\left(x + \mathrm{Uniform}[0, 1) \cdot \Delta_{\text{ULP}}\right)
 $$
 
-Generated using a 32-bit MurmurHash3 spatial bit-avalanche finalizer (`_prng`) combined with 3D Weyl-Kronecker quasirandom step offsets (`_prng_weyl`) in `src/prng.rs`:
+Generated using a 32-bit MurmurHash3-style spatial bit-avalanche finalizer (`fmix32` variant with `0x85EB_5A6B`, `_prng`) combined with 3D Weyl-Kronecker quasirandom step offsets (`_prng_weyl`) in `src/prng.rs`:
 
 - **Spatial Seed & 3D Weyl Offset Derivation (`src/prng.rs`)**:
   - `seed_m = (seed + param_index * 10007) & 0x7FFFFFFF` (`derive_spatial_seeds`)
@@ -184,7 +184,6 @@ pub struct ParamState {
 - K. Liang, L. Chen, B. Liu, and Q. Liu, "Cautious optimizers: Improving training with one line of code," *ICLR*, pp. 106538–106563, 2026.
 - L. Chen *et al.*, "Cautious weight decay," *ICLR*, pp. 126743–126774, 2026.
 - A. Brock, S. De, S. L. Smith, and K. Simonyan, "High-performance large-scale image recognition without normalization," *ICML*, vol. 139, pp. 1059–1071, 2021.
-- A. Molina, P. Schramowski, and K. Kersting, "Padé activation units: End-to-end learning of flexible activation functions in deep networks," *ICLR*, 2020.
 - S. Gupta, A. Agrawal, K. Gopalakrishnan, and P. Narayanan, "Deep learning with limited numerical precision," *ICML*, vol. 37, pp. 1737–1746, 2015.
 - T. Yu *et al.*, "COLLAGE: Light-weight low-precision strategy for LLM training," *ICML*, vol. 235, pp. 57459–57479, 2024.
 - K. Ozkara, T. Yu, and Y. Park, "Stochastic rounding for LLM training: Theory and practice," *AISTATS*, vol. 258, pp. 4402–4410, 2025.

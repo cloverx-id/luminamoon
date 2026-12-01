@@ -6,7 +6,7 @@ Documentation index for the **Lumina Moon Data Engine (`luminamoon.data` / `lumi
 
 ## 1. Architecture, User Guide & Developer Specs
 
-- **[Lumina Moon Data Engine Guide (`data/README.md`)](../README.md)**: Architecture overview, `DataPipeline`, `TokenBatch`, `SequencePacker`, `FusedPipeline`, `StringTensor` (16-byte `StringView16` + Arrow PyCapsule & GPU buffers), 256-byte `LMDL v2` Ping-Pong checkpoint recovery, two-stage `XXH3-128` deduplication, Kirsch-Mitzenmacher MinHash LSH, `AVX-512BW` / `AVX2` / `NEON` CPU SIMD normalization, and PyTorch `DataLoader` integration.
+- **[Lumina Moon Data Engine Guide (`data/README.md`)](../README.md)**: Architecture overview, `DataPipeline`, `TokenBatch`, `SequencePacker`, `FusedPipeline`, `StringTensor` (16-byte `StringView16` + Arrow PyCapsule & GPU buffers), 256-byte `LMDL v2` Ping-Pong checkpoint recovery, two-stage `XXH3-128` deduplication, double-hashed MinHash LSH (adapted from Kirsch-Mitzenmacher), `AVX-512BW` / `AVX2` / `NEON` CPU SIMD normalization, and PyTorch `DataLoader` integration.
 - **[Developer Modular Documentation Index (`docs/dataloader/README.md`)](../../docs/dataloader/README.md)**:
   - **[01. Coordinates & Dual Metadata (`coord.rs`, `metadata.rs`, `constants.rs`, `error.rs`)](../../docs/dataloader/coord_and_metadata/README.md)**
   - **[02. Two-Stage XXH3-128 Deduplication (`dedup.rs`)](../../docs/dataloader/dedup/README.md)**

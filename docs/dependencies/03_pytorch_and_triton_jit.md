@@ -26,10 +26,10 @@
 - **Fix in `python/luminamoon/optimizer/backends/triton/`**:
   In `_lumina_tdclm_pass2_kernel`, `torch.sqrt(...)` inside the `bound_mode == 2` branch was replaced with `tl.sqrt(...)`, fixing `CompilationError` failures on Triton `3.2`–`3.9`.
 
-### B. Padé `[13/6]` Rational `tanh` & Transcendental Avoidance (`3.0.0` - `3.9.0`)
+### B. Degree-`(13, 6)` Minimax Rational `tanh` & Transcendental Avoidance (`3.0.0` - `3.9.0`)
 - **What changed**: Legacy `tl.libdevice.tanh` and `tl.tanh` were moved under `tl.math.tanh`, while hardware SFU `tanh` / `exp` units across GPU generations exhibit cross-vendor rounding drift and slower throughput scaling relative to Tensor Cores on Hopper/Blackwell (`tcgen05`, TMA, warp specialization).
 - **Adaptation in `python/luminamoon/optimizer/backends/triton/common.py`**:
-    - `_triton_tanh_fast(x)` does not invoke `tl.math.tanh`; it evaluates the deterministic Padé `[13/6]` rational polynomial via Horner FMA on `clamp(x, -7.9988117, 7.9988117)`, matching `luminav-core`, `luminav-simd`, `luminav-cubecl`, and PyTorch eager within $< 3.0 \times 10^{-7}$ without SFU divergence.
+    - `_triton_tanh_fast(x)` does not invoke `tl.math.tanh`; it evaluates the deterministic degree-`(13, 6)` minimax rational polynomial via Horner FMA on `clamp(x, -7.9988117, 7.9988117)`, matching `luminav-core`, `luminav-simd`, `luminav-cubecl`, and PyTorch eager within $< 3.0 \times 10^{-7}$ without SFU divergence.
     - Triangle Family modes (`buffer="t1"`, `"t2"`) and `luminamoon.nn` (`RaNorm`, `RaSwiGLU`, `RaGLU`, `ra_softmax`, `RaAttention`) avoid `tanh`, `exp`, and `sqrt` in their core algebraic paths.
     - For MoE layers (`python/luminamoon/nn/moe.py`), PyTorch `torch._grouped_mm` is selected on `sm_90+` (Hopper, Blackwell, Rubin) with a persistent Triton grouped GEMM fallback (`moe_grouped_gemm.py`) on `sm_75+` / ROCm.
 

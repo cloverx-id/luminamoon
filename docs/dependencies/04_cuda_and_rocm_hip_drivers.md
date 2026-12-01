@@ -27,7 +27,7 @@
 ### C. New AMD GPU Architectures, Wavefront Sizes (`Wave32` vs `Wave64`), & Generic Targets
 - **What changed**:
   - **CDNA 4 (`gfx950` - Instinct MI350X/MI355X/MI350P)**: Uses a wavefront size of `64` (*Wave64*), matching CDNA 3 (`gfx942`).
-  - **RDNA 3.5 (`gfx1150`, `gfx1151` - Ryzen AI 300 Strix Point / Ryzen AI Max+ Strix Halo)** and **RDNA 4 (`gfx1200`, `gfx1201`, `gfx1250` - Radeon RX 9060/9070 XT, Radeon AI PRO R9700)**: Use a wavefront size of `32` (*Wave32*).
+  - **RDNA 3.5 (`gfx1150`, `gfx1151` - Ryzen AI 300 Strix Point / Ryzen AI Max+ Strix Halo)**, **RDNA 4 (`gfx1200`, `gfx1201` - Radeon RX 9060/9070 XT, Radeon AI PRO R9700)**, and **Instinct MI450 (`gfx1250`)**: Use a wavefront size of `32` (*Wave32*).
   - **ROCm Generic Targets**: LLVM/ROCm introduced portable ELF machine identifiers (`gfx9-4-generic`, `gfx11-generic`, `gfx12-generic`) so one `.hsaco` code object can load across sub-variants within a generation without exact-stepping rejection.
 - **Adaptation & Current Boundary in `hip_driver.rs`**:
   - `wavefront_size_for_arch(arch)` returns `32` for all `gfx10*`, `gfx11*`, and `gfx12*` families, and `64` for CDNA (`gfx9*`).
