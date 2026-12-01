@@ -33,11 +33,16 @@ def _get_rust_exp_fp8_step() -> Optional[Callable[..., Any]]:
     return None
 
 
-def native_fp8_supported(device: Optional[torch.device] = None) -> bool:
+def native_fp8_supported(device: Optional[torch.device | str] = None) -> bool:
     """Return True if target device has native FP8 E4M3 compute support (CUDA sm_89+)."""
     if not hasattr(torch, "float8_e4m3fn"):
         return False
-    dev = device if device is not None else torch.device("cpu")
+    if isinstance(device, str):
+        dev = torch.device(device)
+    elif device is not None:
+        dev = device
+    else:
+        dev = torch.device("cpu")
     if dev.type != "cuda" or not torch.cuda.is_available():
         return False
     major, minor = torch.cuda.get_device_capability(dev)

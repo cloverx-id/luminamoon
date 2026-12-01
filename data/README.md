@@ -6,7 +6,7 @@ Lumina Moon Data (`luminamoon.data`) provides text cleaning, SIMD normalization,
 
 ## 1. Modular Architecture & Responsibilities
 
-Lumina Moon Data focuses on in-memory text processing and deterministic state tracking, integrating smoothly with existing dataset readers:
+Lumina Moon Data focuses on in-memory text processing and deterministic state tracking, integrating with existing dataset readers:
 
 ```mermaid
 flowchart TD

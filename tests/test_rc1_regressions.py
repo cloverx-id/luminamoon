@@ -505,3 +505,13 @@ def test_fsdp_gloo_asymmetric_none_grad_sr_offset_and_pending_ema_order(tmp_path
     # _finalize_coalesced_fsdp_ema produces identical EMA state across ranks despite reversed arrival order.
     assert np.allclose(r0["ema_sc34"], r1["ema_sc34"], atol=1e-6)
 
+
+def test_native_fp8_supported_accepts_string_device():
+    from luminamoon.experimental.optimizer import native_fp8_supported
+
+    assert native_fp8_supported(None) is False
+    assert native_fp8_supported("cpu") is False
+    assert native_fp8_supported(torch.device("cpu")) is False
+    assert isinstance(native_fp8_supported("cuda"), bool)
+
+

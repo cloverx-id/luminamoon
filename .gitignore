@@ -61,3 +61,4 @@ rc_verification_tracker.md
 eval/*.html
 
 uv.lock
+notebooks/
