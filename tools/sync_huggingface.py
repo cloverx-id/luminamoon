@@ -5,15 +5,26 @@ import os
 import re
 import shutil
 import subprocess
-import tomllib
 from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10 stdlib does not include tomllib.
+    tomllib = None  # type: ignore[assignment]
 
 from prepare_mkdocs import MARKDOWN_LINK_RE, normalize_gfm_math
 
 
 def read_versions(repo_root: Path) -> tuple[str, str]:
-    pyproject = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
-    package_version = str(pyproject["project"]["version"])
+    pyproject_text = (repo_root / "pyproject.toml").read_text(encoding="utf-8")
+    if tomllib is not None:
+        pyproject = tomllib.loads(pyproject_text)
+        package_version = str(pyproject["project"]["version"])
+    else:
+        vm = re.search(r'^version\s*=\s*["\']([^"\']+)["\']', pyproject_text, re.MULTILINE)
+        if not vm:
+            raise ValueError("Could not locate project version in pyproject.toml")
+        package_version = vm.group(1)
     ver_src = (repo_root / "python" / "luminamoon" / "optimizer" / "version.py").read_text(encoding="utf-8")
     m = re.search(r'^MATH_VERSION\s*(?::\s*str)?\s*=\s*"([^"]+)"', ver_src, re.MULTILINE)
     if not m:
