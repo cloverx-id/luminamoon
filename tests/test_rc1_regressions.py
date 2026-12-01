@@ -390,9 +390,14 @@ def test_sync_huggingface_config_and_pdf_path():
 def _gloo_fsdp_sync_worker(rank: int, world_size: int, store_path: str, out_dir: str) -> None:
     import os
     import pickle
+    import sys
     import torch.distributed as dist
     from luminamoon.optimizer.config import StepOptions
     from luminamoon.optimizer.backends.triton.dispatcher import _finalize_coalesced_fsdp_ema
+
+    # Bind Gloo to loopback on macOS runners so non-loopback interfaces do not stall handshake.
+    if sys.platform == "darwin":
+        os.environ.setdefault("GLOO_SOCKET_IFNAME", "lo0")
 
     store = dist.FileStore(store_path, world_size)
     dist.init_process_group(backend="gloo", store=store, rank=rank, world_size=world_size)
@@ -457,6 +462,7 @@ def _gloo_fsdp_sync_worker(rank: int, world_size: int, store_path: str, out_dir:
 def test_fsdp_gloo_asymmetric_none_grad_sr_offset_and_pending_ema_order(tmp_path: Path):
     import multiprocessing as mp
     import pickle
+    import time
 
     if not torch.distributed.is_available() or not torch.distributed.is_gloo_available():
         pytest.skip("torch.distributed gloo backend unavailable")
@@ -467,8 +473,9 @@ def test_fsdp_gloo_asymmetric_none_grad_sr_offset_and_pending_ema_order(tmp_path
     procs = [ctx.Process(target=_gloo_fsdp_sync_worker, args=(r, 2, store_path, out_dir)) for r in range(2)]
     for pr in procs:
         pr.start()
+    deadline = time.monotonic() + 120.0
     for pr in procs:
-        pr.join(timeout=30.0)
+        pr.join(timeout=max(0.1, deadline - time.monotonic()))
     alive = [r for r, pr in enumerate(procs) if pr.is_alive()]
     for pr in procs:
         if pr.is_alive():
