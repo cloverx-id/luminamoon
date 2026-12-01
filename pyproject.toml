@@ -95,6 +95,8 @@ include = [
     "LICENSE",
     { path = "optimizer/crates/luminav-cubecl/Cargo.toml", format = "sdist" },
     { path = "optimizer/crates/luminav-cubecl/src/**/*", format = "sdist" },
+    { path = "optimizer/crates/luminav-experimental/Cargo.toml", format = "sdist" },
+    { path = "optimizer/crates/luminav-experimental/src/**/*", format = "sdist" },
 ]
 exclude = [
     { path = "optimizer/tests/**/*", format = "sdist" },
