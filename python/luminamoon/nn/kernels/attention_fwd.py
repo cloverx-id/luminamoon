@@ -4,6 +4,7 @@ from collections import OrderedDict
 import math
 from typing import TYPE_CHECKING, Any, Optional, Tuple
 
+from ._attn_schedule import _swizzle_gqa_lpt_pid
 from ._base import HAS_FDIV_APPROX, HAS_TRITON, _HAS_TORCH, _dev_idx, _int_spec, _launch_ck_autotuned, _ptr_aligned, tl, torch, triton
 
 
@@ -321,10 +322,8 @@ elif HAS_TRITON:
         BLOCK_M: tl.constexpr,
         BLOCK_N: tl.constexpr,
     ):
-        bh_q = tl.program_id(0)
-        pid_m = tl.program_id(1)
-        # Schedule longest causal query tiles first to eliminate tail-wave SM bubbles.
-        start_m = (tl.num_programs(1) - 1 - pid_m) if IS_CAUSAL else pid_m
+        # LPT reverse causal tile order + GQA head-grouping CTA swizzle for L2 K/V reuse.
+        bh_q, start_m = _swizzle_gqa_lpt_pid(GROUP_SIZE=GROUP_SIZE, REVERSE_TILE=IS_CAUSAL)
 
         b = (bh_q // H_Q).to(tl.int64)
         h_q = (bh_q % H_Q).to(tl.int64)

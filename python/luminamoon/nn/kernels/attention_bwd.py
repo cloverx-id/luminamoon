@@ -4,6 +4,7 @@ from collections import OrderedDict
 import math
 from typing import TYPE_CHECKING, Any, Optional, Tuple
 
+from ._attn_schedule import _swizzle_gqa_lpt_pid
 from ._base import HAS_FDIV_APPROX, HAS_TRITON, _HAS_TORCH, _dev_idx, _int_spec, _launch_attn_bwd_cached, _ptr_aligned, tl, torch, triton
 from .attention_fwd import _attn_seq_bucket, _compute_causal_valid, _compute_decay_bias
 
@@ -158,9 +159,7 @@ elif HAS_TRITON:
         HEAD_DIM: tl.constexpr, BLOCK_D: tl.constexpr, EVEN_D: tl.constexpr, GROUP_SIZE: tl.constexpr,
         USE_APPROX_DIV: tl.constexpr, BLOCK_M: tl.constexpr, BLOCK_N: tl.constexpr,
     ):
-        bh_q = tl.program_id(0)
-        pid_m = tl.program_id(1)
-        start_m = (tl.num_programs(1) - 1 - pid_m) if IS_CAUSAL else pid_m
+        bh_q, start_m = _swizzle_gqa_lpt_pid(GROUP_SIZE=GROUP_SIZE, REVERSE_TILE=IS_CAUSAL)
 
         b = (bh_q // H_Q).to(tl.int64)
         h_q = (bh_q % H_Q).to(tl.int64)
@@ -345,9 +344,8 @@ elif HAS_TRITON:
         HEAD_DIM: tl.constexpr, BLOCK_D: tl.constexpr, EVEN_D: tl.constexpr, GROUP_SIZE: tl.constexpr,
         USE_APPROX_DIV: tl.constexpr, BLOCK_M: tl.constexpr, BLOCK_N: tl.constexpr,
     ):
-        # Parallelize across all B * H_Q heads so GQA never serializes query groups inside one CTA.
-        bh_q = tl.program_id(0)
-        start_n = tl.program_id(1)
+        # Parallelize across all B * H_Q heads with GQA CTA swizzle (start_n=0 is already longest for causal).
+        bh_q, start_n = _swizzle_gqa_lpt_pid(GROUP_SIZE=GROUP_SIZE, REVERSE_TILE=False)
         b = (bh_q // H_Q).to(tl.int64)
         h_q = (bh_q % H_Q).to(tl.int64)
         h_kv = h_q // GROUP_SIZE

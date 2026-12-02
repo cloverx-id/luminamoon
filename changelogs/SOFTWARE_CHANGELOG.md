@@ -18,6 +18,7 @@ For the mathematical and kernel evolution of the **LuminaV Optimizer** specifica
   * Added x86_64 AVX2+FMA and AArch64 NEON SIMD kernels for `qrope_batch_f32` (`qrope.rs`) with scalar tail fallback and parity tests.
 
 ### Changed
+- **GQA-Grouped LPT CTA Swizzle in Triton `RaAttention` (`python/luminamoon/nn/kernels/{_attn_schedule,attention_fwd,attention_bwd}.py`)**: Added a 2D CTA swizzle (`_swizzle_gqa_lpt_pid`) combining longest-processing-time (LPT) causal tile order with GQA head grouping (`SWIZZLE_TILES=4`) across forward, `dQ`, and `dK/dV` Triton kernels to improve L2 cache reuse of shared K/V tiles and per-head Q/dO tiles.
 - **Experimental FP16 & Tensor Core Paths (`python/luminamoon/experimental/`)**:
   * Enabled `torch.float16` support (with unbiased FP16 stochastic rounding, $\pm 65504$ overflow clamping, and branchless weight decay for `sm_75` Triton MLIR compatibility) across all three fused Triton kernels (`fp8_packed16`, `mix_fp8_fp4`, `fp4_packed8`), fused buckets, and the eager fallback in `LuminaVL1Experimental`.
   * Added E8M0 power-of-two Tensor Core autograd paths (`_ScaleResilientLinearFP16Fn`, `_ScaleResilientConv2dFP16Fn`) for `PrecisionWrapper(mode="fp16_e8m0")` that avoid per-layer FP32 copies of FP16 inputs and weights, removed per-layer host `.item()` synchronizations in `ScaleResilientLinear._compute_smooth_scale`, used `torch.float8_e4m3fn` casting in `quantize_e8m0_tensor` for deterministic FP8 quantization, and routed CUDA BF16 low-bit GEMMs through BF16 Tensor Cores.
