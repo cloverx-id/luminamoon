@@ -196,8 +196,8 @@ if is_triton_available():
                 d_mem = abs_d
             s_new = b2_f * s_prev + o_b2 * d_mem
 
-        max_m = tl.max(tl.where(elem_mask, tl.abs(m_new), 0.0), axis=1).to(tl.float32)
-        max_s = tl.max(tl.where(elem_mask, s_new, 0.0), axis=1).to(tl.float32)
+        max_m = tl.max(tl.where(elem_mask, tl.abs(m_new), 0.0), axis=1).to(tl.float32)  # type: ignore[attr-defined]
+        max_s = tl.max(tl.where(elem_mask, s_new, 0.0), axis=1).to(tl.float32)  # type: ignore[attr-defined]
         raw_em = (((tl.maximum(max_m, 1e-38) * (1.0 / 448.0)).to(tl.float32).to(tl.uint32, bitcast=True) >> 23).to(tl.int32) - 126)
         raw_es = (((tl.maximum(max_s, 1e-38) * (1.0 / 448.0)).to(tl.float32).to(tl.uint32, bitcast=True) >> 23).to(tl.int32) - 126)
         new_em = tl.where(max_m > 0.0, tl.minimum(tl.maximum(raw_em, -126), 126), 0)
@@ -315,10 +315,10 @@ if is_triton_available():
 
         max_m = tl.max(
             tl.maximum(tl.where(m0, tl.abs(mn0), 0.0), tl.where(m1, tl.abs(mn1), 0.0)), axis=1
-        ).to(tl.float32)
+        ).to(tl.float32)  # type: ignore[attr-defined]
         max_s = tl.max(
             tl.maximum(tl.where(m0, tl.abs(res_s0), 0.0), tl.where(m1, tl.abs(res_s1), 0.0)), axis=1
-        ).to(tl.float32)
+        ).to(tl.float32)  # type: ignore[attr-defined]
         raw_em = (((tl.maximum(max_m, 1e-38) * (1.0 / 448.0)).to(tl.float32).to(tl.uint32, bitcast=True) >> 23).to(tl.int32) - 126)
         raw_es = (((tl.maximum(max_s, 1e-38) * (1.0 / 6.0)).to(tl.float32).to(tl.uint32, bitcast=True) >> 23).to(tl.int32) - 126)
         new_em = tl.where(max_m > 0.0, tl.minimum(tl.maximum(raw_em, -126), 126), 0)
@@ -427,8 +427,8 @@ if is_triton_available():
                 d_mem = abs_d
             s_new = b2_f * s_prev + o_b2 * d_mem
 
-        max_m = tl.max(tl.where(elem_mask, tl.abs(m_new), 0.0), axis=1).to(tl.float32)
-        max_s = tl.max(tl.where(elem_mask, s_new, 0.0), axis=1).to(tl.float32)
+        max_m = tl.max(tl.where(elem_mask, tl.abs(m_new), 0.0), axis=1).to(tl.float32)  # type: ignore[attr-defined]
+        max_s = tl.max(tl.where(elem_mask, s_new, 0.0), axis=1).to(tl.float32)  # type: ignore[attr-defined]
         raw_em = (((tl.maximum(max_m, 1e-38) * (1.0 / 6.0)).to(tl.float32).to(tl.uint32, bitcast=True) >> 23).to(tl.int32) - 126)
         raw_es = (((tl.maximum(max_s, 1e-38) * (1.0 / 6.0)).to(tl.float32).to(tl.uint32, bitcast=True) >> 23).to(tl.int32) - 126)
         new_em = tl.where(max_m > 0.0, tl.minimum(tl.maximum(raw_em, -126), 126), 0)
@@ -518,7 +518,7 @@ def launch_triton_fp8_packed16_step(
         USE_CAUTIOUS=bool(use_cautious), USE_CWD=bool(use_cwd),
         USE_NATIVE_FP8=_device_supports_native_fp8(w.device),
         USE_BF16_SR=bf16_sr, USE_FP16_SR=fp16_sr,
-        BLK=block_size, BLOCKS_PER_PROG=bpp, num_warps=warps,
+        BLK=block_size, BLOCKS_PER_PROG=bpp, num_warps=warps,  # type: ignore[call-arg]
     )
 
 
@@ -552,7 +552,7 @@ def launch_triton_mix_fp8_fp4_step(
         USE_CAUTIOUS=bool(use_cautious), USE_CWD=bool(use_cwd),
         USE_NATIVE_FP8=_device_supports_native_fp8(w.device),
         USE_BF16_SR=bf16_sr, USE_FP16_SR=fp16_sr,
-        PAIRS_PER_BLK=pairs_per_blk, BLOCKS_PER_PROG=bpp, num_warps=warps,
+        PAIRS_PER_BLK=pairs_per_blk, BLOCKS_PER_PROG=bpp, num_warps=warps,  # type: ignore[call-arg]
     )
 
 
@@ -583,7 +583,7 @@ def launch_triton_fp4_packed8_step(
         IS_STEP_ONE=(step_num == 1), USE_RTV=bool(use_rtv), USE_BOUND=bool(use_bound),
         USE_CAUTIOUS=bool(use_cautious), USE_CWD=bool(use_cwd),
         USE_BF16_SR=bf16_sr, USE_FP16_SR=fp16_sr,
-        BLK=block_size, BLOCKS_PER_PROG=bpp, num_warps=warps,
+        BLK=block_size, BLOCKS_PER_PROG=bpp, num_warps=warps,  # type: ignore[call-arg]
     )
 
 

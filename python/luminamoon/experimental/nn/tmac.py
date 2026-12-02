@@ -84,6 +84,10 @@ def tmac_2bit_gemv_lut(
 class TMac2BitLinear(nn.Module):
     """Experimental 2-bit LUT-based inference linear layer (T-MAC 0-MUL style)."""
 
+    packed_weight: torch.Tensor
+    row_scales: torch.Tensor
+    bias: Optional[torch.Tensor]
+
     def __init__(
         self,
         in_features: int,

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, Literal, Optional, Tuple
+from typing import Any, Dict, Literal, Optional, Tuple, cast
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from torch.nn.grad import conv2d_input, conv2d_weight
 
 from .._capabilities import LowBitCapabilities, detect_lowbit_capabilities
 from .._warnings import warn_experimental
@@ -425,11 +426,11 @@ class ScaleResilientLinear(nn.Module):
 
     @property
     def weight(self) -> nn.Parameter:
-        return self.linear.weight
+        return cast(nn.Parameter, self.linear.weight)
 
     @property
     def bias(self) -> Optional[nn.Parameter]:
-        return self.linear.bias
+        return cast(Optional[nn.Parameter], self.linear.bias)
 
     @property
     def in_features(self) -> int:
@@ -540,11 +541,11 @@ class _ScaleResilientConv2dFP16Fn(torch.autograd.Function):
         if ctx.needs_input_grad[0]:
             w_q, sw = _scale_tensor_to_fp16(weight, k_dim=k_dx)
             if use_fp16_conv:
-                dx_q = torch.nn.grad.conv2d_input(
+                dx_q = conv2d_input(
                     x.shape, w_q, dy_q, stride=stride, padding=padding, dilation=dilation, groups=groups
                 ).to(torch.float32)
             else:
-                dx_q = torch.nn.grad.conv2d_input(
+                dx_q = conv2d_input(
                     x.shape,
                     w_q.to(torch.float32),
                     dy_q.to(torch.float32),
@@ -559,11 +560,11 @@ class _ScaleResilientConv2dFP16Fn(torch.autograd.Function):
         if ctx.needs_input_grad[1]:
             x_q, sx = _scale_tensor_to_fp16(x, k_dim=k_dw)
             if use_fp16_conv:
-                dw_q = torch.nn.grad.conv2d_weight(
+                dw_q = conv2d_weight(
                     x_q, weight.shape, dy_q, stride=stride, padding=padding, dilation=dilation, groups=groups
                 ).to(torch.float32)
             else:
-                dw_q = torch.nn.grad.conv2d_weight(
+                dw_q = conv2d_weight(
                     x_q.to(torch.float32),
                     weight.shape,
                     dy_q.to(torch.float32),
@@ -620,11 +621,11 @@ class ScaleResilientConv2d(nn.Module):
 
     @property
     def weight(self) -> nn.Parameter:
-        return self.conv.weight
+        return cast(nn.Parameter, self.conv.weight)
 
     @property
     def bias(self) -> Optional[nn.Parameter]:
-        return self.conv.bias
+        return cast(Optional[nn.Parameter], self.conv.bias)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         if (
