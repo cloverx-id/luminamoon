@@ -437,7 +437,7 @@ class LuminaVL1Experimental(Optimizer):
                         )
 
     @torch.no_grad()
-    def step(self, closure: Optional[Callable[[], float]] = None) -> Optional[float]:
+    def step(self, closure: Optional[Callable[[], float]] = None) -> Optional[float]:  # type: ignore[override]
         loss = None
         if closure is not None:
             with torch.enable_grad():
@@ -485,7 +485,12 @@ class LuminaVL1Experimental(Optimizer):
                         # Fall back to per-parameter stepping when any parameter in the bucket has grad=None
                         # so frozen/unused parameters never receive spurious momentum decay or weight decay.
                         continue
-                    torch._foreach_copy_(dst_present, grads_present)
+                    foreach_copy = getattr(torch, "_foreach_copy_", None)
+                    if callable(foreach_copy):
+                        foreach_copy(dst_present, grads_present)
+                    else:
+                        for dst_g, src_g in zip(dst_present, grads_present):
+                            dst_g.copy_(src_g)
 
                     blk["step"] += 1
                     step_num = int(blk["step"])
