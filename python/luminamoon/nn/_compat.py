@@ -110,7 +110,8 @@ def _as_numpy(val: Any) -> Any:
     if val is None:
         return None
     if _HAS_TORCH and isinstance(val, torch.Tensor):
-        return val.detach().cpu().numpy()
+        t = val.detach().cpu()
+        return t.to(torch.float32).numpy() if t.dtype == torch.bfloat16 else t.numpy()
     return val
 
 

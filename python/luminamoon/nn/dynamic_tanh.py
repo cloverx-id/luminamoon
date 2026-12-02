@@ -130,7 +130,10 @@ class DynamicRaTanh(BaseModule):
         if _HAS_TORCH and isinstance(x, torch.Tensor):
             if x.ndim < n_dims or tuple(x.shape[-n_dims:]) != self.normalized_shape:
                 raise ValueError(f"Expected input trailing shape {self.normalized_shape}, got {tuple(x.shape)}.")
-            work_dtype = torch.float32 if x.dtype in (torch.float16, torch.bfloat16) else x.dtype
+            if x.is_complex():
+                raise ValueError(f"DynamicRaTanh does not support complex input dtype {x.dtype}.")
+            is_float_in = x.is_floating_point()
+            work_dtype = torch.float32 if (not is_float_in or x.dtype in (torch.float16, torch.bfloat16)) else x.dtype
             x_w = x.to(work_dtype) if x.dtype != work_dtype else x
             alpha_w = self.alpha.to(work_dtype) if self.alpha.dtype != work_dtype else self.alpha
             z = x_w * alpha_w
@@ -144,7 +147,7 @@ class DynamicRaTanh(BaseModule):
             if self.bias is not None:
                 bias_w = self.bias.to(work_dtype) if self.bias.dtype != work_dtype else self.bias
                 y = y + bias_w
-            return _safe_cast_torch(y, x.dtype)
+            return _safe_cast_torch(y, x.dtype) if is_float_in else y
 
         if _HAS_NUMPY and isinstance(x, np.ndarray):
             if x.ndim < n_dims or tuple(x.shape[-n_dims:]) != self.normalized_shape:

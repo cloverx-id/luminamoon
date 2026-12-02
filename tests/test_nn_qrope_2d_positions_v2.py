@@ -124,6 +124,8 @@ class TestQRoPE2DPositionIds:
             rope(x, offset=torch.zeros(2, 8, dtype=torch.float32))
         with pytest.raises(ValueError, match="integer dtype"):
             rope(x, offset=torch.zeros(2, 8, dtype=torch.bool))
+        with pytest.raises(ValueError, match="integer dtype"):
+            rope(x, offset=torch.zeros(2, 8, dtype=torch.complex64))
         with pytest.raises(ValueError, match="2D tensor offset"):
             rope(x, offset=torch.zeros(3, 8, dtype=torch.long))
         with pytest.raises(ValueError, match="Tensor offset"):

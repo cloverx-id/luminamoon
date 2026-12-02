@@ -188,6 +188,36 @@ class TestPeriodicSecondMomentReset:
         assert opt.state[p]["s_step"] == 2
         assert torch.isfinite(p).all()
 
+    def test_checkpoint_without_v_reset_key_backfills_default(self) -> None:
+        torch.manual_seed(59)
+        p_old = torch.nn.Parameter(torch.randn(32))
+        opt_old = LuminaVL1Experimental(
+            [p_old], lr=1e-2, state_mode="fp8_packed16", block_size=16, tile_size=16,
+            stochastic_rounding=False, warn=False,
+        )
+        for _ in range(4):
+            p_old.grad = torch.randn(32)
+            opt_old.step()
+
+        # Simulate a checkpoint saved before v_reset_interval and s_step existed.
+        sd = opt_old.state_dict()
+        for grp in sd["param_groups"]:
+            grp.pop("v_reset_interval", None)
+        for st_dict in sd["state"].values():
+            st_dict.pop("s_step", None)
+
+        p_new = torch.nn.Parameter(p_old.detach().clone())
+        opt_new = LuminaVL1Experimental(
+            [p_new], lr=1e-2, state_mode="fp8_packed16", block_size=16, tile_size=16,
+            stochastic_rounding=False, v_reset_interval=3, warn=False,
+        )
+        opt_new.load_state_dict(sd)
+        p_new.grad = torch.randn(32)
+        opt_new.step()
+        # Loaded step=4 >= v_reset_interval=3 resets s_step to 1 on step 5.
+        assert opt_new.state[p_new]["step"] == 5
+        assert opt_new.state[p_new]["s_step"] == 1
+
     def test_triton_kernels_compile_with_reset_s_true_and_false(self) -> None:
         triton = pytest.importorskip("triton")
         from triton.backends.compiler import GPUTarget
@@ -331,6 +361,19 @@ class TestDynamicRaTanh:
         assert isinstance(y_np, np.ndarray) and y_np.dtype == np.float32
         assert np.allclose(y_np, y_th, atol=1e-6, rtol=1e-5)
 
+        # bfloat16 module parameters convert to float32 on NumPy inputs.
+        layer_bf16 = DynamicRaTanh(4, alpha_init=0.5, shift_init=0.1, dtype=torch.bfloat16)
+        x_bf_np = np.array([1.0, -1.0, 0.5, -0.5], dtype=np.float32)
+        y_bf_np = layer_bf16(x_bf_np)
+        assert isinstance(y_bf_np, np.ndarray) and np.isfinite(y_bf_np).all()
+
+        # Integer Torch tensors promote to float32 (matching NumPy) instead of truncating alpha.
+        layer_f32 = DynamicRaTanh(4, alpha_init=0.5, shift_init=0.0)
+        x_int = torch.tensor([1, 2, -1, -2], dtype=torch.int64)
+        y_int = layer_f32(x_int)
+        assert y_int.dtype == torch.float32
+        assert torch.allclose(y_int, layer_f32(x_int.to(torch.float32)), atol=1e-6)
+
     def test_torch_compile_eager_parity(self) -> None:
         torch.manual_seed(83)
         layer = DynamicRaTanh(8, alpha_init=0.5, shift_init=0.1, b=1.25)
@@ -356,5 +399,7 @@ class TestDynamicRaTanh:
         layer = DynamicRaTanh(8)
         with pytest.raises(ValueError, match="Expected input trailing shape"):
             layer(torch.randn(2, 7))
+        with pytest.raises(ValueError, match="complex input dtype"):
+            layer(torch.zeros(2, 8, dtype=torch.complex64))
         with pytest.raises(TypeError, match="Unsupported input type"):
             layer([1.0] * 8)
