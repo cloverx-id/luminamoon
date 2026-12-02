@@ -199,23 +199,32 @@ impl PyStringTensor {
             .pointer_checked(Some(c"arrow_array"))?
             .as_ptr()
             .cast::<FFI_ArrowArray>();
+        if !schema_ptr.is_aligned() || !array_ptr.is_aligned() {
+            return Err(PyValueError::new_err(
+                "Arrow PyCapsule pointer is not properly aligned",
+            ));
+        }
 
-        // Transfer ownership of the C ArrowArray struct per Arrow C Data Interface spec.
-        let array_data = unsafe {
-            if std::ptr::read_unaligned(schema_ptr.cast::<*const std::ffi::c_char>()).is_null() {
-                return Err(PyValueError::new_err(
-                    "Arrow schema capsule is empty, released, or has a null format pointer",
-                ));
+        // Serialize ownership transfer across free-threaded (No-GIL) calls on shared capsules.
+        static ARROW_CAPSULE_IMPORT_LOCK: Mutex<()> = Mutex::new(());
+        let array_data = {
+            let _guard = ARROW_CAPSULE_IMPORT_LOCK.lock();
+            unsafe {
+                if (*schema_ptr.cast::<*const std::ffi::c_char>()).is_null() {
+                    return Err(PyValueError::new_err(
+                        "Arrow schema capsule is empty, released, or has a null format pointer",
+                    ));
+                }
+                if (*array_ptr).is_empty() {
+                    return Err(PyValueError::new_err(
+                        "Arrow array capsule has already been consumed or is empty",
+                    ));
+                }
+                let owned_array = std::ptr::replace(array_ptr, FFI_ArrowArray::empty());
+                let schema_ref = &*schema_ptr;
+                from_ffi(owned_array, schema_ref)
+                    .map_err(|e| PyValueError::new_err(format!("Arrow FFI import failed: {e}")))?
             }
-            if (*array_ptr).is_empty() {
-                return Err(PyValueError::new_err(
-                    "Arrow array capsule has already been consumed or is empty",
-                ));
-            }
-            let owned_array = std::ptr::replace(array_ptr, FFI_ArrowArray::empty());
-            let schema_ref = &*schema_ptr;
-            from_ffi(owned_array, schema_ref)
-                .map_err(|e| PyValueError::new_err(format!("Arrow FFI import failed: {e}")))?
         };
         array_data
             .validate_full()

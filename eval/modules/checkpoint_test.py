@@ -69,7 +69,7 @@ def test_checkpoint_roundtrip_and_parity() -> bool:
                         buffer_io.seek(0)
 
                         opt_loaded = LuminaV(model_res.parameters(), **opt_kwargs)
-                        loaded_dict = torch.load(buffer_io, weights_only=False)
+                        loaded_dict = torch.load(buffer_io, weights_only=True)
 
                         for g_dict in loaded_dict["param_groups"]:
                             assert "_validated_sig" not in g_dict, "Memory leak: _validated_sig in param_groups"

@@ -4,8 +4,8 @@ from collections import OrderedDict
 from typing import TYPE_CHECKING, Any, Optional, Tuple
 
 from ._base import (
-    HAS_TRITON, _HAS_TORCH, _dev_idx, _int_spec, _launch_ck_autotuned, _launch_ck_direct,
-    _ptr_aligned, _store_ck, tl, torch, triton,
+    HAS_TRITON, _CK_LOCK, _HAS_TORCH, _dev_idx, _int_spec, _launch_ck_autotuned,
+    _launch_ck_direct, _ptr_aligned, _store_ck, tl, torch, triton,
 )
 
 if TYPE_CHECKING:
@@ -356,13 +356,13 @@ _CK_CACHE: OrderedDict[Tuple[Any, ...], Any] = OrderedDict()
 
 def _get_cuda_hw_props(device: Any) -> Tuple[int, int]:
     idx = device.index if device.index is not None else torch.cuda.current_device()
-    cached = _HW_PROPS_CACHE.get(idx)
+    with _CK_LOCK:
+        cached = _HW_PROPS_CACHE.get(idx)
     if cached is None:
         props = torch.cuda.get_device_properties(idx)
-        sm = max(1, int(props.multi_processor_count))
-        l2 = max(1_048_576, int(getattr(props, "L2_cache_size", 4_194_304)))
-        cached = (sm, l2)
-        _HW_PROPS_CACHE[idx] = cached
+        cached = (max(1, int(props.multi_processor_count)), max(1_048_576, int(getattr(props, "L2_cache_size", 4_194_304))))
+        with _CK_LOCK:
+            _HW_PROPS_CACHE[idx] = cached
     return cached
 
 

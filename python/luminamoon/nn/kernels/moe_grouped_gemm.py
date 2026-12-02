@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import threading
 from typing import TYPE_CHECKING, Any, Optional, Tuple
 
 from ._base import HAS_TRITON, _HAS_TORCH, tl, torch, triton
 
+_SM_COUNT_LOCK = threading.Lock()
 _SM_COUNT_CACHE: dict[int, int] = {}
 
 if TYPE_CHECKING:
@@ -289,10 +291,12 @@ else:
 
 def _get_sm_count(device: Any) -> int:
     idx = device.index if device.index is not None else torch.cuda.current_device()
-    sm = _SM_COUNT_CACHE.get(idx)
+    with _SM_COUNT_LOCK:
+        sm = _SM_COUNT_CACHE.get(idx)
     if sm is None:
         sm = max(1, int(torch.cuda.get_device_properties(idx).multi_processor_count))
-        _SM_COUNT_CACHE[idx] = sm
+        with _SM_COUNT_LOCK:
+            _SM_COUNT_CACHE[idx] = sm
     return sm
 
 

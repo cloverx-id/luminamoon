@@ -129,18 +129,24 @@ class StreamDeduplicator:
 
             snapshot = list(self._seen)
             payload = _WAL_HEADER + b"".join(h.to_bytes(_HASH_WIDTH, "little") for h in snapshot)
-            tmp_path = p.with_suffix(p.suffix + ".tmp")
-            with open(tmp_path, "wb") as f:
-                f.write(payload)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp_path, p)
+            tmp_path = p.parent / f"{p.name}.tmp.{os.getpid()}.{threading.get_ident()}"
+            try:
+                with open(tmp_path, "wb") as f:
+                    f.write(payload)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp_path, p)
+            except BaseException:
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                raise
             self._pending_wal.clear()
             self._wal_target = p
             return len(snapshot)
 
-    def load_wal(self, path: str) -> int:
-        p = Path(path)
+    def _load_wal_locked(self, p: Path, path: str) -> int:
         if not p.exists():
             return 0
         data = p.read_bytes()
@@ -162,39 +168,43 @@ class StreamDeduplicator:
             body = body[:valid_body_len]
         n = valid_body_len // _HASH_WIDTH
         parsed = [int.from_bytes(body[i * _HASH_WIDTH : (i + 1) * _HASH_WIDTH], "little") for i in range(n)]
-        with self._lock:
-            had_preexisting = len(self._seen) > 0
-            self._seen.update(parsed)
-            self._pending_wal.clear()
-            # Force a full rewrite on the next save_wal(p) if RAM already held hashes not in p.
-            self._wal_target = None if had_preexisting else p
+        had_preexisting = len(self._seen) > 0
+        self._seen.update(parsed)
+        self._pending_wal.clear()
+        # Force a full rewrite on the next save_wal(p) if RAM already held hashes not in p.
+        self._wal_target = None if had_preexisting else p
         return n
+
+    def load_wal(self, path: str) -> int:
+        p = Path(path)
+        with self._lock:
+            return self._load_wal_locked(p, path)
 
     def truncate_wal(self, path: str, max_count: int) -> int:
         p = Path(path)
-        if not p.exists():
-            return 0
-        size = p.stat().st_size
-        if size < len(_WAL_HEADER):
-            raise RuntimeError(f"Refusing to truncate non-LMWP file '{path}': length {size} < {len(_WAL_HEADER)}")
-        with open(p, "r+b") as f:
-            hdr = f.read(len(_WAL_HEADER))
-            if hdr != _WAL_HEADER:
-                raise RuntimeError(f"Refusing to truncate '{path}': invalid LMWP header")
-            current = (size - len(_WAL_HEADER)) // _HASH_WIDTH
-            keep = min(current, max(0, int(max_count)))
-            target_len = len(_WAL_HEADER) + keep * _HASH_WIDTH
-            if target_len < size:
-                f.truncate(target_len)
-                f.flush()
-                os.fsync(f.fileno())
         with self._lock:
+            if not p.exists():
+                return 0
+            size = p.stat().st_size
+            if size < len(_WAL_HEADER):
+                raise RuntimeError(f"Refusing to truncate non-LMWP file '{path}': length {size} < {len(_WAL_HEADER)}")
+            with open(p, "r+b") as f:
+                hdr = f.read(len(_WAL_HEADER))
+                if hdr != _WAL_HEADER:
+                    raise RuntimeError(f"Refusing to truncate '{path}': invalid LMWP header")
+                current = (size - len(_WAL_HEADER)) // _HASH_WIDTH
+                keep = min(current, max(0, int(max_count)))
+                target_len = len(_WAL_HEADER) + keep * _HASH_WIDTH
+                if target_len < size:
+                    f.truncate(target_len)
+                    f.flush()
+                    os.fsync(f.fileno())
             if self._wal_target == p:
                 self._seen.clear()
                 self._pending_wal.clear()
                 self._wal_target = None
-                self.load_wal(str(p))
-        return keep
+                self._load_wal_locked(p, path)
+            return keep
 
     def export_hashes(self) -> List[int]:
         with self._lock:
