@@ -320,7 +320,7 @@ class LuminaVL1Experimental(Optimizer):
                 continue
             by_key: Dict[Tuple[str, torch.dtype], list[torch.Tensor]] = {}
             for p in group["params"]:
-                if isinstance(p, torch.Tensor) and p.is_cuda and p.dtype in (torch.float32, torch.bfloat16):
+                if isinstance(p, torch.Tensor) and p.is_cuda and p.dtype in (torch.float32, torch.bfloat16, torch.float16):
                     by_key.setdefault((str(p.device), p.dtype), []).append(p)
             buckets: list[Dict[str, Any]] = []
             for (_dev_str, dt), plist in by_key.items():
@@ -495,6 +495,7 @@ class LuminaVL1Experimental(Optimizer):
                     padded = n_blks * bsize
                     dev = flat_w.device
                     bf16_sr = bool(use_sr and flat_w.dtype == torch.bfloat16)
+                    fp16_sr = bool(use_sr and flat_w.dtype == torch.float16)
                     sr_seed = 1337 + g_idx * 1009 + blk_idx * 101
 
                     if mode == "fp8_packed16":
@@ -508,7 +509,7 @@ class LuminaVL1Experimental(Optimizer):
                             step_num=step_num, block_size=bsize,
                             use_rtv=(var_type == "rtv"), use_bound=use_bound,
                             use_cautious=use_cautious, use_cwd=use_cwd,
-                            use_bf16_sr=bf16_sr, sr_seed=sr_seed,
+                            use_bf16_sr=bf16_sr, use_fp16_sr=fp16_sr, sr_seed=sr_seed,
                         )
                     elif mode == "mix_fp8_fp4":
                         if "m_u8" not in st_b:
@@ -524,7 +525,7 @@ class LuminaVL1Experimental(Optimizer):
                             step_num=step_num, block_size=bsize,
                             use_rtv=(var_type == "rtv"), use_bound=use_bound,
                             use_cautious=use_cautious, use_cwd=use_cwd,
-                            use_bf16_sr=bf16_sr, sr_seed=sr_seed,
+                            use_bf16_sr=bf16_sr, use_fp16_sr=fp16_sr, sr_seed=sr_seed,
                         )
                     else:
                         if "ms_u8" not in st_b:
@@ -537,7 +538,7 @@ class LuminaVL1Experimental(Optimizer):
                             step_num=step_num, block_size=bsize,
                             use_rtv=(var_type == "rtv"), use_bound=use_bound,
                             use_cautious=use_cautious, use_cwd=use_cwd,
-                            use_bf16_sr=bf16_sr, sr_seed=sr_seed,
+                            use_bf16_sr=bf16_sr, use_fp16_sr=fp16_sr, sr_seed=sr_seed,
                         )
                     for p in plist:
                         handled_ids.add(id(p))
@@ -559,15 +560,16 @@ class LuminaVL1Experimental(Optimizer):
                 st["step"] = step_num
                 device = p.device
 
-                # Fast fused Triton GPU paths (fp8_packed16, mix_fp8_fp4, fp4_packed8), including BF16 SR.
+                # Fast fused Triton GPU paths (fp8_packed16, mix_fp8_fp4, fp4_packed8), including BF16/FP16 SR.
                 can_triton = (
                     bsize in (16, 32)
                     and p.is_cuda
                     and p.is_contiguous()
-                    and p.dtype in (torch.float32, torch.bfloat16)
+                    and p.dtype in (torch.float32, torch.bfloat16, torch.float16)
                     and is_triton_fp8_packed16_available()
                 )
                 bf16_sr = bool(use_sr and p.dtype == torch.bfloat16)
+                fp16_sr = bool(use_sr and p.dtype == torch.float16)
                 sr_seed = 1337 + g_idx * 1009 + p_idx * 10007
                 if can_triton and mode == "fp8_packed16":
                     n_elems = int(p.numel())
@@ -582,7 +584,7 @@ class LuminaVL1Experimental(Optimizer):
                         step_num=step_num, block_size=bsize,
                         use_rtv=(var_type == "rtv"), use_bound=use_bound,
                         use_cautious=use_cautious, use_cwd=use_cwd,
-                        use_bf16_sr=bf16_sr, sr_seed=sr_seed,
+                        use_bf16_sr=bf16_sr, use_fp16_sr=fp16_sr, sr_seed=sr_seed,
                     )
                     continue
                 if can_triton and mode == "mix_fp8_fp4":
@@ -602,7 +604,7 @@ class LuminaVL1Experimental(Optimizer):
                         step_num=step_num, block_size=bsize,
                         use_rtv=(var_type == "rtv"), use_bound=use_bound,
                         use_cautious=use_cautious, use_cwd=use_cwd,
-                        use_bf16_sr=bf16_sr, sr_seed=sr_seed,
+                        use_bf16_sr=bf16_sr, use_fp16_sr=fp16_sr, sr_seed=sr_seed,
                     )
                     continue
                 if can_triton and mode == "fp4_packed8":
@@ -618,7 +620,7 @@ class LuminaVL1Experimental(Optimizer):
                         step_num=step_num, block_size=bsize,
                         use_rtv=(var_type == "rtv"), use_bound=use_bound,
                         use_cautious=use_cautious, use_cwd=use_cwd,
-                        use_bf16_sr=bf16_sr, sr_seed=sr_seed,
+                        use_bf16_sr=bf16_sr, use_fp16_sr=fp16_sr, sr_seed=sr_seed,
                     )
                     continue
 
@@ -844,6 +846,26 @@ class LuminaVL1Experimental(Optimizer):
                     sign_bit = bits & -2147483648
                     out_int = torch.where(is_nan, (bits | 0x00400000) & -65536, sign_bit | rounded_abs)
                     p.copy_(out_int.view(torch.float32).to(torch.bfloat16))
+                elif p.dtype == torch.float16 and use_sr:
+                    # Overflow-, NaN-, and subnormal-safe unbiased stochastic rounding into FP16.
+                    bits = w_next.contiguous().view(torch.int32)
+                    abs_int = bits & 0x7FFFFFFF
+                    is_nan = abs_int > 0x7F800000
+                    exp_f32 = (abs_int >> 23) & 0xFF
+                    sub_shift = torch.clamp(113 - exp_f32, min=0, max=11)
+                    total_shift = (13 + sub_shift).to(torch.int32)
+                    mask_bits = ((torch.ones_like(total_shift) << total_shift) - 1).to(torch.int32)
+                    raw_rand = torch.randint(0, 1 << 24, size=bits.shape, device=device, dtype=torch.int32)
+                    noise = ((raw_rand >> (24 - total_shift)) & mask_bits).to(torch.int32)
+                    thresh = raw_rand.to(torch.float32) * 3.552713678800501e-15
+                    min_sub = torch.tensor(0x33800000, dtype=torch.int32, device=device)
+                    zero_i32 = torch.zeros((), dtype=torch.int32, device=device)
+                    sub_under = torch.where(abs_int.view(torch.float32) > thresh, min_sub, zero_i32)
+                    rounded_abs = torch.where(exp_f32 < 103, sub_under, (abs_int + noise) & (~mask_bits))
+                    rounded_abs = torch.clamp(rounded_abs, max=0x477FE000).to(torch.int32)
+                    sign_bit = (bits & -2147483648).to(torch.int32)
+                    out_int = torch.where(is_nan, (bits | 0x00400000).to(torch.int32), sign_bit | rounded_abs)
+                    p.copy_(out_int.view(torch.float32).to(torch.float16))
                 elif p.dtype == torch.float16:
                     p.copy_(torch.clamp(w_next, -65504.0, 65504.0).to(torch.float16))
                 else:

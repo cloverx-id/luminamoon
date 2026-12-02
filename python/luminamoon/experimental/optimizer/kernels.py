@@ -97,6 +97,43 @@ if is_triton_available():
         return out_int.to(tl.float32, bitcast=True).to(tl.bfloat16)
 
     @triton.jit
+    def _triton_fp16_sr(val_f32, elem_idx, sr_offset):
+        z = (elem_idx.to(tl.int32) + sr_offset).to(tl.int32)
+        z = ((z ^ ((z >> 16) & 0xFFFF)) * -2048173461).to(tl.int32)
+        z = ((z ^ ((z >> 13) & 0x7FFFF)) * -1028477387).to(tl.int32)
+        z = (z ^ ((z >> 16) & 0xFFFF)).to(tl.int32)
+        raw_rand = z.to(tl.uint32)
+        p_int = val_f32.to(tl.float32).to(tl.int32, bitcast=True)
+        abs_int = p_int & 0x7FFFFFFF
+        is_nan = abs_int > 0x7F800000
+        exp_f32 = (abs_int >> 23) & 0xFF
+        sub_shift = tl.minimum(tl.maximum(113 - exp_f32, 0), 11)
+        total_shift = 13 + sub_shift
+        mask_bits = (1 << total_shift) - 1
+        noise = ((raw_rand >> (32 - total_shift)) & mask_bits.to(tl.uint32)).to(tl.int32)
+        # Unbiased stochastic rounding across (0, 2^-24) toward FP16 minimum subnormal (0x33800000).
+        rand24 = ((raw_rand >> 8) & 0x00FFFFFF).to(tl.float32)
+        thresh = rand24 * 3.552713678800501e-15
+        sub_under = tl.where(abs_int.to(tl.float32, bitcast=True) > thresh, 0x33800000, 0)
+        rounded_abs = tl.where(exp_f32 < 103, sub_under, (abs_int + noise) & (~mask_bits))
+        rounded_abs = tl.minimum(rounded_abs, 0x477FE000)
+        sign_bit = p_int & -2147483648
+        out_int = tl.where(is_nan, p_int | 0x00400000, sign_bit | rounded_abs)
+        return out_int.to(tl.float32, bitcast=True).to(tl.float16)
+
+    @triton.jit
+    def _triton_store_weight(w_ptr, idx, w_next, mask, sr_offset, USE_BF16_SR: tl.constexpr, USE_FP16_SR: tl.constexpr):
+        if USE_BF16_SR:
+            tl.store(w_ptr + idx, _triton_bf16_sr(w_next, idx, sr_offset), mask=mask, eviction_policy="evict_first")
+        elif USE_FP16_SR:
+            tl.store(w_ptr + idx, _triton_fp16_sr(w_next, idx, sr_offset), mask=mask, eviction_policy="evict_first")
+        elif w_ptr.dtype.element_ty == tl.float16:
+            w_clamped = tl.maximum(tl.minimum(w_next, 65504.0), -65504.0)
+            tl.store(w_ptr + idx, w_clamped.to(tl.float16), mask=mask, eviction_policy="evict_first")
+        else:
+            tl.store(w_ptr + idx, w_next.to(w_ptr.dtype.element_ty), mask=mask, eviction_policy="evict_first")
+
+    @triton.jit
     def _triton_sanitize_f32(x):
         xf = x.to(tl.float32)
         is_finite = (xf.to(tl.int32, bitcast=True) & 0x7F800000) != 0x7F800000
@@ -114,6 +151,7 @@ if is_triton_available():
         USE_CWD: tl.constexpr,
         USE_NATIVE_FP8: tl.constexpr,
         USE_BF16_SR: tl.constexpr,
+        USE_FP16_SR: tl.constexpr,
         BLK: tl.constexpr,
         BLOCKS_PER_PROG: tl.constexpr,
     ):
@@ -188,18 +226,16 @@ if is_triton_available():
             u = u * (c_mask / phi)
 
         w_val = tl.load(w_ptr + elem_idx, mask=elem_mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-        if wd_f != 0.0:
-            if USE_CWD:
-                cwd_ok = ((u >= 0.0) & (w_val >= 0.0)) | ((u <= 0.0) & (w_val <= 0.0))
-                w_val = w_val - lr_f * wd_f * w_val * tl.where(cwd_ok, 1.0, 0.0).to(tl.float32)
-            else:
-                w_val = w_val - lr_f * wd_f * w_val
+        lr_wd = (lr_f * wd_f).to(tl.float32)
+        # Branchless decay avoids Triton MLIR sm_75 runtime-if materialization failures.
+        if USE_CWD:
+            cwd_ok = ((u >= 0.0) & (w_val >= 0.0)) | ((u <= 0.0) & (w_val <= 0.0))
+            w_val = w_val - lr_wd * w_val * tl.where(cwd_ok, 1.0, 0.0).to(tl.float32)
+        else:
+            w_val = w_val * (1.0 - lr_wd)
 
         w_next = (w_val - lr_f * u).to(tl.float32)
-        if USE_BF16_SR:
-            tl.store(w_ptr + elem_idx, _triton_bf16_sr(w_next, elem_idx, sr_offset), mask=elem_mask, eviction_policy="evict_first")
-        else:
-            tl.store(w_ptr + elem_idx, w_next.to(w_ptr.dtype.element_ty), mask=elem_mask, eviction_policy="evict_first")
+        _triton_store_weight(w_ptr, elem_idx, w_next, elem_mask, sr_offset, USE_BF16_SR, USE_FP16_SR)
 
     @triton.jit(do_not_specialize=["sr_offset", "n_elements", "n_blocks"])
     def _triton_t2_l1_mix_fp8_fp4_kernel(
@@ -213,6 +249,7 @@ if is_triton_available():
         USE_CWD: tl.constexpr,
         USE_NATIVE_FP8: tl.constexpr,
         USE_BF16_SR: tl.constexpr,
+        USE_FP16_SR: tl.constexpr,
         PAIRS_PER_BLK: tl.constexpr,
         BLOCKS_PER_PROG: tl.constexpr,
     ):
@@ -319,24 +356,21 @@ if is_triton_available():
 
         w0 = tl.load(w_ptr + e0, mask=m0, other=0.0, eviction_policy="evict_first").to(tl.float32)
         w1 = tl.load(w_ptr + e1, mask=m1, other=0.0, eviction_policy="evict_first").to(tl.float32)
-        if wd_f != 0.0:
-            if USE_CWD:
-                cwd0 = ((u0 >= 0.0) & (w0 >= 0.0)) | ((u0 <= 0.0) & (w0 <= 0.0))
-                cwd1 = ((u1 >= 0.0) & (w1 >= 0.0)) | ((u1 <= 0.0) & (w1 <= 0.0))
-                w0 = w0 - lr_f * wd_f * w0 * tl.where(cwd0, 1.0, 0.0).to(tl.float32)
-                w1 = w1 - lr_f * wd_f * w1 * tl.where(cwd1, 1.0, 0.0).to(tl.float32)
-            else:
-                w0 = w0 - lr_f * wd_f * w0
-                w1 = w1 - lr_f * wd_f * w1
+        lr_wd = (lr_f * wd_f).to(tl.float32)
+        # Branchless decay avoids Triton MLIR sm_75 runtime-if materialization failures.
+        if USE_CWD:
+            cwd0 = ((u0 >= 0.0) & (w0 >= 0.0)) | ((u0 <= 0.0) & (w0 <= 0.0))
+            cwd1 = ((u1 >= 0.0) & (w1 >= 0.0)) | ((u1 <= 0.0) & (w1 <= 0.0))
+            w0 = w0 - lr_wd * w0 * tl.where(cwd0, 1.0, 0.0).to(tl.float32)
+            w1 = w1 - lr_wd * w1 * tl.where(cwd1, 1.0, 0.0).to(tl.float32)
+        else:
+            w0 = w0 * (1.0 - lr_wd)
+            w1 = w1 * (1.0 - lr_wd)
 
         w0_next = (w0 - lr_f * u0).to(tl.float32)
         w1_next = (w1 - lr_f * u1).to(tl.float32)
-        if USE_BF16_SR:
-            tl.store(w_ptr + e0, _triton_bf16_sr(w0_next, e0, sr_offset), mask=m0, eviction_policy="evict_first")
-            tl.store(w_ptr + e1, _triton_bf16_sr(w1_next, e1, sr_offset), mask=m1, eviction_policy="evict_first")
-        else:
-            tl.store(w_ptr + e0, w0_next.to(w_ptr.dtype.element_ty), mask=m0, eviction_policy="evict_first")
-            tl.store(w_ptr + e1, w1_next.to(w_ptr.dtype.element_ty), mask=m1, eviction_policy="evict_first")
+        _triton_store_weight(w_ptr, e0, w0_next, m0, sr_offset, USE_BF16_SR, USE_FP16_SR)
+        _triton_store_weight(w_ptr, e1, w1_next, m1, sr_offset, USE_BF16_SR, USE_FP16_SR)
 
     @triton.jit(do_not_specialize=["sr_offset", "n_elements", "n_blocks"])
     def _triton_t2_l1_fp4_packed8_kernel(
@@ -349,6 +383,7 @@ if is_triton_available():
         USE_CAUTIOUS: tl.constexpr,
         USE_CWD: tl.constexpr,
         USE_BF16_SR: tl.constexpr,
+        USE_FP16_SR: tl.constexpr,
         BLK: tl.constexpr,
         BLOCKS_PER_PROG: tl.constexpr,
     ):
@@ -422,18 +457,16 @@ if is_triton_available():
             u = u * (c_mask / phi)
 
         w_val = tl.load(w_ptr + elem_idx, mask=elem_mask, other=0.0, eviction_policy="evict_first").to(tl.float32)
-        if wd_f != 0.0:
-            if USE_CWD:
-                cwd_ok = ((u >= 0.0) & (w_val >= 0.0)) | ((u <= 0.0) & (w_val <= 0.0))
-                w_val = w_val - lr_f * wd_f * w_val * tl.where(cwd_ok, 1.0, 0.0).to(tl.float32)
-            else:
-                w_val = w_val - lr_f * wd_f * w_val
+        lr_wd = (lr_f * wd_f).to(tl.float32)
+        # Branchless decay avoids Triton MLIR sm_75 runtime-if materialization failures.
+        if USE_CWD:
+            cwd_ok = ((u >= 0.0) & (w_val >= 0.0)) | ((u <= 0.0) & (w_val <= 0.0))
+            w_val = w_val - lr_wd * w_val * tl.where(cwd_ok, 1.0, 0.0).to(tl.float32)
+        else:
+            w_val = w_val * (1.0 - lr_wd)
 
         w_next = (w_val - lr_f * u).to(tl.float32)
-        if USE_BF16_SR:
-            tl.store(w_ptr + elem_idx, _triton_bf16_sr(w_next, elem_idx, sr_offset), mask=elem_mask, eviction_policy="evict_first")
-        else:
-            tl.store(w_ptr + elem_idx, w_next.to(w_ptr.dtype.element_ty), mask=elem_mask, eviction_policy="evict_first")
+        _triton_store_weight(w_ptr, elem_idx, w_next, elem_mask, sr_offset, USE_BF16_SR, USE_FP16_SR)
 
     _TRITON_FP8_PACKED16_KERNEL = _triton_t2_l1_fp8_packed16_kernel
     _TRITON_MIX_FP8_FP4_KERNEL = _triton_t2_l1_mix_fp8_fp4_kernel
@@ -461,7 +494,7 @@ def launch_triton_fp8_packed16_step(
     w: torch.Tensor, g: torch.Tensor, ms_i16: torch.Tensor, m_exp: torch.Tensor, s_exp: torch.Tensor,
     *, lr: float, beta1: float, beta2: float, eps: float, wd: float, var_temper: float, step_num: int,
     block_size: int = 32, use_rtv: bool, use_bound: bool, use_cautious: bool, use_cwd: bool,
-    use_bf16_sr: bool = False, sr_seed: int = 1337,
+    use_bf16_sr: bool = False, use_fp16_sr: bool = False, sr_seed: int = 1337,
 ) -> None:
     if _TRITON_FP8_PACKED16_KERNEL is None or not w.is_cuda:
         raise RuntimeError("Triton fp8_packed16 kernel requires CUDA and Triton.")
@@ -472,6 +505,7 @@ def launch_triton_fp8_packed16_step(
     bc2_prev = max(1.0 - (beta2 ** max(step_num - 1, 1)), 1e-15)
     sr_off = _derive_sr_offset_i32(step_num, sr_seed)
     bf16_sr = bool(use_bf16_sr and w.dtype == torch.bfloat16)
+    fp16_sr = bool(use_fp16_sr and w.dtype == torch.float16)
 
     bpp = 32 if block_size == 32 else 16
     warps = 8 if block_size == 32 else 4
@@ -483,7 +517,7 @@ def launch_triton_fp8_packed16_step(
         IS_STEP_ONE=(step_num == 1), USE_RTV=bool(use_rtv), USE_BOUND=bool(use_bound),
         USE_CAUTIOUS=bool(use_cautious), USE_CWD=bool(use_cwd),
         USE_NATIVE_FP8=_device_supports_native_fp8(w.device),
-        USE_BF16_SR=bf16_sr,
+        USE_BF16_SR=bf16_sr, USE_FP16_SR=fp16_sr,
         BLK=block_size, BLOCKS_PER_PROG=bpp, num_warps=warps,
     )
 
@@ -493,7 +527,7 @@ def launch_triton_mix_fp8_fp4_step(
     s_tm: torch.Tensor,
     *, lr: float, beta1: float, beta2: float, eps: float, wd: float, var_temper: float, step_num: int,
     block_size: int = 32, use_rtv: bool, use_bound: bool, use_cautious: bool, use_cwd: bool,
-    use_bf16_sr: bool = False, sr_seed: int = 1337,
+    use_bf16_sr: bool = False, use_fp16_sr: bool = False, sr_seed: int = 1337,
 ) -> None:
     if _TRITON_MIX_FP8_FP4_KERNEL is None or not w.is_cuda:
         raise RuntimeError("Triton mix_fp8_fp4 kernel requires CUDA and Triton.")
@@ -504,6 +538,7 @@ def launch_triton_mix_fp8_fp4_step(
     bc2_prev = max(1.0 - (beta2 ** max(step_num - 1, 1)), 1e-15)
     sr_off = _derive_sr_offset_i32(step_num, sr_seed)
     bf16_sr = bool(use_bf16_sr and w.dtype == torch.bfloat16)
+    fp16_sr = bool(use_fp16_sr and w.dtype == torch.float16)
 
     pairs_per_blk = block_size // 2
     bpp = 32 if block_size == 32 else 16
@@ -516,7 +551,7 @@ def launch_triton_mix_fp8_fp4_step(
         IS_STEP_ONE=(step_num == 1), USE_RTV=bool(use_rtv), USE_BOUND=bool(use_bound),
         USE_CAUTIOUS=bool(use_cautious), USE_CWD=bool(use_cwd),
         USE_NATIVE_FP8=_device_supports_native_fp8(w.device),
-        USE_BF16_SR=bf16_sr,
+        USE_BF16_SR=bf16_sr, USE_FP16_SR=fp16_sr,
         PAIRS_PER_BLK=pairs_per_blk, BLOCKS_PER_PROG=bpp, num_warps=warps,
     )
 
@@ -525,7 +560,7 @@ def launch_triton_fp4_packed8_step(
     w: torch.Tensor, g: torch.Tensor, ms_u8: torch.Tensor, m_exp: torch.Tensor, s_exp: torch.Tensor,
     *, lr: float, beta1: float, beta2: float, eps: float, wd: float, var_temper: float, step_num: int,
     block_size: int = 32, use_rtv: bool, use_bound: bool, use_cautious: bool, use_cwd: bool,
-    use_bf16_sr: bool = False, sr_seed: int = 1337,
+    use_bf16_sr: bool = False, use_fp16_sr: bool = False, sr_seed: int = 1337,
 ) -> None:
     if _TRITON_FP4_PACKED8_KERNEL is None or not w.is_cuda:
         raise RuntimeError("Triton fp4_packed8 kernel requires CUDA and Triton.")
@@ -536,6 +571,7 @@ def launch_triton_fp4_packed8_step(
     bc2_prev = max(1.0 - (beta2 ** max(step_num - 1, 1)), 1e-15)
     sr_off = _derive_sr_offset_i32(step_num, sr_seed)
     bf16_sr = bool(use_bf16_sr and w.dtype == torch.bfloat16)
+    fp16_sr = bool(use_fp16_sr and w.dtype == torch.float16)
 
     bpp = 32 if block_size == 32 else 16
     warps = 8 if block_size == 32 else 4
@@ -546,7 +582,7 @@ def launch_triton_fp4_packed8_step(
         float(eps), float(wd), float(var_temper), sr_off,
         IS_STEP_ONE=(step_num == 1), USE_RTV=bool(use_rtv), USE_BOUND=bool(use_bound),
         USE_CAUTIOUS=bool(use_cautious), USE_CWD=bool(use_cwd),
-        USE_BF16_SR=bf16_sr,
+        USE_BF16_SR=bf16_sr, USE_FP16_SR=fp16_sr,
         BLK=block_size, BLOCKS_PER_PROG=bpp, num_warps=warps,
     )
 

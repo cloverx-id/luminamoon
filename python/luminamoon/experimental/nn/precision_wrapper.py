@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, Literal, Optional, Tuple
 
 import torch
@@ -14,6 +15,7 @@ PrecisionMode = Literal["auto", "w8a8g8", "w4a8g8", "w4a4g8", "w4a4g4", "fp16_e8
 ResolvedPrecisionMode = Literal["w8a8g8", "w4a8g8", "w4a4g8", "w4a4g4", "fp16_e8m0"]
 _VALID_MODES = frozenset({"auto", "w8a8g8", "w4a8g8", "w4a4g8", "w4a4g4", "fp16_e8m0"})
 _FP16_MAX = 65504.0
+_HAS_NATIVE_FP8_DTYPE = hasattr(torch, "float8_e4m3fn")
 
 
 def _safe_cast_dtype(tensor: torch.Tensor, target_dtype: torch.dtype) -> torch.Tensor:
@@ -25,6 +27,38 @@ def _safe_cast_dtype(tensor: torch.Tensor, target_dtype: torch.dtype) -> torch.T
             .to(torch.float16)
         )
     return tensor.to(target_dtype)
+
+
+def _e8m0_tensor_scale(
+    tensor: torch.Tensor,
+    *,
+    k_dim: int = 1,
+    clamp_exp: Tuple[float, float] = (-126.0, 126.0),
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Compute power-of-two E8M0 scale (2^e, 2^-e) on-device with zero host sync."""
+    finite_abs = torch.where(torch.isfinite(tensor), tensor.abs(), torch.zeros_like(tensor))
+    max_abs = finite_abs.amax().to(torch.float32)
+    headroom_shift = max(0, math.ceil(0.5 * math.log2(max(k_dim, 1) / 16384.0))) if k_dim > 16384 else 0
+    safe_max = torch.clamp(max_abs, min=1e-38)
+    exp = (torch.ceil(torch.log2(safe_max)) + float(headroom_shift)).clamp(clamp_exp[0], clamp_exp[1])
+    is_nonzero = max_abs > 0.0
+    scale = torch.where(is_nonzero, torch.pow(2.0, exp), torch.ones_like(exp))
+    inv_scale = torch.where(is_nonzero, torch.pow(2.0, -exp), torch.ones_like(exp))
+    return scale, inv_scale
+
+
+def _scale_tensor_to_fp16(tensor: torch.Tensor, *, k_dim: int) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Scale tensor by an E8M0 power of two into FP16 without allocating FP32 copies for FP16 inputs."""
+    if tensor.numel() == 0:
+        return tensor.to(torch.float16), torch.ones((), dtype=torch.float32, device=tensor.device)
+    if tensor.dtype == torch.float16:
+        # For every finite FP16 value in [2^-24, 65504], 2^(-exp) with exp in [-15, 16] is exact in FP16.
+        clean = torch.nan_to_num(tensor, nan=0.0, posinf=_FP16_MAX, neginf=-_FP16_MAX)
+        scale, inv_scale = _e8m0_tensor_scale(clean, k_dim=k_dim, clamp_exp=(-15.0, 16.0))
+        return (clean * inv_scale.to(torch.float16)).clamp(-_FP16_MAX, _FP16_MAX), scale
+    scale, inv_scale = _e8m0_tensor_scale(tensor, k_dim=k_dim)
+    clean32 = torch.nan_to_num(tensor.to(torch.float32), nan=0.0, posinf=0.0, neginf=0.0)
+    return (clean32 * inv_scale).clamp(-_FP16_MAX, _FP16_MAX).to(torch.float16), scale
 
 
 def _infer_module_device(
@@ -116,6 +150,15 @@ def quantize_e8m0_tensor(
         out = torch.where(is_nan, blocks, torch.clamp(q_scaled * scale, -_f32_max, _f32_max))
         return out.reshape(-1)[:numel].reshape(orig_shape)
 
+    if fmt == "fp8" and not stochastic and _HAS_NATIVE_FP8_DTYPE:
+        safe_max = torch.clamp(max_abs, min=1e-38)
+        exp = torch.ceil(torch.log2(safe_max / 448.0)).clamp(-126.0, 127.0)
+        scale = torch.where(max_abs > 0.0, torch.pow(2.0, exp), torch.ones_like(max_abs))
+        q_fp8 = (blocks / scale).clamp(-448.0, 448.0).to(torch.float8_e4m3fn).to(torch.float32)
+        deq = torch.clamp(q_fp8 * scale, -_f32_max, _f32_max)
+        out = torch.where(is_nan, blocks, deq)
+        return out.reshape(-1)[:numel].reshape(orig_shape)
+
     grid = _get_grid(fmt, x.device)
     max_grid = float(grid[-1].item())
     safe_max = torch.clamp(max_abs, min=1e-38)
@@ -153,6 +196,71 @@ def _mode_formats(mode: PrecisionMode) -> Tuple[str, str, str]:
     return ("fp16", "fp16", "fp16")
 
 
+class _ScaleResilientLinearFP16Fn(torch.autograd.Function):
+    """E8M0 power-of-two FP16 Tensor Core linear path without GradScaler or FP32 copies of FP16 inputs."""
+
+    @staticmethod
+    def forward(  # type: ignore[override]
+        ctx,
+        x: torch.Tensor,
+        weight: torch.Tensor,
+        bias: Optional[torch.Tensor],
+    ) -> torch.Tensor:
+        orig_dtype = x.dtype
+        k_dim = int(x.shape[-1])
+        x_q, sx = _scale_tensor_to_fp16(x, k_dim=k_dim)
+        w_q, sw = _scale_tensor_to_fp16(weight, k_dim=k_dim)
+
+        if x.is_cuda:
+            y_q = F.linear(x_q, w_q, None).to(torch.float32)
+        else:
+            y_q = F.linear(x_q.to(torch.float32), w_q.to(torch.float32), None)
+
+        out = (y_q * sx) * sw
+        if bias is not None:
+            out = out + bias.to(torch.float32)
+
+        ctx.save_for_backward(x, weight)
+        ctx.bias_dtype = bias.dtype if bias is not None else None
+        return _safe_cast_dtype(out, orig_dtype)
+
+    @staticmethod
+    def backward(ctx, grad_output: torch.Tensor):  # type: ignore[override]
+        x, weight = ctx.saved_tensors
+        k_dx = int(weight.shape[0])
+        dy_2d = grad_output.reshape(-1, grad_output.shape[-1])
+        k_dw = int(dy_2d.shape[0])
+
+        dy_q, sg = _scale_tensor_to_fp16(grad_output, k_dim=max(k_dx, k_dw))
+        use_fp16_gemm = x.is_cuda
+
+        grad_x = None
+        if ctx.needs_input_grad[0]:
+            w_q, sw = _scale_tensor_to_fp16(weight, k_dim=k_dx)
+            if use_fp16_gemm:
+                dx_q = torch.matmul(dy_q, w_q).to(torch.float32)
+            else:
+                dx_q = torch.matmul(dy_q.to(torch.float32), w_q.to(torch.float32))
+            grad_x = _safe_cast_dtype((dx_q * sg) * sw, x.dtype)
+
+        grad_w = None
+        if ctx.needs_input_grad[1]:
+            x_q, sx = _scale_tensor_to_fp16(x, k_dim=k_dw)
+            dy_q_2d = dy_q.reshape(-1, dy_q.shape[-1])
+            x_q_2d = x_q.reshape(-1, x_q.shape[-1])
+            if use_fp16_gemm:
+                dw_q = torch.matmul(dy_q_2d.transpose(0, 1), x_q_2d).to(torch.float32)
+            else:
+                dw_q = torch.matmul(dy_q_2d.to(torch.float32).transpose(0, 1), x_q_2d.to(torch.float32))
+            grad_w = _safe_cast_dtype((dw_q * sg) * sx, weight.dtype)
+
+        grad_b = None
+        if ctx.bias_dtype is not None and ctx.needs_input_grad[2]:
+            grad_b = _safe_cast_dtype(dy_2d.to(torch.float32).sum(dim=0), ctx.bias_dtype)
+
+        return grad_x, grad_w, grad_b
+
+
 class _ScaleResilientLinearFn(torch.autograd.Function):
     @staticmethod
     def forward(  # type: ignore[override]
@@ -187,8 +295,14 @@ class _ScaleResilientLinearFn(torch.autograd.Function):
         x_q = quantize_e8m0_tensor(x_rot, a_fmt, block_size=block_size, stochastic=False)
         w_q = quantize_e8m0_tensor(w_rot, w_fmt, block_size=block_size, stochastic=False)
 
-        b32 = bias.to(torch.float32) if bias is not None else None
-        out = F.linear(x_q, w_q, b32)
+        # BF16 preserves normal FP8/FP4 E8M0 values without mantissa truncation while using BF16 Tensor Cores on CUDA.
+        use_bf16_tc = x.is_cuda and orig_dtype == torch.bfloat16
+        if use_bf16_tc:
+            b_tc = bias.to(torch.bfloat16) if bias is not None else None
+            out = F.linear(x_q.to(torch.bfloat16), w_q.to(torch.bfloat16), b_tc).to(torch.float32)
+        else:
+            b32 = bias.to(torch.float32) if bias is not None else None
+            out = F.linear(x_q, w_q, b32)
 
         ctx.save_for_backward(x, weight)
         ctx.bias_dtype = bias.dtype if bias is not None else None
@@ -211,31 +325,59 @@ class _ScaleResilientLinearFn(torch.autograd.Function):
         )
         w32 = weight.to(torch.float32)
         x32 = x.to(torch.float32)
+        use_bf16_tc = x.is_cuda and ctx.orig_dtype == torch.bfloat16
+        dy_2d = dy32.reshape(-1, dy32.shape[-1])
 
+        grad_x = None
+        grad_w = None
         if ctx.use_smooth_bwd:
             # Decoupled exact per-column normalization prevents a single outlier channel from
             # crushing the remaining channels in the E8M0 block without trading off X vs W range.
-            x_2d_raw = x32.reshape(-1, x32.shape[-1])
-            sx_raw = x_2d_raw.abs().amax(dim=0)
-            sx = torch.where(sx_raw > 0.0, sx_raw, torch.ones_like(sx_raw))
-            sw_raw = w32.abs().amax(dim=0)
-            sw = torch.where(sw_raw > 0.0, sw_raw, torch.ones_like(sw_raw))
-
-            w_q = quantize_e8m0_tensor(w32 / sw, ctx.w_fmt, block_size=ctx.block_size, stochastic=False)
-            x_q_2d = quantize_e8m0_tensor(x_2d_raw / sx, ctx.a_fmt, block_size=ctx.block_size, stochastic=False)
-
-            grad_x = _safe_cast_dtype(torch.matmul(dy32, w_q) * sw, x.dtype)
-            dy_2d = dy32.reshape(-1, dy32.shape[-1])
-            grad_w = _safe_cast_dtype(torch.matmul(dy_2d.transpose(0, 1), x_q_2d) * sx, weight.dtype)
+            if ctx.needs_input_grad[0]:
+                sw_raw = w32.abs().amax(dim=0)
+                sw = torch.where(sw_raw > 0.0, sw_raw, torch.ones_like(sw_raw))
+                w_q = quantize_e8m0_tensor(w32 / sw, ctx.w_fmt, block_size=ctx.block_size, stochastic=False)
+                dx_raw = (
+                    torch.matmul(dy32.to(torch.bfloat16), w_q.to(torch.bfloat16)).to(torch.float32)
+                    if use_bf16_tc
+                    else torch.matmul(dy32, w_q)
+                )
+                grad_x = _safe_cast_dtype(dx_raw * sw, x.dtype)
+            if ctx.needs_input_grad[1]:
+                x_2d_raw = x32.reshape(-1, x32.shape[-1])
+                sx_raw = x_2d_raw.abs().amax(dim=0)
+                sx = torch.where(sx_raw > 0.0, sx_raw, torch.ones_like(sx_raw))
+                x_q_2d = quantize_e8m0_tensor(x_2d_raw / sx, ctx.a_fmt, block_size=ctx.block_size, stochastic=False)
+                dw_raw = (
+                    torch.matmul(dy_2d.to(torch.bfloat16).transpose(0, 1), x_q_2d.to(torch.bfloat16)).to(torch.float32)
+                    if use_bf16_tc
+                    else torch.matmul(dy_2d.transpose(0, 1), x_q_2d)
+                )
+                grad_w = _safe_cast_dtype(dw_raw * sx, weight.dtype)
         else:
-            w_q = quantize_e8m0_tensor(w32, ctx.w_fmt, block_size=ctx.block_size, stochastic=False)
-            x_q = quantize_e8m0_tensor(x32, ctx.a_fmt, block_size=ctx.block_size, stochastic=False)
-            grad_x = _safe_cast_dtype(torch.matmul(dy32, w_q), x.dtype)
-            dy_2d = dy32.reshape(-1, dy32.shape[-1])
-            x_2d = x_q.reshape(-1, x_q.shape[-1])
-            grad_w = _safe_cast_dtype(torch.matmul(dy_2d.transpose(0, 1), x_2d), weight.dtype)
+            if ctx.needs_input_grad[0]:
+                w_q = quantize_e8m0_tensor(w32, ctx.w_fmt, block_size=ctx.block_size, stochastic=False)
+                dx_raw = (
+                    torch.matmul(dy32.to(torch.bfloat16), w_q.to(torch.bfloat16)).to(torch.float32)
+                    if use_bf16_tc
+                    else torch.matmul(dy32, w_q)
+                )
+                grad_x = _safe_cast_dtype(dx_raw, x.dtype)
+            if ctx.needs_input_grad[1]:
+                x_q = quantize_e8m0_tensor(x32, ctx.a_fmt, block_size=ctx.block_size, stochastic=False)
+                x_2d = x_q.reshape(-1, x_q.shape[-1])
+                dw_raw = (
+                    torch.matmul(dy_2d.to(torch.bfloat16).transpose(0, 1), x_2d.to(torch.bfloat16)).to(torch.float32)
+                    if use_bf16_tc
+                    else torch.matmul(dy_2d.transpose(0, 1), x_2d)
+                )
+                grad_w = _safe_cast_dtype(dw_raw, weight.dtype)
 
-        grad_b = _safe_cast_dtype(dy_2d.sum(dim=0), ctx.bias_dtype) if ctx.bias_dtype is not None else None
+        grad_b = (
+            _safe_cast_dtype(dy_2d.sum(dim=0), ctx.bias_dtype)
+            if ctx.bias_dtype is not None and ctx.needs_input_grad[2]
+            else None
+        )
 
         return grad_x, grad_w, grad_b, None, None, None, None, None, None
 
@@ -300,27 +442,30 @@ class ScaleResilientLinear(nn.Module):
         if not self.smooth_diag or x.numel() == 0:
             return None
         with torch.no_grad():
-            x2d = x.detach().to(torch.float32).reshape(-1, x.shape[-1])
+            x2d = x.detach().reshape(-1, x.shape[-1])
             if self._act_ema.device != x2d.device:
                 self._act_ema = self._act_ema.to(device=x2d.device)
                 self._ema_ready = self._ema_ready.to(device=x2d.device)
-            is_finite_batch = bool(torch.isfinite(x2d).all().item())
-            if is_finite_batch:
-                cur_absmax = x2d.abs().amax(dim=0).clamp(min=1e-12)
-                if self.training:
-                    if not bool(self._ema_ready.item()):
-                        self._act_ema.copy_(cur_absmax)
-                        self._ema_ready.fill_(True)
-                    else:
-                        self._act_ema.mul_(self.ema_decay).add_(cur_absmax, alpha=1.0 - self.ema_decay)
-                eff_act = torch.maximum(self._act_ema, cur_absmax * 0.5)
-            else:
-                eff_act = self._act_ema
-            w_absmax = self.linear.weight.detach().to(torch.float32).abs().amax(dim=0).clamp(min=1e-12)
+            # Keep EMA updates on-device to avoid per-layer host synchronization stalls.
+            is_finite_t = torch.isfinite(x2d)
+            is_finite_batch = is_finite_t.all()
+            cur_absmax = torch.where(is_finite_t, x2d.abs(), torch.zeros_like(x2d)).amax(dim=0).to(torch.float32).clamp(min=1e-12)
+            if self.training:
+                next_ema = torch.where(
+                    self._ema_ready,
+                    self._act_ema * self.ema_decay + cur_absmax * (1.0 - self.ema_decay),
+                    cur_absmax,
+                )
+                self._act_ema.copy_(torch.where(is_finite_batch, next_ema, self._act_ema))
+                self._ema_ready.logical_or_(is_finite_batch)
+            eff_act = torch.where(is_finite_batch, torch.maximum(self._act_ema, cur_absmax * 0.5), self._act_ema)
+            w_absmax = self.linear.weight.detach().abs().amax(dim=0).to(torch.float32).clamp(min=1e-12)
             scale = torch.sqrt(eff_act / w_absmax).clamp(min=1e-4, max=1e4)
             return scale.to(device=x.device, dtype=torch.float32)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if self.mode == "fp16_e8m0":
+            return _ScaleResilientLinearFP16Fn.apply(x, self.linear.weight, self.linear.bias)
         w_fmt, a_fmt, g_fmt = _mode_formats(self.mode)
         smooth_scale = self._compute_smooth_scale(x)
         return _ScaleResilientLinearFn.apply(
@@ -334,6 +479,105 @@ class ScaleResilientLinear(nn.Module):
             self.block_size,
             self.use_hadamard,
         )
+
+
+class _ScaleResilientConv2dFP16Fn(torch.autograd.Function):
+    """E8M0 power-of-two FP16 Conv2d path without GradScaler (uses CUDA FP16 Tensor Cores on GPU)."""
+
+    @staticmethod
+    def forward(  # type: ignore[override]
+        ctx,
+        x: torch.Tensor,
+        weight: torch.Tensor,
+        bias: Optional[torch.Tensor],
+        stride: Tuple[int, ...],
+        padding: Any,
+        dilation: Tuple[int, ...],
+        groups: int,
+    ) -> torch.Tensor:
+        orig_dtype = x.dtype
+        k_dim = int(weight.shape[1] * weight.shape[2] * weight.shape[3])
+        x_q, sx = _scale_tensor_to_fp16(x, k_dim=k_dim)
+        w_q, sw = _scale_tensor_to_fp16(weight, k_dim=k_dim)
+
+        if x.is_cuda:
+            y_q = F.conv2d(x_q, w_q, None, stride=stride, padding=padding, dilation=dilation, groups=groups).to(torch.float32)
+        else:
+            y_q = F.conv2d(
+                x_q.to(torch.float32),
+                w_q.to(torch.float32),
+                None,
+                stride=stride,
+                padding=padding,
+                dilation=dilation,
+                groups=groups,
+            )
+
+        out = (y_q * sx) * sw
+        if bias is not None:
+            out = out + bias.to(torch.float32).view(1, -1, 1, 1)
+
+        ctx.save_for_backward(x, weight)
+        ctx.bias_dtype = bias.dtype if bias is not None else None
+        ctx.stride = stride
+        ctx.padding = padding
+        ctx.dilation = dilation
+        ctx.groups = groups
+        return _safe_cast_dtype(out, orig_dtype)
+
+    @staticmethod
+    def backward(ctx, grad_output: torch.Tensor):  # type: ignore[override]
+        x, weight = ctx.saved_tensors
+        stride, padding, dilation, groups = ctx.stride, ctx.padding, ctx.dilation, ctx.groups
+        k_dx = int(weight.shape[0] * weight.shape[2] * weight.shape[3])
+        k_dw = int(grad_output.shape[0] * grad_output.shape[2] * grad_output.shape[3])
+
+        dy_q, sg = _scale_tensor_to_fp16(grad_output, k_dim=max(k_dx, k_dw))
+        use_fp16_conv = x.is_cuda
+
+        grad_x = None
+        if ctx.needs_input_grad[0]:
+            w_q, sw = _scale_tensor_to_fp16(weight, k_dim=k_dx)
+            if use_fp16_conv:
+                dx_q = torch.nn.grad.conv2d_input(
+                    x.shape, w_q, dy_q, stride=stride, padding=padding, dilation=dilation, groups=groups
+                ).to(torch.float32)
+            else:
+                dx_q = torch.nn.grad.conv2d_input(
+                    x.shape,
+                    w_q.to(torch.float32),
+                    dy_q.to(torch.float32),
+                    stride=stride,
+                    padding=padding,
+                    dilation=dilation,
+                    groups=groups,
+                )
+            grad_x = _safe_cast_dtype((dx_q * sg) * sw, x.dtype)
+
+        grad_w = None
+        if ctx.needs_input_grad[1]:
+            x_q, sx = _scale_tensor_to_fp16(x, k_dim=k_dw)
+            if use_fp16_conv:
+                dw_q = torch.nn.grad.conv2d_weight(
+                    x_q, weight.shape, dy_q, stride=stride, padding=padding, dilation=dilation, groups=groups
+                ).to(torch.float32)
+            else:
+                dw_q = torch.nn.grad.conv2d_weight(
+                    x_q.to(torch.float32),
+                    weight.shape,
+                    dy_q.to(torch.float32),
+                    stride=stride,
+                    padding=padding,
+                    dilation=dilation,
+                    groups=groups,
+                )
+            grad_w = _safe_cast_dtype((dw_q * sg) * sx, weight.dtype)
+
+        grad_b = None
+        if ctx.bias_dtype is not None and ctx.needs_input_grad[2]:
+            grad_b = _safe_cast_dtype(grad_output.to(torch.float32).sum(dim=(0, 2, 3)), ctx.bias_dtype)
+
+        return grad_x, grad_w, grad_b, None, None, None, None
 
 
 class _SafeFP16CastFn(torch.autograd.Function):
@@ -382,6 +626,20 @@ class ScaleResilientConv2d(nn.Module):
         return self.conv.bias
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if (
+            self.mode == "fp16_e8m0"
+            and not isinstance(self.conv.padding, str)
+            and self.conv.padding_mode == "zeros"
+        ):
+            return _ScaleResilientConv2dFP16Fn.apply(
+                x,
+                self.conv.weight,
+                self.conv.bias,
+                self.conv.stride,
+                self.conv.padding,
+                self.conv.dilation,
+                self.conv.groups,
+            )
         w_fmt, a_fmt, _ = _mode_formats(self.mode)
         orig_dtype = x.dtype
         # Straight-through E8M0 quantization preserves autograd across arbitrary Conv2d shapes.
