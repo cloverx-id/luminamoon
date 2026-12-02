@@ -191,13 +191,14 @@ class ContinueLaneScheduler:
 
         if is_cont:
             ov = min(self.overlap, lane.offset)
-            has_cont = self.cont_token_id is not None
+            cont_tok = self.cont_token_id
+            has_cont = cont_tok is not None
             max_new = self.seq_len - ov - (1 if has_cont else 0)
             take_new = min(max_new, total - lane.offset)
             start = lane.offset - ov
             end = lane.offset + take_new
-            chunk_toks = ([self.cont_token_id] if has_cont else []) + toks[start:end]
-            chunk_lm = None if lm is None else (([False] if has_cont else []) + lm[start:end])
+            chunk_toks = ([cont_tok] + toks[start:end]) if cont_tok is not None else toks[start:end]
+            chunk_lm = None if lm is None else (([False] + lm[start:end]) if has_cont else lm[start:end])
             # Mask prefix targets already supervised in the prior chunk (and the cont_token_id slot).
             prefix_mask = (1 if has_cont else 0) + (ov if self.carry_boundary_label else max(ov - 1, 0))
             pos_off = seg.pos_offset + start
