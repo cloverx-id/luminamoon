@@ -5,7 +5,7 @@
   <sub><em>Image: Nihilux / Aha from Honkai: Star Rail</em></sub>
 </p>
 
-Ehh... so you actually clicked on the Q&A? Well, alright then, sit down..., take a breath..., and let's go through whatever you're wondering about **Loomy (`luminamoon`)**. No stiff corporate speeches, promise...
+Ah, hm... so you actually clicked on the Q&A? Well, alright then, sit down..., take a breath..., and let's go through whatever you're wondering about **Loomy (`luminamoon`)**. No stiff corporate speeches, promise...
 
 ---
 
