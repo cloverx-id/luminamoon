@@ -120,7 +120,7 @@ def test_data_ffi_stubs_and_fallbacks_surface_parity() -> None:
             "export_hashes",
         ),
         "StateTracker": ("read", "update", "commit", "committed_batch_id"),
-        "QualityFilter": ("is_high_quality", "metrics", "filter_flags", "filter_batch"),
+        "QualityFilter": ("is_high_quality", "metrics", "line_metrics", "filter_flags", "filter_batch"),
         "MinHashDeduplicator": ("is_unique", "similarity", "count", "clear"),
         "StringTensor": (
             "from_list",

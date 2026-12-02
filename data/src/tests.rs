@@ -230,6 +230,7 @@ fn test_quality_filter() {
         min_entropy: 2.5,
         max_repetition_ratio: 0.35,
         max_symbol_ratio: 0.30,
+        ..Default::default()
     };
 
     // 1. High quality normal text

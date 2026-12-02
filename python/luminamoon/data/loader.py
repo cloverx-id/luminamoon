@@ -6,12 +6,7 @@ from pathlib import Path
 import threading
 from typing import Any
 
-from ._sources import (
-    atomic_write_json,
-    iter_mixed_records,
-    normalize_sources,
-    resolve_distributed_context,
-)
+from ._sources import atomic_write_json, iter_mixed_records, normalize_sources, resolve_distributed_context
 from .cleaner import TextCleaner
 from .collate import create_resumable_collate
 from .dedup import StreamDeduplicator
@@ -77,14 +72,14 @@ class DataPipeline:
         self.cleaner: TextCleaner | None = (
             clean if isinstance(clean, TextCleaner) else (TextCleaner() if clean else None)
         )
-        if quality is None:
-            self.quality_filter: QualityFilter | None = None
-        elif isinstance(quality, QualityFilter):
-            self.quality_filter = quality
+        if quality is None or isinstance(quality, QualityFilter):
+            self.quality_filter: QualityFilter | None = quality
         elif isinstance(quality, str) and quality.lower() == "pretraining":
             self.quality_filter = QualityFilter.for_pretraining()
+        elif isinstance(quality, str) and quality.lower() == "fineweb":
+            self.quality_filter = QualityFilter.for_fineweb()
         else:
-            raise ValueError(f"Unsupported quality preset '{quality}'. Use None, 'pretraining', or QualityFilter.")
+            raise ValueError(f"Unsupported quality preset '{quality}'. Use None, 'pretraining', 'fineweb', or QualityFilter.")
 
         self.deduplicator: StreamDeduplicator | None = None
         self._owns_deduplicator = False
