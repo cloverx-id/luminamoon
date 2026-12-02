@@ -188,7 +188,7 @@ class QRoPE(BaseModule):
     def _lookup_trig(self, seq_len: int, device: Any, offset: Any, batch_size: int = 1) -> tuple[Any, Any, Any, Any]:
         compiling, max_p, norm_offset = _is_torch_compiling(), -1, offset
         if isinstance(offset, torch.Tensor):
-            if offset.is_floating_point() or offset.dtype == torch.bool:
+            if offset.is_floating_point() or offset.is_complex() or offset.dtype == torch.bool:
                 raise ValueError(f"Tensor offset must have an integer dtype, got {offset.dtype}.")
             if offset.ndim == 2:
                 if offset.shape == (1, seq_len):

@@ -430,6 +430,8 @@ class LuminaVL1Experimental(Optimizer):
                 saved_raw[k_id] = kept
 
         super().load_state_dict(sd_clean)
+        for grp in self.param_groups:
+            grp.setdefault("v_reset_interval", self.defaults.get("v_reset_interval"))
 
         param_ids = [
             p_id for grp in sd_clean.get("param_groups", []) for p_id in grp.get("params", [])
@@ -485,7 +487,7 @@ class LuminaVL1Experimental(Optimizer):
             use_cautious = bool(group["cautious"])
             use_cwd = bool(group["cautious_weight_decay"])
             use_sr = bool(group["stochastic_rounding"])
-            v_reset = group.get("v_reset_interval", None)
+            v_reset = group.get("v_reset_interval", self.defaults.get("v_reset_interval"))
             if v_reset is not None and (isinstance(v_reset, bool) or not isinstance(v_reset, int) or v_reset <= 0):
                 raise ValueError(f"v_reset_interval must be a positive integer or None, got {v_reset!r}.")
 
