@@ -10,7 +10,6 @@ if str(ROOT_PYTHON) not in sys.path:
     sys.path.insert(0, str(ROOT_PYTHON))
 
 from luminamoon.data import (
-    MinHashDeduplicator,
     PIIMasker,
     QualityFilter,
     StreamDeduplicator,
@@ -84,7 +83,7 @@ def run_benchmark() -> None:
     # CPU StringView (Pola 2)
     t0_st = time.perf_counter_ns()
     st_cpu = StringTensor(raw_samples)
-    inlined_mask = st_cpu.is_inlined_mask()
+    _ = st_cpu.is_inlined_mask()
     hashes = st_cpu.hash_all()
     filtered_prefix = st_cpu.filter_by_prefix("User")
     t1_st = time.perf_counter_ns()

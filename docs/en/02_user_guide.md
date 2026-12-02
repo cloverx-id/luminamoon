@@ -255,7 +255,7 @@ When `fsdp_sync=True`:
 
 ## 9. `DataPipeline` & Packed `TokenBatch`
 
-`DataPipeline` is the primary entrypoint in `luminamoon.data`. It combines multi-source mixing, rank/worker sharding, text curation, document-isolated sequence packing (`best_fit`, `concat`, `pad`), and resumable checkpointing:
+`DataPipeline` is the primary entrypoint in `luminamoon.data`. It combines multi-source mixing, rank/worker sharding, text curation (`quality="pretraining"` or `"fineweb"`), document-isolated sequence packing (`best_fit`, `concat`, `pad`, `continue` with optional `overlap`, `position_mode`, `cont_token_id`, `carry_boundary_label`, and per-token `loss_mask`), and resumable checkpointing:
 
 ```python
 from luminamoon.data import DataPipeline

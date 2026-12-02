@@ -7,8 +7,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from .._quant_common import _get_grid
 from .._warnings import warn_experimental
-from .precision_wrapper import _get_grid
 
 
 def quantize_fp4_2d_block(

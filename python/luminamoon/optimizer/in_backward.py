@@ -13,6 +13,7 @@ from .state import ensure_param_state
 from .validation import (
     HAS_TORCH,
     _is_contiguous,
+    _is_distributed_multi_rank,
     _make_contiguous,
     _numel,
     _validate_supported_dtype,
@@ -30,13 +31,6 @@ def _is_deterministic() -> bool:
     if not (HAS_TORCH and torch is not None and hasattr(torch, "are_deterministic_algorithms_enabled")):
         return False
     return bool(torch.are_deterministic_algorithms_enabled())
-
-
-def _is_distributed_multi_rank() -> bool:
-    if not (HAS_TORCH and torch is not None and hasattr(torch, "distributed")):
-        return False
-    dist = torch.distributed
-    return bool(dist.is_available() and dist.is_initialized() and dist.get_world_size() > 1)
 
 
 def _is_dtensor_param(p: Any) -> bool:

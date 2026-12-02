@@ -1,6 +1,6 @@
 """PyTorch custom_op registration for SRAM-fused DistanceDecayBias Flash-RaAttention."""
 
-from typing import Any, Callable, Optional, Tuple, cast
+from typing import Any, Optional, Tuple
 
 from ._attention_gqa import (
     _gqa_matmul_ds_k,
@@ -10,23 +10,11 @@ from ._attention_gqa import (
     _gqa_matmul_qk,
 )
 from ._attention_ops import _ra_attn_scores_bwd, _ra_attn_weights_fwd
-from ._compat import _HAS_TORCH, torch
+from ._compat import _HAS_CUSTOM_OP, _custom_op, torch
 from .kernels import triton_flash_ra_attention, triton_flash_ra_attention_backward
-
-_HAS_CUSTOM_OP: bool = bool(
-    _HAS_TORCH
-    and torch is not None
-    and hasattr(torch, "library")
-    and hasattr(torch.library, "custom_op")
-)
 
 if _HAS_CUSTOM_OP:
     import torch as _torch
-
-    def _custom_op(
-        name: str, *, mutates_args: Tuple[str, ...] = ()
-    ) -> Callable[[Callable[..., Any]], Any]:
-        return cast(Any, _torch.library.custom_op(name, mutates_args=mutates_args))
 
     def _build_bias_and_causal_mask_torch(
         n_q: int,

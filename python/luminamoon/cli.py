@@ -140,12 +140,16 @@ Master Weights Matrix (for BF16 / FP16 parameters):
 
 LuminaV Methods & Attributes:
   - opt.step(closure=None, grads=None) -> Optional[float]
-  - opt.attach_in_backward(*, clear_grad=True, enabled=True, pre_resolve_execution=True) -> InBackwardController
+  - opt.attach_in_backward(*, clear_grad=True, enabled=True, pre_resolve_execution=True, warn=True) -> InBackwardController
   - opt.zero_grad(set_to_none=True) -> None
   - opt.add_param_group(param_group: dict) -> None
   - opt.state_dict() -> dict / opt.load_state_dict(state_dict: dict) -> None
-  - opt.last_backend -> Optional[str] / opt.resolved_execution -> Optional[str] / opt.tuning_info -> Optional[dict]
-  - AutoTune(model_or_params, *, loss_fn=None, optimizer_cls=None, tune_params=None) -> tune.for_optimizer(cls) / tune.build(cls, params)
+  - opt.last_backend / opt.resolved_execution / opt.tuning_info / opt.benchmark_results / opt.tuning
+  - AutoTune(model_or_params, *, loss_fn=None, optimizer_cls=None, tune_params=None, memory_priority="balanced",
+             tune_hardware=None, steps=7, measure_last=2, lr_steps=5, lr_multipliers=(0.25, 0.5, 1.0, 2.0, 4.0),
+             safety_factor=0.65, strategy="auto", max_memory_mb=128.0, tune_fuse_tensors=True, use_cache=True,
+             candidates=None, verbose=True, **optimizer_kwargs) -> tune.for_optimizer(cls) / tune.build(cls, params)
+  - Experimental namespace (PyTorch required, unstable API): `luminamoon.experimental` (`nn`, `optimizer`, `data`)
   - LuminaV.detect_hardware() -> dict / LuminaV.probe_backends(*, force=False) -> dict
   - LuminaV.benchmark_backends(params, *, steps=7, measure_last=2, max_memory_mb=128.0, use_cache=False) -> dict
   - LuminaV.get_math_version() -> str  (returns "2.0.0"; also available as LuminaV.MATH_VERSION)

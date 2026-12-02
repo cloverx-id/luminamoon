@@ -16,7 +16,6 @@ import pytest
 import torch
 
 import luminamoon.optimizer.backends.gpu as gpu_mod
-import luminamoon.optimizer.backends.probe as probe_mod
 import luminamoon.optimizer.luminav as lum_mod
 from luminamoon import LuminaV
 from luminamoon.optimizer.backends import (
@@ -97,10 +96,6 @@ def test_auto_dispatch_real_cpu_and_fallback_telemetry() -> None:
 def test_auto_dispatch_gpu_probe_success_failure_and_midstep_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
     reset_probe_caches()
     p = torch.nn.Parameter(torch.ones(32, dtype=torch.float32))
-    g = torch.full((32,), 0.1, dtype=torch.float32)
-    m = torch.zeros_like(p)
-    v = torch.zeros_like(p)
-    sc = torch.tensor([0.0, 0.0, 0.0, 1.0, 1.0, 0.0], dtype=torch.float32)
     opt = LuminaV([p], lr=1e-2, execution="auto")
     grp = opt.param_groups[0]
 

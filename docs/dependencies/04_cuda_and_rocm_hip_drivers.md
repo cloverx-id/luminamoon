@@ -15,8 +15,8 @@
   - In **ROCm 7.x** and the modular **TheRock 10.x** distribution (`_rocm_sdk_core`), the Windows DLL is named `amdhip64_7.dll`, while Linux uses `libamdhip64.so.7` (alongside `libamdhip64.so` and `libamdhip64.so.6` symlinks).
 - **Adaptation in `optimizer/crates/luminav-triton-aot/src/hip_driver.rs`**:
   `candidate_hip_lib_names()` and `HipDriver::probe()` probe candidate dynamic libraries from newest to oldest:
-  - **Windows**: `["amdhip64_7.dll", "amdhip64_6.dll", "amdhip64.dll"]`
-  - **Linux / Unix**: `["libamdhip64.so.7", "libamdhip64.so.6", "libamdhip64.so", "libamdhip64.so.5"]`
+  - **Windows**: `["amdhip64_10.dll", "amdhip64_7.dll", "amdhip64_6.dll", "amdhip64.dll"]`
+  - **Linux / Unix**: `["libamdhip64.so.10", "libamdhip64.so.7", "libamdhip64.so.6", "libamdhip64.so", "libamdhip64.so.5"]`
 
 ### B. ABI Symbol Evolution: `hipGetDevicePropertiesR0600`
 - **What changed**: Starting in ROCm 6.0, the C struct `hipDeviceProp_t` changed field layout, introducing the versioned symbol `hipGetDevicePropertiesR0600` (while retaining `hipGetDeviceProperties` for legacy compatibility).
