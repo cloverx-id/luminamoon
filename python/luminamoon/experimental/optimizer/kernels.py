@@ -232,7 +232,7 @@ if is_triton_available():
             cwd_ok = ((u >= 0.0) & (w_val >= 0.0)) | ((u <= 0.0) & (w_val <= 0.0))
             w_val = w_val - lr_wd * w_val * tl.where(cwd_ok, 1.0, 0.0).to(tl.float32)
         else:
-            w_val = w_val * (1.0 - lr_wd)
+            w_val = w_val - lr_wd * w_val
 
         w_next = (w_val - lr_f * u).to(tl.float32)
         _triton_store_weight(w_ptr, elem_idx, w_next, elem_mask, sr_offset, USE_BF16_SR, USE_FP16_SR)
@@ -364,8 +364,8 @@ if is_triton_available():
             w0 = w0 - lr_wd * w0 * tl.where(cwd0, 1.0, 0.0).to(tl.float32)
             w1 = w1 - lr_wd * w1 * tl.where(cwd1, 1.0, 0.0).to(tl.float32)
         else:
-            w0 = w0 * (1.0 - lr_wd)
-            w1 = w1 * (1.0 - lr_wd)
+            w0 = w0 - lr_wd * w0
+            w1 = w1 - lr_wd * w1
 
         w0_next = (w0 - lr_f * u0).to(tl.float32)
         w1_next = (w1 - lr_f * u1).to(tl.float32)
@@ -463,7 +463,7 @@ if is_triton_available():
             cwd_ok = ((u >= 0.0) & (w_val >= 0.0)) | ((u <= 0.0) & (w_val <= 0.0))
             w_val = w_val - lr_wd * w_val * tl.where(cwd_ok, 1.0, 0.0).to(tl.float32)
         else:
-            w_val = w_val * (1.0 - lr_wd)
+            w_val = w_val - lr_wd * w_val
 
         w_next = (w_val - lr_f * u).to(tl.float32)
         _triton_store_weight(w_ptr, elem_idx, w_next, elem_mask, sr_offset, USE_BF16_SR, USE_FP16_SR)

@@ -52,9 +52,10 @@ def _scale_tensor_to_fp16(tensor: torch.Tensor, *, k_dim: int) -> Tuple[torch.Te
     if tensor.numel() == 0:
         return tensor.to(torch.float16), torch.ones((), dtype=torch.float32, device=tensor.device)
     if tensor.dtype == torch.float16:
-        # For every finite FP16 value in [2^-24, 65504], 2^(-exp) with exp in [-15, 16] is exact in FP16.
+        # 2^(-exp) is exact in IEEE-754 FP16 for all integers exp in [-15, 24] (down to 2^-24 subnormal),
+        # leaving headroom_shift intact for large reduction dimensions up to k_dim ~ 1e9.
         clean = torch.nan_to_num(tensor, nan=0.0, posinf=_FP16_MAX, neginf=-_FP16_MAX)
-        scale, inv_scale = _e8m0_tensor_scale(clean, k_dim=k_dim, clamp_exp=(-15.0, 16.0))
+        scale, inv_scale = _e8m0_tensor_scale(clean, k_dim=k_dim, clamp_exp=(-15.0, 24.0))
         return (clean * inv_scale.to(torch.float16)).clamp(-_FP16_MAX, _FP16_MAX), scale
     scale, inv_scale = _e8m0_tensor_scale(tensor, k_dim=k_dim)
     clean32 = torch.nan_to_num(tensor.to(torch.float32), nan=0.0, posinf=0.0, neginf=0.0)
@@ -628,6 +629,7 @@ class ScaleResilientConv2d(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         if (
             self.mode == "fp16_e8m0"
+            and x.ndim == 4
             and not isinstance(self.conv.padding, str)
             and self.conv.padding_mode == "zeros"
         ):
@@ -656,15 +658,7 @@ class ScaleResilientConv2d(nn.Module):
             if self.conv.bias is not None
             else None
         )
-        out = F.conv2d(
-            x_q,
-            w_q,
-            b32,
-            stride=self.conv.stride,
-            padding=self.conv.padding,
-            dilation=self.conv.dilation,
-            groups=self.conv.groups,
-        )
+        out = self.conv._conv_forward(x_q, w_q, b32)
         return _SafeFP16CastFn.apply(out, orig_dtype) if orig_dtype == torch.float16 else out.to(orig_dtype)
 
 

@@ -748,12 +748,42 @@ def test_precision_wrapper_fp16_e8m0_conv2d_and_linear_ema_parity() -> None:
     assert conv_wrap.module.bias.grad is not None and conv_ref.bias.grad is not None
     assert torch.allclose(conv_wrap.module.bias.grad, conv_ref.bias.grad, atol=2e-2, rtol=2e-2)
 
-    # 2. String padding="same" falls back without error
+    # 2. String padding="same", 3D unbatched input, and non-zero padding_mode match nn.Conv2d behavior
     conv_same = PrecisionWrapper(nn.Conv2d(4, 8, kernel_size=3, padding="same"), mode="fp16_e8m0", warn=False)
     out_same = conv_same(torch.randn(2, 4, 8, 8))
     assert out_same.shape == (2, 8, 8, 8) and torch.isfinite(out_same).all()
 
-    # 3. Zero-sync EMA smooth_scale keeps EMA intact on NaN batches
+    for use_bias in (False, True):
+        c3d = PrecisionWrapper(nn.Conv2d(4, 8, kernel_size=3, padding=1, bias=use_bias), mode="fp16_e8m0", warn=False)
+        x3d = torch.randn(4, 8, 8, requires_grad=True)
+        y3d = c3d(x3d)
+        assert y3d.shape == (8, 8, 8) and torch.isfinite(y3d).all()
+        y3d.pow(2).mean().backward()
+        assert x3d.grad is not None and x3d.grad.shape == (4, 8, 8) and torch.isfinite(x3d.grad).all()
+
+    for pad_mode in ("reflect", "replicate", "circular"):
+        c_raw = nn.Conv2d(4, 8, kernel_size=3, padding=1, padding_mode=pad_mode)
+        c_wrap = PrecisionWrapper(
+            nn.Conv2d(4, 8, kernel_size=3, padding=1, padding_mode=pad_mode),
+            mode="fp16_e8m0",
+            warn=False,
+        )
+        with torch.no_grad():
+            c_wrap.module.weight.copy_(c_raw.weight)
+            assert c_wrap.module.bias is not None and c_raw.bias is not None
+            c_wrap.module.bias.copy_(c_raw.bias)
+        xp = torch.randn(2, 4, 8, 8)
+        assert torch.allclose(c_wrap(xp), c_raw(xp), atol=2e-2, rtol=2e-2)
+
+    # 3. Large k_dim headroom shift stays finite in FP16 scaling without clipping exp at 16
+    from luminamoon.experimental.nn.precision_wrapper import _scale_tensor_to_fp16
+
+    big_fp16 = torch.full((4, 4), 65504.0, dtype=torch.float16)
+    scaled_big, s_big = _scale_tensor_to_fp16(big_fp16, k_dim=262144)
+    assert float(s_big.item()) >= 262144.0
+    assert float(scaled_big.abs().max().item()) <= 0.25 + 1e-3
+
+    # 4. Zero-sync EMA smooth_scale keeps EMA intact on NaN batches
     lin_w8 = ScaleResilientLinear(nn.Linear(32, 16), mode="w8a8g8", smooth_diag=True, warn=False)
     lin_w8.train()
     _ = lin_w8(torch.randn(4, 32))
