@@ -202,6 +202,14 @@ def _mode_formats(mode: PrecisionMode) -> Tuple[str, str, str]:
     return ("fp16", "fp16", "fp16")
 
 
+def _combine_scales_mul(y_q: torch.Tensor, s1: torch.Tensor, s2: torch.Tensor) -> torch.Tensor:
+    """Multiply quantized matmul output by two power-of-two scales without cross-scale overflow or underflow."""
+    combined = s1 * s2
+    use_combined = torch.isfinite(combined) & (combined != 0.0)
+    safe_combined = torch.where(use_combined, combined, torch.ones_like(combined))
+    return torch.where(use_combined, y_q * safe_combined, (y_q * s1) * s2)
+
+
 class _ScaleResilientLinearFP16Fn(torch.autograd.Function):
     """E8M0 power-of-two FP16 Tensor Core linear path without GradScaler or FP32 copies of FP16 inputs."""
 
@@ -222,7 +230,7 @@ class _ScaleResilientLinearFP16Fn(torch.autograd.Function):
         else:
             y_q = F.linear(x_q.to(torch.float32), w_q.to(torch.float32), None)
 
-        out = (y_q * sx) * sw
+        out = _combine_scales_mul(y_q, sx, sw)
         if bias is not None:
             out = out + bias.to(torch.float32)
 
@@ -247,7 +255,7 @@ class _ScaleResilientLinearFP16Fn(torch.autograd.Function):
                 dx_q = torch.matmul(dy_q, w_q).to(torch.float32)
             else:
                 dx_q = torch.matmul(dy_q.to(torch.float32), w_q.to(torch.float32))
-            grad_x = _safe_cast_dtype((dx_q * sg) * sw, x.dtype)
+            grad_x = _safe_cast_dtype(_combine_scales_mul(dx_q, sg, sw), x.dtype)
 
         grad_w = None
         if ctx.needs_input_grad[1]:
@@ -258,7 +266,7 @@ class _ScaleResilientLinearFP16Fn(torch.autograd.Function):
                 dw_q = torch.matmul(dy_q_2d.transpose(0, 1), x_q_2d).to(torch.float32)
             else:
                 dw_q = torch.matmul(dy_q_2d.to(torch.float32).transpose(0, 1), x_q_2d.to(torch.float32))
-            grad_w = _safe_cast_dtype((dw_q * sg) * sx, weight.dtype)
+            grad_w = _safe_cast_dtype(_combine_scales_mul(dw_q, sg, sx), weight.dtype)
 
         grad_b = None
         if ctx.bias_dtype is not None and ctx.needs_input_grad[2]:
@@ -428,6 +436,12 @@ class ScaleResilientLinear(nn.Module):
         self.register_buffer("_act_ema", torch.ones(in_features, dtype=torch.float32, device=dev))
         self.register_buffer("_ema_ready", torch.tensor(False, dtype=torch.bool, device=dev))
 
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name in ("weight", "bias") and "linear" in self.__dict__.get("_modules", {}):
+            setattr(self._modules["linear"], name, value)
+            return
+        super().__setattr__(name, value)
+
     @property
     def weight(self) -> nn.Parameter:
         return cast(nn.Parameter, self.linear.weight)
@@ -519,7 +533,7 @@ class _ScaleResilientConv2dFP16Fn(torch.autograd.Function):
                 groups=groups,
             )
 
-        out = (y_q * sx) * sw
+        out = _combine_scales_mul(y_q, sx, sw)
         if bias is not None:
             out = out + bias.to(torch.float32).view(1, -1, 1, 1)
 
@@ -558,7 +572,7 @@ class _ScaleResilientConv2dFP16Fn(torch.autograd.Function):
                     dilation=dilation,
                     groups=groups,
                 )
-            grad_x = _safe_cast_dtype((dx_q * sg) * sw, x.dtype)
+            grad_x = _safe_cast_dtype(_combine_scales_mul(dx_q, sg, sw), x.dtype)
 
         grad_w = None
         if ctx.needs_input_grad[1]:
@@ -577,7 +591,7 @@ class _ScaleResilientConv2dFP16Fn(torch.autograd.Function):
                     dilation=dilation,
                     groups=groups,
                 )
-            grad_w = _safe_cast_dtype((dw_q * sg) * sx, weight.dtype)
+            grad_w = _safe_cast_dtype(_combine_scales_mul(dw_q, sg, sx), weight.dtype)
 
         grad_b = None
         if ctx.bias_dtype is not None and ctx.needs_input_grad[2]:
@@ -622,6 +636,12 @@ class ScaleResilientConv2d(nn.Module):
         self.requested_mode: PrecisionMode = mode
         self.mode: ResolvedPrecisionMode = resolved_mode
         self.block_size = int(block_size)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name in ("weight", "bias") and "conv" in self.__dict__.get("_modules", {}):
+            setattr(self._modules["conv"], name, value)
+            return
+        super().__setattr__(name, value)
 
     @property
     def weight(self) -> nn.Parameter:

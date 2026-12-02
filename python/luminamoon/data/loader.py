@@ -132,6 +132,10 @@ class DataPipeline:
         self._committed_tokens = 0
         self._committed_concat_straddle: tuple[str, int, int] | None = None
         self._emitted_concat_straddle: tuple[str, int, int] | None = None
+        self._committed_source_state: dict[str, Any] | None = None
+        self._emitted_source_state: dict[str, Any] | None = None
+        self._committed_packer_state: dict[str, Any] | None = None
+        self._emitted_packer_state: dict[str, Any] | None = None
         self._closed = False
 
         if saved_disk_state is not None:
@@ -235,16 +239,7 @@ class DataPipeline:
         world_size: int,
         stop_event: threading.Event | None = None,
         window_seen: set[int] | None = None,
-    ) -> Iterator[
-        tuple[
-            TokenBatch | list[str] | StringTensor,
-            list[tuple[str, int]],
-            int,
-            list[tuple[str, int]],
-            list[tuple[str, int]],
-            tuple[str, int, int] | None,
-        ]
-    ]:
+    ) -> Iterator[Any]:
         from ._loader_ops import iter_staged_batches
 
         eff_seed = (self.seed + self._epoch) if self.seed is not None else None
@@ -257,6 +252,7 @@ class DataPipeline:
             committed_above=self._committed_above,
             seed=eff_seed,
             shuffle_buffer=self.shuffle_buffer,
+            saved_state=self._committed_source_state,
         )
         return iter_staged_batches(self, mixed, stop_event=stop_event, window_seen=window_seen)
 
@@ -268,6 +264,8 @@ class DataPipeline:
         dedup_items: list[tuple[str, int]],
         window_seen: set[int] | None = None,
         concat_straddle: tuple[str, int, int] | None = None,
+        source_state: dict[str, Any] | None = None,
+        packer_state: dict[str, Any] | None = None,
     ) -> None:
         with self._lock:
             for name, idx in skipped_refs:
@@ -277,6 +275,8 @@ class DataPipeline:
                 self._read_cursors[name] = max(self._read_cursors.get(name, 0), idx + 1)
             self._record_consumed_refs(refs, num_tokens)
             self._emitted_concat_straddle = concat_straddle
+            self._emitted_source_state = source_state
+            self._emitted_packer_state = packer_state
             if self.deduplicator is not None and dedup_items:
                 bid = self._emitted_batches
                 for txt, h_val in dedup_items:
@@ -292,11 +292,18 @@ class DataPipeline:
 
         window_seen: set[int] = set()
         if self.prefetch_batches <= 0:
-            for payload, refs, n_toks, skipped, dedup_items, straddle in self._iter_staged_batches(
+            for payload, refs, n_toks, skipped, dedup_items, straddle, src_state, pack_state in self._iter_staged_batches(
                 rank, world_size, window_seen=window_seen
             ):
                 self._finalize_yielded_batch(
-                    refs, n_toks, skipped, dedup_items, window_seen=window_seen, concat_straddle=straddle
+                    refs,
+                    n_toks,
+                    skipped,
+                    dedup_items,
+                    window_seen=window_seen,
+                    concat_straddle=straddle,
+                    source_state=src_state,
+                    packer_state=pack_state,
                 )
                 yield payload
             return
@@ -324,6 +331,8 @@ class DataPipeline:
             self._committed_batches = self._emitted_batches
             self._committed_tokens = self._emitted_tokens
             self._committed_concat_straddle = self._emitted_concat_straddle
+            self._committed_source_state = self._emitted_source_state
+            self._committed_packer_state = self._emitted_packer_state
 
             if self.deduplicator is not None:
                 self.deduplicator.commit_up_to(batch_id=self._committed_batches)
@@ -344,16 +353,10 @@ class DataPipeline:
             "dedup_count": self.deduplicator.count if self.deduplicator is not None else 0,
             "cursors": dict(self._committed_cursors),
             "emitted_above": {k: sorted(v) for k, v in self._committed_above.items()},
-            "concat_straddle": (
-                list(self._committed_concat_straddle)
-                if self._committed_concat_straddle is not None
-                else None
-            ),
-            "dedup": (
-                self.deduplicator.state_dict()
-                if (include_dedup_hashes and self.deduplicator is not None)
-                else None
-            ),
+            "concat_straddle": list(self._committed_concat_straddle) if self._committed_concat_straddle is not None else None,
+            "source_state": self._committed_source_state,
+            "packer_state": self._committed_packer_state,
+            "dedup": self.deduplicator.state_dict() if (include_dedup_hashes and self.deduplicator is not None) else None,
         }
 
     def state_dict(self) -> dict[str, Any]:
@@ -365,24 +368,18 @@ class DataPipeline:
         """Restore exact resume state from `state_dict()`."""
         with self._lock:
             self._epoch = int(state.get("epoch", 0))
-            self._committed_batches = int(state.get("committed_batches", 0))
-            self._emitted_batches = self._committed_batches
-            self._committed_tokens = int(state.get("committed_tokens", 0))
-            self._emitted_tokens = self._committed_tokens
-            cursors = state.get("cursors") or {}
-            self._committed_cursors = {
-                name: int(cursors.get(name, 0)) for name, _, _ in self._sources
-            }
-            above = state.get("emitted_above") or {}
-            self._committed_above = {
-                name: {int(x) for x in above.get(name, ())} for name, _, _ in self._sources
-            }
+            self._committed_batches = self._emitted_batches = int(state.get("committed_batches", 0))
+            self._committed_tokens = self._emitted_tokens = int(state.get("committed_tokens", 0))
+            cursors, above = state.get("cursors") or {}, state.get("emitted_above") or {}
+            self._committed_cursors = {name: int(cursors.get(name, 0)) for name, _, _ in self._sources}
+            self._committed_above = {name: {int(x) for x in above.get(name, ())} for name, _, _ in self._sources}
             cs = state.get("concat_straddle")
-            if isinstance(cs, (list, tuple)) and len(cs) == 3:
-                self._committed_concat_straddle = (str(cs[0]), int(cs[1]), int(cs[2]))
-            else:
-                self._committed_concat_straddle = None
+            self._committed_concat_straddle = (str(cs[0]), int(cs[1]), int(cs[2])) if isinstance(cs, (list, tuple)) and len(cs) == 3 else None
             self._emitted_concat_straddle = self._committed_concat_straddle
+            self._committed_source_state = state.get("source_state") if isinstance(state.get("source_state"), dict) else None
+            self._emitted_source_state = self._committed_source_state
+            self._committed_packer_state = state.get("packer_state") if isinstance(state.get("packer_state"), dict) else None
+            self._emitted_packer_state = self._committed_packer_state
             self._emitted_by_source = {name: set() for name, _, _ in self._sources}
             self._read_cursors = dict(self._committed_cursors)
             if self.deduplicator is not None and state.get("dedup") is not None:
@@ -394,8 +391,9 @@ class DataPipeline:
             self._closed = False
             self._committed_cursors = {name: 0 for name, _, _ in self._sources}
             self._committed_above = {name: set() for name, _, _ in self._sources}
-            self._committed_concat_straddle = None
-            self._emitted_concat_straddle = None
+            self._committed_concat_straddle = self._emitted_concat_straddle = None
+            self._committed_source_state = self._emitted_source_state = None
+            self._committed_packer_state = self._emitted_packer_state = None
             self._emitted_by_source = {name: set() for name, _, _ in self._sources}
             self._read_cursors = {name: 0 for name, _, _ in self._sources}
 

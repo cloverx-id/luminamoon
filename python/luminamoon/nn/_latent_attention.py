@@ -121,6 +121,11 @@ class LatentKVAttention(BaseModule):
         text_k_len = num_all - self.hub_size
         causal = torch.zeros((1, 1, seq_len, num_all), device=device, dtype=dtype)
         if is_dense_with_hub and not has_past_kv:
+            if seq_len < self.hub_size:
+                raise ValueError(
+                    f"LatentKVAttention requires seq_len ({seq_len}) >= hub_size ({self.hub_size}) "
+                    "when is_dense_with_hub=True without past_kv."
+                )
             text_q_len = seq_len - self.hub_size
             if self.hub_size > 0 and text_k_len > 0:
                 causal[:, :, : self.hub_size, self.hub_size :] = float("-inf")
@@ -159,10 +164,21 @@ class LatentKVAttention(BaseModule):
             k_buf.index_copy_(2, pos, k_cur)
             v_buf.index_copy_(2, pos, v_cur)
             resolved_backend, resolved_fn = resolve_attention_backend(self.attention_backend, self.attention_fn)
-            effective_mask = attn_mask
+            max_len = int(k_buf.shape[2])
+            k_pos = torch.arange(max_len, device=k_buf.device, dtype=torch.long).unsqueeze(0)
+            q_pos = pos.unsqueeze(1)
+            blocked = k_pos > q_pos
+            if self.hub_size > 0 and is_dense_with_hub and pos.numel() > 0:
+                is_hub_q = q_pos < self.hub_size
+                hub_blocked = (k_pos >= self.hub_size) | (k_pos > pos.amax())
+                blocked = torch.where(is_hub_q, hub_blocked, blocked)
+            static_mask = torch.zeros((1, 1, seq_len, max_len), device=k_buf.device, dtype=q.dtype)
+            static_mask.masked_fill_(blocked.view(1, 1, seq_len, max_len), float("-inf"))
+            effective_mask: Optional[Any] = static_mask
             if self.distance_bias is not None:
-                pos_bias = self.distance_bias.bias_for_positions(pos, int(k_buf.shape[2]), k_buf.device, q.dtype)
-                effective_mask = _merge_attn_mask(pos_bias, attn_mask)
+                pos_bias = self.distance_bias.bias_for_positions(pos, max_len, k_buf.device, q.dtype)
+                effective_mask = _merge_attn_mask(effective_mask, pos_bias)
+            effective_mask = _merge_attn_mask(effective_mask, attn_mask)
             attn_out = dispatch_attention(
                 resolved_backend,
                 resolved_fn,

@@ -55,6 +55,54 @@ class _ContinueLane:
     chunk_index: int = 0
 
 
+def segment_to_state(seg: _PackedSegment) -> dict[str, Any]:
+    return {
+        "tokens": list(seg.tokens),
+        "source_name": seg.source_name,
+        "row_idx": int(seg.row_idx),
+        "pos_offset": int(seg.pos_offset),
+        "is_final": bool(seg.is_final),
+        "loss_mask": list(seg.loss_mask) if seg.loss_mask is not None else None,
+        "next_token": int(seg.next_token) if seg.next_token is not None else None,
+        "next_loss_mask": bool(seg.next_loss_mask),
+        "prefix_mask_len": int(seg.prefix_mask_len),
+        "is_continuation": bool(seg.is_continuation),
+    }
+
+
+def segment_from_state(data: dict[str, Any]) -> _PackedSegment:
+    lm = data.get("loss_mask")
+    nt = data.get("next_token")
+    return _PackedSegment(
+        tokens=[int(t) for t in data["tokens"]],
+        source_name=str(data["source_name"]),
+        row_idx=int(data["row_idx"]),
+        pos_offset=int(data.get("pos_offset", 0)),
+        is_final=bool(data.get("is_final", True)),
+        loss_mask=[bool(m) for m in lm] if lm is not None else None,
+        next_token=int(nt) if nt is not None else None,
+        next_loss_mask=bool(data.get("next_loss_mask", True)),
+        prefix_mask_len=int(data.get("prefix_mask_len", 0)),
+        is_continuation=bool(data.get("is_continuation", False)),
+    )
+
+
+def row_to_state(row: _PackedRow) -> dict[str, Any]:
+    return {
+        "segments": [segment_to_state(s) for s in row.segments],
+        "used_len": int(row.used_len),
+        "is_continuation": bool(row.is_continuation),
+    }
+
+
+def row_from_state(data: dict[str, Any]) -> _PackedRow:
+    return _PackedRow(
+        segments=[segment_from_state(s) for s in data.get("segments", ())],
+        used_len=int(data.get("used_len", 0)),
+        is_continuation=bool(data.get("is_continuation", False)),
+    )
+
+
 def split_long_segment(
     seg: _PackedSegment,
     max_len: int,
@@ -237,28 +285,71 @@ class ContinueLaneScheduler:
             self._lanes[idx] = None
         return _PackedRow(segments=[chunk_seg], used_len=len(chunk_toks), is_continuation=is_cont)
 
+    def pop_one_full_batch(self) -> list[_PackedRow] | None:
+        self._fill_empty_lanes()
+        if not all(lane is not None for lane in self._lanes):
+            return None
+        return [self._step_lane(i) for i in range(self.batch_size)]
+
     def pop_full_batches(self) -> list[list[_PackedRow]]:
         batches: list[list[_PackedRow]] = []
         while True:
-            self._fill_empty_lanes()
-            if not all(lane is not None for lane in self._lanes):
+            batch = self.pop_one_full_batch()
+            if batch is None:
                 break
-            batches.append([self._step_lane(i) for i in range(self.batch_size)])
+            batches.append(batch)
         return batches
 
-    def drain(self, *, drop_last: bool) -> list[list[_PackedRow]]:
-        batches = self.pop_full_batches()
+    def drain_one_batch(self, *, drop_last: bool) -> list[_PackedRow] | None:
+        full = self.pop_one_full_batch()
+        if full is not None:
+            return full
         if drop_last:
             self._pending.clear()
             self._lanes = [None] * self.batch_size
-            return batches
+            return None
+        self._fill_empty_lanes()
+        if not any(lane is not None for lane in self._lanes):
+            return None
+        # Preserve lane indices during flush so stateful models do not mix state across lanes.
+        return [self._step_lane(i) for i in range(self.batch_size)]
+
+    def drain(self, *, drop_last: bool) -> list[list[_PackedRow]]:
+        batches: list[list[_PackedRow]] = []
         while True:
-            self._fill_empty_lanes()
-            if not any(lane is not None for lane in self._lanes):
+            batch = self.drain_one_batch(drop_last=drop_last)
+            if batch is None:
                 break
-            # Preserve lane indices during flush so stateful models do not mix state across lanes.
-            batches.append([self._step_lane(i) for i in range(self.batch_size)])
+            batches.append(batch)
         return batches
+
+    def snapshot_state(self) -> dict[str, Any]:
+        return {
+            "pending": [segment_to_state(s) for s in self._pending],
+            "lanes": [
+                None
+                if lane is None
+                else {
+                    "seg": segment_to_state(lane.seg),
+                    "offset": int(lane.offset),
+                    "chunk_index": int(lane.chunk_index),
+                }
+                for lane in self._lanes
+            ],
+        }
+
+    def load_state(self, state: dict[str, Any]) -> None:
+        self._pending = deque(segment_from_state(s) for s in state.get("pending", ()))
+        raw_lanes = state.get("lanes") or []
+        lanes: list[_ContinueLane | None] = [None] * self.batch_size
+        for idx, item in enumerate(raw_lanes[: self.batch_size]):
+            if item is not None:
+                lanes[idx] = _ContinueLane(
+                    seg=segment_from_state(item["seg"]),
+                    offset=int(item.get("offset", 0)),
+                    chunk_index=int(item.get("chunk_index", 0)),
+                )
+        self._lanes = lanes
 
 
 def validate_packing_options(
@@ -300,6 +391,10 @@ __all__ = [
     "import_numpy",
     "pack_best_fit_rows",
     "pack_pad_rows",
+    "row_from_state",
+    "row_to_state",
+    "segment_from_state",
+    "segment_to_state",
     "split_long_segment",
     "try_import_torch",
     "validate_packing_options",

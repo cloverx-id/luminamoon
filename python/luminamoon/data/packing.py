@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -11,6 +11,10 @@ from ._packing_ops import (
     import_numpy,
     pack_best_fit_rows,
     pack_pad_rows,
+    row_from_state,
+    row_to_state,
+    segment_from_state,
+    segment_to_state,
     try_import_torch,
     validate_packing_options,
 )
@@ -362,37 +366,80 @@ class SequencePacker:
             non_blocking=self.non_blocking,
         )
 
-    def pop_ready_batches_with_meta(self) -> list[tuple[TokenBatch, tuple[str, int, int] | None]]:
+    def snapshot_state(self) -> dict[str, Any] | None:
+        has_cont = self._continue_sched is not None and (
+            bool(self._continue_ready)
+            or bool(self._continue_sched._pending)
+            or any(lane is not None for lane in self._continue_sched._lanes)
+        )
+        if not self._window and not self._ready_rows and self._open_concat_row.used_len == 0 and not has_cont:
+            return None
+        return {
+            "mode": self.mode,
+            "window": [segment_to_state(s) for s in self._window],
+            "ready_rows": [row_to_state(r) for r in self._ready_rows],
+            "open_concat_row": row_to_state(self._open_concat_row) if self._open_concat_row.used_len > 0 else None,
+            "continue_ready": [[row_to_state(r) for r in ch] for ch in self._continue_ready],
+            "continue_sched": self._continue_sched.snapshot_state() if self._continue_sched is not None else None,
+        }
+
+    def load_state(self, state: dict[str, Any]) -> None:
+        self._window = [segment_from_state(s) for s in state.get("window", ())]
+        self._ready_rows = [row_from_state(r) for r in state.get("ready_rows", ())]
+        raw_open = state.get("open_concat_row")
+        self._open_concat_row = row_from_state(raw_open) if isinstance(raw_open, dict) else _PackedRow()
+        self._continue_ready = [[row_from_state(r) for r in ch] for ch in state.get("continue_ready", ())]
+        if self._continue_sched is not None and isinstance(state.get("continue_sched"), dict):
+            self._continue_sched.load_state(state["continue_sched"])
+
+    def iter_ready_batches_with_state(
+        self,
+    ) -> Iterator[tuple[TokenBatch, tuple[str, int, int] | None, dict[str, Any] | None]]:
         if self._continue_sched is not None:
-            ready = self._continue_ready
-            self._continue_ready = []
-            return [(self._materialize(chunk), None) for chunk in ready]
-        batches: list[tuple[TokenBatch, tuple[str, int, int] | None]] = []
+            while True:
+                chunk = self._continue_ready.pop(0) if self._continue_ready else self._continue_sched.pop_one_full_batch()
+                if chunk is None:
+                    break
+                yield self._materialize(chunk), None, self.snapshot_state()
+            return
         while len(self._ready_rows) >= self.batch_size:
             chunk = self._ready_rows[: self.batch_size]
             del self._ready_rows[: self.batch_size]
-            batches.append((self._materialize(chunk), self._chunk_straddle(chunk)))
-        return batches
+            yield self._materialize(chunk), self._chunk_straddle(chunk), self.snapshot_state()
+
+    def iter_flush_batches_with_state(
+        self,
+    ) -> Iterator[tuple[TokenBatch, tuple[str, int, int] | None, dict[str, Any] | None]]:
+        if self._continue_sched is not None:
+            while True:
+                if self._continue_ready:
+                    chunk = self._continue_ready.pop(0)
+                else:
+                    chunk = self._continue_sched.drain_one_batch(drop_last=self.drop_last)
+                if chunk is None:
+                    break
+                yield self._materialize(chunk), None, self.snapshot_state()
+            return
+        self._pack_window()
+        if self.mode == "concat" and self._open_concat_row.used_len > 0:
+            self._ready_rows.append(self._open_concat_row)
+            self._open_concat_row = _PackedRow()
+        yield from self.iter_ready_batches_with_state()
+        if self._ready_rows and not self.drop_last:
+            chunk = list(self._ready_rows)
+            self._ready_rows.clear()
+            yield self._materialize(chunk), self._chunk_straddle(chunk), self.snapshot_state()
+        else:
+            self._ready_rows.clear()
+
+    def pop_ready_batches_with_meta(self) -> list[tuple[TokenBatch, tuple[str, int, int] | None]]:
+        return [(batch, straddle) for batch, straddle, _ in self.iter_ready_batches_with_state()]
 
     def pop_ready_batches(self) -> list[TokenBatch]:
         return [batch for batch, _ in self.pop_ready_batches_with_meta()]
 
     def flush_with_meta(self) -> list[tuple[TokenBatch, tuple[str, int, int] | None]]:
-        if self._continue_sched is not None:
-            self._continue_ready.extend(self._continue_sched.drain(drop_last=self.drop_last))
-            return self.pop_ready_batches_with_meta()
-        self._pack_window()
-        if self.mode == "concat" and self._open_concat_row.used_len > 0:
-            self._ready_rows.append(self._open_concat_row)
-            self._open_concat_row = _PackedRow()
-        batches = self.pop_ready_batches_with_meta()
-        if self._ready_rows and not self.drop_last:
-            chunk = list(self._ready_rows)
-            self._ready_rows.clear()
-            batches.append((self._materialize(chunk), self._chunk_straddle(chunk)))
-        else:
-            self._ready_rows.clear()
-        return batches
+        return [(batch, straddle) for batch, straddle, _ in self.iter_flush_batches_with_state()]
 
     def flush(self) -> list[TokenBatch]:
         return [batch for batch, _ in self.flush_with_meta()]
