@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from . import activation, attention, blocks, loss, memory, moe, norm, position, softmax
+from . import activation, attention, blocks, dynamic_tanh, loss, memory, moe, norm, position, softmax
 from ._compat import (
     BaseModule,
     is_cubecl_available,
@@ -36,6 +36,7 @@ from .blocks import (
     ReversibleDKDStack,
     resolve_selective_reversible,
 )
+from .dynamic_tanh import DynamicRaTanh
 from .loss import LinearCrossEntropy, linear_cross_entropy
 from .memory import CausalMemoryTap, DirectiveGate, OrthogonalHub, TwoTierMemory, assert_causal_no_leak
 from .moe import RaMoE, permute_tokens_by_expert
@@ -48,6 +49,7 @@ __all__ = [
     "activation",
     "attention",
     "blocks",
+    "dynamic_tanh",
     "loss",
     "memory",
     "moe",
@@ -64,6 +66,7 @@ __all__ = [
     # Normalization
     "RaNorm",
     "RaBatchNorm2d",
+    "DynamicRaTanh",
     # Activation & Gated Units
     "ra_tanh",
     "RaTanh",

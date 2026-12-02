@@ -579,9 +579,9 @@ class TestNnV2ApiContract:
         import luminamoon.nn as nn_mod
 
         expected = {
-            "activation", "attention", "blocks", "loss", "memory", "moe", "norm", "position", "softmax",
+            "activation", "attention", "blocks", "dynamic_tanh", "loss", "memory", "moe", "norm", "position", "softmax",
             "BaseModule", "is_torch_available", "is_numpy_available", "is_triton_available",
-            "is_rust_simd_available", "is_cubecl_available", "RaNorm", "RaBatchNorm2d",
+            "is_rust_simd_available", "is_cubecl_available", "RaNorm", "RaBatchNorm2d", "DynamicRaTanh",
             "ra_tanh", "RaTanh", "ra_gelu", "RaGELU", "pos_ra_gate", "ra_swiglu", "RaSwiGLU",
             "ra_glu", "RaGLU", "qrope", "QRoPE", "DistanceDecayBias", "Sinusoidal3DEmbedding",
             "ra_softmax", "ra_attention", "RaAttention", "LatentKVAttention", "SlotCrossAttention", "use_attention_backend",

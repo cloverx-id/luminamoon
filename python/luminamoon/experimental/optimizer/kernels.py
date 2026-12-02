@@ -154,6 +154,7 @@ if is_triton_available():
         USE_FP16_SR: tl.constexpr,
         BLK: tl.constexpr,
         BLOCKS_PER_PROG: tl.constexpr,
+        RESET_S: tl.constexpr = False,
     ):
         """Fused T2-L1 fp8_packed16 + RTV kernel (supports optional USE_NATIVE_FP8 or portable bit-shift FP8)."""
         pid = tl.program_id(0)
@@ -180,21 +181,24 @@ if is_triton_available():
             packed = tl.load(ms_ptr + elem_idx, mask=elem_mask, other=0, eviction_policy="evict_first")
             u16 = packed.to(tl.int32) & 0xFFFF
             em = tl.load(m_exp_ptr + blk_ids, mask=blk_mask, other=0).to(tl.int32)
-            es = tl.load(s_exp_ptr + blk_ids, mask=blk_mask, other=0).to(tl.int32)
             sm = ((em + 127) << 23).to(tl.uint32).to(tl.float32, bitcast=True)[:, None]
-            ss = ((es + 127) << 23).to(tl.uint32).to(tl.float32, bitcast=True)[:, None]
 
             m_prev = _triton_fp8_to_f32((u16 & 0xFF).to(tl.uint32), USE_NATIVE_FP8) * sm
-            s_prev = tl.maximum(_triton_fp8_to_f32(((u16 >> 8) & 0xFF).to(tl.uint32), USE_NATIVE_FP8) * ss, 0.0)
-
             m_new = b1_f * m_prev + o_b1 * g_val
             abs_d = tl.abs(g_val - m_prev)
-            if USE_RTV:
-                bnd = vt_f * tl.maximum(s_prev * ibc2p, tl.abs(m_prev)) + eps_f
-                d_mem = abs_d * (bnd / (bnd + abs_d))
+            if RESET_S:
+                # Periodic second-moment reset clears s history while preserving m_prev.
+                s_new = o_b2 * abs_d
             else:
-                d_mem = abs_d
-            s_new = b2_f * s_prev + o_b2 * d_mem
+                es = tl.load(s_exp_ptr + blk_ids, mask=blk_mask, other=0).to(tl.int32)
+                ss = ((es + 127) << 23).to(tl.uint32).to(tl.float32, bitcast=True)[:, None]
+                s_prev = tl.maximum(_triton_fp8_to_f32(((u16 >> 8) & 0xFF).to(tl.uint32), USE_NATIVE_FP8) * ss, 0.0)
+                if USE_RTV:
+                    bnd = vt_f * tl.maximum(s_prev * ibc2p, tl.abs(m_prev)) + eps_f
+                    d_mem = abs_d * (bnd / (bnd + abs_d))
+                else:
+                    d_mem = abs_d
+                s_new = b2_f * s_prev + o_b2 * d_mem
 
         max_m = tl.max(tl.where(elem_mask, tl.abs(m_new), 0.0), axis=1).to(tl.float32)  # type: ignore[attr-defined]
         max_s = tl.max(tl.where(elem_mask, s_new, 0.0), axis=1).to(tl.float32)  # type: ignore[attr-defined]
@@ -252,6 +256,7 @@ if is_triton_available():
         USE_FP16_SR: tl.constexpr,
         PAIRS_PER_BLK: tl.constexpr,
         BLOCKS_PER_PROG: tl.constexpr,
+        RESET_S: tl.constexpr = False,
     ):
         """Fused Mix FP8(m) + signed FP4(s) + Tile-Mean + RTV kernel (~1.69 B/p state VRAM)."""
         pid = tl.program_id(0)
@@ -284,29 +289,32 @@ if is_triton_available():
         else:
             mc0 = tl.load(m_u8_ptr + e0, mask=m0, other=0, eviction_policy="evict_first").to(tl.uint32)
             mc1 = tl.load(m_u8_ptr + e1, mask=m1, other=0, eviction_policy="evict_first").to(tl.uint32)
-            spack = tl.load(s_pack_ptr + pair_idx, mask=pair_mask, other=0, eviction_policy="evict_first").to(tl.uint32)
             em = tl.load(m_exp_ptr + blk_ids, mask=blk_mask, other=0).to(tl.int32)
-            es = tl.load(s_exp_ptr + blk_ids, mask=blk_mask, other=0).to(tl.int32)
-            tm_prev = tl.load(s_tm_ptr + blk_ids, mask=blk_mask, other=0.0).to(tl.float32)[:, None]
             sm = ((em + 127) << 23).to(tl.uint32).to(tl.float32, bitcast=True)[:, None]
-            ss = ((es + 127) << 23).to(tl.uint32).to(tl.float32, bitcast=True)[:, None]
 
             mp0 = _triton_fp8_to_f32(mc0, USE_NATIVE_FP8) * sm
             mp1 = _triton_fp8_to_f32(mc1, USE_NATIVE_FP8) * sm
-            sp0 = tl.maximum(tm_prev + _triton_fp4_decode_signed(spack & 0x0F) * ss, 0.0)
-            sp1 = tl.maximum(tm_prev + _triton_fp4_decode_signed((spack >> 4) & 0x0F) * ss, 0.0)
-
             mn0 = b1_f * mp0 + o_b1 * g0; mn1 = b1_f * mp1 + o_b1 * g1
             ad0 = tl.abs(g0 - mp0); ad1 = tl.abs(g1 - mp1)
-            if USE_RTV:
-                bnd0 = vt_f * tl.maximum(sp0 * ibc2p, tl.abs(mp0)) + eps_f
-                bnd1 = vt_f * tl.maximum(sp1 * ibc2p, tl.abs(mp1)) + eps_f
-                dm0 = ad0 * (bnd0 / (bnd0 + ad0))
-                dm1 = ad1 * (bnd1 / (bnd1 + ad1))
+            if RESET_S:
+                sn0 = o_b2 * ad0
+                sn1 = o_b2 * ad1
             else:
-                dm0 = ad0; dm1 = ad1
-            sn0 = b2_f * sp0 + o_b2 * dm0
-            sn1 = b2_f * sp1 + o_b2 * dm1
+                spack = tl.load(s_pack_ptr + pair_idx, mask=pair_mask, other=0, eviction_policy="evict_first").to(tl.uint32)
+                es = tl.load(s_exp_ptr + blk_ids, mask=blk_mask, other=0).to(tl.int32)
+                tm_prev = tl.load(s_tm_ptr + blk_ids, mask=blk_mask, other=0.0).to(tl.float32)[:, None]
+                ss = ((es + 127) << 23).to(tl.uint32).to(tl.float32, bitcast=True)[:, None]
+                sp0 = tl.maximum(tm_prev + _triton_fp4_decode_signed(spack & 0x0F) * ss, 0.0)
+                sp1 = tl.maximum(tm_prev + _triton_fp4_decode_signed((spack >> 4) & 0x0F) * ss, 0.0)
+                if USE_RTV:
+                    bnd0 = vt_f * tl.maximum(sp0 * ibc2p, tl.abs(mp0)) + eps_f
+                    bnd1 = vt_f * tl.maximum(sp1 * ibc2p, tl.abs(mp1)) + eps_f
+                    dm0 = ad0 * (bnd0 / (bnd0 + ad0))
+                    dm1 = ad1 * (bnd1 / (bnd1 + ad1))
+                else:
+                    dm0 = ad0; dm1 = ad1
+                sn0 = b2_f * sp0 + o_b2 * dm0
+                sn1 = b2_f * sp1 + o_b2 * dm1
 
         n_val = tl.maximum(tl.sum(tl.where(m0, 1.0, 0.0) + tl.where(m1, 1.0, 0.0), axis=1), 1.0).to(tl.float32)
         s_mean = tl.sum(tl.where(m0, sn0 / n_val[:, None], 0.0) + tl.where(m1, sn1 / n_val[:, None], 0.0), axis=1).to(tl.float32)
@@ -386,6 +394,7 @@ if is_triton_available():
         USE_FP16_SR: tl.constexpr,
         BLK: tl.constexpr,
         BLOCKS_PER_PROG: tl.constexpr,
+        RESET_S: tl.constexpr = False,
     ):
         """Fused Pure FP4 4x4 + RTV kernel (1 byte/param = m_fp4 | s_fp4<<4, 8.125 B/p RW)."""
         pid = tl.program_id(0)
@@ -411,21 +420,23 @@ if is_triton_available():
         else:
             ms_u8 = tl.load(ms_u8_ptr + elem_idx, mask=elem_mask, other=0, eviction_policy="evict_first").to(tl.uint32)
             em = tl.load(m_exp_ptr + blk_ids, mask=blk_mask, other=0).to(tl.int32)
-            es = tl.load(s_exp_ptr + blk_ids, mask=blk_mask, other=0).to(tl.int32)
             sm = ((em + 127) << 23).to(tl.uint32).to(tl.float32, bitcast=True)[:, None]
-            ss = ((es + 127) << 23).to(tl.uint32).to(tl.float32, bitcast=True)[:, None]
 
             m_prev = _triton_fp4_decode_signed(ms_u8 & 0x0F) * sm
-            s_prev = _triton_fp4_decode_pos((ms_u8 >> 4) & 0x07) * ss
-
             m_new = b1_f * m_prev + o_b1 * g_val
             abs_d = tl.abs(g_val - m_prev)
-            if USE_RTV:
-                bnd = vt_f * tl.maximum(s_prev * ibc2p, tl.abs(m_prev)) + eps_f
-                d_mem = abs_d * (bnd / (bnd + abs_d))
+            if RESET_S:
+                s_new = o_b2 * abs_d
             else:
-                d_mem = abs_d
-            s_new = b2_f * s_prev + o_b2 * d_mem
+                es = tl.load(s_exp_ptr + blk_ids, mask=blk_mask, other=0).to(tl.int32)
+                ss = ((es + 127) << 23).to(tl.uint32).to(tl.float32, bitcast=True)[:, None]
+                s_prev = _triton_fp4_decode_pos((ms_u8 >> 4) & 0x07) * ss
+                if USE_RTV:
+                    bnd = vt_f * tl.maximum(s_prev * ibc2p, tl.abs(m_prev)) + eps_f
+                    d_mem = abs_d * (bnd / (bnd + abs_d))
+                else:
+                    d_mem = abs_d
+                s_new = b2_f * s_prev + o_b2 * d_mem
 
         max_m = tl.max(tl.where(elem_mask, tl.abs(m_new), 0.0), axis=1).to(tl.float32)  # type: ignore[attr-defined]
         max_s = tl.max(tl.where(elem_mask, s_new, 0.0), axis=1).to(tl.float32)  # type: ignore[attr-defined]
@@ -495,14 +506,17 @@ def launch_triton_fp8_packed16_step(
     *, lr: float, beta1: float, beta2: float, eps: float, wd: float, var_temper: float, step_num: int,
     block_size: int = 32, use_rtv: bool, use_bound: bool, use_cautious: bool, use_cwd: bool,
     use_bf16_sr: bool = False, use_fp16_sr: bool = False, sr_seed: int = 1337,
+    s_step: int | None = None,
 ) -> None:
     if _TRITON_FP8_PACKED16_KERNEL is None or not w.is_cuda:
         raise RuntimeError("Triton fp8_packed16 kernel requires CUDA and Triton.")
     n_elements = int(w.numel())
     n_blocks = (n_elements + block_size - 1) // block_size
+    eff_s_step = int(step_num) if s_step is None else int(s_step)
+    reset_s = (step_num > 1) and (eff_s_step == 1)
     bc1 = max(1.0 - (beta1 ** step_num), 1e-15)
-    bc2 = max(1.0 - (beta2 ** step_num), 1e-15)
-    bc2_prev = max(1.0 - (beta2 ** max(step_num - 1, 1)), 1e-15)
+    bc2 = max(1.0 - (beta2 ** eff_s_step), 1e-15)
+    bc2_prev = max(1.0 - (beta2 ** max(eff_s_step - 1, 1)), 1e-15)
     sr_off = _derive_sr_offset_i32(step_num, sr_seed)
     bf16_sr = bool(use_bf16_sr and w.dtype == torch.bfloat16)
     fp16_sr = bool(use_fp16_sr and w.dtype == torch.float16)
@@ -518,7 +532,7 @@ def launch_triton_fp8_packed16_step(
         USE_CAUTIOUS=bool(use_cautious), USE_CWD=bool(use_cwd),
         USE_NATIVE_FP8=_device_supports_native_fp8(w.device),
         USE_BF16_SR=bf16_sr, USE_FP16_SR=fp16_sr,
-        BLK=block_size, BLOCKS_PER_PROG=bpp, num_warps=warps,  # type: ignore[call-arg]
+        BLK=block_size, BLOCKS_PER_PROG=bpp, RESET_S=reset_s, num_warps=warps,  # type: ignore[call-arg]
     )
 
 
@@ -528,14 +542,17 @@ def launch_triton_mix_fp8_fp4_step(
     *, lr: float, beta1: float, beta2: float, eps: float, wd: float, var_temper: float, step_num: int,
     block_size: int = 32, use_rtv: bool, use_bound: bool, use_cautious: bool, use_cwd: bool,
     use_bf16_sr: bool = False, use_fp16_sr: bool = False, sr_seed: int = 1337,
+    s_step: int | None = None,
 ) -> None:
     if _TRITON_MIX_FP8_FP4_KERNEL is None or not w.is_cuda:
         raise RuntimeError("Triton mix_fp8_fp4 kernel requires CUDA and Triton.")
     n_elements = int(w.numel())
     n_blocks = (n_elements + block_size - 1) // block_size
+    eff_s_step = int(step_num) if s_step is None else int(s_step)
+    reset_s = (step_num > 1) and (eff_s_step == 1)
     bc1 = max(1.0 - (beta1 ** step_num), 1e-15)
-    bc2 = max(1.0 - (beta2 ** step_num), 1e-15)
-    bc2_prev = max(1.0 - (beta2 ** max(step_num - 1, 1)), 1e-15)
+    bc2 = max(1.0 - (beta2 ** eff_s_step), 1e-15)
+    bc2_prev = max(1.0 - (beta2 ** max(eff_s_step - 1, 1)), 1e-15)
     sr_off = _derive_sr_offset_i32(step_num, sr_seed)
     bf16_sr = bool(use_bf16_sr and w.dtype == torch.bfloat16)
     fp16_sr = bool(use_fp16_sr and w.dtype == torch.float16)
@@ -552,7 +569,7 @@ def launch_triton_mix_fp8_fp4_step(
         USE_CAUTIOUS=bool(use_cautious), USE_CWD=bool(use_cwd),
         USE_NATIVE_FP8=_device_supports_native_fp8(w.device),
         USE_BF16_SR=bf16_sr, USE_FP16_SR=fp16_sr,
-        PAIRS_PER_BLK=pairs_per_blk, BLOCKS_PER_PROG=bpp, num_warps=warps,  # type: ignore[call-arg]
+        PAIRS_PER_BLK=pairs_per_blk, BLOCKS_PER_PROG=bpp, RESET_S=reset_s, num_warps=warps,  # type: ignore[call-arg]
     )
 
 
@@ -561,14 +578,17 @@ def launch_triton_fp4_packed8_step(
     *, lr: float, beta1: float, beta2: float, eps: float, wd: float, var_temper: float, step_num: int,
     block_size: int = 32, use_rtv: bool, use_bound: bool, use_cautious: bool, use_cwd: bool,
     use_bf16_sr: bool = False, use_fp16_sr: bool = False, sr_seed: int = 1337,
+    s_step: int | None = None,
 ) -> None:
     if _TRITON_FP4_PACKED8_KERNEL is None or not w.is_cuda:
         raise RuntimeError("Triton fp4_packed8 kernel requires CUDA and Triton.")
     n_elements = int(w.numel())
     n_blocks = (n_elements + block_size - 1) // block_size
+    eff_s_step = int(step_num) if s_step is None else int(s_step)
+    reset_s = (step_num > 1) and (eff_s_step == 1)
     bc1 = max(1.0 - (beta1 ** step_num), 1e-15)
-    bc2 = max(1.0 - (beta2 ** step_num), 1e-15)
-    bc2_prev = max(1.0 - (beta2 ** max(step_num - 1, 1)), 1e-15)
+    bc2 = max(1.0 - (beta2 ** eff_s_step), 1e-15)
+    bc2_prev = max(1.0 - (beta2 ** max(eff_s_step - 1, 1)), 1e-15)
     sr_off = _derive_sr_offset_i32(step_num, sr_seed)
     bf16_sr = bool(use_bf16_sr and w.dtype == torch.bfloat16)
     fp16_sr = bool(use_fp16_sr and w.dtype == torch.float16)
@@ -583,7 +603,7 @@ def launch_triton_fp4_packed8_step(
         IS_STEP_ONE=(step_num == 1), USE_RTV=bool(use_rtv), USE_BOUND=bool(use_bound),
         USE_CAUTIOUS=bool(use_cautious), USE_CWD=bool(use_cwd),
         USE_BF16_SR=bf16_sr, USE_FP16_SR=fp16_sr,
-        BLK=block_size, BLOCKS_PER_PROG=bpp, num_warps=warps,  # type: ignore[call-arg]
+        BLK=block_size, BLOCKS_PER_PROG=bpp, RESET_S=reset_s, num_warps=warps,  # type: ignore[call-arg]
     )
 
 

@@ -65,6 +65,7 @@ if TYPE_CHECKING:
         suggest_closest_matches,
     )
     from .nn import (
+        DynamicRaTanh,
         LinearCrossEntropy,
         RaAttention,
         RaBatchNorm2d,
@@ -97,6 +98,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     # Neural network components
     "RaNorm": (".nn", "RaNorm"),
     "RaBatchNorm2d": (".nn", "RaBatchNorm2d"),
+    "DynamicRaTanh": (".nn", "DynamicRaTanh"),
     "RaTanh": (".nn", "RaTanh"),
     "ra_tanh": (".nn", "ra_tanh"),
     "RaGELU": (".nn", "RaGELU"),
@@ -158,6 +160,7 @@ __all__ = [
     "LuminaV",
     "RaNorm",
     "RaBatchNorm2d",
+    "DynamicRaTanh",
     "RaTanh",
     "ra_tanh",
     "RaGELU",

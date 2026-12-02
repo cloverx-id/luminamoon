@@ -262,6 +262,7 @@ class LuminaVL1Experimental(Optimizer):
         cautious_weight_decay: bool = False,
         stochastic_rounding: bool = True,
         fuse_tensors: bool = False,
+        v_reset_interval: Optional[int] = None,
         warn: bool = True,
     ) -> None:
         if state_mode not in _VALID_STATE_MODES:
@@ -287,6 +288,10 @@ class LuminaVL1Experimental(Optimizer):
             raise ValueError(f"eps must be positive, got {eps}.")
         if block_size <= 0 or tile_size < block_size or tile_size % block_size != 0:
             raise ValueError("tile_size must be a positive multiple of block_size.")
+        if v_reset_interval is not None and (
+            isinstance(v_reset_interval, bool) or not isinstance(v_reset_interval, int) or v_reset_interval <= 0
+        ):
+            raise ValueError(f"v_reset_interval must be a positive integer or None, got {v_reset_interval!r}.")
 
         self.requested_state_mode: StateMode = state_mode
         self.resolved_state_mode: str = resolved_mode
@@ -305,6 +310,7 @@ class LuminaVL1Experimental(Optimizer):
             cautious_weight_decay=bool(cautious_weight_decay),
             stochastic_rounding=bool(stochastic_rounding),
             fuse_tensors=bool(fuse_tensors),
+            v_reset_interval=v_reset_interval,
         )
         super().__init__(params, defaults)
         self._rust_fp8_step = _get_rust_exp_fp8_step()
@@ -346,10 +352,27 @@ class LuminaVL1Experimental(Optimizer):
                     "flat_g": flat_g,
                     "views_g": views_g,
                     "step": 0,
+                    "s_step": 0,
                     "state": {},
                 })
             if buckets:
                 self._fused_buckets[g_idx] = buckets
+
+    @staticmethod
+    def _advance_s_step(
+        prev_s_step: int,
+        step_num: int,
+        mode: str,
+        v_reset_interval: Optional[int],
+    ) -> Tuple[int, bool]:
+        """Compute local variance bias-correction step and whether to reset second-moment state."""
+        if v_reset_interval is None or mode == "fp32":
+            return step_num, False
+        if step_num <= 1:
+            return 1, False
+        if prev_s_step >= v_reset_interval:
+            return 1, True
+        return prev_s_step + 1, False
 
     def state_bytes(self) -> int:
         """Return resident bytes held by all optimizer state tensors."""
@@ -374,6 +397,7 @@ class LuminaVL1Experimental(Optimizer):
                 fused_export[g_idx] = [
                     {
                         "step": int(blk["step"]),
+                        "s_step": int(blk.get("s_step", blk["step"])),
                         "state": {
                             sk: (sv.detach().clone() if isinstance(sv, torch.Tensor) else sv)
                             for sk, sv in blk["state"].items()
@@ -417,6 +441,8 @@ class LuminaVL1Experimental(Optimizer):
                 continue
             if isinstance(st.get("step"), torch.Tensor):
                 st["step"] = int(st["step"].item())
+            if isinstance(st.get("s_step"), torch.Tensor):
+                st["s_step"] = int(st["s_step"].item())
             raw_for_p = saved_raw.get(p_id)
             if raw_for_p:
                 for sk, sv in raw_for_p.items():
@@ -426,9 +452,11 @@ class LuminaVL1Experimental(Optimizer):
             for blk_idx, blk in enumerate(buckets):
                 blk["state"].clear()
                 blk["step"] = 0
+                blk["s_step"] = 0
                 if isinstance(saved_blks, list) and blk_idx < len(saved_blks):
                     entry = saved_blks[blk_idx]
                     blk["step"] = int(entry.get("step", 0))
+                    blk["s_step"] = int(entry.get("s_step", blk["step"]))
                     dev = blk["flat_w"].device
                     for sk, sv in entry.get("state", {}).items():
                         blk["state"][sk] = (
@@ -457,6 +485,9 @@ class LuminaVL1Experimental(Optimizer):
             use_cautious = bool(group["cautious"])
             use_cwd = bool(group["cautious_weight_decay"])
             use_sr = bool(group["stochastic_rounding"])
+            v_reset = group.get("v_reset_interval", None)
+            if v_reset is not None and (isinstance(v_reset, bool) or not isinstance(v_reset, int) or v_reset <= 0):
+                raise ValueError(f"v_reset_interval must be a positive integer or None, got {v_reset!r}.")
 
             # Single-launch flat bucket path on CUDA (reduces per-tensor Python/Triton launch overhead).
             buckets = self._fused_buckets.get(g_idx)
@@ -494,6 +525,9 @@ class LuminaVL1Experimental(Optimizer):
 
                     blk["step"] += 1
                     step_num = int(blk["step"])
+                    prev_s_step = int(blk.get("s_step", max(step_num - 1, 0)))
+                    s_step, _ = self._advance_s_step(prev_s_step, step_num, mode, v_reset)
+                    blk["s_step"] = s_step
                     st_b = blk["state"]
                     n_elems = int(flat_w.numel())
                     n_blks = (n_elems + bsize - 1) // bsize
@@ -514,7 +548,7 @@ class LuminaVL1Experimental(Optimizer):
                             step_num=step_num, block_size=bsize,
                             use_rtv=(var_type == "rtv"), use_bound=use_bound,
                             use_cautious=use_cautious, use_cwd=use_cwd,
-                            use_bf16_sr=bf16_sr, use_fp16_sr=fp16_sr, sr_seed=sr_seed,
+                            use_bf16_sr=bf16_sr, use_fp16_sr=fp16_sr, sr_seed=sr_seed, s_step=s_step,
                         )
                     elif mode == "mix_fp8_fp4":
                         if "m_u8" not in st_b:
@@ -530,7 +564,7 @@ class LuminaVL1Experimental(Optimizer):
                             step_num=step_num, block_size=bsize,
                             use_rtv=(var_type == "rtv"), use_bound=use_bound,
                             use_cautious=use_cautious, use_cwd=use_cwd,
-                            use_bf16_sr=bf16_sr, use_fp16_sr=fp16_sr, sr_seed=sr_seed,
+                            use_bf16_sr=bf16_sr, use_fp16_sr=fp16_sr, sr_seed=sr_seed, s_step=s_step,
                         )
                     else:
                         if "ms_u8" not in st_b:
@@ -543,7 +577,7 @@ class LuminaVL1Experimental(Optimizer):
                             step_num=step_num, block_size=bsize,
                             use_rtv=(var_type == "rtv"), use_bound=use_bound,
                             use_cautious=use_cautious, use_cwd=use_cwd,
-                            use_bf16_sr=bf16_sr, use_fp16_sr=fp16_sr, sr_seed=sr_seed,
+                            use_bf16_sr=bf16_sr, use_fp16_sr=fp16_sr, sr_seed=sr_seed, s_step=s_step,
                         )
                     for p in plist:
                         handled_ids.add(id(p))
@@ -562,7 +596,10 @@ class LuminaVL1Experimental(Optimizer):
 
                 st = self.state[p]
                 step_num = int(st.get("step", 0)) + 1
+                prev_s_step = int(st.get("s_step", max(step_num - 1, 0)))
+                s_step, reset_s = self._advance_s_step(prev_s_step, step_num, mode, v_reset)
                 st["step"] = step_num
+                st["s_step"] = s_step
                 device = p.device
 
                 # Fast fused Triton GPU paths (fp8_packed16, mix_fp8_fp4, fp4_packed8), including BF16/FP16 SR.
@@ -589,7 +626,7 @@ class LuminaVL1Experimental(Optimizer):
                         step_num=step_num, block_size=bsize,
                         use_rtv=(var_type == "rtv"), use_bound=use_bound,
                         use_cautious=use_cautious, use_cwd=use_cwd,
-                        use_bf16_sr=bf16_sr, use_fp16_sr=fp16_sr, sr_seed=sr_seed,
+                        use_bf16_sr=bf16_sr, use_fp16_sr=fp16_sr, sr_seed=sr_seed, s_step=s_step,
                     )
                     continue
                 if can_triton and mode == "mix_fp8_fp4":
@@ -609,7 +646,7 @@ class LuminaVL1Experimental(Optimizer):
                         step_num=step_num, block_size=bsize,
                         use_rtv=(var_type == "rtv"), use_bound=use_bound,
                         use_cautious=use_cautious, use_cwd=use_cwd,
-                        use_bf16_sr=bf16_sr, use_fp16_sr=fp16_sr, sr_seed=sr_seed,
+                        use_bf16_sr=bf16_sr, use_fp16_sr=fp16_sr, sr_seed=sr_seed, s_step=s_step,
                     )
                     continue
                 if can_triton and mode == "fp4_packed8":
@@ -625,7 +662,7 @@ class LuminaVL1Experimental(Optimizer):
                         step_num=step_num, block_size=bsize,
                         use_rtv=(var_type == "rtv"), use_bound=use_bound,
                         use_cautious=use_cautious, use_cwd=use_cwd,
-                        use_bf16_sr=bf16_sr, use_fp16_sr=fp16_sr, sr_seed=sr_seed,
+                        use_bf16_sr=bf16_sr, use_fp16_sr=fp16_sr, sr_seed=sr_seed, s_step=s_step,
                     )
                     continue
 
@@ -637,6 +674,7 @@ class LuminaVL1Experimental(Optimizer):
                     and p.dtype == torch.bfloat16
                     and p.grad.dtype == torch.bfloat16
                     and not use_sr
+                    and v_reset is None
                 ):
                     n_elems = int(p.numel())
                     n_blks = (n_elems + 15) // 16
@@ -727,10 +765,13 @@ class LuminaVL1Experimental(Optimizer):
                     ).reshape(g.shape)
 
                 # Zero-sqrt T2-L1 belief update with optional RTV (Rational Tempered Variance)
+                if reset_s:
+                    # Periodic second-moment reset clears stale quantized s_prev while preserving m_prev.
+                    s_prev = torch.zeros_like(g)
                 m_new = beta1 * m_prev + (1.0 - beta1) * g
                 abs_d = (g - m_prev).abs() if step_num > 1 else (g - m_new).abs()
-                if var_type == "rtv" and step_num > 1:
-                    bc2_prev = max(1.0 - (beta2 ** (step_num - 1)), 1e-15)
+                if var_type == "rtv" and s_step > 1:
+                    bc2_prev = max(1.0 - (beta2 ** (s_step - 1)), 1e-15)
                     scale_ref = torch.maximum(s_prev / bc2_prev, m_prev.abs())
                     temper_bound = var_temper * scale_ref + eps
                     d_mem = abs_d / (1.0 + abs_d / temper_bound)
@@ -801,7 +842,7 @@ class LuminaVL1Experimental(Optimizer):
                     ).reshape(g.shape)
 
                 bc1 = max(1.0 - (beta1 ** step_num), 1e-15)
-                bc2 = max(1.0 - (beta2 ** step_num), 1e-15)
+                bc2 = max(1.0 - (beta2 ** s_step), 1e-15)
                 m_hat = m_eff / bc1
                 s_hat = s_eff / bc2
 
