@@ -261,6 +261,14 @@ def test_quality_filter_fineweb_heuristics_and_fallback_parity() -> None:
     assert len(batches) == 1
     assert batches[0] == [samples[0], samples[4]]
 
+    # Parity on vertical tab (\x0b) and negative max_repetition_ratio with < 4 words.
+    assert QualityFilter(min_words=3).is_high_quality("alpha\x0bbeta\x0bgamma") is True
+    assert FallbackQualityFilter(min_words=3).is_high_quality("alpha\x0bbeta\x0bgamma") is True
+    assert QualityFilter().metrics("abcdef\x0b")["symbol_ratio"] == 0.0
+    assert QualityFilter(max_repetition_ratio=-0.1).is_high_quality("Hello world.") is False
+    assert FallbackQualityFilter(max_repetition_ratio=-0.1).is_high_quality("Hello world.") is False
+    assert FallbackQualityFilter(max_repetition_ratio=float("-inf")).is_high_quality("Hello world.") is False
+
 
 def test_minhash_deduplicator() -> None:
     minhash = MinHashDeduplicator(threshold=0.80)

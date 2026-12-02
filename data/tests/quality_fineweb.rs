@@ -36,4 +36,19 @@ fn test_quality_fineweb_heuristics_and_fast_parity() {
     assert!((punct - 0.125).abs() < 1e-9);
     assert!(dup.abs() < 1e-9);
     assert!((short - 0.875).abs() < 1e-9);
+
+    // Vertical tab (\x0b) must be treated as whitespace in ASCII fast-paths just like Unicode.
+    let vtab_ascii = "hello world.\x0b\nsecond line here.";
+    let vtab_unicode = "hello world.\x0b\nsecond line heré.";
+    assert_eq!(
+        compute_line_heuristics(vtab_ascii),
+        compute_line_heuristics(vtab_unicode)
+    );
+    let min_w_cfg = QualityConfig {
+        min_words: 3,
+        ..Default::default()
+    };
+    assert!(passes_quality_fast("alpha\x0bbeta\x0bgamma", &min_w_cfg));
+    let m_vtab = compute_quality_metrics("abcdef\x0b", &QualityConfig::default());
+    assert_eq!(m_vtab.symbol_ratio, 0.0);
 }

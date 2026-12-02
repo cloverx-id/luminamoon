@@ -66,6 +66,26 @@ impl QualityConfig {
 }
 
 const FINEWEB_SHORT_LINE_MAX_CHARS: usize = 30;
+const ASCII_WS_CHARS: [char; 6] = [' ', '\t', '\n', '\x0b', '\x0c', '\r'];
+
+#[inline]
+fn is_ascii_ws(b: u8) -> bool {
+    // Matches Unicode White_Space on ASCII (includes vertical tab 0x0b).
+    matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
+}
+
+#[inline]
+fn trim_ascii_ws(s: &str) -> &str {
+    let bytes = s.as_bytes();
+    let (mut start, mut end) = (0, bytes.len());
+    while start < end && is_ascii_ws(bytes[start]) {
+        start += 1;
+    }
+    while end > start && is_ascii_ws(bytes[end - 1]) {
+        end -= 1;
+    }
+    &s[start..end]
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct QualityMetrics {
@@ -111,7 +131,7 @@ pub fn compute_line_heuristics(text: &str) -> (f64, f64, f64) {
 
     for raw_line in text.lines() {
         let line = if ascii {
-            raw_line.trim_ascii()
+            trim_ascii_ws(raw_line)
         } else {
             raw_line.trim()
         };
@@ -194,7 +214,7 @@ fn single_pass_char_stats(text: &str) -> (usize, f64, f64) {
         let mut symbols = 0u64;
         for &b in text.as_bytes() {
             freq[b as usize] += 1;
-            if !b.is_ascii_whitespace() {
+            if !is_ascii_ws(b) {
                 visible += 1;
                 if !b.is_ascii_alphanumeric() {
                     symbols += 1;
@@ -314,7 +334,9 @@ fn char_len_fast(text: &str, ascii: bool) -> usize {
 #[inline]
 fn collect_words(text: &str, ascii: bool) -> Vec<&str> {
     if ascii {
-        text.split_ascii_whitespace().collect()
+        text.split(ASCII_WS_CHARS)
+            .filter(|w| !w.is_empty())
+            .collect()
     } else {
         text.split_whitespace().collect()
     }
@@ -350,7 +372,7 @@ pub fn passes_quality_fast(text: &str, cfg: &QualityConfig) -> bool {
     }
     if cfg.min_words > 0 {
         let word_count = if ascii {
-            text.split_ascii_whitespace().count()
+            text.split(ASCII_WS_CHARS).filter(|w| !w.is_empty()).count()
         } else {
             text.split_whitespace().count()
         };

@@ -84,31 +84,57 @@ class QualityFilter:
         short_ratio = short_lines / total_lines
         return (float(punct_ratio), float(dup_ratio), float(short_ratio))
 
+    def _char_stats(self, text: str) -> Tuple[float, float]:
+        char_len = len(text)
+        if char_len == 0:
+            return (0.0, 0.0)
+        counts: Dict[str, int] = {}
+        visible = 0
+        symbols = 0
+        for ch in text:
+            counts[ch] = counts.get(ch, 0) + 1
+            if not ch.isspace():
+                visible += 1
+                if not ch.isalnum():
+                    symbols += 1
+        entropy = -sum((c / char_len) * math.log2(c / char_len) for c in counts.values())
+        sym_ratio = 0.0 if visible == 0 else symbols / visible
+        return (float(entropy), float(sym_ratio))
+
+    @staticmethod
+    def _repetition_ratio(words: Sequence[str]) -> float:
+        word_count = len(words)
+        if word_count < 4:
+            return 0.0
+        total_trigrams = word_count - 2
+        unique_trigrams = len(
+            {(words[i], words[i + 1], words[i + 2]) for i in range(total_trigrams)}
+        )
+        return float(1.0 - (unique_trigrams / total_trigrams))
+
     def compute_metrics(self, text: str) -> Tuple[int, int, float, float, float]:
         char_len = len(text)
         if char_len == 0:
             return (0, 0, 0.0, 0.0, 0.0)
         words = text.split()
-        word_count = len(words)
-        counts: Dict[str, int] = {}
-        for ch in text:
-            counts[ch] = counts.get(ch, 0) + 1
-        entropy = -sum((c / char_len) * math.log2(c / char_len) for c in counts.values())
-        non_ws = [ch for ch in text if not ch.isspace()]
-        if not non_ws:
-            sym_ratio = 0.0
-        else:
-            sym_count = sum(1 for ch in non_ws if not ch.isalnum())
-            sym_ratio = sym_count / len(non_ws)
-        if word_count < 4:
-            rep_ratio = 0.0
-        else:
-            total_trigrams = word_count - 2
-            unique_trigrams = len(
-                {(words[i], words[i + 1], words[i + 2]) for i in range(total_trigrams)}
-            )
-            rep_ratio = 1.0 - (unique_trigrams / total_trigrams)
-        return (char_len, word_count, float(entropy), float(rep_ratio), float(sym_ratio))
+        entropy, sym_ratio = self._char_stats(text)
+        rep_ratio = self._repetition_ratio(words)
+        return (char_len, len(words), entropy, rep_ratio, sym_ratio)
+
+    def _line_bounds_pass(self, text: str) -> bool:
+        need_punct = not math.isnan(self.min_punct_line_ratio) and self.min_punct_line_ratio > 0.0
+        need_dup = not math.isnan(self.max_dup_line_char_ratio) and self.max_dup_line_char_ratio < 1.0
+        need_short = not math.isnan(self.max_short_line_ratio) and self.max_short_line_ratio < 1.0
+        if not (need_punct or need_dup or need_short):
+            return True
+        punct_ratio, dup_ratio, short_ratio = self.line_metrics(text)
+        if need_punct and punct_ratio < self.min_punct_line_ratio:
+            return False
+        if need_dup and dup_ratio > self.max_dup_line_char_ratio:
+            return False
+        if need_short and short_ratio > self.max_short_line_ratio:
+            return False
+        return True
 
     def passes(self, text: str) -> bool:
         char_len = len(text)
@@ -124,34 +150,18 @@ class QualityFilter:
         need_ent = not math.isnan(self.min_entropy) and self.min_entropy > 0.0
         need_sym = not math.isnan(self.max_symbol_ratio) and self.max_symbol_ratio < 1.0
         if need_ent or need_sym:
-            _, _, entropy, _, sym_ratio = self.compute_metrics(text)
+            entropy, sym_ratio = self._char_stats(text)
             if need_ent and entropy < self.min_entropy:
                 return False
             if need_sym and sym_ratio > self.max_symbol_ratio:
                 return False
-        need_punct = not math.isnan(self.min_punct_line_ratio) and self.min_punct_line_ratio > 0.0
-        need_dup = not math.isnan(self.max_dup_line_char_ratio) and self.max_dup_line_char_ratio < 1.0
-        need_short = not math.isnan(self.max_short_line_ratio) and self.max_short_line_ratio < 1.0
-        if need_punct or need_dup or need_short:
-            punct_ratio, dup_ratio, short_ratio = self.line_metrics(text)
-            if need_punct and punct_ratio < self.min_punct_line_ratio:
-                return False
-            if need_dup and dup_ratio > self.max_dup_line_char_ratio:
-                return False
-            if need_short and short_ratio > self.max_short_line_ratio:
-                return False
+        if not self._line_bounds_pass(text):
+            return False
         if not math.isnan(self.max_repetition_ratio) and self.max_repetition_ratio < 1.0:
             if words is None:
                 words = text.split()
-            word_count = len(words)
-            if word_count >= 4:
-                total_trigrams = word_count - 2
-                unique_trigrams = len(
-                    {(words[i], words[i + 1], words[i + 2]) for i in range(total_trigrams)}
-                )
-                rep_ratio = 1.0 - (unique_trigrams / total_trigrams)
-                if rep_ratio > self.max_repetition_ratio:
-                    return False
+            if self._repetition_ratio(words) > self.max_repetition_ratio:
+                return False
         return True
 
     def is_high_quality(self, text: str) -> bool:
@@ -159,7 +169,23 @@ class QualityFilter:
 
     def metrics(self, text: str) -> Tuple[int, int, float, float, float, bool]:
         char_len, word_count, entropy, rep_ratio, sym_ratio = self.compute_metrics(text)
-        passed = self.passes(text)
+        passed = (
+            (self.min_chars == 0 or char_len >= self.min_chars)
+            and (self.max_chars == 0 or char_len <= self.max_chars)
+            and (self.min_words == 0 or word_count >= self.min_words)
+            and (math.isnan(self.min_entropy) or self.min_entropy <= 0.0 or entropy >= self.min_entropy)
+            and (
+                math.isnan(self.max_repetition_ratio)
+                or self.max_repetition_ratio >= 1.0
+                or rep_ratio <= self.max_repetition_ratio
+            )
+            and (
+                math.isnan(self.max_symbol_ratio)
+                or self.max_symbol_ratio >= 1.0
+                or sym_ratio <= self.max_symbol_ratio
+            )
+            and self._line_bounds_pass(text)
+        )
         return (char_len, word_count, entropy, rep_ratio, sym_ratio, passed)
 
     def check(self, text: str) -> bool:
