@@ -14,6 +14,9 @@ For the mathematical and kernel evolution of the **LuminaV Optimizer** specifica
 - **Python 3.10 Runtime Support (`python/luminamoon/__init__.py`)**: Added a `DeprecationWarning` on import under Python `< 3.11` (suppressible via `LUMINAMOON_SUPPRESS_WARNINGS=1`). Python 3.10 remains supported through `2.0.x` and `2.1.x`, with support scheduled to end in `2.2.0`.
 
 ### Changed
+- **Experimental FP16 & Tensor Core Paths (`python/luminamoon/experimental/`)**:
+  * Enabled `torch.float16` support (with unbiased FP16 stochastic rounding, $\pm 65504$ overflow clamping, and branchless weight decay for `sm_75` Triton MLIR compatibility) across all three fused Triton kernels (`fp8_packed16`, `mix_fp8_fp4`, `fp4_packed8`), fused buckets, and the eager fallback in `LuminaVL1Experimental`.
+  * Added E8M0 power-of-two Tensor Core autograd paths (`_ScaleResilientLinearFP16Fn`, `_ScaleResilientConv2dFP16Fn`) for `PrecisionWrapper(mode="fp16_e8m0")` that avoid per-layer FP32 copies of FP16 inputs and weights, removed per-layer host `.item()` synchronizations in `ScaleResilientLinear._compute_smooth_scale`, used `torch.float8_e4m3fn` casting in `quantize_e8m0_tensor` for deterministic FP8 quantization, and routed CUDA BF16 low-bit GEMMs through BF16 Tensor Cores.
 - **Faster Multi-Rank Gloo FSDP Tests (`tests/conftest.py`, `tests/test_optimizer_fsdp_v2.py`)**: Configured `GLOO_SOCKET_IFNAME=lo0` on macOS (`darwin`) and consolidated repeated `torch.multiprocessing.spawn` calls in `tests/test_optimizer_fsdp_v2.py` (from 17 spawns to 4) while keeping all FSDP1, empty-shard, FSDP2/DTensor, and HSDP-2D test cases intact.
 
 ---

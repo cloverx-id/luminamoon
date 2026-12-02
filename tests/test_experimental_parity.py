@@ -691,3 +691,136 @@ def test_scale_resilient_linear_buffers_inherit_linear_device() -> None:
     assert y.device == lin.weight.device and torch.isfinite(y).all()
     y.float().pow(2).mean().backward()
     assert x.grad is not None and torch.isfinite(x.grad).all()
+
+
+@pytest.mark.parametrize("state_mode", ["fp8_packed16", "mix_fp8_fp4", "fp4_packed8"])
+def test_t2_l1_fp16_stochastic_rounding_and_convergence(state_mode: str) -> None:
+    """Verify LuminaVL1Experimental converges in FP16 with unbiased stochastic rounding."""
+    torch.manual_seed(151)
+    w_star = torch.randn(32, 32, dtype=torch.float32) * 0.5
+    p = nn.Parameter(torch.randn(32, 32, dtype=torch.float16))
+    opt = LuminaVL1Experimental(
+        [p],
+        lr=3e-2,
+        weight_decay=0.01,
+        state_mode=state_mode,  # type: ignore[arg-type]
+        stochastic_rounding=True,
+        warn=False,
+    )
+    init_loss = ((p.detach().to(torch.float32) - w_star) ** 2).mean().item()
+    for _ in range(25):
+        opt.zero_grad()
+        ((p.to(torch.float32) - w_star) ** 2).mean().backward()
+        opt.step()
+    final_loss = ((p.detach().to(torch.float32) - w_star) ** 2).mean().item()
+    assert torch.isfinite(p).all()
+    assert p.dtype == torch.float16
+    assert final_loss < init_loss * 0.6
+
+
+def test_precision_wrapper_fp16_e8m0_conv2d_and_linear_ema_parity() -> None:
+    """Verify Conv2d FP16 E8M0 parity (groups and string padding) and zero-sync Linear NaN EMA handling."""
+    torch.manual_seed(157)
+    # 1. Grouped Conv2d FP16 E8M0 parity (forward + backward dX, dW, dB)
+    conv_ref = nn.Conv2d(4, 8, kernel_size=3, padding=1, groups=2, bias=True)
+    conv_wrap = PrecisionWrapper(
+        nn.Conv2d(4, 8, kernel_size=3, padding=1, groups=2, bias=True),
+        mode="fp16_e8m0",
+        warn=False,
+    )
+    with torch.no_grad():
+        conv_wrap.module.weight.copy_(conv_ref.weight)
+        assert conv_wrap.module.bias is not None and conv_ref.bias is not None
+        conv_wrap.module.bias.copy_(conv_ref.bias)
+
+    x_ref = torch.randn(2, 4, 8, 8, requires_grad=True)
+    x_wrap = x_ref.detach().clone().requires_grad_(True)
+    y_ref = conv_ref(x_ref)
+    y_wrap = conv_wrap(x_wrap)
+    assert torch.allclose(y_wrap, y_ref, atol=2e-2, rtol=2e-2)
+    y_ref.pow(2).mean().backward()
+    y_wrap.pow(2).mean().backward()
+    assert x_wrap.grad is not None and x_ref.grad is not None
+    assert torch.allclose(x_wrap.grad, x_ref.grad, atol=2e-2, rtol=2e-2)
+    assert conv_wrap.module.weight.grad is not None and conv_ref.weight.grad is not None
+    assert torch.allclose(conv_wrap.module.weight.grad, conv_ref.weight.grad, atol=2e-2, rtol=2e-2)
+    assert conv_wrap.module.bias is not None and conv_ref.bias is not None
+    assert conv_wrap.module.bias.grad is not None and conv_ref.bias.grad is not None
+    assert torch.allclose(conv_wrap.module.bias.grad, conv_ref.bias.grad, atol=2e-2, rtol=2e-2)
+
+    # 2. String padding="same", 3D unbatched input, and non-zero padding_mode match nn.Conv2d behavior
+    conv_same = PrecisionWrapper(nn.Conv2d(4, 8, kernel_size=3, padding="same"), mode="fp16_e8m0", warn=False)
+    out_same = conv_same(torch.randn(2, 4, 8, 8))
+    assert out_same.shape == (2, 8, 8, 8) and torch.isfinite(out_same).all()
+
+    for use_bias in (False, True):
+        c3d = PrecisionWrapper(nn.Conv2d(4, 8, kernel_size=3, padding=1, bias=use_bias), mode="fp16_e8m0", warn=False)
+        x3d = torch.randn(4, 8, 8, requires_grad=True)
+        y3d = c3d(x3d)
+        assert y3d.shape == (8, 8, 8) and torch.isfinite(y3d).all()
+        y3d.pow(2).mean().backward()
+        assert x3d.grad is not None and x3d.grad.shape == (4, 8, 8) and torch.isfinite(x3d.grad).all()
+
+    for pad_mode in ("reflect", "replicate", "circular"):
+        c_raw = nn.Conv2d(4, 8, kernel_size=3, padding=1, padding_mode=pad_mode)
+        c_wrap = PrecisionWrapper(
+            nn.Conv2d(4, 8, kernel_size=3, padding=1, padding_mode=pad_mode),
+            mode="fp16_e8m0",
+            warn=False,
+        )
+        with torch.no_grad():
+            c_wrap.module.weight.copy_(c_raw.weight)
+            assert c_wrap.module.bias is not None and c_raw.bias is not None
+            c_wrap.module.bias.copy_(c_raw.bias)
+        xp = torch.randn(2, 4, 8, 8)
+        assert torch.allclose(c_wrap(xp), c_raw(xp), atol=2e-2, rtol=2e-2)
+
+    # 3. Large k_dim headroom shift stays finite in FP16 scaling without clipping exp at 16
+    from luminamoon.experimental.nn.precision_wrapper import _scale_tensor_to_fp16
+
+    big_fp16 = torch.full((4, 4), 65504.0, dtype=torch.float16)
+    scaled_big, s_big = _scale_tensor_to_fp16(big_fp16, k_dim=262144)
+    assert float(s_big.item()) >= 262144.0
+    assert float(scaled_big.abs().max().item()) <= 0.25 + 1e-3
+
+    # 4. Zero-sync EMA smooth_scale keeps EMA intact on NaN batches
+    lin_w8 = ScaleResilientLinear(nn.Linear(32, 16), mode="w8a8g8", smooth_diag=True, warn=False)
+    lin_w8.train()
+    _ = lin_w8(torch.randn(4, 32))
+    ema_before = lin_w8._act_ema.clone()
+    x_nan = torch.randn(4, 32)
+    x_nan[0, 0] = float("nan")
+    _ = lin_w8(x_nan)
+    assert torch.equal(lin_w8._act_ema, ema_before)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA GPU required for Triton FP16 parity check")
+@pytest.mark.parametrize("state_mode", ["fp8_packed16", "mix_fp8_fp4", "fp4_packed8"])
+@pytest.mark.parametrize("fuse_tensors", [False, True])
+def test_cuda_triton_t2_l1_fp16_matches_cpu_reference(state_mode: str, fuse_tensors: bool) -> None:
+    """Verify CUDA Triton FP16 fast path (per-tensor and fused bucket) matches CPU reference."""
+    torch.manual_seed(163)
+    w_init = (torch.randn(64, 37) * 0.25).half()
+    grads = [(torch.randn(64, 37) * 0.1).half() for _ in range(5)]
+
+    p_cpu = nn.Parameter(w_init.clone())
+    p_gpu = nn.Parameter(w_init.clone().cuda())
+
+    opt_cpu = LuminaVL1Experimental(
+        [p_cpu], lr=1e-2, weight_decay=0.01, state_mode=state_mode,  # type: ignore[arg-type]
+        cautious=True, cautious_weight_decay=True, stochastic_rounding=False, warn=False,
+    )
+    opt_gpu = LuminaVL1Experimental(
+        [p_gpu], lr=1e-2, weight_decay=0.01, state_mode=state_mode,  # type: ignore[arg-type]
+        cautious=True, cautious_weight_decay=True, stochastic_rounding=False,
+        fuse_tensors=fuse_tensors, warn=False,
+    )
+    for g in grads:
+        p_cpu.grad = g.clone()
+        p_gpu.grad = g.cuda()
+        opt_cpu.step()
+        opt_gpu.step()
+
+    assert torch.isfinite(p_gpu).all() and p_gpu.dtype == torch.float16
+    rel_l2 = (p_cpu.detach().float() - p_gpu.detach().cpu().float()).norm() / (p_cpu.detach().float().norm() + 1e-12)
+    assert rel_l2.item() < 2e-2, f"FP16 {state_mode} (fuse={fuse_tensors}) rel_l2={rel_l2.item():.4f}"
