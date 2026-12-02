@@ -7,14 +7,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from .config import is_dual_buffer, master_weight_code
 from .constants import DEFAULT_BUCKET_CAP_MB
 from .state import convert_torch_state_buffer
-from .validation import (
-    HAS_TORCH,
-    _is_contiguous,
-    _is_torch_compiling,
-    _make_contiguous,
-    _validate_supported_dtype,
-    torch,
-)
+from .validation import HAS_TORCH, _is_torch_compiling, _make_contiguous, _validate_supported_dtype, torch
 
 
 def partition_into_bounded_chunks(
@@ -52,10 +45,22 @@ def build_contiguous_buckets(opt: Any, force_rebuild: bool = False) -> None:
 
     existing_groups = {id(b["group"]) for b in opt._fused_buckets}
     seen_param_ids: Set[int] = {id(p) for b in opt._fused_buckets for p, *_ in b.get("slices", [])}
-    seen_storage_keys: Dict[Tuple[Any, int, int], int] = {
-        (p.device, p.data_ptr(), int(p.numel())): id(p) for b in opt._fused_buckets for p, *_ in b.get("slices", [])
-    }
     is_compiling = _is_torch_compiling()
+
+    def _storage_key(tensor: Any) -> Tuple[Any, int]:
+        try:
+            return (tensor.device, int(tensor.untyped_storage().data_ptr()))
+        except Exception:
+            return (tensor.device, int(tensor.data_ptr()))
+
+    # Pre-scan all groups before mutating p.data so cross-group tying and slice views are caught.
+    storage_owners: Dict[Tuple[Any, int], Set[int]] = {}
+    all_params = [p for b in opt._fused_buckets for p, *_ in b.get("slices", [])]
+    all_params.extend(p for grp in opt.param_groups for p in grp.get("params", []))
+    for p in all_params:
+        if isinstance(p, torch.Tensor) and p.numel() > 0 and (p.requires_grad or p.grad is not None):
+            storage_owners.setdefault(_storage_key(p), set()).add(id(p))
+    aliased_storages: Set[Tuple[Any, int]] = {k for k, owners in storage_owners.items() if len(owners) > 1}
 
     for group in opt.param_groups:
         if id(group) in existing_groups:
@@ -73,7 +78,6 @@ def build_contiguous_buckets(opt: Any, force_rebuild: bool = False) -> None:
         by_dev_dtype: Dict[Tuple[Any, Any], List[Tuple[int, Any]]] = {}
         has_dtensor = has_aliased_storage = False
         group_seen_ids: Set[int] = set()
-        group_storage_keys: Dict[Tuple[Any, int, int], int] = {}
         for idx, p in enumerate(group.get("params", [])):
             if not isinstance(p, torch.Tensor) or (not p.requires_grad and p.grad is None):
                 continue
@@ -91,13 +95,10 @@ def build_contiguous_buckets(opt: Any, force_rebuild: bool = False) -> None:
             pid = id(p)
             if pid in seen_param_ids or pid in group_seen_ids:
                 continue
-            p_identity = (p.device, p.data_ptr(), int(p.numel()))
-            prior_owner = seen_storage_keys.get(p_identity, group_storage_keys.get(p_identity))
-            if prior_owner is not None and prior_owner != pid:
+            if _storage_key(p) in aliased_storages:
                 has_aliased_storage = True
                 break
             group_seen_ids.add(pid)
-            group_storage_keys[p_identity] = pid
             by_dev_dtype.setdefault((p.device, p.dtype), []).append((idx, p))
         if has_dtensor:
             warnings.warn(
@@ -114,7 +115,6 @@ def build_contiguous_buckets(opt: Any, force_rebuild: bool = False) -> None:
             )
             continue
         seen_param_ids.update(group_seen_ids)
-        seen_storage_keys.update(group_storage_keys)
 
         for (dev, dt), indexed_params in by_dev_dtype.items():
             for chunk_params in partition_into_bounded_chunks(indexed_params, cap_bytes):

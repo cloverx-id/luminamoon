@@ -49,10 +49,17 @@ def iter_staged_batches(
         list[tuple[str, int]],
         list[tuple[str, int]],
         tuple[str, int, int] | None,
+        dict[str, Any] | None,
+        dict[str, Any] | None,
     ]
 ]:
-    """Yield staged batches along with source refs, skipped refs, and deferred dedup items."""
+    """Yield staged batches along with source refs, skipped refs, dedup items, and resume snapshots."""
     seen_hashes: set[int] = window_seen if window_seen is not None else set()
+
+    def _source_snap() -> dict[str, Any] | None:
+        snap_fn = getattr(mixed, "snapshot", None)
+        res = snap_fn() if callable(snap_fn) else None
+        return res if isinstance(res, dict) else None
 
     if pipeline.tokenizer is None:
         text_buf: list[tuple[str, int, str, str | None, int | None]] = []
@@ -90,7 +97,7 @@ def iter_staged_batches(
                 )
                 text_buf.clear()
                 payload: list[str] | StringTensor = StringTensor(texts) if pipeline.return_string_tensor else texts
-                yield payload, refs, 0, skipped_refs, dedup_items, None
+                yield payload, refs, 0, skipped_refs, dedup_items, None, _source_snap(), None
                 skipped_refs = []
         if text_buf and not pipeline.drop_last and not pipeline._closed and (stop_event is None or not stop_event.is_set()):
             refs = [(n, i) for n, i, _, _, _ in text_buf]
@@ -102,7 +109,7 @@ def iter_staged_batches(
             )
             text_buf.clear()
             payload = StringTensor(texts) if pipeline.return_string_tensor else texts
-            yield payload, refs, 0, skipped_refs, dedup_items, None
+            yield payload, refs, 0, skipped_refs, dedup_items, None, _source_snap(), None
         return
 
     packer = SequencePacker(
@@ -122,8 +129,10 @@ def iter_staged_batches(
     )
     pending_dedup: dict[tuple[str, int], tuple[str, int]] = {}
     skipped_refs = []
+    pulled_refs: list[tuple[str, int]] = []
+    saved_packer = getattr(pipeline, "_committed_packer_state", None)
     pending_straddle: tuple[str, int, int] | None = (
-        pipeline._committed_concat_straddle if pipeline.packing == "concat" else None
+        pipeline._committed_concat_straddle if (pipeline.packing == "concat" and saved_packer is None) else None
     )
 
     def _extract_batch_dedup(batch: TokenBatch) -> list[tuple[str, int]]:
@@ -135,6 +144,32 @@ def iter_staged_batches(
             if item_dedup is not None:
                 items.append(item_dedup)
         return items
+
+    def _pack_state_with_dedup(p_state: dict[str, Any] | None) -> dict[str, Any] | None:
+        if p_state is None and not pending_dedup:
+            return None
+        out: dict[str, Any] = dict(p_state) if p_state is not None else {"mode": packer.mode}
+        if pending_dedup:
+            out["pending_dedup"] = [
+                [n, int(i), txt, int(h)] for (n, i), (txt, h) in pending_dedup.items()
+            ]
+        return out
+
+    if isinstance(saved_packer, Mapping):
+        packer.load_state(dict(saved_packer))
+        for entry in saved_packer.get("pending_dedup") or ():
+            if isinstance(entry, (list, tuple)) and len(entry) == 4:
+                ref_key = (str(entry[0]), int(entry[1]))
+                d_txt, d_h = str(entry[2]), int(entry[3])
+                pending_dedup[ref_key] = (d_txt, d_h)
+                with pipeline._lock:
+                    seen_hashes.add(d_h)
+        for batch, straddle, p_state in packer.iter_ready_batches_with_state():
+            if pipeline._closed or (stop_event is not None and stop_event.is_set()):
+                return
+            n_toks = int(batch.attention_mask.sum().item()) if hasattr(batch.attention_mask, "sum") else 0
+            dedup_items = _extract_batch_dedup(batch)
+            yield batch, list(batch.source_refs), n_toks, [], dedup_items, straddle, _source_snap(), _pack_state_with_dedup(p_state)
 
     for name, idx, item in mixed:
         if pipeline._closed or (stop_event is not None and stop_event.is_set()):
@@ -180,17 +215,42 @@ def iter_staged_batches(
             with pipeline._lock:
                 seen_hashes.add(dedup_h)
             pending_dedup[(name, idx)] = (dedup_txt, dedup_h)
+        pulled_refs.append((name, idx))
         packer.add_document(toks, source_name=name, row_idx=idx, pos_offset=pos_offset, loss_mask=loss_mask)
-        for batch, straddle in packer.pop_ready_batches_with_meta():
+        for batch, straddle, p_state in packer.iter_ready_batches_with_state():
             n_toks = int(batch.attention_mask.sum().item()) if hasattr(batch.attention_mask, "sum") else 0
-            yield batch, list(batch.source_refs), n_toks, skipped_refs, _extract_batch_dedup(batch), straddle
+            dedup_items = _extract_batch_dedup(batch)
+            consumed_refs = list(dict.fromkeys([*batch.source_refs, *pulled_refs]))
+            yield (
+                batch,
+                consumed_refs,
+                n_toks,
+                skipped_refs,
+                dedup_items,
+                straddle,
+                _source_snap(),
+                _pack_state_with_dedup(p_state),
+            )
             skipped_refs = []
+            pulled_refs = []
 
     if not pipeline._closed and (stop_event is None or not stop_event.is_set()):
-        for batch, straddle in packer.flush_with_meta():
+        for batch, straddle, p_state in packer.iter_flush_batches_with_state():
             n_toks = int(batch.attention_mask.sum().item()) if hasattr(batch.attention_mask, "sum") else 0
-            yield batch, list(batch.source_refs), n_toks, skipped_refs, _extract_batch_dedup(batch), straddle
+            dedup_items = _extract_batch_dedup(batch)
+            consumed_refs = list(dict.fromkeys([*batch.source_refs, *pulled_refs]))
+            yield (
+                batch,
+                consumed_refs,
+                n_toks,
+                skipped_refs,
+                dedup_items,
+                straddle,
+                _source_snap(),
+                _pack_state_with_dedup(p_state),
+            )
             skipped_refs = []
+            pulled_refs = []
 
 
 def run_prefetched_batches(
@@ -241,9 +301,16 @@ def run_prefetched_batches(
                 if error_holder:
                     raise error_holder[0]
                 break
-            payload, refs, n_toks, skipped, dedup_items, straddle = item
+            payload, refs, n_toks, skipped, dedup_items, straddle, src_state, pack_state = item
             pipeline._finalize_yielded_batch(
-                refs, n_toks, skipped, dedup_items, window_seen=window_seen, concat_straddle=straddle
+                refs,
+                n_toks,
+                skipped,
+                dedup_items,
+                window_seen=window_seen,
+                concat_straddle=straddle,
+                source_state=src_state,
+                packer_state=pack_state,
             )
             yield payload
     finally:

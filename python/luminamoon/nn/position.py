@@ -8,47 +8,16 @@ import threading
 from typing import Any, Literal, Optional
 
 from ._compat import BaseModule, _HAS_TORCH, _HAS_TRITON, _is_torch_compiling, nn, torch
+from ._position_ops import (
+    _DEFAULT_QROPE_CACHE_CAP,
+    _can_triton_qrope,
+    _compute_qrope_trig_direct,
+    _qrope_eager,
+)
 from ._simd_ops import _cpu_qrope
 from .kernels.position import (
     triton_qrope_backward, triton_qrope_forward, triton_qrope_qk_backward, triton_qrope_qk_forward,
 )
-
-_INV_SQRT3: float = 1.0 / math.sqrt(3.0)
-_INV_SQRT2: float = 1.0 / math.sqrt(2.0)
-
-
-def _qrope_eager(x: Any, cos_l: Any, sin_l: Any, cos_r: Any, sin_r: Any, sign: float = 1.0) -> Any:
-    batch, heads, seq_len, d_head = x.shape
-    num_quaternions, input_dtype = d_head // 4, x.dtype
-    compute_dtype = torch.float64 if input_dtype == torch.float64 else torch.float32
-    w, i, j, k = x.to(compute_dtype).reshape(batch, heads, seq_len, num_quaternions, 4).unbind(dim=-1)
-    t_b = 1 if cos_l.numel() == seq_len * num_quaternions else batch
-    cl = cos_l.to(compute_dtype).reshape(t_b, 1, seq_len, num_quaternions)
-    sl = sin_l.to(compute_dtype).reshape(t_b, 1, seq_len, num_quaternions)
-    cr = cos_r.to(compute_dtype).reshape(t_b, 1, seq_len, num_quaternions)
-    sr = sin_r.to(compute_dtype).reshape(t_b, 1, seq_len, num_quaternions)
-    if sign <= 0:
-        sl, sr = -sl, -sr
-
-    yw = cl * w - sl * (i + j + k)
-    yi = cl * i + sl * (w + k - j)
-    yj = cl * j + sl * (w + i - k)
-    yk = cl * k + sl * (w + j - i)
-
-    ow = cr * yw - sr * (yi - yj)
-    oi = cr * yi + sr * (yw + yk)
-    oj = cr * yj + sr * (yk - yw)
-    ok = cr * yk - sr * (yi + yj)
-    return torch.stack((ow, oi, oj, ok), dim=-1).reshape(batch, heads, seq_len, d_head).to(dtype=input_dtype)
-
-
-def _can_triton_qrope(x: Any, cos_l: Any, sin_l: Any, cos_r: Any, sin_r: Any, fn: Any) -> bool:
-    return bool(
-        _HAS_TRITON and fn is not None and x.is_cuda and not _is_torch_compiling()
-        and x.dtype in (torch.float16, torch.bfloat16, torch.float32)
-        and cos_l.device == x.device and sin_l.device == x.device
-        and cos_r.device == x.device and sin_r.device == x.device
-    )
 
 
 if _HAS_TORCH:
@@ -143,6 +112,7 @@ class QRoPE(BaseModule):
 
         self.head_dim, self.num_quaternions = int(head_dim), int(head_dim) // 4
         self.base, self.freq_ratio = float(base), float(freq_ratio)
+        self._cache_cap = max(_DEFAULT_QROPE_CACHE_CAP, int(max_seq_len))
         theta_l = 1.0 / (self.base ** (torch.arange(0, self.num_quaternions, dtype=torch.float32) / self.num_quaternions))
         self.register_buffer("theta_l", theta_l, persistent=False)
         self.register_buffer("theta_r", theta_l * self.freq_ratio, persistent=False)
@@ -157,15 +127,11 @@ class QRoPE(BaseModule):
         if req <= self._cached_len and self.cos_l.device == device:
             return
         target_len = max(req, max(1, self._cached_len * 2)) if req > self._cached_len else max(1, self._cached_len)
-        idx = torch.arange(target_len, device=device, dtype=torch.float32)
-        theta_l_t: Any = self.theta_l
-        theta_r_t: Any = self.theta_r
-        half_l = torch.outer(idx, theta_l_t.to(device=device)) * 0.5
-        half_r = torch.outer(idx, theta_r_t.to(device=device)) * 0.5
-        self.cos_l = torch.cos(half_l)
-        self.sin_l = torch.sin(half_l) * _INV_SQRT3
-        self.cos_r = torch.cos(half_r)
-        self.sin_r = torch.sin(half_r) * _INV_SQRT2
+        target_len = min(target_len, self._cache_cap) if req <= self._cache_cap else req
+        idx = torch.arange(target_len, device=device, dtype=torch.long)
+        self.cos_l, self.sin_l, self.cos_r, self.sin_r = _compute_qrope_trig_direct(
+            idx, self.num_quaternions, self.base, self.freq_ratio, torch.float32
+        )
         self._cached_len = target_len
 
     def _build_cache(self, seq_len: int, device: Any) -> None:
@@ -185,8 +151,13 @@ class QRoPE(BaseModule):
             self._build_cache_unlocked(needed, device=device)
         return self.cos_l[offset:needed], self.sin_l[offset:needed], self.cos_r[offset:needed], self.sin_r[offset:needed]
 
-    def _lookup_trig(self, seq_len: int, device: Any, offset: Any, batch_size: int = 1) -> tuple[Any, Any, Any, Any]:
-        compiling, max_p, norm_offset = _is_torch_compiling(), -1, offset
+    def _lookup_trig(
+        self, seq_len: int, device: Any, offset: Any, batch_size: int = 1, x_dtype: Any = None,
+    ) -> tuple[Any, Any, Any, Any]:
+        compiling = _is_torch_compiling()
+        is_meta = getattr(device, "type", None) == "meta"
+        need_f64 = x_dtype == torch.float64
+        max_p, norm_offset = -1, offset
         if isinstance(offset, torch.Tensor):
             if offset.is_floating_point() or offset.is_complex() or offset.dtype == torch.bool:
                 raise ValueError(f"Tensor offset must have an integer dtype, got {offset.dtype}.")
@@ -201,22 +172,35 @@ class QRoPE(BaseModule):
                 pos = offset.to(device=device, dtype=torch.long)
             else:
                 raise ValueError(f"Tensor offset must have shape ({seq_len},) or ({batch_size}, {seq_len}), got {tuple(offset.shape)}.")
-            if not compiling and pos.numel() > 0:
+            if not compiling and not is_meta and pos.numel() > 0:
                 min_p, max_p = int(pos.min().item()), int(pos.max().item())
                 if min_p < 0:
                     raise ValueError(f"Tensor offset values must be >= 0, got min={min_p}.")
             norm_offset = pos
         elif isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
             raise ValueError(f"offset must be a non-negative int or integer Tensor, got {offset!r}.")
-        if compiling:
-            return self._lookup_trig_unlocked(seq_len, device, norm_offset, max_p)
+
+        out_dtype = torch.float64 if need_f64 else torch.float32
+        if isinstance(norm_offset, torch.Tensor):
+            over_cap = (not compiling and not is_meta) and (max_p + 1 > self._cache_cap)
+            if compiling or is_meta or need_f64 or over_cap:
+                return _compute_qrope_trig_direct(
+                    norm_offset, self.num_quaternions, self.base, self.freq_ratio, out_dtype
+                )
+        else:
+            needed = norm_offset + seq_len
+            if compiling or is_meta or need_f64 or needed > self._cache_cap:
+                pos_t = torch.arange(norm_offset, needed, device=device, dtype=torch.long)
+                return _compute_qrope_trig_direct(
+                    pos_t, self.num_quaternions, self.base, self.freq_ratio, out_dtype
+                )
         with self._cache_lock:
             return self._lookup_trig_unlocked(seq_len, device, norm_offset, max_p)
 
     def forward(self, x: Any, offset: Any = 0) -> Any:
         if x.ndim != 4 or x.shape[-1] != self.head_dim:
             raise ValueError(f"QRoPE expected (B, H, S, {self.head_dim}), got {tuple(x.shape)}.")
-        cl, sl, cr, sr = self._lookup_trig(x.shape[2], x.device, offset, batch_size=x.shape[0])
+        cl, sl, cr, sr = self._lookup_trig(x.shape[2], x.device, offset, batch_size=x.shape[0], x_dtype=x.dtype)
         return qrope(x, cl, sl, cr, sr)
 
     def apply_qk(self, q: Any, k: Any, offset: Any = 0) -> tuple[Any, Any]:
@@ -227,7 +211,8 @@ class QRoPE(BaseModule):
             raise ValueError("apply_qk requires q and k to share seq_len and device.")
         if isinstance(offset, torch.Tensor) and offset.ndim == 2 and offset.shape[0] > 1 and q.shape[0] != k.shape[0]:
             raise ValueError("apply_qk requires q and k to share batch size for 2D per-batch offset.")
-        cl, sl, cr, sr = self._lookup_trig(q.shape[2], q.device, offset, batch_size=q.shape[0])
+        trig_dtype = torch.float64 if (q.dtype == torch.float64 or k.dtype == torch.float64) else q.dtype
+        cl, sl, cr, sr = self._lookup_trig(q.shape[2], q.device, offset, batch_size=q.shape[0], x_dtype=trig_dtype)
         if (
             _HAS_TRITON and _QRoPEQKFunction is not None and not _is_torch_compiling()
             and q.is_cuda and k.is_cuda and q.shape[0] == k.shape[0] and q.dtype == k.dtype
