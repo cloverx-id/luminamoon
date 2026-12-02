@@ -12,6 +12,30 @@ from .packing import SequencePacker, TokenBatch
 from .string_tensor import StringTensor
 
 
+def encode_text_with_eos_flag(tokenizer: Any | None, text: str, eos_token_id: int | None) -> tuple[list[int], bool]:
+    """Encode `text` into token IDs and report whether `eos_token_id` was appended automatically."""
+    if tokenizer is None:
+        return list(text.encode("utf-8", errors="replace")), False
+    ids: Any
+    if hasattr(tokenizer, "encode"):
+        ids = tokenizer.encode(text)
+    elif callable(tokenizer):
+        out = tokenizer(text)
+        ids = out["input_ids"] if isinstance(out, Mapping) and "input_ids" in out else out
+    else:
+        raise TypeError(f"Unsupported tokenizer object: {type(tokenizer)}")
+    if hasattr(ids, "ids") and not isinstance(ids, (list, tuple)):
+        ids = ids.ids
+    if isinstance(ids, (list, tuple)) and ids and isinstance(ids[0], (list, tuple)):
+        ids = ids[0]
+    result = [int(t) for t in ids]
+    appended_eos = False
+    if eos_token_id is not None and (not result or result[-1] != int(eos_token_id)):
+        result.append(int(eos_token_id))
+        appended_eos = True
+    return result, appended_eos
+
+
 def iter_staged_batches(
     pipeline: Any,
     mixed: Iterator[tuple[str, int, Any]],
@@ -131,13 +155,16 @@ def iter_staged_batches(
             skipped_refs.append((name, idx))
             continue
         curated, dedup_txt, dedup_h = curated_res
-        toks = pipeline._encode_text(curated)
+        toks, appended_eos = encode_text_with_eos_flag(pipeline.tokenizer, curated, pipeline.eos_token_id)
         if not toks:
             skipped_refs.append((name, idx))
             continue
         loss_mask = item.get("loss_mask") if isinstance(item, Mapping) else None
         if loss_mask is not None:
             loss_mask = [bool(m) for m in loss_mask]
+            # Extend loss_mask across the auto-appended EOS token using the final token's supervision state.
+            if appended_eos and len(loss_mask) == len(toks) - 1:
+                loss_mask.append(loss_mask[-1] if loss_mask else True)
         pos_offset = 0
         if pending_straddle is not None and pending_straddle[0] == name and pending_straddle[1] == idx:
             tok_off = pending_straddle[2]
@@ -229,4 +256,4 @@ def run_prefetched_batches(
         worker.join(timeout=2.0)
 
 
-__all__ = ["iter_staged_batches", "run_prefetched_batches"]
+__all__ = ["encode_text_with_eos_flag", "iter_staged_batches", "run_prefetched_batches"]

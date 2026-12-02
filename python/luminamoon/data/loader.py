@@ -161,25 +161,10 @@ class DataPipeline:
                 self.load_state_dict(rank_state)
 
     def _encode_text(self, text: str) -> list[int]:
-        if self.tokenizer is None:
-            return list(text.encode("utf-8", errors="replace"))
-        tok = self.tokenizer
-        ids: Any
-        if hasattr(tok, "encode"):
-            ids = tok.encode(text)
-        elif callable(tok):
-            out = tok(text)
-            ids = out["input_ids"] if isinstance(out, Mapping) and "input_ids" in out else out
-        else:
-            raise TypeError(f"Unsupported tokenizer object: {type(tok)}")
-        if hasattr(ids, "ids") and not isinstance(ids, (list, tuple)):
-            ids = ids.ids
-        if isinstance(ids, (list, tuple)) and ids and isinstance(ids[0], (list, tuple)):
-            ids = ids[0]
-        result = [int(t) for t in ids]
-        if self.eos_token_id is not None and (not result or result[-1] != int(self.eos_token_id)):
-            result.append(int(self.eos_token_id))
-        return result
+        from ._loader_ops import encode_text_with_eos_flag
+
+        toks, _ = encode_text_with_eos_flag(self.tokenizer, text, self.eos_token_id)
+        return toks
 
     def _curate_text(
         self,

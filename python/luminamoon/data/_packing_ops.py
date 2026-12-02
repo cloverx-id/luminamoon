@@ -201,7 +201,8 @@ class ContinueLaneScheduler:
             chunk_lm = None if lm is None else (([False] + lm[start:end]) if has_cont else lm[start:end])
             # Mask prefix targets already supervised in the prior chunk (and the cont_token_id slot).
             prefix_mask = (1 if has_cont else 0) + (ov if self.carry_boundary_label else max(ov - 1, 0))
-            pos_off = seg.pos_offset + start
+            # Align real document tokens to their true document offsets when a continuation token is prepended.
+            pos_off = seg.pos_offset + start - (1 if has_cont else 0)
         else:
             take_new = min(self.seq_len, total - lane.offset)
             start = lane.offset
@@ -277,12 +278,14 @@ def validate_packing_options(
         raise ValueError(
             f"Unsupported position_mode '{position_mode}'. Expected one of {tuple(valid_position_modes)}."
         )
-    if batch_size <= 0 or seq_len <= 0:
+    if isinstance(batch_size, bool) or isinstance(seq_len, bool) or batch_size <= 0 or seq_len <= 0:
         raise ValueError(f"batch_size ({batch_size}) and seq_len ({seq_len}) must be > 0.")
     if isinstance(overlap, bool) or not isinstance(overlap, int) or overlap < 0:
         raise ValueError(f"overlap must be a non-negative integer, got {overlap!r}.")
-    if cont_token_id is not None and (isinstance(cont_token_id, bool) or not isinstance(cont_token_id, int)):
-        raise ValueError(f"cont_token_id must be an integer or None, got {cont_token_id!r}.")
+    if cont_token_id is not None and (
+        isinstance(cont_token_id, bool) or not isinstance(cont_token_id, int) or cont_token_id < 0
+    ):
+        raise ValueError(f"cont_token_id must be a non-negative integer or None, got {cont_token_id!r}.")
     prefix_slots = overlap + (1 if cont_token_id is not None else 0)
     if mode == "continue" and prefix_slots >= seq_len:
         raise ValueError(f"overlap ({overlap}) plus optional cont_token_id slot must be < seq_len ({seq_len}).")

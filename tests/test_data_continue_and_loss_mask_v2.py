@@ -182,6 +182,30 @@ class TestContinueLaneMode:
         assert b_local[1].position_ids[0].tolist() == [0, 1, 2, 3, 4, 5]
         assert b_local[2].position_ids[0, :2].tolist() == [0, 1]
 
+    def test_position_mode_global_with_cont_token_preserves_doc_offsets(self) -> None:
+        tokens = list(range(20))
+        p_no_ov = SequencePacker(
+            batch_size=1, seq_len=6, mode="continue", overlap=0, cont_token_id=999, position_mode="global"
+        )
+        p_no_ov.add_document(tokens)
+        b_no_ov = _collect_batches(p_no_ov)
+        assert b_no_ov[0].position_ids[0].tolist() == [0, 1, 2, 3, 4, 5]
+        # Continuation token sits at pos start - 1 so real tokens 6..10 keep positions 6..10.
+        assert b_no_ov[1].input_ids[0].tolist() == [999, 6, 7, 8, 9, 10]
+        assert b_no_ov[1].position_ids[0].tolist() == [5, 6, 7, 8, 9, 10]
+        assert b_no_ov[2].input_ids[0].tolist() == [999, 11, 12, 13, 14, 15]
+        assert b_no_ov[2].position_ids[0].tolist() == [10, 11, 12, 13, 14, 15]
+
+        p_ov = SequencePacker(
+            batch_size=1, seq_len=6, mode="continue", overlap=2, cont_token_id=999, position_mode="global"
+        )
+        p_ov.add_document(tokens[:12])
+        b_ov = _collect_batches(p_ov)
+        assert b_ov[0].position_ids[0].tolist() == [0, 1, 2, 3, 4, 5]
+        # Overlap tokens 4, 5 preserve positions 4, 5 in chunk 1 alongside new tokens 6, 7, 8.
+        assert b_ov[1].input_ids[0].tolist() == [999, 4, 5, 6, 7, 8]
+        assert b_ov[1].position_ids[0].tolist() == [3, 4, 5, 6, 7, 8]
+
     def test_option_validation_errors(self) -> None:
         with pytest.raises(ValueError, match="overlap"):
             SequencePacker(batch_size=2, seq_len=6, mode="continue", overlap=-1)
@@ -189,6 +213,8 @@ class TestContinueLaneMode:
             SequencePacker(batch_size=2, seq_len=6, mode="continue", overlap=6)
         with pytest.raises(ValueError, match="cont_token_id"):
             SequencePacker(batch_size=2, seq_len=6, mode="continue", overlap=5, cont_token_id=99)
+        with pytest.raises(ValueError, match="cont_token_id"):
+            SequencePacker(batch_size=2, seq_len=6, mode="continue", cont_token_id=-1)
         with pytest.raises(ValueError, match="only supported"):
             SequencePacker(batch_size=2, seq_len=6, mode="best_fit", overlap=2)
         with pytest.raises(ValueError, match="position_mode"):
@@ -248,3 +274,45 @@ class TestDataPipelineContinueIntegration:
                     seen_docs.add(doc_id)
 
         assert seen_docs == set(range(1, 9))
+
+    def test_datapipeline_loss_mask_extends_auto_appended_eos(self) -> None:
+        class _HfLikeTok:
+            eos_token_id = 2
+            pad_token_id = 0
+
+            def encode(self, text: str) -> list[int]:
+                return [int(tok) for tok in text.split()]
+
+        records = [
+            {"text": "10 11 20 21 22", "loss_mask": [False, False, True, True, True]},
+            {"text": "30 31 32 33 34", "loss_mask": [False, False, False, False, False]},
+        ]
+        loader = DataPipeline(
+            records,
+            tokenizer=_HfLikeTok(),
+            batch_size=2,
+            seq_len=8,
+            packing="continue",
+            clean=False,
+        )
+        batches = list(loader)
+        assert len(batches) == 1
+        b = batches[0]
+        # Row 0: [10, 11, 20, 21, 22, EOS=2] with extended mask [F, F, T, T, T, T].
+        assert b.input_ids[0, :6].tolist() == [10, 11, 20, 21, 22, 2]
+        assert b.labels[0, :6].tolist() == [-100, 20, 21, 22, 2, -100]
+        # Row 1: all masked, including auto-appended EOS (inherits final False).
+        assert b.input_ids[1, :6].tolist() == [30, 31, 32, 33, 34, 2]
+        assert b.labels[1, :6].tolist() == [-100, -100, -100, -100, -100, -100]
+
+        # Genuine length mismatch (e.g. len 3 vs encoded len 5 + EOS) must still raise.
+        bad_loader = DataPipeline(
+            [{"text": "10 11 20 21 22", "loss_mask": [True, True, True]}],
+            tokenizer=_HfLikeTok(),
+            batch_size=1,
+            seq_len=8,
+            packing="continue",
+            clean=False,
+        )
+        with pytest.raises(ValueError, match="loss_mask length"):
+            list(bad_loader)
