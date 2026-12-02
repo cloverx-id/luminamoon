@@ -111,6 +111,7 @@ nav:
   - User Guide:
       - Overview: en/README.md
       - Monorepo Overview: overview.md
+      - Q&A (FAQ): faq/README.md
       - 01. Getting Started: en/01_getting_started.md
       - 02. User Guide: en/02_user_guide.md
       - 03. Configuration & API: en/03_configuration_api.md
