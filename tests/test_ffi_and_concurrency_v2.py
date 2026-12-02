@@ -33,6 +33,12 @@ class TestFfiWritableGuards:
             rs.ra_tanh_f32_pyo3(inp, out_inf, 1.0)
         assert torch.all(out_inf == 0.0)
 
+        with torch.inference_mode():
+            in_mode = torch.ones(8, dtype=torch.float32)
+            out_in_mode = torch.empty_like(in_mode)
+            rs.ra_tanh_f32_pyo3(in_mode, out_in_mode, 1.0)
+            assert torch.isfinite(out_in_mode).all() and (out_in_mode.abs() > 0).all()
+
     @pytest.mark.skipif(sys.platform != "win32", reason="OS page writability VirtualQuery guard is Windows-specific")
     def test_readonly_mmap_tensor_rejected_without_access_violation(self) -> None:
         from luminamoon.optimizer import _luminamoon_optimizer_rs as rs

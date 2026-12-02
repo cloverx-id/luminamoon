@@ -61,10 +61,18 @@ fn check_contiguous_and_writable(
             && is_inf_method.is_callable()
             && is_inf_method.call0()?.extract::<bool>().unwrap_or(false)
         {
-            return Err(PyValueError::new_err(format!(
-                "Mutable buffer '{}' is an inference tensor and cannot be updated in place.",
-                name
-            )));
+            let in_inference_mode = tensor
+                .py()
+                .import("torch")
+                .and_then(|torch_mod| torch_mod.call_method0("is_inference_mode_enabled"))
+                .and_then(|val| val.extract::<bool>())
+                .unwrap_or(false);
+            if !in_inference_mode {
+                return Err(PyValueError::new_err(format!(
+                    "Mutable buffer '{}' is an inference tensor and cannot be updated in place outside torch.inference_mode().",
+                    name
+                )));
+            }
         }
         if let Ok(flags) = tensor.getattr("flags")
             && let Ok(writeable) = flags.getattr("writeable")
