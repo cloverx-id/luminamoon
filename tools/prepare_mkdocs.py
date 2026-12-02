@@ -108,6 +108,24 @@ def rewrite_links(
             return f"[{label}]({GITHUB_TREE_BASE}{rel_to_repo}{anchor})"
         return f"[{label}]({GITHUB_BLOB_BASE}{rel_to_repo}{anchor})"
 
+    def _mkdocs_page_dir(doc_path: Path) -> Path:
+        rel = doc_path.relative_to(docs_root)
+        if rel.name in ("README.md", "index.md"):
+            return rel.parent
+        return rel.with_suffix("")
+
+    def _html_doc_href(target_doc: Path, is_dir_target: bool = False) -> str:
+        # Raw HTML <a href> is not rewritten by MkDocs under use_directory_urls=true.
+        src_dir = _mkdocs_page_dir(current_doc_path)
+        dst_path = _mkdocs_page_dir(target_doc) if target_doc.suffix.lower() == ".md" else target_doc.relative_to(docs_root)
+        rel_link = os.path.relpath(dst_path, src_dir).replace("\\", "/")
+        if target_doc.suffix.lower() == ".md" or is_dir_target:
+            if rel_link == ".":
+                return "./"
+            if not rel_link.endswith("/"):
+                rel_link += "/"
+        return rel_link
+
     def _replace_html_href(match: re.Match[str]) -> str:
         raw_target = match.group(1)
         if raw_target.startswith(("http://", "https://", "mailto:", "#", "/")):
@@ -126,9 +144,11 @@ def rewrite_links(
         for candidate_docs_root in (docs_root, repo_docs_root):
             try:
                 rel_to_docs = resolved_from_origin.relative_to(candidate_docs_root)
-                rel_link = os.path.relpath(docs_root / rel_to_docs, current_doc_path.parent).replace("\\", "/")
-                if target_path_str.endswith("/") and resolved_from_origin.is_dir() and not rel_link.endswith("/"):
-                    rel_link += "/"
+                target_doc = docs_root / rel_to_docs
+                rel_link = _html_doc_href(
+                    target_doc,
+                    is_dir_target=target_path_str.endswith("/") and resolved_from_origin.is_dir(),
+                )
                 return f'href="{rel_link}{anchor}"'
             except ValueError:
                 pass
@@ -140,7 +160,7 @@ def rewrite_links(
 
         if rel_to_repo in REPO_TO_DOCS_MAP:
             mapped_doc = docs_root / REPO_TO_DOCS_MAP[rel_to_repo]
-            rel_link = os.path.relpath(mapped_doc, current_doc_path.parent).replace("\\", "/")
+            rel_link = _html_doc_href(mapped_doc)
             return f'href="{rel_link}{anchor}"'
 
         if resolved_from_origin.is_dir():
