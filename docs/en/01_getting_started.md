@@ -4,7 +4,7 @@ Setup guide, system requirements, source compilation, hardware verification, and
 
 ## System Requirements
 
-- **Python**: Version 3.10 or later (compatible with Python 3.10 through 3.15+, including free-threaded builds).
+- **Python**: Version 3.10 or later (compatible with Python 3.10 through 3.15+, including free-threaded builds). Python 3.10 support is deprecated and scheduled to end in `2.2.0` (supported through `2.0.x` and `2.1.x`).
 - **Operating Systems**: Linux (x86_64, aarch64), Windows (x86_64), or macOS (Apple Silicon & Intel).
 - **Source Compilation (Optional)**:
     - Rust Toolchain: `rustc` and `cargo` version 1.95+ (Edition 2024, required for `std::cfg_select!`).
