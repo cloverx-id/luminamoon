@@ -95,8 +95,11 @@ Interactive blueprints of the `luminamoon` v2.0 architecture, end-to-end trainin
               <text x="320" y="138" class="nn-edge-label">input_ids [B, S]</text>
 
               <!-- Parallel Right Metadata Rails from SequencePacker -->
-              <path d="M 432 106 L 566 106 L 566 501 L 410 501" class="nn-edge nn-edge-meta" marker-end="url(#nn-arr-muted)"></path>
-              <text x="556" y="304" text-anchor="middle" class="nn-edge-label" transform="rotate(-90 556 304)">pos_ids, doc_ids</text>
+              <path d="M 432 106 L 518 106 L 518 501 L 410 501" class="nn-edge nn-edge-meta" marker-end="url(#nn-arr-muted)"></path>
+              <text x="532" y="304" text-anchor="middle" class="nn-edge-label" transform="rotate(-90 532 304)">pos_ids (offset)</text>
+
+              <path d="M 518 501 L 518 651 L 474 651" class="nn-edge nn-edge-meta" marker-end="url(#nn-arr-muted)"></path>
+              <text x="532" y="566" text-anchor="middle" class="nn-edge-label" transform="rotate(-90 532 566)">doc_ids</text>
 
               <g data-stage="stage2">
                 <path d="M 432 88 L 644 88 L 644 586" class="nn-edge nn-edge-stage2" marker-end="url(#nn-arr-stage2)"></path>

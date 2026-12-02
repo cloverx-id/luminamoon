@@ -44,7 +44,7 @@
       when: "Use mode='best_fit' for standard independent-chunk training to maximize token utilization. Use mode='continue' when training or extending long-context models with CausalMemoryTap so long documents stay locked to the same batch lane across sequential chunks.",
       notes: [
         "Pass batch.position_ids as offset=... to QRoPE so each document resets cleanly (or maintains global offsets in mode='continue').",
-        "Pass batch.doc_ids to RaAttention (or causal_doc_mask() to SDPA/Flex) for O(N) block-diagonal document isolation.",
+        "Pass batch.doc_ids to RaAttention for O(N) block-diagonal document isolation (or batch.causal_doc_mask() when targeting SDPA/Flex).",
         "Optional loss_mask ignores prompt or tool tokens in labels (-100) while keeping full causal attention over them."
       ],
       params: [
@@ -389,7 +389,7 @@
       ],
       params: [
         { key: "num_heads = 8, num_kv_heads = None", desc: "Full MHA or GQA grouping (num_heads % num_kv_heads == 0)." },
-        { key: "qk_norm = True, is_causal = True", desc: "Pre-attention QK-RaNorm and causal masking." },
+        { key: "qk_norm = False, is_causal = False", desc: "Set both True for causal LM training (pre-attention QK-RaNorm and causal masking)." },
         { key: "ra_scale = 0.0625", desc: "Compact-support slope (horizon width 1 / ra_scale)." }
       ],
       snippet: [
@@ -653,18 +653,18 @@
       notes: [
         "All Ra-family layers (RaNorm, QRoPE, OrthogonalHub, LinearCrossEntropy) run cleanly across FP32, BF16, and FP16.",
         "LuminaV exposes master_weights='none' | 'semi' | 'full' so parameter precision stays configurable per run.",
-        "Optional experimental PrecisionWrapper(model, mode='auto' | 'fp16_e8m0') lives in luminamoon.experimental.nn.",
+        "Optional experimental wrap_scale_resilient(model, mode='auto' | 'fp16_e8m0') or PrecisionWrapper lives in luminamoon.experimental.nn (PrecisionWrapper exposes the wrapped model at model.module).",
         "Detach past_chunks (past_chunks = h_prev.detach()) between sequential chunks for truncated BPTT."
       ],
       params: [
         { key: "model.to(device)", desc: "Optionally specify your own dtype (e.g., float32, bfloat16, or float16)." },
-        { key: "PrecisionWrapper(model, mode='auto')", desc: "Optional experimental E8M0 low-bit / FP16 wrapper (luminamoon.experimental.nn)." }
+        { key: "wrap_scale_resilient(model, mode='auto')", desc: "Optional experimental in-place E8M0 low-bit / FP16 wrapper (or PrecisionWrapper)." }
       ],
       snippet: [
         "model = Loomy(vocab_size=32000).to(device)",
         "# Precision is up to you (dtype, LuminaV master_weights,",
-        "# or optional experimental PrecisionWrapper):",
-        '# model = PrecisionWrapper(model, mode="auto")',
+        "# or optional experimental wrap_scale_resilient / PrecisionWrapper):",
+        '# model = wrap_scale_resilient(model, mode="auto")',
         "h = model(batch.input_ids)"
       ].join("\n")
     },
@@ -708,12 +708,12 @@
       when: "LuminaV applies cautious updates and trust-region bounding internally, so external clip_grad_norm_ is not required. If you swap in another optimizer (such as AdamW), adding clip_grad_norm_ before step() may still be helpful. Optionally use attach_in_backward to step and free gradients layer-by-layer.",
       notes: [
         "LuminaV's built-in trust-region bound controls update norms directly; external clip_grad_norm_ is only needed when using other optimizers (e.g., AdamW).",
-        "Use attach_in_backward(model, opt) when peak gradient memory is tight.",
+        "Use attach_in_backward(opt) (or opt.attach_in_backward()) when peak gradient memory is tight.",
         "For DDP with CausalMemoryTap, keep parameter participation uniform across ranks."
       ],
       params: [
         { key: "loss.backward()", desc: "Standard autograd plus analytic recomputation on reversible DKD layers." },
-        { key: "attach_in_backward(model, opt)", desc: "Optional memory-saving hook stepping parameters during backward." }
+        { key: "attach_in_backward(opt)", desc: "Optional memory-saving hook stepping parameters during backward." }
       ],
       snippet: [
         "loss.backward()",
@@ -835,7 +835,7 @@
         ")",
         "from luminamoon.optimizer import AutoTune, LuminaV",
         "# Optional experimental wrapper (e.g. FP16 E8M0 / low-bit):",
-        "# from luminamoon.experimental.nn import PrecisionWrapper",
+        "# from luminamoon.experimental.nn import wrap_scale_resilient",
         "",
         "",
         "class Loomy(nn.Module):",
@@ -936,10 +936,10 @@
         '    checkpoint="./ckpt/data",',
         ")",
         "",
-        "# 2. Model & LuminaV (choose your own dtype / master_weights / PrecisionWrapper)",
+        "# 2. Model & LuminaV (choose your own dtype / master_weights / wrap_scale_resilient)",
         'device = torch.device("cuda")',
         "model = Loomy(vocab_size=32000).to(device)",
-        '# model = PrecisionWrapper(model, mode="auto")',
+        '# model = wrap_scale_resilient(model, mode="auto")',
         "tuning = AutoTune(model)",
         "opt = LuminaV(",
         "    model.parameters(),",
@@ -1000,7 +1000,7 @@
         ")",
         "from luminamoon.optimizer import LuminaV",
         "# Optional experimental wrapper (e.g. FP16 E8M0 / low-bit):",
-        "# from luminamoon.experimental.nn import PrecisionWrapper",
+        "# from luminamoon.experimental.nn import wrap_scale_resilient",
         "",
         "",
         "class Loomy(nn.Module):",
@@ -1053,7 +1053,7 @@
         "# 2. Loomy + LuminaV (choose your own dtype / master_weights)",
         'device = torch.device("cuda")',
         "model = Loomy(vocab_size=32000).to(device)",
-        '# model = PrecisionWrapper(model, mode="auto")',
+        '# model = wrap_scale_resilient(model, mode="auto")',
         "opt = LuminaV(",
         "    model.parameters(),",
         "    lr=3e-4,",
