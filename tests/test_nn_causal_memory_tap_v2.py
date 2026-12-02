@@ -113,7 +113,7 @@ class TestCausalMemoryTapV2:
             assert torch.equal(out_list, out_ref)
             assert torch.allclose(out_ref, out.detach(), atol=1e-6, rtol=1e-6)
 
-            # All-False short-circuits to x unchanged; all-True matches is_continuation=None.
+            # All-False returns x unchanged; all-True matches is_continuation=None.
             out_none_cont = tap(x.detach(), past.detach(), is_continuation=torch.tensor([False, False]))
             assert torch.equal(out_none_cont, x.detach())
 
@@ -130,6 +130,8 @@ class TestCausalMemoryTapV2:
             CausalMemoryTap(dim=30, num_heads=4)
         with pytest.raises(ValueError, match="num_terminals"):
             CausalMemoryTap(dim=32, num_heads=4, num_terminals=0)
+        with pytest.raises(TypeError, match="attention_fn"):
+            CausalMemoryTap(dim=32, num_heads=4, attention_fn="not_callable")  # type: ignore[arg-type]
         with pytest.raises(ValueError, match="x must have shape"):
             tap(torch.randn(2, 32), past)
         with pytest.raises(ValueError, match="past_chunks must have shape"):
@@ -178,9 +180,9 @@ class TestCausalMemoryTapV2:
             atol=1e-4,
         )
 
-    def test_torch_compile_eager_parity(self) -> None:
+    def test_torch_compile_fullgraph_parity(self) -> None:
         tap = _make_active_tap(dim=32, num_heads=4, attention_backend="ra", seed=19)
-        compiled = torch.compile(tap, backend="eager")
+        compiled = torch.compile(tap, backend="eager", fullgraph=True)
         x = torch.randn(2, 6, 32)
         past = torch.randn(2, 4, 32)
         for cont in (
@@ -191,6 +193,69 @@ class TestCausalMemoryTapV2:
             ref = tap(x, past, is_continuation=cont)
             got = compiled(x, past, is_continuation=cont)
             assert torch.allclose(got, ref, atol=1e-6, rtol=1e-5)
+
+    def test_all_false_training_participates_all_params_for_ddp(self) -> None:
+        tap = _make_active_tap(dim=32, num_heads=4, attention_backend="ra", seed=29).train()
+        x = torch.randn(2, 5, 32, requires_grad=True)
+        past = torch.randn(2, 4, 32, requires_grad=True)
+        cont = torch.tensor([False, False], dtype=torch.bool)
+        out = tap(x, past, is_continuation=cont)
+        assert torch.equal(out, x)
+        out.sum().backward()
+        for name, param in tap.named_parameters():
+            assert param.grad is not None, f"Parameter {name} missing grad on all-False mask (DDP deadlock risk)."
+            assert torch.all(param.grad == 0.0), f"Parameter {name} received non-zero grad on all-False mask."
+        assert x.grad is not None and torch.all(x.grad == 1.0)
+        assert past.grad is not None and torch.all(past.grad == 0.0)
+
+    def test_inactive_lane_nan_in_past_does_not_poison_gradients(self) -> None:
+        tap = _make_active_tap(dim=32, num_heads=4, attention_backend="ra", seed=31).train()
+        torch.manual_seed(32)
+        x = torch.randn(2, 6, 32, requires_grad=True)
+        past = torch.randn(2, 5, 32)
+        past[1].fill_(float("nan"))
+        past.requires_grad_(True)
+
+        cont = torch.tensor([True, False], dtype=torch.bool)
+        out = tap(x, past, is_continuation=cont)
+        assert torch.isfinite(out).all()
+        assert torch.equal(out[1], x[1])
+
+        out.sum().backward()
+        assert x.grad is not None and torch.isfinite(x.grad).all()
+        assert past.grad is not None and torch.isfinite(past.grad).all()
+        assert torch.all(past.grad[1] == 0.0)
+        for name, param in tap.named_parameters():
+            assert param.grad is not None and torch.isfinite(param.grad).all(), f"Non-finite grad on {name}"
+
+        # Cached keys with NaN on an inactive lane also leave forward and gradients finite.
+        tap.zero_grad(set_to_none=True)
+        x2 = torch.randn(2, 6, 32, requires_grad=True)
+        with torch.no_grad():
+            cached_keys = tap.memory.encode_keys(torch.where(cont.view(2, 1, 1), past.detach(), torch.zeros_like(past)))
+            cached_keys[1].fill_(float("nan"))
+        out2 = tap(x2, past.detach(), cached_keys=cached_keys, is_continuation=cont)
+        assert torch.isfinite(out2).all() and torch.equal(out2[1], x2[1])
+        out2.sum().backward()
+        assert x2.grad is not None and torch.isfinite(x2.grad).all()
+        for name, param in tap.named_parameters():
+            if param.grad is not None:
+                assert torch.isfinite(param.grad).all(), f"Non-finite grad on {name} with cached_keys"
+
+    def test_meta_device_and_empty_batch(self) -> None:
+        tap_meta = CausalMemoryTap(dim=32, num_heads=4, memory_dropout=0.0).to("meta")
+        x_meta = torch.empty(2, 6, 32, device="meta")
+        past_meta = torch.empty(2, 4, 32, device="meta")
+        cont_meta = torch.empty(2, dtype=torch.bool, device="meta")
+        out_meta = tap_meta(x_meta, past_meta, is_continuation=cont_meta)
+        assert out_meta.device.type == "meta" and tuple(out_meta.shape) == (2, 6, 32)
+
+        tap = _make_active_tap(dim=32, num_heads=4, attention_backend="ra", seed=37)
+        x_empty = torch.empty(0, 6, 32)
+        past_empty = torch.empty(0, 4, 32)
+        assert torch.equal(tap(x_empty, past_empty, is_continuation=[]), x_empty)
+        assert torch.equal(tap(x_empty, past_empty, is_continuation=np.array([], dtype=np.bool_)), x_empty)
+        assert torch.equal(tap(x_empty, past_empty, is_continuation=torch.empty(0, dtype=torch.bool)), x_empty)
 
     def test_sequence_packer_continue_mode_integration(self) -> None:
         # Lane 0 receives a long document spanning two chunks; lane 1 receives short docs.

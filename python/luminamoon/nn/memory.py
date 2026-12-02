@@ -210,9 +210,12 @@ def _validate_continuation_mask(is_continuation: Any, batch: int, device: Any) -
     else:
         if hasattr(is_continuation, "dtype") and getattr(is_continuation.dtype, "kind", None) != "b":
             raise ValueError(f"is_continuation must be boolean, got dtype {is_continuation.dtype}.")
-        mask = torch.as_tensor(is_continuation, device=device)
-        if mask.dtype != torch.bool:
-            raise ValueError(f"is_continuation must have boolean values, got {mask.dtype}.")
+        if isinstance(is_continuation, (list, tuple)) and len(is_continuation) == 0:
+            mask = torch.empty((0,), dtype=torch.bool, device=device)
+        else:
+            mask = torch.as_tensor(is_continuation, device=device)
+            if mask.dtype != torch.bool:
+                raise ValueError(f"is_continuation must have boolean values, got {mask.dtype}.")
     if mask.ndim != 1 or int(mask.shape[0]) != batch:
         raise ValueError(f"is_continuation must have shape ({batch},), got {tuple(mask.shape)}.")
     return mask
@@ -241,6 +244,8 @@ class CausalMemoryTap(BaseModule):
             raise ValueError(f"dim ({dim}) must be positive and divisible by num_heads ({num_heads}).")
         if num_terminals <= 0 or slots_per_terminal <= 0:
             raise ValueError("num_terminals and slots_per_terminal must be > 0.")
+        if attention_fn is not None and not callable(attention_fn):
+            raise TypeError(f"attention_fn must be callable or None, got {type(attention_fn).__name__}.")
         validated_backend = validate_attention_backend(attention_backend)
 
         self.dim = int(dim)
@@ -293,18 +298,36 @@ class CausalMemoryTap(BaseModule):
             raise ValueError(
                 f"past_chunks must have shape ({batch}, N, {self.dim}), got {tuple(past_chunks.shape)}."
             )
-        if past_chunks.shape[1] == 0 or seq_len == 0:
+        if batch == 0 or past_chunks.shape[1] == 0 or seq_len == 0:
             return x
-        if past_chunks.data_ptr() == x.data_ptr() and seq_len > 1:
+        if (
+            not _is_torch_compiling()
+            and x.device.type != "meta"
+            and past_chunks.device.type != "meta"
+            and seq_len > 1
+            and past_chunks.data_ptr() != 0
+            and past_chunks.data_ptr() == x.data_ptr()
+        ):
             raise ValueError("past_chunks must not alias the target sequence x in CausalMemoryTap.")
-        if cont_mask is not None and not _is_torch_compiling() and not bool(cont_mask.any().item()):
-            return x
 
-        l1, l2 = self.memory(past_chunks, cached_keys=cached_keys)
+        # Pre-mask inactive lanes instead of returning early so NaNs or uninitialized values
+        # in non-continuing lanes do not corrupt gradients and DDP parameters stay active.
+        if cont_mask is not None:
+            past_in = torch.where(cont_mask.view(batch, 1, 1), past_chunks, torch.zeros_like(past_chunks))
+            keys_in = (
+                torch.where(cont_mask.view(batch, 1, 1, 1), cached_keys, torch.zeros_like(cached_keys))
+                if cached_keys is not None
+                else None
+            )
+        else:
+            past_in = past_chunks
+            keys_in = cached_keys
+
+        l1, l2 = self.memory(past_in, cached_keys=keys_in)
         if l1.shape[1] == 0 and l2.shape[1] == 0:
             return x
         mem_ctx = self.directive_gate(torch.cat((l1, l2), dim=1))
-        term_base = self.term_proj(past_chunks[:, -1]).view(batch, self.num_terminals, self.dim)
+        term_base = self.term_proj(past_in[:, -1]).view(batch, self.num_terminals, self.dim)
         slots = self.slot_attn(term_base, mem_ctx)
 
         # Each token queries past-chunk slots independently; keys and values depend only on past_chunks.
