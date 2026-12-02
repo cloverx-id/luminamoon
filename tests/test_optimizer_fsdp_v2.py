@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import os
 from pathlib import Path
 import sys
 from typing import Any, Dict, List, Tuple
@@ -25,6 +26,12 @@ from luminamoon.optimizer.backends.fsdp import (
     sync_fsdp_scratch_batch,
 )
 from luminamoon.optimizer.config import StepOptions
+
+
+def _configure_gloo_env() -> None:
+    # Bind Gloo to lo0 on macOS to prevent mDNS/interface lookup stalls in spawned ranks.
+    if sys.platform == "darwin":
+        os.environ.setdefault("GLOO_SOCKET_IFNAME", "lo0")
 
 
 def _make_step_opts(
@@ -67,114 +74,123 @@ def _make_step_opts(
     )
 
 
-def _fsdp_parity_worker(
+def _fsdp_parity_batch_worker(
     rank: int,
     world_size: int,
     store_path: str,
     out_dir: str,
-    buffer_mode: Any,
-    fused_single_pass: bool,
+    cases: List[Tuple[Any, bool]],
     full_params_data: List[torch.Tensor],
     step_grads_data: List[List[torch.Tensor]],
 ) -> None:
+    _configure_gloo_env()
     store = dist.FileStore(store_path, world_size)
     dist.init_process_group(backend="gloo", store=store, rank=rank, world_size=world_size)
     try:
-        sharded_params: List[torch.Tensor] = []
-        split_slices: List[Tuple[int, int]] = []
-        for full_p in full_params_data:
-            n = full_p.numel()
-            half = n // world_size
-            start = rank * half
-            end = n if rank == world_size - 1 else (rank + 1) * half
-            split_slices.append((start, end))
-            sharded_params.append(full_p[start:end].clone().detach())
+        results: List[Dict[str, Any]] = []
+        for buffer_mode, fused_single_pass in cases:
+            sharded_params: List[torch.Tensor] = []
+            split_slices: List[Tuple[int, int]] = []
+            for full_p in full_params_data:
+                n = full_p.numel()
+                half = n // world_size
+                start = rank * half
+                end = n if rank == world_size - 1 else (rank + 1) * half
+                split_slices.append((start, end))
+                sharded_params.append(full_p[start:end].clone().detach())
 
-        opt = LuminaV(
-            sharded_params,
-            lr=1e-2,
-            weight_decay=0.05,
-            buffer=buffer_mode,
-            cautious=True,
-            bound=True,
-            bound_type="radial",
-            bound_ratio=0.05,
-            stochastic_rounding=False,
-            fused_single_pass=fused_single_pass,
-            fsdp_sync=True,
-            execution="eager",
-            prewarm_jit=False,
-            seed=1337,
-        )
-        assert opt.param_groups[0]["fsdp_sync"] is True
+            opt = LuminaV(
+                sharded_params,
+                lr=1e-2,
+                weight_decay=0.05,
+                buffer=buffer_mode,
+                cautious=True,
+                bound=True,
+                bound_type="radial",
+                bound_ratio=0.05,
+                stochastic_rounding=False,
+                fused_single_pass=fused_single_pass,
+                fsdp_sync=True,
+                execution="eager",
+                prewarm_jit=False,
+                seed=1337,
+            )
+            assert opt.param_groups[0]["fsdp_sync"] is True
 
-        for grads_for_step in step_grads_data:
-            for p, full_g, (start, end) in zip(sharded_params, grads_for_step, split_slices):
-                p.grad = full_g[start:end].clone()
-            opt.step()
+            for grads_for_step in step_grads_data:
+                for p, full_g, (start, end) in zip(sharded_params, grads_for_step, split_slices):
+                    p.grad = full_g[start:end].clone()
+                opt.step()
 
-        scratches = [opt.state[p]["scratch"].clone() for p in sharded_params]
-        torch.save(
-            {"params": [p.detach().clone() for p in sharded_params], "scratches": scratches},
-            Path(out_dir) / f"rank_{rank}.pt",
-        )
+            scratches = [opt.state[p]["scratch"].clone() for p in sharded_params]
+            results.append(
+                {
+                    "params": [p.detach().clone() for p in sharded_params],
+                    "scratches": scratches,
+                }
+            )
+        torch.save({"results": results}, Path(out_dir) / f"rank_{rank}.pt")
     finally:
-        dist.destroy_process_group()
+        if dist.is_initialized():
+            dist.destroy_process_group()
 
 
-def _fsdp_empty_shard_worker(
+def _fsdp_empty_shard_batch_worker(
     rank: int,
     world_size: int,
     store_path: str,
     out_dir: str,
-    num_params: int,
-    fused_single_pass: bool,
+    cases: List[Tuple[int, bool]],
 ) -> None:
+    _configure_gloo_env()
     store = dist.FileStore(store_path, world_size)
     dist.init_process_group(backend="gloo", store=store, rank=rank, world_size=world_size)
     try:
-        gen = torch.Generator().manual_seed(2026)
-        params: List[torch.Tensor] = []
-        grads_per_step: List[List[torch.Tensor]] = [[], [], []]
-        for _ in range(num_params):
-            full_p = torch.randn(64, generator=gen, dtype=torch.float32)
-            full_g_steps = [torch.randn(64, generator=gen, dtype=torch.float32) for _ in range(3)]
-            if rank == 0:
-                p = full_p.clone().detach()
-                for s_idx in range(3):
-                    grads_per_step[s_idx].append(full_g_steps[s_idx].clone())
-            else:
-                # Simulate an empty FSDP shard on rank 1
-                p = torch.empty((0,), dtype=torch.float32)
-                for s_idx in range(3):
-                    grads_per_step[s_idx].append(torch.empty((0,), dtype=torch.float32))
-            params.append(p)
+        results: List[List[torch.Tensor]] = []
+        for num_params, fused_single_pass in cases:
+            gen = torch.Generator().manual_seed(2026)
+            params: List[torch.Tensor] = []
+            grads_per_step: List[List[torch.Tensor]] = [[], [], []]
+            for _ in range(num_params):
+                full_p = torch.randn(64, generator=gen, dtype=torch.float32)
+                full_g_steps = [torch.randn(64, generator=gen, dtype=torch.float32) for _ in range(3)]
+                if rank == 0:
+                    p = full_p.clone().detach()
+                    for s_idx in range(3):
+                        grads_per_step[s_idx].append(full_g_steps[s_idx].clone())
+                else:
+                    # Simulate an empty FSDP shard on rank 1
+                    p = torch.empty((0,), dtype=torch.float32)
+                    for s_idx in range(3):
+                        grads_per_step[s_idx].append(torch.empty((0,), dtype=torch.float32))
+                params.append(p)
 
-        opt = LuminaV(
-            params,
-            lr=1e-2,
-            weight_decay=0.02,
-            buffer="t2",
-            cautious=True,
-            bound=True,
-            bound_type="radial",
-            bound_ratio=0.05,
-            stochastic_rounding=False,
-            fused_single_pass=fused_single_pass,
-            fsdp_sync=True,
-            execution="eager",
-            prewarm_jit=False,
-            seed=1337,
-        )
-        for s_idx in range(3):
-            for p, g in zip(params, grads_per_step[s_idx]):
-                p.grad = g
-            opt.step()
+            opt = LuminaV(
+                params,
+                lr=1e-2,
+                weight_decay=0.02,
+                buffer="t2",
+                cautious=True,
+                bound=True,
+                bound_type="radial",
+                bound_ratio=0.05,
+                stochastic_rounding=False,
+                fused_single_pass=fused_single_pass,
+                fsdp_sync=True,
+                execution="eager",
+                prewarm_jit=False,
+                seed=1337,
+            )
+            for s_idx in range(3):
+                for p, g in zip(params, grads_per_step[s_idx]):
+                    p.grad = g
+                opt.step()
 
-        scratches = [opt.state[p]["scratch"].clone() for p in params]
-        torch.save({"scratches": scratches}, Path(out_dir) / f"empty_rank_{rank}.pt")
+            results.append([opt.state[p]["scratch"].clone() for p in params])
+        torch.save({"results": results}, Path(out_dir) / f"empty_rank_{rank}.pt")
     finally:
-        dist.destroy_process_group()
+        if dist.is_initialized():
+            dist.destroy_process_group()
 
 
 def test_fsdp_sync_disabled_when_distributed_uninitialized(caplog: pytest.LogCaptureFixture) -> None:
@@ -245,15 +261,15 @@ def test_fsdp_fallback_post_step_ema_fast_brake_and_empty_shard(monkeypatch: pyt
     assert math.isclose(sc_empty[3].item(), 2.0, rel_tol=1e-6)
 
 
-@pytest.mark.parametrize("buffer_mode", [2, 1, "t1", "t2"])
-@pytest.mark.parametrize("fused_single_pass", [True, False])
-def test_fsdp_multirank_gloo_matches_unsharded_parity(
-    tmp_path: Path,
-    buffer_mode: Any,
-    fused_single_pass: bool,
-) -> None:
+def test_fsdp_multirank_gloo_matches_unsharded_parity(tmp_path: Path) -> None:
     if not dist.is_available():
         pytest.skip("torch.distributed is not available")
+
+    cases: List[Tuple[Any, bool]] = [
+        (buffer_mode, fused_single_pass)
+        for buffer_mode in (2, 1, "t1", "t2")
+        for fused_single_pass in (True, False)
+    ]
 
     gen = torch.Generator().manual_seed(42)
     full_params = [
@@ -265,93 +281,100 @@ def test_fsdp_multirank_gloo_matches_unsharded_parity(
         for _ in range(4)
     ]
 
-    # Reference single-rank unsharded run
-    ref_params = [p.clone().detach() for p in full_params]
-    ref_opt = LuminaV(
-        ref_params,
-        lr=1e-2,
-        weight_decay=0.05,
-        buffer=buffer_mode,
-        cautious=True,
-        bound=True,
-        bound_type="radial",
-        bound_ratio=0.05,
-        stochastic_rounding=False,
-        fused_single_pass=fused_single_pass,
-        fsdp_sync=False,
-        execution="eager",
-        prewarm_jit=False,
-        seed=1337,
-    )
-    for grads_for_step in step_grads:
-        for p, g in zip(ref_params, grads_for_step):
-            p.grad = g.clone()
-        ref_opt.step()
-    ref_scratches = [ref_opt.state[p]["scratch"].clone() for p in ref_params]
+    # Reference single-rank unsharded runs across all (buffer, fused_single_pass) combinations
+    ref_runs: List[Tuple[List[torch.Tensor], List[torch.Tensor]]] = []
+    for buffer_mode, fused_single_pass in cases:
+        ref_params = [p.clone().detach() for p in full_params]
+        ref_opt = LuminaV(
+            ref_params,
+            lr=1e-2,
+            weight_decay=0.05,
+            buffer=buffer_mode,
+            cautious=True,
+            bound=True,
+            bound_type="radial",
+            bound_ratio=0.05,
+            stochastic_rounding=False,
+            fused_single_pass=fused_single_pass,
+            fsdp_sync=False,
+            execution="eager",
+            prewarm_jit=False,
+            seed=1337,
+        )
+        for grads_for_step in step_grads:
+            for p, g in zip(ref_params, grads_for_step):
+                p.grad = g.clone()
+            ref_opt.step()
+        ref_scratches = [ref_opt.state[p]["scratch"].clone() for p in ref_params]
+        ref_runs.append((ref_params, ref_scratches))
 
-    # 2-rank simulated FSDP run over gloo + FileStore
+    # Reuse one 2-rank Gloo process group across all 8 combinations to avoid repeated spawn overhead.
     world_size = 2
-    store_path = str(tmp_path / f"gloo_store_{buffer_mode}_{fused_single_pass}")
-    out_dir = tmp_path / f"out_{buffer_mode}_{fused_single_pass}"
+    store_path = str(tmp_path / "gloo_store_parity_batch")
+    out_dir = tmp_path / "out_parity_batch"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     mp.spawn(
-        _fsdp_parity_worker,
-        args=(world_size, store_path, str(out_dir), buffer_mode, fused_single_pass, full_params, step_grads),
+        _fsdp_parity_batch_worker,
+        args=(world_size, store_path, str(out_dir), cases, full_params, step_grads),
         nprocs=world_size,
         join=True,
     )
 
-    r0: Dict[str, Any] = torch.load(out_dir / "rank_0.pt", weights_only=True)
-    r1: Dict[str, Any] = torch.load(out_dir / "rank_1.pt", weights_only=True)
+    r0_all: List[Dict[str, Any]] = torch.load(out_dir / "rank_0.pt", weights_only=True)["results"]
+    r1_all: List[Dict[str, Any]] = torch.load(out_dir / "rank_1.pt", weights_only=True)["results"]
 
-    for idx, ref_p in enumerate(ref_params):
-        merged = torch.cat([r0["params"][idx], r1["params"][idx]], dim=0)
-        assert torch.allclose(merged, ref_p, atol=1e-5, rtol=1e-5), (
-            f"FSDP sharded mismatch for buffer={buffer_mode}, fused={fused_single_pass}, param={idx}"
-        )
-        assert torch.allclose(r0["scratches"][idx][3:5], r1["scratches"][idx][3:5], atol=1e-6, rtol=1e-6)
-        assert torch.allclose(r0["scratches"][idx][3:5], ref_scratches[idx][3:5], atol=1e-5, rtol=1e-5)
+    for case_idx, (buffer_mode, fused_single_pass) in enumerate(cases):
+        ref_params, ref_scratches = ref_runs[case_idx]
+        r0 = r0_all[case_idx]
+        r1 = r1_all[case_idx]
+        for idx, ref_p in enumerate(ref_params):
+            merged = torch.cat([r0["params"][idx], r1["params"][idx]], dim=0)
+            assert torch.allclose(merged, ref_p, atol=1e-5, rtol=1e-5), (
+                f"FSDP sharded mismatch for buffer={buffer_mode}, fused={fused_single_pass}, param={idx}"
+            )
+            assert torch.allclose(r0["scratches"][idx][3:5], r1["scratches"][idx][3:5], atol=1e-6, rtol=1e-6)
+            assert torch.allclose(r0["scratches"][idx][3:5], ref_scratches[idx][3:5], atol=1e-5, rtol=1e-5)
 
 
-@pytest.mark.parametrize("num_params", [1, 3])
-@pytest.mark.parametrize("fused_single_pass", [True, False])
-def test_fsdp_multirank_empty_shard_no_deadlock_and_synced_scales(
-    tmp_path: Path,
-    num_params: int,
-    fused_single_pass: bool,
-) -> None:
+def test_fsdp_multirank_empty_shard_no_deadlock_and_synced_scales(tmp_path: Path) -> None:
     if not dist.is_available():
         pytest.skip("torch.distributed is not available")
 
+    cases: List[Tuple[int, bool]] = [
+        (num_params, fused_single_pass)
+        for num_params in (1, 3)
+        for fused_single_pass in (True, False)
+    ]
     world_size = 2
-    store_path = str(tmp_path / f"empty_store_{num_params}_{fused_single_pass}")
-    out_dir = tmp_path / f"empty_out_{num_params}_{fused_single_pass}"
+    store_path = str(tmp_path / "empty_store_batch")
+    out_dir = tmp_path / "empty_out_batch"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     mp.spawn(
-        _fsdp_empty_shard_worker,
-        args=(world_size, store_path, str(out_dir), num_params, fused_single_pass),
+        _fsdp_empty_shard_batch_worker,
+        args=(world_size, store_path, str(out_dir), cases),
         nprocs=world_size,
         join=True,
     )
 
-    r0 = torch.load(out_dir / "empty_rank_0.pt", weights_only=True)
-    r1 = torch.load(out_dir / "empty_rank_1.pt", weights_only=True)
-    for idx in range(num_params):
-        assert torch.allclose(r0["scratches"][idx][3:5], r1["scratches"][idx][3:5], atol=1e-6, rtol=1e-6)
-        assert r0["scratches"][idx][:3].abs().max().item() == 0.0
-        assert r1["scratches"][idx][:3].abs().max().item() == 0.0
+    r0_all: List[List[torch.Tensor]] = torch.load(out_dir / "empty_rank_0.pt", weights_only=True)["results"]
+    r1_all: List[List[torch.Tensor]] = torch.load(out_dir / "empty_rank_1.pt", weights_only=True)["results"]
+    for case_idx, (num_params, _) in enumerate(cases):
+        r0_sc = r0_all[case_idx]
+        r1_sc = r1_all[case_idx]
+        for idx in range(num_params):
+            assert torch.allclose(r0_sc[idx][3:5], r1_sc[idx][3:5], atol=1e-6, rtol=1e-6)
+            assert r0_sc[idx][:3].abs().max().item() == 0.0
+            assert r1_sc[idx][:3].abs().max().item() == 0.0
 
 
-def _fsdp2_dtensor_worker(
+def _fsdp2_dtensor_batch_worker(
     rank: int,
     world_size: int,
     store_path: str,
     out_dir: str,
-    dtype_name: str,
-    sr: bool,
-    master_weights: str,
+    cases: List[Tuple[str, bool, str]],
     hsdp_2d: bool,
 ) -> None:
     import torch.nn as nn
@@ -359,7 +382,7 @@ def _fsdp2_dtensor_worker(
     from torch.distributed.fsdp import fully_shard
     from torch.distributed.tensor import DTensor
 
-    dtype = {"fp32": torch.float32, "bf16": torch.bfloat16, "fp16": torch.float16}[dtype_name]
+    _configure_gloo_env()
     store = dist.FileStore(store_path, world_size)
     dist.init_process_group(backend="gloo", store=store, rank=rank, world_size=world_size)
     try:
@@ -368,46 +391,50 @@ def _fsdp2_dtensor_worker(
             if hsdp_2d
             else init_device_mesh("cpu", (world_size,))
         )
-        torch.manual_seed(42)
-        model = nn.Sequential(nn.Linear(32, 32), nn.ReLU(), nn.Linear(32, 16)).to(dtype=dtype)
-        for m in model:
-            if isinstance(m, nn.Linear):
-                fully_shard(m, mesh=mesh)
-        fully_shard(model, mesh=mesh)
+        results: List[Dict[str, Any]] = []
+        for dtype_name, sr, master_weights in cases:
+            dtype = {"fp32": torch.float32, "bf16": torch.bfloat16, "fp16": torch.float16}[dtype_name]
+            torch.manual_seed(42)
+            model = nn.Sequential(nn.Linear(32, 32), nn.ReLU(), nn.Linear(32, 16)).to(dtype=dtype)
+            for m in model:
+                if isinstance(m, nn.Linear):
+                    fully_shard(m, mesh=mesh)
+            fully_shard(model, mesh=mesh)
 
-        params = list(model.parameters())
-        opt = LuminaV(
-            params,
-            lr=1e-2,
-            buffer="t2",
-            cautious=True,
-            bound=True,
-            bound_type="radial",
-            stochastic_rounding=sr,
-            master_weights=master_weights,  # type: ignore[arg-type]
-            fsdp_sync=True,
-            execution="eager",
-            prewarm_jit=False,
-            seed=1337,
-        )
-        torch.manual_seed(99)
-        x = torch.randn(4, 32, dtype=dtype)
-        for _ in range(3):
-            opt.zero_grad()
-            loss = model(x).float().pow(2).mean()
-            loss.backward()
-            opt.step()
+            params = list(model.parameters())
+            opt = LuminaV(
+                params,
+                lr=1e-2,
+                buffer="t2",
+                cautious=True,
+                bound=True,
+                bound_type="radial",
+                stochastic_rounding=sr,
+                master_weights=master_weights,  # type: ignore[arg-type]
+                fsdp_sync=True,
+                execution="eager",
+                prewarm_jit=False,
+                seed=1337,
+            )
+            torch.manual_seed(99)
+            x = torch.randn(4, 32, dtype=dtype)
+            for _ in range(3):
+                opt.zero_grad()
+                loss = model(x).float().pow(2).mean()
+                loss.backward()
+                opt.step()
 
-        torch.save(
-            {
-                "full_params": [p.full_tensor().detach().float().clone() for p in params],
-                "scratches": [opt.state[p]["scratch"].clone() for p in params],
-                "all_state_dtensor": all(isinstance(opt.state[p]["exp_avg"], DTensor) for p in params),
-            },
-            Path(out_dir) / f"dt_rank_{rank}.pt",
-        )
+            results.append(
+                {
+                    "full_params": [p.full_tensor().detach().float().clone() for p in params],
+                    "scratches": [opt.state[p]["scratch"].clone() for p in params],
+                    "all_state_dtensor": all(isinstance(opt.state[p]["exp_avg"], DTensor) for p in params),
+                }
+            )
+        torch.save({"results": results}, Path(out_dir) / f"dt_rank_{rank}.pt")
     finally:
-        dist.destroy_process_group()
+        if dist.is_initialized():
+            dist.destroy_process_group()
 
 
 def _has_fsdp2() -> bool:
@@ -422,70 +449,92 @@ def _has_fsdp2() -> bool:
 
 
 @pytest.mark.parametrize(
-    ("dtype_name", "sr", "master_weights", "hsdp_2d", "world_size", "atol"),
+    ("hsdp_2d", "world_size", "cases"),
     [
-        ("fp32", False, "none", False, 2, 1e-5),
-        ("bf16", False, "none", False, 2, 1e-5),
-        ("bf16", True, "none", False, 2, 1e-2),
-        ("fp16", True, "semi", False, 2, 1e-4),
-        ("fp32", False, "none", True, 4, 1e-5),
+        pytest.param(
+            False,
+            2,
+            [
+                ("fp32", False, "none", 1e-5),
+                ("bf16", False, "none", 1e-5),
+                ("bf16", True, "none", 1e-2),
+                ("fp16", True, "semi", 1e-4),
+            ],
+            id="fsdp2_1d_world2",
+        ),
+        pytest.param(
+            True,
+            4,
+            [
+                ("fp32", False, "none", 1e-5),
+            ],
+            id="hsdp_2d_world4",
+        ),
     ],
 )
 def test_fsdp2_fully_shard_dtensor_and_hsdp_2d(
     tmp_path: Path,
-    dtype_name: str,
-    sr: bool,
-    master_weights: str,
     hsdp_2d: bool,
     world_size: int,
-    atol: float,
+    cases: List[Tuple[str, bool, str, float]],
 ) -> None:
     if not _has_fsdp2():
         pytest.skip("PyTorch FSDP2 (fully_shard / DTensor) is not available")
 
     import torch.nn as nn
 
-    dtype = {"fp32": torch.float32, "bf16": torch.bfloat16, "fp16": torch.float16}[dtype_name]
-    torch.manual_seed(42)
-    ref_model = nn.Sequential(nn.Linear(32, 32), nn.ReLU(), nn.Linear(32, 16)).to(dtype=dtype)
-    ref_opt = LuminaV(
-        ref_model.parameters(),
-        lr=1e-2,
-        buffer="t2",
-        cautious=True,
-        bound=True,
-        bound_type="radial",
-        stochastic_rounding=sr,
-        master_weights=master_weights,  # type: ignore[arg-type]
-        fsdp_sync=False,
-        execution="eager",
-        prewarm_jit=False,
-        seed=1337,
-    )
-    torch.manual_seed(99)
-    x = torch.randn(4, 32, dtype=dtype)
-    for _ in range(3):
-        ref_opt.zero_grad()
-        loss = ref_model(x).float().pow(2).mean()
-        loss.backward()
-        ref_opt.step()
-    ref_params = [p.detach().float().clone() for p in ref_model.parameters()]
-    ref_scratches = [ref_opt.state[p]["scratch"].clone() for p in ref_model.parameters()]
+    ref_runs: List[Tuple[List[torch.Tensor], List[torch.Tensor]]] = []
+    for dtype_name, sr, master_weights, _ in cases:
+        dtype = {"fp32": torch.float32, "bf16": torch.bfloat16, "fp16": torch.float16}[dtype_name]
+        torch.manual_seed(42)
+        ref_model = nn.Sequential(nn.Linear(32, 32), nn.ReLU(), nn.Linear(32, 16)).to(dtype=dtype)
+        ref_opt = LuminaV(
+            ref_model.parameters(),
+            lr=1e-2,
+            buffer="t2",
+            cautious=True,
+            bound=True,
+            bound_type="radial",
+            stochastic_rounding=sr,
+            master_weights=master_weights,  # type: ignore[arg-type]
+            fsdp_sync=False,
+            execution="eager",
+            prewarm_jit=False,
+            seed=1337,
+        )
+        torch.manual_seed(99)
+        x = torch.randn(4, 32, dtype=dtype)
+        for _ in range(3):
+            ref_opt.zero_grad()
+            loss = ref_model(x).float().pow(2).mean()
+            loss.backward()
+            ref_opt.step()
+        ref_runs.append(
+            (
+                [p.detach().float().clone() for p in ref_model.parameters()],
+                [ref_opt.state[p]["scratch"].clone() for p in ref_model.parameters()],
+            )
+        )
 
-    out_dir = tmp_path / f"fsdp2_{dtype_name}_sr{int(sr)}_{master_weights}_{int(hsdp_2d)}"
+    out_dir = tmp_path / f"fsdp2_hsdp{int(hsdp_2d)}_w{world_size}"
     out_dir.mkdir(parents=True, exist_ok=True)
     store_path = str(out_dir / "store")
+    worker_cases = [(dt, sr, mw) for dt, sr, mw, _ in cases]
     mp.spawn(
-        _fsdp2_dtensor_worker,
-        args=(world_size, store_path, str(out_dir), dtype_name, sr, master_weights, hsdp_2d),
+        _fsdp2_dtensor_batch_worker,
+        args=(world_size, store_path, str(out_dir), worker_cases, hsdp_2d),
         nprocs=world_size,
         join=True,
     )
-    r0 = torch.load(out_dir / "dt_rank_0.pt", weights_only=True)
-    assert r0["all_state_dtensor"] is True
-    for p_f, p_r, sc_f, sc_r in zip(r0["full_params"], ref_params, r0["scratches"], ref_scratches):
-        assert torch.isfinite(p_f).all()
-        assert torch.allclose(p_f, p_r, atol=atol, rtol=atol)
-        if not sr:
-            assert torch.allclose(sc_f[3:5], sc_r[3:5], atol=1e-5, rtol=1e-5)
-
+    r0_all: List[Dict[str, Any]] = torch.load(out_dir / "dt_rank_0.pt", weights_only=True)["results"]
+    for case_idx, (dtype_name, sr, master_weights, atol) in enumerate(cases):
+        r0 = r0_all[case_idx]
+        ref_params, ref_scratches = ref_runs[case_idx]
+        assert r0["all_state_dtensor"] is True, f"Expected DTensor state for {(dtype_name, sr, master_weights)}"
+        for p_f, p_r, sc_f, sc_r in zip(r0["full_params"], ref_params, r0["scratches"], ref_scratches):
+            assert torch.isfinite(p_f).all()
+            assert torch.allclose(p_f, p_r, atol=atol, rtol=atol), (
+                f"FSDP2 mismatch for dtype={dtype_name}, sr={sr}, master_weights={master_weights}, hsdp_2d={hsdp_2d}"
+            )
+            if not sr:
+                assert torch.allclose(sc_f[3:5], sc_r[3:5], atol=1e-5, rtol=1e-5)

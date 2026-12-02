@@ -166,6 +166,36 @@ def test_data_ffi_stubs_and_fallbacks_surface_parity() -> None:
         )
 
 
+def test_python310_deprecation_warning_and_suppression(monkeypatch: pytest.MonkeyPatch) -> None:
+    import warnings
+    import luminamoon as lm
+
+    monkeypatch.delenv("LUMINAMOON_SUPPRESS_WARNINGS", raising=False)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        lm._warn_python310_deprecation((3, 10, 15))
+    dep_msgs = [str(w.message) for w in caught if issubclass(w.category, DeprecationWarning)]
+    assert len(dep_msgs) == 1
+    assert "3.10" in dep_msgs[0] and "2.2.0" in dep_msgs[0]
+
+    with warnings.catch_warnings(record=True) as caught_311:
+        warnings.simplefilter("always")
+        lm._warn_python310_deprecation((3, 11, 0))
+    assert not any(issubclass(w.category, DeprecationWarning) for w in caught_311)
+
+    monkeypatch.setenv("LUMINAMOON_SUPPRESS_WARNINGS", "1")
+    with warnings.catch_warnings(record=True) as caught_suppressed:
+        warnings.simplefilter("always")
+        lm._warn_python310_deprecation((3, 10, 15))
+    assert not any(issubclass(w.category, DeprecationWarning) for w in caught_suppressed)
+
+    monkeypatch.setenv("LUMINAMOON_SUPPRESS_WARNINGS", "0")
+    with warnings.catch_warnings(record=True) as caught_zero:
+        warnings.simplefilter("always")
+        lm._warn_python310_deprecation((3, 10, 15))
+    assert any(issubclass(w.category, DeprecationWarning) for w in caught_zero)
+
+
 def test_root_python_file_line_limit() -> None:
     root_init = ROOT_PYTHON / "luminamoon" / "__init__.py"
     assert len(root_init.read_text(encoding="utf-8").splitlines()) <= 450

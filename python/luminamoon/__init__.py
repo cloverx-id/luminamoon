@@ -1,9 +1,36 @@
 from __future__ import annotations
 
 import importlib
+import os
+import sys
 from typing import TYPE_CHECKING, Any
+import warnings
 
 from ._version import __version__, get_version
+
+_SUPPRESS_WARNING_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
+def _warn_python310_deprecation(
+    version_info: tuple[int, ...] | None = None,
+    *,
+    stacklevel: int = 2,
+) -> None:
+    ver = sys.version_info if version_info is None else version_info
+    if (
+        ver < (3, 11)
+        and os.environ.get("LUMINAMOON_SUPPRESS_WARNINGS", "").strip().lower() not in _SUPPRESS_WARNING_VALUES
+    ):
+        warnings.warn(
+            "Python 3.10 support in luminamoon is deprecated and will end in 2.2.0 "
+            "(Python 3.10 remains supported through 2.0.x and 2.1.x). "
+            "Upgrade to Python 3.11 or newer, or set LUMINAMOON_SUPPRESS_WARNINGS=1 to silence this warning.",
+            DeprecationWarning,
+            stacklevel=stacklevel,
+        )
+
+
+_warn_python310_deprecation(stacklevel=3)
 
 if TYPE_CHECKING:
     from . import cli, data, experimental, nn, optimizer

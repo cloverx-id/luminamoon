@@ -32,7 +32,7 @@ Written in Rust and Python, it includes:
 
 ### Installation
 
-Install the current `v2.0.0rc2` pre-release from PyPI (once `2.0.0` GA ships, `pip install luminamoon` installs `2.0.0+` directly). Because the core package declares `dependencies = []`, include the optional extras matching your workflow:
+Install the current `v2.0.0rc2` pre-release from PyPI (once `2.0.0` GA ships, `pip install luminamoon` installs `2.0.0+` directly). Python 3.10 remains supported through `2.0.x` and `2.1.x`, with support scheduled to end in `2.2.0`. Because the core package declares `dependencies = []`, include the optional extras matching your workflow:
 
 ```bash
 pip install --pre luminamoon               # Core Rust/Python package (no mandatory deps)

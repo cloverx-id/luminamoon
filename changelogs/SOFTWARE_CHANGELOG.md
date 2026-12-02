@@ -10,6 +10,12 @@ For the mathematical and kernel evolution of the **LuminaV Optimizer** specifica
 
 ## [Unreleased]
 
+### Deprecated
+- **Python 3.10 Runtime Support (`python/luminamoon/__init__.py`)**: Added a `DeprecationWarning` on import under Python `< 3.11` (suppressible via `LUMINAMOON_SUPPRESS_WARNINGS=1`). Python 3.10 remains supported through `2.0.x` and `2.1.x`, with support scheduled to end in `2.2.0`.
+
+### Changed
+- **Faster Multi-Rank Gloo FSDP Tests (`tests/conftest.py`, `tests/test_optimizer_fsdp_v2.py`)**: Configured `GLOO_SOCKET_IFNAME=lo0` on macOS (`darwin`) and consolidated repeated `torch.multiprocessing.spawn` calls in `tests/test_optimizer_fsdp_v2.py` (from 17 spawns to 4) while keeping all FSDP1, empty-shard, FSDP2/DTensor, and HSDP-2D test cases intact.
+
 ---
 
 ## [2.0.0rc2] - 2026-12-01
