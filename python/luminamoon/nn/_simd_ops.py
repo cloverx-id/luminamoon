@@ -179,13 +179,26 @@ def _cpu_qrope(x: Any, cos_l: Any, sin_l: Any, cos_r: Any, sin_r: Any, sign: flo
     batch, heads, seq_len, d_head = x.shape
     num_q = d_head // 4
     x_c = x if x.is_contiguous() else x.contiguous()
-    cl_c = cos_l.to(torch.float32).contiguous()
-    sl_c = sin_l.to(torch.float32).contiguous()
-    cr_c = cos_r.to(torch.float32).contiguous()
-    sr_c = sin_r.to(torch.float32).contiguous()
     out = torch.empty_like(x_c)
-    _rs_engine.qrope_f32_pyo3(x_c, out, cl_c, sl_c, cr_c, sr_c, batch * heads, seq_len, num_q, float(sign))
-    return out
+    if batch == 0 or heads == 0 or seq_len == 0:
+        return out
+    shared_n = seq_len * num_q
+    if cos_l.numel() == shared_n:
+        cl_c = cos_l.to(torch.float32).reshape(seq_len, num_q).contiguous()
+        sl_c = sin_l.to(torch.float32).reshape(seq_len, num_q).contiguous()
+        cr_c = cos_r.to(torch.float32).reshape(seq_len, num_q).contiguous()
+        sr_c = sin_r.to(torch.float32).reshape(seq_len, num_q).contiguous()
+        _rs_engine.qrope_f32_pyo3(x_c, out, cl_c, sl_c, cr_c, sr_c, batch * heads, seq_len, num_q, float(sign))
+        return out
+    if cos_l.numel() == batch * shared_n:
+        cl_c = cos_l.to(torch.float32).reshape(batch, seq_len, num_q).contiguous()
+        sl_c = sin_l.to(torch.float32).reshape(batch, seq_len, num_q).contiguous()
+        cr_c = cos_r.to(torch.float32).reshape(batch, seq_len, num_q).contiguous()
+        sr_c = sin_r.to(torch.float32).reshape(batch, seq_len, num_q).contiguous()
+        for b in range(batch):
+            _rs_engine.qrope_f32_pyo3(x_c[b], out[b], cl_c[b], sl_c[b], cr_c[b], sr_c[b], heads, seq_len, num_q, float(sign))
+        return out
+    return None
 
 
 __all__ = [

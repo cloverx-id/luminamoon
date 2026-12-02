@@ -17,28 +17,18 @@ _INV_SQRT3: float = 1.0 / math.sqrt(3.0)
 _INV_SQRT2: float = 1.0 / math.sqrt(2.0)
 
 
-def _qrope_eager(
-    x: Any,
-    cos_l: Any,
-    sin_l: Any,
-    cos_r: Any,
-    sin_r: Any,
-    sign: float = 1.0,
-) -> Any:
+def _qrope_eager(x: Any, cos_l: Any, sin_l: Any, cos_r: Any, sin_r: Any, sign: float = 1.0) -> Any:
     batch, heads, seq_len, d_head = x.shape
-    num_quaternions = d_head // 4
-    input_dtype = x.dtype
+    num_quaternions, input_dtype = d_head // 4, x.dtype
     compute_dtype = torch.float64 if input_dtype == torch.float64 else torch.float32
-
-    x_4d = x.to(compute_dtype).reshape(batch, heads, seq_len, num_quaternions, 4)
-    w, i, j, k = x_4d.unbind(dim=-1)
-
-    cl = cos_l.to(compute_dtype).view(1, 1, seq_len, num_quaternions)
-    sl_base = sin_l.to(compute_dtype).view(1, 1, seq_len, num_quaternions)
-    sl = sl_base if sign > 0 else -sl_base
-    cr = cos_r.to(compute_dtype).view(1, 1, seq_len, num_quaternions)
-    sr_base = sin_r.to(compute_dtype).view(1, 1, seq_len, num_quaternions)
-    sr = sr_base if sign > 0 else -sr_base
+    w, i, j, k = x.to(compute_dtype).reshape(batch, heads, seq_len, num_quaternions, 4).unbind(dim=-1)
+    t_b = 1 if cos_l.numel() == seq_len * num_quaternions else batch
+    cl = cos_l.to(compute_dtype).reshape(t_b, 1, seq_len, num_quaternions)
+    sl = sin_l.to(compute_dtype).reshape(t_b, 1, seq_len, num_quaternions)
+    cr = cos_r.to(compute_dtype).reshape(t_b, 1, seq_len, num_quaternions)
+    sr = sin_r.to(compute_dtype).reshape(t_b, 1, seq_len, num_quaternions)
+    if sign <= 0:
+        sl, sr = -sl, -sr
 
     yw = cl * w - sl * (i + j + k)
     yi = cl * i + sl * (w + k - j)
@@ -49,8 +39,16 @@ def _qrope_eager(
     oi = cr * yi + sr * (yw + yk)
     oj = cr * yj + sr * (yk - yw)
     ok = cr * yk - sr * (yi + yj)
-
     return torch.stack((ow, oi, oj, ok), dim=-1).reshape(batch, heads, seq_len, d_head).to(dtype=input_dtype)
+
+
+def _can_triton_qrope(x: Any, cos_l: Any, sin_l: Any, cos_r: Any, sin_r: Any, fn: Any) -> bool:
+    return bool(
+        _HAS_TRITON and fn is not None and x.is_cuda and not _is_torch_compiling()
+        and x.dtype in (torch.float16, torch.bfloat16, torch.float32)
+        and cos_l.device == x.device and sin_l.device == x.device
+        and cos_r.device == x.device and sin_r.device == x.device
+    )
 
 
 if _HAS_TORCH:
@@ -59,13 +57,7 @@ if _HAS_TORCH:
         @staticmethod
         def forward(ctx: Any, x: Any, cos_l: Any, sin_l: Any, cos_r: Any, sin_r: Any) -> Any:
             ctx.save_for_backward(cos_l, sin_l, cos_r, sin_r)
-            if (
-                _HAS_TRITON and x.is_cuda and not _is_torch_compiling()
-                and x.dtype in (torch.float16, torch.bfloat16, torch.float32)
-                and cos_l.device == x.device and sin_l.device == x.device
-                and cos_r.device == x.device and sin_r.device == x.device
-                and triton_qrope_forward is not None
-            ):
+            if _can_triton_qrope(x, cos_l, sin_l, cos_r, sin_r, triton_qrope_forward):
                 return triton_qrope_forward(x, cos_l, sin_l, cos_r, sin_r)
             cpu_out = _cpu_qrope(x, cos_l, sin_l, cos_r, sin_r, 1.0)
             return cpu_out if cpu_out is not None else _qrope_eager(x, cos_l, sin_l, cos_r, sin_r, sign=1.0)
@@ -73,13 +65,7 @@ if _HAS_TORCH:
         @staticmethod
         def backward(ctx: Any, grad_out: Any) -> tuple[Any, None, None, None, None]:  # type: ignore[override]
             cos_l, sin_l, cos_r, sin_r = ctx.saved_tensors
-            if (
-                _HAS_TRITON and grad_out.is_cuda and not _is_torch_compiling()
-                and grad_out.dtype in (torch.float16, torch.bfloat16, torch.float32)
-                and cos_l.device == grad_out.device and sin_l.device == grad_out.device
-                and cos_r.device == grad_out.device and sin_r.device == grad_out.device
-                and triton_qrope_backward is not None
-            ):
+            if _can_triton_qrope(grad_out, cos_l, sin_l, cos_r, sin_r, triton_qrope_backward):
                 grad_x = triton_qrope_backward(grad_out, cos_l, sin_l, cos_r, sin_r)
             else:
                 grad_x = _cpu_qrope(grad_out, cos_l, sin_l, cos_r, sin_r, -1.0)
@@ -115,12 +101,19 @@ def qrope(x: Any, cos_l: Any, sin_l: Any, cos_r: Any, sin_r: Any) -> Any:
         raise TypeError("qrope requires a torch.Tensor input.")
     if x.ndim != 4 or x.shape[-1] <= 0 or x.shape[-1] % 4 != 0:
         raise ValueError(f"qrope expects 4D tensor with head_dim divisible by 4, got shape {tuple(x.shape)}.")
-    expected = (x.shape[2], x.shape[3] // 4)
+    batch, expected = x.shape[0], (x.shape[2], x.shape[3] // 4)
+    shared_n, batched_n = expected[0] * expected[1], batch * expected[0] * expected[1]
+    trig_batched: list[bool] = []
     for name, trig in (("cos_l", cos_l), ("sin_l", sin_l), ("cos_r", cos_r), ("sin_r", sin_r)):
         if not isinstance(trig, torch.Tensor):
             raise TypeError(f"qrope requires {name} to be a torch.Tensor.")
-        if trig.numel() != expected[0] * expected[1] or trig.shape[-2:] != expected:
-            raise ValueError(f"qrope expects {name} with trailing shape {expected}, got {tuple(trig.shape)}.")
+        is_shared = trig.shape[-2:] == expected and trig.numel() == shared_n
+        is_batched = trig.shape[-2:] == expected and trig.ndim in (3, 4) and trig.shape[0] == batch and trig.numel() == batched_n
+        if not (is_shared or is_batched):
+            raise ValueError(f"qrope expects {name} with shape {expected} or ({batch}, {expected[0]}, {expected[1]}), got {tuple(trig.shape)}.")
+        trig_batched.append(not is_shared)
+    if len(set(trig_batched)) != 1:
+        raise ValueError("qrope requires cos_l, sin_l, cos_r, and sin_r to all be shared (S, Q) or per-batch (B, S, Q).")
     if _QRoPEFunction is not None and not _is_torch_compiling():
         return _QRoPEFunction.apply(x, cos_l, sin_l, cos_r, sin_r)
     return _qrope_eager(x, cos_l, sin_l, cos_r, sin_r, sign=1.0)
@@ -184,32 +177,37 @@ class QRoPE(BaseModule):
             needed = max(self._cached_len, seq_len, max_p + 1)
             if needed > self._cached_len or self.cos_l.device != device:
                 self._build_cache_unlocked(needed, device=device)
-            return (
-                self.cos_l.index_select(0, offset),
-                self.sin_l.index_select(0, offset),
-                self.cos_r.index_select(0, offset),
-                self.sin_r.index_select(0, offset),
-            )
+            flat = offset.reshape(-1)
+            out_shape = (*offset.shape, self.num_quaternions)
+            return tuple(tbl.index_select(0, flat).reshape(out_shape) for tbl in (self.cos_l, self.sin_l, self.cos_r, self.sin_r))  # type: ignore[return-value]
         needed = offset + seq_len
         if needed > self._cached_len or self.cos_l.device != device:
             self._build_cache_unlocked(needed, device=device)
         return self.cos_l[offset:needed], self.sin_l[offset:needed], self.cos_r[offset:needed], self.sin_r[offset:needed]
 
-    def _lookup_trig(self, seq_len: int, device: Any, offset: Any) -> tuple[Any, Any, Any, Any]:
-        compiling = _is_torch_compiling()
-        max_p = -1
-        norm_offset: Any = offset
+    def _lookup_trig(self, seq_len: int, device: Any, offset: Any, batch_size: int = 1) -> tuple[Any, Any, Any, Any]:
+        compiling, max_p, norm_offset = _is_torch_compiling(), -1, offset
         if isinstance(offset, torch.Tensor):
-            pos = offset.reshape(-1).to(device=device, dtype=torch.long)
-            if pos.shape[0] != seq_len:
-                raise ValueError(f"Tensor offset must have length matching seq_len ({seq_len}), got {tuple(offset.shape)}.")
+            if offset.is_floating_point() or offset.dtype == torch.bool:
+                raise ValueError(f"Tensor offset must have an integer dtype, got {offset.dtype}.")
+            if offset.ndim == 2:
+                if offset.shape == (1, seq_len):
+                    pos = offset.squeeze(0).to(device=device, dtype=torch.long)
+                elif offset.shape == (batch_size, seq_len):
+                    pos = offset.to(device=device, dtype=torch.long)
+                else:
+                    raise ValueError(f"2D tensor offset must have shape ({batch_size}, {seq_len}) or (1, {seq_len}), got {tuple(offset.shape)}.")
+            elif offset.ndim == 1 and offset.shape[0] == seq_len:
+                pos = offset.to(device=device, dtype=torch.long)
+            else:
+                raise ValueError(f"Tensor offset must have shape ({seq_len},) or ({batch_size}, {seq_len}), got {tuple(offset.shape)}.")
             if not compiling and pos.numel() > 0:
                 min_p, max_p = int(pos.min().item()), int(pos.max().item())
                 if min_p < 0:
                     raise ValueError(f"Tensor offset values must be >= 0, got min={min_p}.")
             norm_offset = pos
-        elif offset < 0:
-            raise ValueError(f"offset must be >= 0, got {offset}.")
+        elif isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise ValueError(f"offset must be a non-negative int or integer Tensor, got {offset!r}.")
         if compiling:
             return self._lookup_trig_unlocked(seq_len, device, norm_offset, max_p)
         with self._cache_lock:
@@ -218,16 +216,18 @@ class QRoPE(BaseModule):
     def forward(self, x: Any, offset: Any = 0) -> Any:
         if x.ndim != 4 or x.shape[-1] != self.head_dim:
             raise ValueError(f"QRoPE expected (B, H, S, {self.head_dim}), got {tuple(x.shape)}.")
-        cl, sl, cr, sr = self._lookup_trig(x.shape[2], x.device, offset)
+        cl, sl, cr, sr = self._lookup_trig(x.shape[2], x.device, offset, batch_size=x.shape[0])
         return qrope(x, cl, sl, cr, sr)
 
     def apply_qk(self, q: Any, k: Any, offset: Any = 0) -> tuple[Any, Any]:
-        """Apply QRoPE to a `(q, k)` pair with a shared offset using one table lookup."""
+        """Apply QRoPE to a `(q, k)` pair with a shared or per-batch `(B, S)` offset."""
         if q.ndim != 4 or q.shape[-1] != self.head_dim or k.ndim != 4 or k.shape[-1] != self.head_dim:
             raise ValueError(f"QRoPE expected (B, H, S, {self.head_dim}), got {tuple(q.shape)} and {tuple(k.shape)}.")
         if q.shape[2] != k.shape[2] or q.device != k.device:
             raise ValueError("apply_qk requires q and k to share seq_len and device.")
-        cl, sl, cr, sr = self._lookup_trig(q.shape[2], q.device, offset)
+        if isinstance(offset, torch.Tensor) and offset.ndim == 2 and offset.shape[0] > 1 and q.shape[0] != k.shape[0]:
+            raise ValueError("apply_qk requires q and k to share batch size for 2D per-batch offset.")
+        cl, sl, cr, sr = self._lookup_trig(q.shape[2], q.device, offset, batch_size=q.shape[0])
         if (
             _HAS_TRITON and _QRoPEQKFunction is not None and not _is_torch_compiling()
             and q.is_cuda and k.is_cuda and q.shape[0] == k.shape[0] and q.dtype == k.dtype
@@ -416,11 +416,9 @@ class Sinusoidal3DEmbedding(BaseModule):
         if theta <= 1.0:
             raise ValueError(f"theta must be > 1.0, got {theta}.")
 
-        self.dim = int(dim)
-        self.theta = float(theta)
+        self.dim, self.theta = int(dim), float(theta)
         self.dim_z = max(2, 2 * (self.dim // 8))
-        rem = self.dim - self.dim_z
-        self.dim_y = max(2, 2 * (rem // 4))
+        self.dim_y = max(2, 2 * ((self.dim - self.dim_z) // 4))
         self.dim_x = self.dim - self.dim_z - self.dim_y
         if self.dim_x < 2:
             self.dim_y = max(2, self.dim_y - 2)

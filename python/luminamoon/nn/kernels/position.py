@@ -30,6 +30,7 @@ elif HAS_TRITON:
         stride_xh,
         stride_xs,
         stride_out_row,
+        stride_trig_b,
         stride_trig,
         SIGN: tl.constexpr,
         BLOCK_Q: tl.constexpr,
@@ -47,7 +48,11 @@ elif HAS_TRITON:
         quat_offs = tl.arange(0, BLOCK_Q)
         mask = row_mask[:, None] & (quat_offs[None, :] < num_quaternions)
 
-        trig_offs = pos_idx[:, None] * stride_trig + quat_offs[None, :]
+        trig_offs = (
+            b_idx[:, None].to(tl.int64) * stride_trig_b
+            + pos_idx[:, None].to(tl.int64) * stride_trig
+            + quat_offs[None, :]
+        )
         cl = tl.load(cos_l_ptr + trig_offs, mask=mask, other=1.0).to(tl.float32)
         sl = tl.load(sin_l_ptr + trig_offs, mask=mask, other=0.0).to(tl.float32) * SIGN
         cr = tl.load(cos_r_ptr + trig_offs, mask=mask, other=1.0).to(tl.float32)
@@ -88,7 +93,7 @@ elif HAS_TRITON:
         cos_l_ptr, sin_l_ptr, cos_r_ptr, sin_r_ptr,
         n_rows_q, n_rows_k, heads_q, heads_k, seq_len, num_quaternions,
         sqb, sqh, sqs, skb, skh, sks,
-        soq_row, sok_row, stride_trig,
+        soq_row, sok_row, stride_trig_b, stride_trig,
         SIGN: tl.constexpr, BLOCK_Q: tl.constexpr, ROWS_PER_CTA: tl.constexpr,
     ):
         pid = tl.program_id(axis=0)
@@ -112,7 +117,11 @@ elif HAS_TRITON:
 
         quat_offs = tl.arange(0, BLOCK_Q)
         mask = row_mask[:, None] & (quat_offs[None, :] < num_quaternions)
-        trig_offs = pos_idx[:, None] * stride_trig + quat_offs[None, :]
+        trig_offs = (
+            b_idx[:, None].to(tl.int64) * stride_trig_b
+            + pos_idx[:, None].to(tl.int64) * stride_trig
+            + quat_offs[None, :]
+        )
         cl = tl.load(cos_l_ptr + trig_offs, mask=mask, other=1.0).to(tl.float32)
         sl = tl.load(sin_l_ptr + trig_offs, mask=mask, other=0.0).to(tl.float32) * SIGN
         cr = tl.load(cos_r_ptr + trig_offs, mask=mask, other=1.0).to(tl.float32)
@@ -145,6 +154,41 @@ else:
     _qrope_spin4_qk_kernel: Any = None
 
 
+def _normalize_qrope_trigs(
+    device: Any,
+    batch: int,
+    seq_len: int,
+    num_quaternions: int,
+    cos_l: Any,
+    sin_l: Any,
+    cos_r: Any,
+    sin_r: Any,
+) -> tuple[Any, Any, Any, Any, int, int]:
+    shared = (seq_len, num_quaternions)
+    batched = (batch, seq_len, num_quaternions)
+    modes: list[bool] = []
+    normed: list[Any] = []
+    for name, trig in (("cos_l", cos_l), ("sin_l", sin_l), ("cos_r", cos_r), ("sin_r", sin_r)):
+        if not isinstance(trig, torch.Tensor) or trig.device != device:
+            raise ValueError(f"{name} must be a Tensor on the same device as input ({device}).")
+        if trig.shape[-2:] == shared and trig.numel() == seq_len * num_quaternions:
+            t_c = trig if (tuple(trig.shape) == shared and trig.is_contiguous()) else trig.reshape(shared).contiguous()
+            normed.append(t_c)
+            modes.append(False)
+        elif trig.shape[-2:] == shared and trig.ndim in (3, 4) and trig.shape[0] == batch and trig.numel() == batch * seq_len * num_quaternions:
+            t_c = trig if (tuple(trig.shape) == batched and trig.is_contiguous()) else trig.reshape(batched).contiguous()
+            normed.append(t_c)
+            modes.append(True)
+        else:
+            raise ValueError(f"{name} must have shape {shared} or {batched}, got {tuple(trig.shape)}.")
+    if len(set(modes)) != 1:
+        raise ValueError("cos_l, sin_l, cos_r, and sin_r must all be either shared (S, Q) or per-batch (B, S, Q).")
+    cl_c, sl_c, cr_c, sr_c = normed
+    if modes[0]:
+        return cl_c, sl_c, cr_c, sr_c, int(cl_c.stride(0)), int(cl_c.stride(1))
+    return cl_c, sl_c, cr_c, sr_c, 0, int(cl_c.stride(0))
+
+
 def _launch_qrope(
     x: Any,
     cos_l: Any,
@@ -159,18 +203,9 @@ def _launch_qrope(
         raise ValueError(f"triton_qrope expects 4D CUDA tensor with head_dim % 4 == 0, got {getattr(x, 'shape', type(x))}.")
     batch, heads, seq_len, d_head = x.shape
     num_quaternions = d_head // 4
-    expected = (seq_len, num_quaternions)
-    trig_norm = []
-    for name, trig in (("cos_l", cos_l), ("sin_l", sin_l), ("cos_r", cos_r), ("sin_r", sin_r)):
-        if not isinstance(trig, torch.Tensor) or trig.device != x.device:
-            raise ValueError(f"{name} must be a CUDA Tensor on the same device as x ({x.device}).")
-        if tuple(trig.shape) == expected:
-            trig_norm.append(trig if trig.is_contiguous() else trig.contiguous())
-        elif trig.numel() == seq_len * num_quaternions and trig.shape[-2:] == expected:
-            trig_norm.append(trig.reshape(expected).contiguous())
-        else:
-            raise ValueError(f"{name} must have shape {expected} (or broadcast-singleton leading dims), got {tuple(trig.shape)}.")
-    cl_c, sl_c, cr_c, sr_c = trig_norm
+    cl_c, sl_c, cr_c, sr_c, stride_trig_b, stride_trig = _normalize_qrope_trigs(
+        x.device, batch, seq_len, num_quaternions, cos_l, sin_l, cos_r, sin_r
+    )
     # Accept strided (B, H, S, D) views when head_dim is unit-strided to avoid HBM copies.
     x_in = x if x.stride(-1) == 1 else x.contiguous()
     n_rows = batch * heads * seq_len
@@ -196,7 +231,8 @@ def _launch_qrope(
         x_in.stride(1),
         x_in.stride(2),
         d_head,
-        cl_c.stride(0),
+        stride_trig_b,
+        stride_trig,
         SIGN=sign,
         BLOCK_Q=block_q,
         ROWS_PER_CTA=rows_per_cta,
@@ -215,16 +251,12 @@ def _launch_qrope_qk(
         raise ValueError(f"triton_qrope_qk requires matching (B, *, S, D), got {tuple(q.shape)} and {tuple(k.shape)}.")
     if q.shape[3] <= 0 or (q.shape[3] % 4) != 0 or q.device != k.device or q.dtype != k.dtype:
         raise ValueError("triton_qrope_qk requires matching device/dtype and head_dim divisible by 4.")
-    if any(t.device != q.device for t in (cos_l, sin_l, cos_r, sin_r)):
-        raise ValueError("triton_qrope_qk requires cos/sin tables on the same device as q and k.")
     batch, heads_q, seq_len, d_head = q.shape
     heads_k = k.shape[1]
     num_quaternions = d_head // 4
-    expected = (seq_len, num_quaternions)
-    cl_c = cos_l if (tuple(cos_l.shape) == expected and cos_l.is_contiguous()) else cos_l.reshape(expected).contiguous()
-    sl_c = sin_l if (tuple(sin_l.shape) == expected and sin_l.is_contiguous()) else sin_l.reshape(expected).contiguous()
-    cr_c = cos_r if (tuple(cos_r.shape) == expected and cos_r.is_contiguous()) else cos_r.reshape(expected).contiguous()
-    sr_c = sin_r if (tuple(sin_r.shape) == expected and sin_r.is_contiguous()) else sin_r.reshape(expected).contiguous()
+    cl_c, sl_c, cr_c, sr_c, stride_trig_b, stride_trig = _normalize_qrope_trigs(
+        q.device, batch, seq_len, num_quaternions, cos_l, sin_l, cos_r, sin_r
+    )
     q_in = q if q.stride(-1) == 1 else q.contiguous()
     k_in = k if k.stride(-1) == 1 else k.contiguous()
     oq = torch.empty(q_in.shape, device=q_in.device, dtype=q_in.dtype)
@@ -241,7 +273,7 @@ def _launch_qrope_qk(
         n_rows_q, n_rows_k, heads_q, heads_k, seq_len, num_quaternions,
         q_in.stride(0), q_in.stride(1), q_in.stride(2),
         k_in.stride(0), k_in.stride(1), k_in.stride(2),
-        d_head, d_head, cl_c.stride(0),
+        d_head, d_head, stride_trig_b, stride_trig,
     )
     ck_key = (
         "qk", _dev_idx(q_in.device), q_in.dtype, k_in.dtype, cl_c.dtype, sl_c.dtype, cr_c.dtype, sr_c.dtype,
