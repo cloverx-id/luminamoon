@@ -57,6 +57,15 @@ fn check_contiguous_and_writable(
     }
 
     if require_writeable {
+        if let Ok(is_inf_method) = tensor.getattr("is_inference")
+            && is_inf_method.is_callable()
+            && is_inf_method.call0()?.extract::<bool>().unwrap_or(false)
+        {
+            return Err(PyValueError::new_err(format!(
+                "Mutable buffer '{}' is an inference tensor and cannot be updated in place.",
+                name
+            )));
+        }
         if let Ok(flags) = tensor.getattr("flags")
             && let Ok(writeable) = flags.getattr("writeable")
             && !writeable.extract::<bool>()?
@@ -179,7 +188,95 @@ fn validate_scalar_dtype_layout(
     }
 }
 
-fn validate_ptr_bounds(ptr: usize, numel: usize, elem_bytes: usize, name: &str) -> PyResult<()> {
+#[cfg(windows)]
+#[repr(C)]
+struct MemoryBasicInformation {
+    base_address: *mut std::ffi::c_void,
+    allocation_base: *mut std::ffi::c_void,
+    allocation_protect: u32,
+    #[cfg(target_pointer_width = "64")]
+    partition_id: u16,
+    region_size: usize,
+    state: u32,
+    protect: u32,
+    type_: u32,
+}
+
+#[cfg(windows)]
+unsafe extern "system" {
+    fn VirtualQuery(
+        lp_address: *const std::ffi::c_void,
+        lp_buffer: *mut MemoryBasicInformation,
+        dw_length: usize,
+    ) -> usize;
+}
+
+#[cfg(windows)]
+fn check_os_pages_writable(ptr: usize, total_bytes: usize, name: &str) -> PyResult<()> {
+    const MEM_COMMIT: u32 = 0x1000;
+    const PAGE_GUARD: u32 = 0x100;
+    const PAGE_READWRITE: u32 = 0x04;
+    const PAGE_WRITECOPY: u32 = 0x08;
+    const PAGE_EXECUTE_READWRITE: u32 = 0x40;
+    const PAGE_EXECUTE_WRITECOPY: u32 = 0x80;
+
+    let end = ptr.checked_add(total_bytes).ok_or_else(|| {
+        PyValueError::new_err(format!("Tensor '{}' address range overflows usize.", name))
+    })?;
+    let mut cur = ptr;
+    while cur < end {
+        let mut mbi = std::mem::MaybeUninit::<MemoryBasicInformation>::zeroed();
+        let queried = unsafe {
+            VirtualQuery(
+                cur as *const std::ffi::c_void,
+                mbi.as_mut_ptr(),
+                std::mem::size_of::<MemoryBasicInformation>(),
+            )
+        };
+        if queried == 0 {
+            return Err(PyValueError::new_err(format!(
+                "Mutable buffer '{}' points to inaccessible memory.",
+                name
+            )));
+        }
+        let mbi = unsafe { mbi.assume_init() };
+        let base_prot = mbi.protect & 0xFF;
+        let is_writable = mbi.state == MEM_COMMIT
+            && (mbi.protect & PAGE_GUARD) == 0
+            && matches!(
+                base_prot,
+                PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY
+            );
+        if !is_writable {
+            return Err(PyValueError::new_err(format!(
+                "Mutable buffer '{}' points to read-only or non-writable OS memory pages.",
+                name
+            )));
+        }
+        let region_end = (mbi.base_address as usize).saturating_add(mbi.region_size);
+        if region_end <= cur {
+            return Err(PyValueError::new_err(format!(
+                "Mutable buffer '{}' failed OS page range verification.",
+                name
+            )));
+        }
+        cur = region_end;
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn check_os_pages_writable(_ptr: usize, _total_bytes: usize, _name: &str) -> PyResult<()> {
+    Ok(())
+}
+
+fn validate_ptr_bounds(
+    ptr: usize,
+    numel: usize,
+    elem_bytes: usize,
+    name: &str,
+    require_writeable: bool,
+) -> PyResult<()> {
     let total_bytes = numel
         .checked_mul(elem_bytes)
         .filter(|&b| b <= isize::MAX as usize)
@@ -203,6 +300,9 @@ fn validate_ptr_bounds(ptr: usize, numel: usize, elem_bytes: usize, name: &str) 
             "Tensor '{}' pointer 0x{:x} is not {}-byte aligned.",
             name, ptr, elem_bytes
         )));
+    }
+    if require_writeable {
+        check_os_pages_writable(ptr, total_bytes, name)?;
     }
     Ok(())
 }
@@ -259,7 +359,7 @@ fn extract_tensor_info_impl(
 
     let data_ptr = extract_raw_ptr(tensor, name)?;
     let numel = extract_numel(tensor, name)?;
-    validate_ptr_bounds(data_ptr, numel, elem_bytes, name)?;
+    validate_ptr_bounds(data_ptr, numel, elem_bytes, name, require_writeable)?;
     Ok((data_ptr, numel, dtype_mode))
 }
 
@@ -324,7 +424,7 @@ fn extract_i64_tensor_info_impl(
 
     let data_ptr = extract_raw_ptr(tensor, name)?;
     let numel = extract_numel(tensor, name)?;
-    validate_ptr_bounds(data_ptr, numel, 8, name)?;
+    validate_ptr_bounds(data_ptr, numel, 8, name, require_writeable)?;
     Ok((data_ptr, numel))
 }
 

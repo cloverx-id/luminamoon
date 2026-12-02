@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from typing import Any, Optional, Tuple
 
 from ._compat import BaseModule, _HAS_TORCH, _is_torch_compiling, nn, torch
@@ -39,21 +40,25 @@ class OrthogonalHub(BaseModule):
         self.context_gate: Optional[Any] = nn.Linear(self.dim, self.dim, bias=False) if self.use_context_gate else None
         self.norm = RaNorm(self.dim, eps=eps, elementwise_affine=True, bias=False)
 
+        self._cache_lock = threading.Lock()
         self._cached_q_entry: Optional[Tuple[Any, int, int]] = None
         self._cached_basis_entry: Optional[Tuple[Any, Tuple[Any, ...]]] = None
 
     def _invalidate_cache(self) -> None:
-        self._cached_q_entry = None
-        self._cached_basis_entry = None
+        with self._cache_lock:
+            self._cached_q_entry = None
+            self._cached_basis_entry = None
 
     def _load_from_state_dict(self, *args: Any, **kwargs: Any) -> None:
         self._invalidate_cache()
         super()._load_from_state_dict(*args, **kwargs)
 
     def train(self, mode: bool = True) -> "OrthogonalHub":
-        if mode:
-            self._invalidate_cache()
-        return super().train(mode)
+        with self._cache_lock:
+            if mode:
+                self._cached_q_entry = None
+                self._cached_basis_entry = None
+            return super().train(mode)
 
     def get_orthogonal_matrix(self) -> Any:
         compiling = _is_torch_compiling()
@@ -65,7 +70,8 @@ class OrthogonalHub(BaseModule):
         cur_ptr = 0
         if can_cache:
             cur_ptr = int(self.weight_skew.data_ptr())
-            entry = self._cached_q_entry
+            with self._cache_lock:
+                entry = self._cached_q_entry if not self.training else None
             if entry is not None:
                 cached_q, cached_ver, cached_ptr = entry
                 if (
@@ -88,7 +94,9 @@ class OrthogonalHub(BaseModule):
             if q_cached.is_inference():
                 with torch.inference_mode(False):
                     q_cached = q_cached.clone()
-            self._cached_q_entry = (q_cached, int(self.weight_skew._version), cur_ptr)
+            with self._cache_lock:
+                if not self.training:
+                    self._cached_q_entry = (q_cached, int(self.weight_skew._version), cur_ptr)
         return q_mat
 
     def forward(self, batch_size: int, context: Optional[Any] = None) -> Any:
@@ -120,7 +128,8 @@ class OrthogonalHub(BaseModule):
                     str(self.hub_basis.device),
                     self.hub_basis.dtype,
                 )
-                entry = self._cached_basis_entry
+                with self._cache_lock:
+                    entry = self._cached_basis_entry if not self.training else None
                 if entry is not None and entry[1] == cache_key:
                     return entry[0].expand(batch_size, -1, -1)
             q_mat = self.get_orthogonal_matrix()
@@ -131,7 +140,9 @@ class OrthogonalHub(BaseModule):
                 if cached.is_inference():
                     with torch.inference_mode(False):
                         cached = cached.clone()
-                self._cached_basis_entry = (cached, cache_key)
+                with self._cache_lock:
+                    if not self.training:
+                        self._cached_basis_entry = (cached, cache_key)
             return normed.expand(batch_size, -1, -1)
 
         if self.context_gate is None:

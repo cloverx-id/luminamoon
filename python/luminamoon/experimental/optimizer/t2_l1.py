@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import math
+import threading
 from typing import Any, Callable, Dict, Iterable, Literal, Optional, Tuple
 
 import torch
@@ -83,16 +83,19 @@ def _build_fp8_e4m3_pos_list() -> list[float]:
 
 
 _FP8_POS_LIST = _build_fp8_e4m3_pos_list()
+_GRID_CACHE_LOCK = threading.Lock()
 _GRID_CACHE: Dict[Tuple[str, str], torch.Tensor] = {}
 
 
 def _get_grid(kind: str, device: torch.device) -> torch.Tensor:
     key = (kind, str(device))
-    grid = _GRID_CACHE.get(key)
+    with _GRID_CACHE_LOCK:
+        grid = _GRID_CACHE.get(key)
     if grid is None:
         src = _FP8_POS_LIST if kind == "fp8" else _FP4_POS_LIST
         grid = torch.tensor(src, dtype=torch.float32, device=device)
-        _GRID_CACHE[key] = grid
+        with _GRID_CACHE_LOCK:
+            _GRID_CACHE[key] = grid
     return grid
 
 
