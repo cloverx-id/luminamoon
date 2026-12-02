@@ -30,9 +30,9 @@ pub struct StringView16 {
 ## 2. Streaming Pipelines, Sequence Packing & Token Buffering
 
 1. **`DataPipeline`, `SequencePacker`, and `TokenBatch` (`loader.py`, `packing.py`)**:
-    - Primary v2.0 entrypoint supporting multi-source mixing, rank/worker sharding, document curation, document-isolated packing (`"best_fit"`, `"concat"`, `"pad"`), resumable `.state.json` + $O(\Delta)$ `.dedup` WAL checkpointing (`commit()`), and multi-epoch iteration (`reset()`, `set_epoch()`).
+    - Primary v2.0 entrypoint supporting multi-source mixing, rank/worker sharding, document curation (`quality="pretraining"` or `"fineweb"`), document-isolated packing (`"best_fit"`, `"concat"`, `"pad"`, and lane-locked `"continue"` with `overlap`, `position_mode`, `cont_token_id`, `carry_boundary_label`, and per-token `loss_mask`), resumable `.state.json` + $O(\Delta)$ `.dedup` WAL checkpointing (`commit()`), and multi-epoch iteration (`reset()`, `set_epoch()`).
     - **Background Prefetching**: Set `prefetch_batches > 0` to overlap curation, tokenization, and packing with training; cursor and exact-dedup staging wait until each batch is yielded to the consumer.
-    - `TokenBatch` provides `input_ids`, `labels`, `doc_ids`, `position_ids`, `cu_seqlens`, `attention_mask`, `causal_doc_mask()` (preventing cross-document attention leakage), `as_xy()`, and `.to(device)`.
+    - `TokenBatch` provides `input_ids`, `labels`, `doc_ids`, `position_ids`, `cu_seqlens`, `attention_mask`, `is_continuation` (for `mode="continue"`), `causal_doc_mask()` (preventing cross-document attention leakage), `as_xy()`, and `.to(device)`.
     - Long documents split across multiple chunks only record `source_refs` on their final chunk (`is_final=True`), preventing tail loss on `commit()` + resume.
 2. **`ResumablePipeline` (`pipeline.py`)**:
     - Low-level streaming text pipeline with `StateTracker` 256-byte `LMDL v2` Ping-Pong coordinate tracking, background thread prefetching (`prefetch_batches > 0`), and `state_dict()` / `load_state_dict()`.

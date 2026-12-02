@@ -102,7 +102,7 @@ class TokenBatch:
         return out
 
 
-def materialize_token_batch(
+def _materialize_token_batch(
     rows: Sequence[_PackedRow],
     *,
     seq_len: int,
@@ -355,7 +355,7 @@ class SequencePacker:
         self._window.clear()
 
     def _materialize(self, chunk: Sequence[_PackedRow]) -> TokenBatch:
-        return materialize_token_batch(
+        return _materialize_token_batch(
             chunk,
             seq_len=self.seq_len,
             pad_token_id=self.pad_token_id,

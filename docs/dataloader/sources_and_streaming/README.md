@@ -15,6 +15,9 @@
 | `min_entropy` | `f64` | `0.0` | Shannon character entropy $H(X) = -\sum _ c p(c) \log_2 p(c)$ computed over character frequencies. |
 | `max_repetition_ratio` | `f64` | `1.0` | Fraction of duplicate word 3-grams (`0.0` when `word_count < 4`) detecting degenerate generation loops. |
 | `max_symbol_ratio` | `f64` | `1.0` | Ratio of non-alphanumeric symbol characters to total non-whitespace characters. |
+| `min_punct_line_ratio` | `f64` | `0.0` | Minimum fraction of non-empty lines ending in terminal punctuation (FineWeb heuristic, enabled via `QualityFilter.for_fineweb()` or `fineweb_heuristics=True`). |
+| `max_dup_line_char_ratio` | `f64` | `1.0` | Maximum fraction of characters on duplicate normalized lines (FineWeb boilerplate heuristic). |
+| `max_short_line_ratio` | `f64` | `1.0` | Maximum fraction of short lines (`<= 30` chars) to filter navigation/menu boilerplate (FineWeb heuristic). |
 
 ---
 

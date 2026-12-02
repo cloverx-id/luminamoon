@@ -12,132 +12,16 @@ if is_triton_available():
     import triton
     import triton.language as tl
 
-    @triton.jit
-    def _triton_fp8_to_f32(code_u32, USE_NATIVE_FP8: tl.constexpr):
-        if USE_NATIVE_FP8:
-            return code_u32.to(tl.uint8).to(tl.float8e4nv, bitcast=True).to(tl.float32)
-        sign = (code_u32 & 0x80) << 24
-        exp = (code_u32 >> 3) & 0x0F
-        mant = code_u32 & 0x07
-        norm_val = (sign | ((exp + 120) << 23) | (mant << 20)).to(tl.float32, bitcast=True)
-        sub_mag = mant.to(tl.float32) * (1.0 / 512.0)
-        sub_val = tl.where(sign != 0, -sub_mag, sub_mag)
-        return tl.where(exp == 0, sub_val, norm_val)
-
-    @triton.jit
-    def _triton_f32_to_fp8(val_f32, USE_NATIVE_FP8: tl.constexpr):
-        v = tl.clamp(val_f32.to(tl.float32), -448.0, 448.0).to(tl.float32)
-        if USE_NATIVE_FP8:
-            # Mask & 0xFF so negative FP8 bytes (bit 7=1) cannot sign-extend and clobber packed high bytes.
-            return (v.to(tl.float8e4nv).to(tl.uint8, bitcast=True).to(tl.uint32)) & 0xFF
-        bits = v.to(tl.uint32, bitcast=True)
-        sign = (bits >> 24) & 0x80
-        mag = tl.abs(v).to(tl.float32)
-        sub_q = tl.minimum((mag * 512.0 + 0.5).to(tl.uint32), 8)
-        mag_bits = mag.to(tl.uint32, bitcast=True)
-        rounded = mag_bits + (1 << 19)
-        bias_floor = 120 << 23
-        shifted = tl.where(rounded > bias_floor, (rounded - bias_floor) >> 20, 0)
-        norm_code = tl.minimum(shifted, 0x7E)
-        code = tl.where(mag < (1.0 / 64.0), sub_q, norm_code)
-        return (sign | code).to(tl.uint32)
-
-    @triton.jit
-    def _triton_fp4_decode_pos(c3):
-        c = c3 & 0x07
-        return tl.where(
-            c <= 4,
-            c.to(tl.float32) * 0.5,
-            tl.where(c == 5, 3.0, tl.where(c == 6, 4.0, 6.0)),
-        ).to(tl.float32)
-
-    @triton.jit
-    def _triton_fp4_encode_pos(v):
-        x = tl.clamp(v.to(tl.float32), 0.0, 6.0)
-        return tl.where(
-            x < 0.25, 0,
-            tl.where(
-                x < 0.75, 1,
-                tl.where(
-                    x < 1.25, 2,
-                    tl.where(
-                        x < 1.75, 3,
-                        tl.where(
-                            x < 2.50, 4,
-                            tl.where(x < 3.50, 5, tl.where(x < 5.00, 6, 7)),
-                        ),
-                    ),
-                ),
-            ),
-        ).to(tl.uint32)
-
-    @triton.jit
-    def _triton_fp4_decode_signed(c4):
-        mag = _triton_fp4_decode_pos(c4 & 0x07)
-        return tl.where((c4 & 0x08) != 0, -mag, mag)
-
-    @triton.jit
-    def _triton_fp4_encode_signed(v):
-        sign = tl.where(v < 0.0, 8, 0).to(tl.uint32)
-        return sign | _triton_fp4_encode_pos(tl.abs(v))
-
-    @triton.jit
-    def _triton_bf16_sr(val_f32, elem_idx, sr_offset):
-        z = (elem_idx.to(tl.int32) + sr_offset).to(tl.int32)
-        z = ((z ^ ((z >> 16) & 0xFFFF)) * -2048173461).to(tl.int32)
-        z = ((z ^ ((z >> 13) & 0x7FFFF)) * -1028477387).to(tl.int32)
-        z = (z ^ ((z >> 16) & 0xFFFF)).to(tl.int32)
-        noise = ((z >> 16) & 0xFFFF).to(tl.int32)
-        p_int = val_f32.to(tl.float32).to(tl.int32, bitcast=True)
-        abs_int = p_int & 0x7FFFFFFF
-        is_nan = abs_int > 0x7F800000
-        rounded_abs = tl.minimum((abs_int + noise) & -65536, 0x7F7F0000)
-        sign_bit = p_int & -2147483648
-        out_int = tl.where(is_nan, (p_int | 0x00400000) & -65536, sign_bit | rounded_abs)
-        return out_int.to(tl.float32, bitcast=True).to(tl.bfloat16)
-
-    @triton.jit
-    def _triton_fp16_sr(val_f32, elem_idx, sr_offset):
-        z = (elem_idx.to(tl.int32) + sr_offset).to(tl.int32)
-        z = ((z ^ ((z >> 16) & 0xFFFF)) * -2048173461).to(tl.int32)
-        z = ((z ^ ((z >> 13) & 0x7FFFF)) * -1028477387).to(tl.int32)
-        z = (z ^ ((z >> 16) & 0xFFFF)).to(tl.int32)
-        raw_rand = z.to(tl.uint32)
-        p_int = val_f32.to(tl.float32).to(tl.int32, bitcast=True)
-        abs_int = p_int & 0x7FFFFFFF
-        is_nan = abs_int > 0x7F800000
-        exp_f32 = (abs_int >> 23) & 0xFF
-        sub_shift = tl.minimum(tl.maximum(113 - exp_f32, 0), 11)
-        total_shift = 13 + sub_shift
-        mask_bits = (1 << total_shift) - 1
-        noise = ((raw_rand >> (32 - total_shift)) & mask_bits.to(tl.uint32)).to(tl.int32)
-        # Unbiased stochastic rounding across (0, 2^-24) toward FP16 minimum subnormal (0x33800000).
-        rand24 = ((raw_rand >> 8) & 0x00FFFFFF).to(tl.float32)
-        thresh = rand24 * 3.552713678800501e-15
-        sub_under = tl.where(abs_int.to(tl.float32, bitcast=True) > thresh, 0x33800000, 0)
-        rounded_abs = tl.where(exp_f32 < 103, sub_under, (abs_int + noise) & (~mask_bits))
-        rounded_abs = tl.minimum(rounded_abs, 0x477FE000)
-        sign_bit = p_int & -2147483648
-        out_int = tl.where(is_nan, p_int | 0x00400000, sign_bit | rounded_abs)
-        return out_int.to(tl.float32, bitcast=True).to(tl.float16)
-
-    @triton.jit
-    def _triton_store_weight(w_ptr, idx, w_next, mask, sr_offset, USE_BF16_SR: tl.constexpr, USE_FP16_SR: tl.constexpr):
-        if USE_BF16_SR:
-            tl.store(w_ptr + idx, _triton_bf16_sr(w_next, idx, sr_offset), mask=mask, eviction_policy="evict_first")
-        elif USE_FP16_SR:
-            tl.store(w_ptr + idx, _triton_fp16_sr(w_next, idx, sr_offset), mask=mask, eviction_policy="evict_first")
-        elif w_ptr.dtype.element_ty == tl.float16:
-            w_clamped = tl.maximum(tl.minimum(w_next, 65504.0), -65504.0)
-            tl.store(w_ptr + idx, w_clamped.to(tl.float16), mask=mask, eviction_policy="evict_first")
-        else:
-            tl.store(w_ptr + idx, w_next.to(w_ptr.dtype.element_ty), mask=mask, eviction_policy="evict_first")
-
-    @triton.jit
-    def _triton_sanitize_f32(x):
-        xf = x.to(tl.float32)
-        is_finite = (xf.to(tl.int32, bitcast=True) & 0x7F800000) != 0x7F800000
-        return tl.where(is_finite, xf, 0.0).to(tl.float32)
+    from ._kernels_device import (
+        _triton_f32_to_fp8,
+        _triton_fp4_decode_pos,
+        _triton_fp4_decode_signed,
+        _triton_fp4_encode_pos,
+        _triton_fp4_encode_signed,
+        _triton_fp8_to_f32,
+        _triton_sanitize_f32,
+        _triton_store_weight,
+    )
 
     @triton.jit(do_not_specialize=["sr_offset", "n_elements", "n_blocks"])
     def _triton_t2_l1_fp8_packed16_kernel(
@@ -497,7 +381,36 @@ def _device_supports_native_fp8(device: torch.device) -> bool:
     return False
 
 
+def _prepare_t2_l1_launch(
+    w: torch.Tensor,
+    *,
+    beta1: float,
+    beta2: float,
+    step_num: int,
+    block_size: int,
+    use_bf16_sr: bool,
+    use_fp16_sr: bool,
+    sr_seed: int,
+    s_step: int | None,
+) -> tuple[int, int, float, float, float, int, bool, bool, bool, int, int, tuple[int]]:
+    n_elements = int(w.numel())
+    n_blocks = (n_elements + block_size - 1) // block_size
+    eff_s_step = int(step_num) if s_step is None else int(s_step)
+    reset_s = (step_num > 1) and (eff_s_step == 1)
+    inv_bc1 = float(1.0 / max(1.0 - (beta1 ** step_num), 1e-15))
+    inv_bc2 = float(1.0 / max(1.0 - (beta2 ** eff_s_step), 1e-15))
+    inv_bc2_prev = float(1.0 / max(1.0 - (beta2 ** max(eff_s_step - 1, 1)), 1e-15))
+    sr_off = _derive_sr_offset_i32(step_num, sr_seed)
+    bf16_sr = bool(use_bf16_sr and w.dtype == torch.bfloat16)
+    fp16_sr = bool(use_fp16_sr and w.dtype == torch.float16)
+    bpp = 32 if block_size == 32 else 16
+    warps = 8 if block_size == 32 else 4
+    grid = ((n_blocks + bpp - 1) // bpp,)
+    return n_elements, n_blocks, inv_bc1, inv_bc2, inv_bc2_prev, sr_off, bf16_sr, fp16_sr, reset_s, bpp, warps, grid
+
+
 def is_triton_fp8_packed16_available() -> bool:
+    """Return True when experimental Triton T2-L1 kernels and a CUDA device are available."""
     return _TRITON_FP8_PACKED16_KERNEL is not None and torch.cuda.is_available()
 
 
@@ -508,25 +421,18 @@ def launch_triton_fp8_packed16_step(
     use_bf16_sr: bool = False, use_fp16_sr: bool = False, sr_seed: int = 1337,
     s_step: int | None = None,
 ) -> None:
+    """Launch the fused Triton FP8-packed16 T2-L1 optimizer step kernel on CUDA."""
     if _TRITON_FP8_PACKED16_KERNEL is None or not w.is_cuda:
         raise RuntimeError("Triton fp8_packed16 kernel requires CUDA and Triton.")
-    n_elements = int(w.numel())
-    n_blocks = (n_elements + block_size - 1) // block_size
-    eff_s_step = int(step_num) if s_step is None else int(s_step)
-    reset_s = (step_num > 1) and (eff_s_step == 1)
-    bc1 = max(1.0 - (beta1 ** step_num), 1e-15)
-    bc2 = max(1.0 - (beta2 ** eff_s_step), 1e-15)
-    bc2_prev = max(1.0 - (beta2 ** max(eff_s_step - 1, 1)), 1e-15)
-    sr_off = _derive_sr_offset_i32(step_num, sr_seed)
-    bf16_sr = bool(use_bf16_sr and w.dtype == torch.bfloat16)
-    fp16_sr = bool(use_fp16_sr and w.dtype == torch.float16)
-
-    bpp = 32 if block_size == 32 else 16
-    warps = 8 if block_size == 32 else 4
-    grid = ((n_blocks + bpp - 1) // bpp,)
+    n_elements, n_blocks, inv_bc1, inv_bc2, inv_bc2_prev, sr_off, bf16_sr, fp16_sr, reset_s, bpp, warps, grid = (
+        _prepare_t2_l1_launch(
+            w, beta1=beta1, beta2=beta2, step_num=step_num, block_size=block_size,
+            use_bf16_sr=use_bf16_sr, use_fp16_sr=use_fp16_sr, sr_seed=sr_seed, s_step=s_step,
+        )
+    )
     _TRITON_FP8_PACKED16_KERNEL[grid](  # type: ignore[index]
         w, g.contiguous(), ms_i16, m_exp, s_exp, n_elements, n_blocks,
-        float(lr), float(beta1), float(beta2), float(1.0 / bc1), float(1.0 / bc2), float(1.0 / bc2_prev),
+        float(lr), float(beta1), float(beta2), inv_bc1, inv_bc2, inv_bc2_prev,
         float(eps), float(wd), float(var_temper), sr_off,
         IS_STEP_ONE=(step_num == 1), USE_RTV=bool(use_rtv), USE_BOUND=bool(use_bound),
         USE_CAUTIOUS=bool(use_cautious), USE_CWD=bool(use_cwd),
@@ -544,32 +450,24 @@ def launch_triton_mix_fp8_fp4_step(
     use_bf16_sr: bool = False, use_fp16_sr: bool = False, sr_seed: int = 1337,
     s_step: int | None = None,
 ) -> None:
+    """Launch the fused Triton mixed FP8 momentum + FP4 tile-mean variance step kernel on CUDA."""
     if _TRITON_MIX_FP8_FP4_KERNEL is None or not w.is_cuda:
         raise RuntimeError("Triton mix_fp8_fp4 kernel requires CUDA and Triton.")
-    n_elements = int(w.numel())
-    n_blocks = (n_elements + block_size - 1) // block_size
-    eff_s_step = int(step_num) if s_step is None else int(s_step)
-    reset_s = (step_num > 1) and (eff_s_step == 1)
-    bc1 = max(1.0 - (beta1 ** step_num), 1e-15)
-    bc2 = max(1.0 - (beta2 ** eff_s_step), 1e-15)
-    bc2_prev = max(1.0 - (beta2 ** max(eff_s_step - 1, 1)), 1e-15)
-    sr_off = _derive_sr_offset_i32(step_num, sr_seed)
-    bf16_sr = bool(use_bf16_sr and w.dtype == torch.bfloat16)
-    fp16_sr = bool(use_fp16_sr and w.dtype == torch.float16)
-
-    pairs_per_blk = block_size // 2
-    bpp = 32 if block_size == 32 else 16
-    warps = 8 if block_size == 32 else 4
-    grid = ((n_blocks + bpp - 1) // bpp,)
+    n_elements, n_blocks, inv_bc1, inv_bc2, inv_bc2_prev, sr_off, bf16_sr, fp16_sr, reset_s, bpp, warps, grid = (
+        _prepare_t2_l1_launch(
+            w, beta1=beta1, beta2=beta2, step_num=step_num, block_size=block_size,
+            use_bf16_sr=use_bf16_sr, use_fp16_sr=use_fp16_sr, sr_seed=sr_seed, s_step=s_step,
+        )
+    )
     _TRITON_MIX_FP8_FP4_KERNEL[grid](  # type: ignore[index]
         w, g.contiguous(), m_u8, s_pack, m_exp, s_exp, s_tm, n_elements, n_blocks,
-        float(lr), float(beta1), float(beta2), float(1.0 / bc1), float(1.0 / bc2), float(1.0 / bc2_prev),
+        float(lr), float(beta1), float(beta2), inv_bc1, inv_bc2, inv_bc2_prev,
         float(eps), float(wd), float(var_temper), sr_off,
         IS_STEP_ONE=(step_num == 1), USE_RTV=bool(use_rtv), USE_BOUND=bool(use_bound),
         USE_CAUTIOUS=bool(use_cautious), USE_CWD=bool(use_cwd),
         USE_NATIVE_FP8=_device_supports_native_fp8(w.device),
         USE_BF16_SR=bf16_sr, USE_FP16_SR=fp16_sr,
-        PAIRS_PER_BLK=pairs_per_blk, BLOCKS_PER_PROG=bpp, RESET_S=reset_s, num_warps=warps,  # type: ignore[call-arg]
+        PAIRS_PER_BLK=block_size // 2, BLOCKS_PER_PROG=bpp, RESET_S=reset_s, num_warps=warps,  # type: ignore[call-arg]
     )
 
 
@@ -580,25 +478,18 @@ def launch_triton_fp4_packed8_step(
     use_bf16_sr: bool = False, use_fp16_sr: bool = False, sr_seed: int = 1337,
     s_step: int | None = None,
 ) -> None:
+    """Launch the fused Triton FP4-packed8 T2-L1 optimizer step kernel on CUDA."""
     if _TRITON_FP4_PACKED8_KERNEL is None or not w.is_cuda:
         raise RuntimeError("Triton fp4_packed8 kernel requires CUDA and Triton.")
-    n_elements = int(w.numel())
-    n_blocks = (n_elements + block_size - 1) // block_size
-    eff_s_step = int(step_num) if s_step is None else int(s_step)
-    reset_s = (step_num > 1) and (eff_s_step == 1)
-    bc1 = max(1.0 - (beta1 ** step_num), 1e-15)
-    bc2 = max(1.0 - (beta2 ** eff_s_step), 1e-15)
-    bc2_prev = max(1.0 - (beta2 ** max(eff_s_step - 1, 1)), 1e-15)
-    sr_off = _derive_sr_offset_i32(step_num, sr_seed)
-    bf16_sr = bool(use_bf16_sr and w.dtype == torch.bfloat16)
-    fp16_sr = bool(use_fp16_sr and w.dtype == torch.float16)
-
-    bpp = 32 if block_size == 32 else 16
-    warps = 8 if block_size == 32 else 4
-    grid = ((n_blocks + bpp - 1) // bpp,)
+    n_elements, n_blocks, inv_bc1, inv_bc2, inv_bc2_prev, sr_off, bf16_sr, fp16_sr, reset_s, bpp, warps, grid = (
+        _prepare_t2_l1_launch(
+            w, beta1=beta1, beta2=beta2, step_num=step_num, block_size=block_size,
+            use_bf16_sr=use_bf16_sr, use_fp16_sr=use_fp16_sr, sr_seed=sr_seed, s_step=s_step,
+        )
+    )
     _TRITON_FP4_PACKED8_KERNEL[grid](  # type: ignore[index]
         w, g.contiguous(), ms_u8, m_exp, s_exp, n_elements, n_blocks,
-        float(lr), float(beta1), float(beta2), float(1.0 / bc1), float(1.0 / bc2), float(1.0 / bc2_prev),
+        float(lr), float(beta1), float(beta2), inv_bc1, inv_bc2, inv_bc2_prev,
         float(eps), float(wd), float(var_temper), sr_off,
         IS_STEP_ONE=(step_num == 1), USE_RTV=bool(use_rtv), USE_BOUND=bool(use_bound),
         USE_CAUTIOUS=bool(use_cautious), USE_CWD=bool(use_cwd),

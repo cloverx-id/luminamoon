@@ -99,6 +99,9 @@ include = [
     { path = "optimizer/crates/luminav-experimental/src/**/*", format = "sdist" },
 ]
 exclude = [
+    { path = "**/__pycache__/**/*", format = "wheel" },
+    { path = "**/*.pyc", format = "wheel" },
+    { path = "**/*.pyo", format = "wheel" },
     { path = "optimizer/tests/**/*", format = "sdist" },
     { path = "optimizer/tools/**/*", format = "sdist" },
     { path = "optimizer/README.md", format = "sdist" },

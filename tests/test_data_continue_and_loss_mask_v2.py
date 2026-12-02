@@ -6,7 +6,6 @@ from pathlib import Path
 import sys
 
 import pytest
-import torch
 
 ROOT_PYTHON = Path(__file__).resolve().parents[1] / "python"
 if str(ROOT_PYTHON) not in sys.path:

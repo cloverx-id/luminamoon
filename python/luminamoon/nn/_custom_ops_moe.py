@@ -1,23 +1,11 @@
 """PyTorch custom_op registration for RaMoE grouped GEMM and packed activations."""
 
-from typing import Any, Callable, Optional, Tuple, cast
+from typing import Any, Optional, Tuple
 
-from ._compat import _HAS_TORCH, torch, triton
-
-_HAS_CUSTOM_OP: bool = bool(
-    _HAS_TORCH
-    and torch is not None
-    and hasattr(torch, "library")
-    and hasattr(torch.library, "custom_op")
-)
+from ._compat import _HAS_CUSTOM_OP, _custom_op, torch, triton
 
 if _HAS_CUSTOM_OP:
     import torch as _torch
-
-    def _custom_op(
-        name: str, *, mutates_args: Tuple[str, ...] = ()
-    ) -> Callable[[Callable[..., Any]], Any]:
-        return cast(Any, _torch.library.custom_op(name, mutates_args=mutates_args))
 
     def _validate_moe_gemm(
         x: _torch.Tensor, w: _torch.Tensor, offs: _torch.Tensor, gather_idx: Optional[_torch.Tensor],

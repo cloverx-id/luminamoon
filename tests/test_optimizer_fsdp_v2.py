@@ -22,7 +22,6 @@ from luminamoon.optimizer import LuminaV
 from luminamoon.optimizer.backends.fsdp import (
     fallback_post_step_ema,
     sync_empty_fsdp_shard,
-    sync_fsdp_scratch,
     sync_fsdp_scratch_batch,
 )
 from luminamoon.optimizer.config import StepOptions

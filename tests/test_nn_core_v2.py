@@ -15,13 +15,11 @@ if str(ROOT_PYTHON) not in sys.path:
     sys.path.insert(0, str(ROOT_PYTHON))
 
 from luminamoon.nn import (
-    BaseModule,
     RaBatchNorm2d,
     RaGELU,
     RaGLU,
     RaNorm,
     RaSwiGLU,
-    RaTanh,
     is_numpy_available,
     is_torch_available,
     pos_ra_gate,
@@ -300,7 +298,7 @@ class TestRaActivation:
         """Verify RaGELU matches 0.5 * x * (1 + RaTanh(sqrt(2/pi) * x))."""
         x = torch.linspace(-5.0, 5.0, 100)
         gelu = RaGELU()
-        out = gelu(x)
+        assert torch.isfinite(gelu(x)).all()
 
         # Origin: RaGELU(0) = 0
         assert math.isclose(ra_gelu(0.0), 0.0, abs_tol=1e-7)

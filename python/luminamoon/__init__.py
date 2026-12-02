@@ -225,6 +225,11 @@ def __getattr__(name: str) -> Any:
     msg = removed_top_level_attr_message(name)
     if msg is not None:
         raise AttributeError(msg)
+    from .nn import _REMOVED_NN_MIGRATION
+
+    nn_hint = _REMOVED_NN_MIGRATION.get(name)
+    if nn_hint is not None:
+        raise AttributeError(f"luminamoon.{name}: {nn_hint}")
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 

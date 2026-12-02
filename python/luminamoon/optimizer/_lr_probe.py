@@ -8,7 +8,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from ._model_profile import ModelProfile, round_sig
 from .backends._sampling import empty_device_cache, extract_params, sync_device
-from .validation import HAS_NUMPY, HAS_TORCH, np, torch
+from .validation import HAS_NUMPY, HAS_TORCH, _is_distributed_multi_rank, np, torch
 
 _DEFAULT_LR_MULTIPLIERS: Tuple[float, ...] = (0.25, 0.5, 1.0, 2.0, 4.0)
 
@@ -196,14 +196,6 @@ def _has_vram_for_probe(profile: ModelProfile, buffer_mode: Any, master_weights:
     # Account for optimizer states + temporary forward/backward activation headroom
     est_needed = int(profile.param_bytes * (state_mult + 1.5))
     return est_needed <= int(profile.free_vram_bytes * 0.65)
-
-
-def _is_distributed_multi_rank() -> bool:
-    return bool(
-        HAS_TORCH and torch is not None and hasattr(torch, "distributed")
-        and torch.distributed.is_available() and torch.distributed.is_initialized()
-        and torch.distributed.get_world_size() > 1
-    )
 
 
 def _any_rank_diverged(local_bad: bool, device: Any) -> bool:

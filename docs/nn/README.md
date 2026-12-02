@@ -60,6 +60,16 @@ bn.eval()
 w_folded, b_folded = bn.fold_into_conv(conv)
 ```
 
+#### `DynamicRaTanh`
+Normalization-free rational elementwise layer applying `weight * ra_tanh(alpha * x + shift; b) + bias` with learnable `alpha` and optional `shift` (default `alpha_init=0.5`, `shift_init=0.0`, `learnable_shift=True`, `b=1.0`), supporting both PyTorch tensors and standalone NumPy arrays without per-element `tanh()` or reductions:
+
+```python
+from luminamoon.nn import DynamicRaTanh
+
+dyrt = DynamicRaTanh(768, alpha_init=0.5, b=1.0)
+out = dyrt(x)
+```
+
 ---
 
 ### 2. Rational Activation & Gating
@@ -167,7 +177,7 @@ loss = criterion(hidden, targets)
 ```
 
 #### `RaMoE` & `permute_tokens_by_expert`
-Mixture-of-Experts block using `ra_softmax` routing, packed 3D expert weights with grouped GEMM (`expert_type="ra_swiglu"` or `"ra_glu"`), optional shared experts (`num_shared_experts`), optional `router_logit_bound` (bounding router logits via `ra_tanh` to avoid compact-support dead experts), and contiguous token permutation (`permute_tokens_by_expert`):
+Mixture-of-Experts block using `router_gate="ra_softmax"` (or `"ra_sigmoid"`), packed 3D expert weights with grouped GEMM (`expert_type="ra_swiglu"` or `"ra_glu"`), optional shared experts (`num_shared_experts`, `shared_expert_hidden_features`), optional `router_logit_bound` (bounding router logits via `ra_tanh` to avoid compact-support dead experts), optional Auxiliary-Loss-Free Load Balancing (`loss_free_balance=True`, `bias_update_speed=0.001`, updated via `update_expert_bias(counts)`), single-expert evaluation (`eval_expert(expert_idx, x_e)`), and contiguous token permutation (`permute_tokens_by_expert`). `aux_loss_coef=None` defaults to `0.0` when `loss_free_balance=True` and `0.01` otherwise:
 
 ```python
 from luminamoon.nn import RaMoE
@@ -179,6 +189,7 @@ moe = RaMoE(
     top_k=2,
     num_shared_experts=1,
     router_logit_bound=8.0,
+    loss_free_balance=True,
 )
 x = torch.randn(2, 128, 768)
 out = moe(x)
@@ -191,7 +202,7 @@ out = moe(x)
 These PyTorch modules are exported from `luminamoon.nn` alongside the Ra-Family components. `LatentKVAttention`, `SlotCrossAttention`, `ReversibleDKDBlock`, and `ReversibleDKDStack` default to `attention_backend="auto"`, which inherits an active `use_attention_backend(...)` context or otherwise calls PyTorch Scaled Dot-Product Attention (SDPA) without overriding external `torch.nn.attention.sdpa_kernel(...)` settings. They also accept short backend presets (`"sdpa"`, `"ra"`, `"flash"`, `"cudnn"`, `"fa3"`, `"flex"`) or a custom `attention_fn` callable.
 
 #### 5.1 Position (`luminamoon.nn.position`)
-- `QRoPE(head_dim=32, max_seq_len=4096, base=10000.0, freq_ratio=0.6180339887498949)` and `qrope(...)`: Double-Quaternion Rotary Position Embedding ($\mathrm{Spin}(4)$ left-right rotation on 4-element blocks, `head_dim % 4 == 0`), preserving $L _ 2$ norm and relative-position inner products across sequence offsets. Uses a fused Triton kernel (`python/luminamoon/nn/kernels/position.py`) with multi-row CTAs and a single-launch `apply_qk(q, k, offset=...)` path on CUDA, a Rayon-parallelized Rust path on float32 CPU, and eager PyTorch fallback otherwise. Tensor offsets auto-grow the trig cache when needed and reject negative positions.
+- `QRoPE(head_dim=32, max_seq_len=4096, base=10000.0, freq_ratio=0.6180339887498949)` and `qrope(...)`: Double-Quaternion Rotary Position Embedding ($\mathrm{Spin}(4)$ left-right rotation on 4-element blocks, `head_dim % 4 == 0`), preserving $L _ 2$ norm and relative-position inner products across sequence offsets. Accepts scalar, 1D `(S,)`, or per-batch 2D `(B, S)` position tensors via `offset`. Uses a fused Triton kernel (`python/luminamoon/nn/kernels/position.py`) with multi-row CTAs and a single-launch `apply_qk(q, k, offset=...)` path on CUDA, a Rayon-parallelized Rust path on float32 CPU, and eager PyTorch fallback otherwise. Tensor offsets auto-grow the trig cache up to the cache cap (falling back to direct float64-accumulated trig beyond the cap) and reject negative positions.
 - `DistanceDecayBias(num_heads=8, hub_size=0, ..., mode="linear" | "rational", learnable=False, ...)`: additive per-head distance decay ($-s \cdot d$ or $-\log(1 + s \cdot d)$, clamped to $[-10.0, 0.0]$) with optional prefix hub-token damping and thread-safe, byte-bounded LRU geometry/bias caching.
 - `Sinusoidal3DEmbedding(dim, theta=10000.0)`: sinusoidal positional embedding for 3D coordinates `(z, y, x)` (even `dim >= 6`, optional output `dtype`).
 
@@ -314,7 +325,7 @@ out_tokens = torch.cat((q_next, p_next), dim=-1)[:, hub_size:, :]  # [B, S, D]
 
 ## Standalone NumPy Execution (Zero-PyTorch Mode)
 
-When PyTorch is not installed, `RaNorm`, `RaBatchNorm2d`, `RaTanh`, `RaGELU`, `ra_tanh`, `ra_gelu`, `pos_ra_gate`, `ra_swiglu`, `RaSwiGLU`, `ra_glu`, `RaGLU`, `ra_softmax`, `ra_attention`, `RaAttention`, `LinearCrossEntropy`, `linear_cross_entropy`, and `RaMoE` run on NumPy arrays:
+When PyTorch is not installed, `RaNorm`, `RaBatchNorm2d`, `DynamicRaTanh`, `RaTanh`, `RaGELU`, `ra_tanh`, `ra_gelu`, `pos_ra_gate`, `ra_swiglu`, `RaSwiGLU`, `ra_glu`, `RaGLU`, `ra_softmax`, `ra_attention`, `RaAttention`, `LinearCrossEntropy`, `linear_cross_entropy`, and `RaMoE` run on NumPy arrays:
 
 ```python
 import numpy as np

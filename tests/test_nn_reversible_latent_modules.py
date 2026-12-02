@@ -571,7 +571,7 @@ def test_kv_cache_mode_and_cached_twotier_keys() -> None:
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required for Triton fused bias parity")
 def test_triton_ra_fused_bias_cuda_parity() -> None:
-    from luminamoon.nn._attention_ops import ra_attention_fused_bias
+    from luminamoon.nn._attention_bias_ops import ra_attention_fused_bias
     from luminamoon.nn.attention import ra_attention
 
     device = torch.device("cuda")
