@@ -11,6 +11,7 @@ For the mathematical and kernel evolution of the **LuminaV Optimizer** specifica
 ## [Unreleased]
 
 ### Added
+- **Updates & Security Lifecycle Documentation (`SECURITY.md`, `docs/updates_and_security/README.md`, `mkdocs.yml`)**: Documented the `2.x` release support and EOL lifecycle (including the 6-month security-only Python 3.10 bridge for `2.1.x` after `2.2.0` and future major transition windows) alongside patch vs. `.postN` versioning rules across SemVer and PEP 440. Added a maintainer `release/2.x` backport workflow and registered the guide under `Resources -> Verification & Security` in MkDocs.
 - **`DynamicRaTanh` Layer & Opt-In `v_reset_interval` (`python/luminamoon/nn/dynamic_tanh.py`, `python/luminamoon/experimental/optimizer/{t2_l1,kernels}.py`)**:
   * Added norm-free `DynamicRaTanh` ($y = \gamma \odot \mathrm{RaTanh}(\alpha x + s, b) + \beta$, exported from `luminamoon.nn` and lazily from `luminamoon`) with learnable scalar `alpha`, optional learnable scalar `shift`, optional elementwise affine parameters, PyTorch autograd, and NumPy parity.
   * Added opt-in periodic second-moment reset (`v_reset_interval`, default `None`) to `LuminaVL1Experimental` for non-FP32 quantized state modes, clearing second-moment $s$ and resetting its local bias-correction counter `s_step` to `1` every `v_reset_interval` steps while preserving first-moment $m$ across eager paths, fused Triton kernels, and `state_dict`/`load_state_dict`.

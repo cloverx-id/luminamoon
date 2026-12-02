@@ -2,14 +2,20 @@
 
 ## Supported Versions
 
-Security updates and bug fixes are maintained for the active **2.x** development and release line of **Lumina Moon** (`luminamoon`) and the **LuminaV Optimizer** (`luminav`). All versions below `2.0.0` (including the `1.x.x` series) have reached End of Life and are no longer maintained.
+Bug fixes and security updates follow our release lifecycle policy (see [Updates & Security Lifecycle](docs/updates_and_security/README.md) for versioning rules, patch vs. post-release guidance, and maintainer backport steps).
 
-| Component / Package | Version | Security Support Status |
-| :--- | :--- | :--- |
-| **`luminamoon`** (Rust and Python Package) | `>= 2.0.0rc2` (`2.x` line) | Supported (Active — Pre-Release RC) |
-| **`luminav`** (Algorithm Math) | `>= 2.0.0` | Supported (Active) |
-| **`luminamoon`** | `< 2.0.0` (`1.x.x`) | Unsupported (End of Life; upgrade to `2.0.0` upon release) |
-| **`luminav`** | `< 2.0.0` (`1.x.x`) | Unsupported (End of Life; upgrade to `2.0.0` upon release) |
+All versions below `2.0.0` (the `1.x.x` series) have reached End of Life (EOL) and receive no bug fixes or security backports.
+
+| Component / Package | Version Line | Support Tier | Policy Notes |
+| :--- | :--- | :--- | :--- |
+| **`luminamoon`** (Rust + Python Package) | Latest active `2.x` minor (currently `>= 2.0.0rc2`) | Full Support (Bug Fixes + Security) | Active release line. Because `2.x` minors stay backward-compatible, bug fixes and security updates ship on the latest `2.x` minor as patch releases (`2.x.1`, `2.x.2`, ...). |
+| **`luminamoon`** (Python 3.10 bridge) | `2.1.x` (once `2.2.0` drops Python 3.10) | Security-Only (6 months after `2.2.0`) | Receives Critical and High severity security backports only during the 6-month transition window after `2.2.0` ships, then reaches EOL. |
+| **`luminamoon`** (Older `2.x` minors) | Superseded `2.x` minors (other than an active transition bridge) | Unsupported | Upgrade to the latest `2.x` minor release. |
+| **`luminamoon`** (Future major transition) | Final `2.x` minor (if `3.0.0` is released) | Security-Only (6–12 months after `3.0.0`) | Receives Critical and High severity security backports during the migration window, then reaches EOL. |
+| **`luminav`** (Algorithm Math Spec) | `>= 2.0.0` | Supported (Active) | Maintained alongside the `2.x` release line. |
+| **`luminamoon` / `luminav`** | `< 2.0.0` (`1.x.x`) | Unsupported (End of Life) | No bug fixes or security patches; upgrade to `2.x`. |
+
+> **Patch versioning rule**: Security and bug fixes always increment the patch version (for example `2.0.1` or `2.1.1`), never a PEP 440 `.postN` suffix. See [Updates & Security Lifecycle](docs/updates_and_security/README.md) for details.
 
 ---
 
