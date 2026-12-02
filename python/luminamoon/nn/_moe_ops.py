@@ -221,18 +221,28 @@ def _apply_expert_bias_update_torch(
     router_gate: str,
     bias_update_speed: float,
 ) -> None:
+    if not isinstance(counts, torch.Tensor):
+        counts_t = torch.as_tensor(counts, device=expert_bias.device, dtype=torch.float32)
+    else:
+        counts_t = counts.to(device=expert_bias.device, dtype=torch.float32)
+    if counts_t.ndim != 1 or counts_t.shape[0] != num_experts:
+        raise ValueError(
+            f"counts must be a 1D sequence/tensor of length {num_experts}, got shape {tuple(counts_t.shape)}."
+        )
     if bias_update_speed == 0.0:
         return
     with torch.no_grad():
-        counts_f = counts.to(device=expert_bias.device, dtype=torch.float32)
-        total = counts_f.sum()
-        avg_load = total / float(num_experts)
-        load_err = avg_load - counts_f
+        total = counts_t.sum()
+        valid = torch.isfinite(counts_t).all() & (total > 0.0)
+        safe_counts = torch.where(valid, counts_t, torch.zeros_like(counts_t))
+        safe_total = torch.where(valid, total, torch.ones_like(total))
+        avg_load = safe_total / float(num_experts)
+        load_err = avg_load - safe_counts
         if router_gate == "ra_sigmoid":
             delta = torch.sign(load_err) * float(bias_update_speed)
         else:
             delta = (load_err / avg_load.clamp_min(1.0)) * float(bias_update_speed)
-        expert_bias.add_(torch.where(total > 0.0, delta, torch.zeros_like(delta)))
+        expert_bias.add_(torch.where(valid, delta, torch.zeros_like(delta)))
 
 
 def _apply_expert_bias_update_np(
@@ -243,11 +253,17 @@ def _apply_expert_bias_update_np(
     router_gate: str,
     bias_update_speed: float,
 ) -> None:
+    counts_f = np.asarray(counts, dtype=np.float32)
+    if counts_f.ndim != 1 or counts_f.shape[0] != num_experts:
+        raise ValueError(
+            f"counts must be a 1D sequence/array of length {num_experts}, got shape {counts_f.shape}."
+        )
     if bias_update_speed == 0.0:
         return
-    counts_f = np.asarray(counts, dtype=np.float32)
+    if not bool(np.isfinite(counts_f).all()):
+        return
     total = float(np.sum(counts_f))
-    if total <= 0.0:
+    if not (total > 0.0):
         return
     avg_load = np.float32(total / float(num_experts))
     load_err = avg_load - counts_f
@@ -319,7 +335,11 @@ def _forward_ramoe_numpy(moe: Any, x: Any, *, ret_aux: bool) -> Any:
     if isinstance(moe.expert_bias, np.ndarray) and getattr(moe, "training", False):
         moe.update_expert_bias(counts)
 
-    mean_prob = np.mean(router_probs, axis=0)
+    if moe.router_gate == "ra_sigmoid":
+        aux_probs = router_probs / np.maximum(np.sum(router_probs, axis=-1, keepdims=True), np.float32(1e-8))
+    else:
+        aux_probs = router_probs
+    mean_prob = np.mean(aux_probs, axis=0)
     frac = counts.astype(np.float32) / float(max(1, flat_experts.size))
     aux_np = np.float32(moe.num_experts * moe.aux_loss_coef * np.sum(mean_prob * frac))
     moe.last_aux_loss = aux_np

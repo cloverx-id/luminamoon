@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import torch
 
-from luminamoon.nn import RaMoE, assert_causal_no_leak
+from luminamoon.nn import RaMoE, assert_causal_no_leak, ra_tanh
 
 
 def test_ramoe_alflb_ra_sigmoid_and_shared_hidden_features() -> None:
@@ -127,3 +127,50 @@ def test_ramoe_alflb_ra_sigmoid_and_shared_hidden_features() -> None:
         c_moe = torch.compile(moe_sm_lb.eval().float(), backend="aot_eager", fullgraph=True)
         y_c = c_moe(torch.randn(2, 5, 8))
         assert torch.isfinite(y_c).all()
+
+
+def test_ramoe_ra_sigmoid_aux_loss_and_bias_guards() -> None:
+    # 1. Normalized ra_sigmoid aux_loss must equal aux_loss_coef with zero gradient at uniform balance.
+    for num_experts in (4, 16):
+        moe = RaMoE(6, 8, 6, num_experts=num_experts, top_k=1, router_gate="ra_sigmoid", aux_loss_coef=0.01)
+        with torch.no_grad():
+            moe.router.weight.zero_()
+        x = torch.randn(num_experts, 6)
+        logits = moe.router(x)
+        scores = 0.5 * (1.0 + ra_tanh(logits, b=1.0))
+        balanced_top = torch.arange(num_experts, dtype=torch.int64).unsqueeze(-1)
+        aux_pt = moe._compute_aux_loss_torch(logits, balanced_top, router_probs=scores)
+        assert float(aux_pt.item()) == pytest.approx(0.01, abs=1e-6)
+        aux_pt.backward()
+        assert moe.router.weight.grad is not None
+        assert float(moe.router.weight.grad.abs().max().item()) < 1e-7
+
+        # NumPy path matches normalized aux_loss scale at uniform logits (E=16, all zeros -> 0.01).
+        _, aux_np = moe(np.zeros((num_experts, 6), dtype=np.float32), return_aux_loss=True)
+        assert float(aux_np) <= 0.01 + 1e-5
+
+    # 2. update_expert_bias validates 1D shape, accepts Python lists, and ignores NaN/+Inf counts.
+    moe_guard = RaMoE(6, 8, 6, num_experts=4, top_k=1, router_gate="ra_softmax", loss_free_balance=True, bias_update_speed=0.1)
+    with pytest.raises(ValueError, match="length 4"):
+        moe_guard.update_expert_bias(torch.tensor([1.0]))
+    with pytest.raises(ValueError, match="length 4"):
+        moe_guard.update_expert_bias([1, 2])
+    moe_guard.update_expert_bias([4, 0, 0, 0])
+    assert moe_guard.expert_bias is not None
+    snap = moe_guard.expert_bias.clone()
+    moe_guard.update_expert_bias([float("nan"), 1.0, 1.0, 1.0])
+    assert torch.equal(moe_guard.expert_bias, snap)
+    moe_guard.update_expert_bias([float("inf"), 1.0, 1.0, 1.0])
+    assert torch.equal(moe_guard.expert_bias, snap)
+
+    # 3. BF16/FP16 module casts must keep expert_bias in float32 so small updates do not underflow.
+    moe_bf16 = RaMoE(6, 8, 6, num_experts=4, top_k=1, router_gate="ra_sigmoid", loss_free_balance=True, bias_update_speed=1e-3)
+    moe_bf16 = moe_bf16.to(dtype=torch.bfloat16)
+    assert moe_bf16.expert_bias is not None
+    assert moe_bf16.expert_bias.dtype == torch.float32
+    with torch.no_grad():
+        moe_bf16.expert_bias.fill_(0.5)
+    for _ in range(100):
+        moe_bf16.update_expert_bias([8, 0, 0, 0])
+    assert float(moe_bf16.expert_bias[0].item()) == pytest.approx(0.4, abs=1e-4)
+    assert float(moe_bf16.expert_bias[1].item()) == pytest.approx(0.6, abs=1e-4)

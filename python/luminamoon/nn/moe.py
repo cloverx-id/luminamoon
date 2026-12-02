@@ -168,47 +168,31 @@ class RaMoE(BaseModule):
         elif _HAS_NUMPY:
             bound_in = 1.0 / math.sqrt(self.in_features)
             bound_hid = 1.0 / math.sqrt(max(1, self.hidden_features))
-            self.router_weight = np.random.uniform(
-                -bound_in, bound_in, size=(self.num_experts, self.in_features)
-            ).astype(np.float32)
-            self.w_gate_up = np.random.uniform(
-                -bound_in, bound_in, size=(self.num_experts, self.in_features, 2 * self.hidden_features)
-            ).astype(np.float32)
-            self.w_down = np.random.uniform(
-                -bound_hid, bound_hid, size=(self.num_experts, self.hidden_features, self.out_features)
-            ).astype(np.float32)
+            self.router_weight = np.random.uniform(-bound_in, bound_in, size=(self.num_experts, self.in_features)).astype(np.float32)
+            self.w_gate_up = np.random.uniform(-bound_in, bound_in, size=(self.num_experts, self.in_features, 2 * self.hidden_features)).astype(np.float32)
+            self.w_down = np.random.uniform(-bound_hid, bound_hid, size=(self.num_experts, self.hidden_features, self.out_features)).astype(np.float32)
             self.b_gate_up = np.zeros((self.num_experts, 2 * self.hidden_features), dtype=np.float32) if self.has_bias else None
             self.b_down = np.zeros((self.num_experts, self.out_features), dtype=np.float32) if self.has_bias else None
-            self.expert_bias = np.zeros((self.num_experts,), dtype=np.float32) if self.loss_free_balance else None
+            eb_init = np.zeros((self.num_experts,), dtype=np.float32) if self.loss_free_balance else None
+            self.register_buffer("expert_bias", eb_init)
+            self.expert_bias = eb_init
             self.shared_experts = [
-                _build_shared_expert(
-                    self.in_features, self.shared_expert_hidden_features, self.out_features,
-                    self.expert_type, self.b, self.has_bias,
-                )
+                _build_shared_expert(self.in_features, self.shared_expert_hidden_features, self.out_features, self.expert_type, self.b, self.has_bias)
                 for _ in range(self.num_shared_experts)
             ] if self.num_shared_experts > 0 else None
+
+    def _apply(self, fn: Any, recurse: bool = True) -> Any:
+        super()._apply(fn, recurse=recurse)
+        if _HAS_TORCH and isinstance(self.expert_bias, torch.Tensor) and self.expert_bias.dtype != torch.float32:
+            self.expert_bias = self.expert_bias.to(dtype=torch.float32)
+        return self
 
     def update_expert_bias(self, counts: Any) -> None:
         """Applies an auxiliary-loss-free dynamic bias update from per-expert token counts."""
         if self.expert_bias is None:
             return
-        if _HAS_TORCH and isinstance(self.expert_bias, torch.Tensor):
-            _apply_expert_bias_update_torch(
-                self.expert_bias,
-                counts,
-                num_experts=self.num_experts,
-                router_gate=self.router_gate,
-                bias_update_speed=self.bias_update_speed,
-            )
-            return
-        if _HAS_NUMPY:
-            _apply_expert_bias_update_np(
-                self.expert_bias,
-                counts,
-                num_experts=self.num_experts,
-                router_gate=self.router_gate,
-                bias_update_speed=self.bias_update_speed,
-            )
+        fn = _apply_expert_bias_update_torch if (_HAS_TORCH and isinstance(self.expert_bias, torch.Tensor)) else _apply_expert_bias_update_np
+        fn(self.expert_bias, counts, num_experts=self.num_experts, router_gate=self.router_gate, bias_update_speed=self.bias_update_speed)
 
     def _reset_expert_parameters(self) -> None:
         bound_in = 1.0 / math.sqrt(self.in_features)
@@ -302,6 +286,8 @@ class RaMoE(BaseModule):
         if router_logits.shape[0] == 0:
             return torch.zeros((), device=router_logits.device, dtype=router_logits.dtype)
         probs = router_probs.to(torch.float32) if router_probs is not None else ra_softmax(router_logits.to(torch.float32), dim=-1, scale=self.ra_scale)
+        if self.router_gate == "ra_sigmoid":
+            probs = probs / probs.sum(dim=-1, keepdim=True).clamp_min(1e-8)
         flat_indices = top_indices.reshape(-1).to(torch.int64)
         if flat_indices.device.type == "cpu" and not _is_torch_compiling():
             counts = torch.bincount(flat_indices, minlength=self.num_experts).to(torch.float32)
