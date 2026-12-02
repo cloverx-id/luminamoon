@@ -6,7 +6,7 @@ use crate::ra::{ra_glu_slice, ra_swiglu_slice};
 const PARALLEL_ELEM_THRESHOLD: usize = 32_768;
 
 #[inline(always)]
-fn ra_tanh_bwd_scalar_elem(g: f32, x: f32, b: f32) -> f32 {
+pub(crate) fn ra_tanh_bwd_scalar_elem(g: f32, x: f32, b: f32) -> f32 {
     let (ub, ua, _) = ra_norm_terms_scalar(x, b);
     let inv_dn = 1.0_f32 / (ub * (ub + ua) + ua * ua);
     let deriv = (ub * ub * ub) * (ub + 2.0_f32 * ua) * (inv_dn * inv_dn);
@@ -14,7 +14,7 @@ fn ra_tanh_bwd_scalar_elem(g: f32, x: f32, b: f32) -> f32 {
 }
 
 #[inline(always)]
-fn ra_swiglu_bwd_scalar_elem(g: f32, z: f32, u: f32, b: f32) -> (f32, f32) {
+pub(crate) fn ra_swiglu_bwd_scalar_elem(g: f32, z: f32, u: f32, b: f32) -> (f32, f32) {
     let (ub, ua, uz) = ra_norm_terms_scalar(z, b);
     let inv_dn = 1.0_f32 / (ub * (ub + ua) + ua * ua);
     let q = (0.5_f32 * ub * ub) * inv_dn;
@@ -31,7 +31,7 @@ fn ra_swiglu_bwd_scalar_elem(g: f32, z: f32, u: f32, b: f32) -> (f32, f32) {
 }
 
 #[inline(always)]
-fn ra_glu_bwd_scalar_elem(g: f32, z: f32, u: f32, b: f32) -> (f32, f32) {
+pub(crate) fn ra_glu_bwd_scalar_elem(g: f32, z: f32, u: f32, b: f32) -> (f32, f32) {
     let (ub, ua, uz) = ra_norm_terms_scalar(z, b);
     let inv_dn = 1.0_f32 / (ub * (ub + ua) + ua * ua);
     let ra_t = b * (ub + ua) * uz * inv_dn;
@@ -184,13 +184,12 @@ unsafe fn ra_glu_bwd_chunk_avx2(
 #[inline]
 fn ra_tanh_bwd_chunk(grad_out: &[f32], input: &[f32], dx: &mut [f32], b: f32) {
     #[cfg(target_arch = "x86_64")]
-    {
-        if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma")
-        {
-            unsafe {
-                return ra_tanh_bwd_chunk_avx2(grad_out, input, dx, b);
-            }
-        }
+    if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma") {
+        return unsafe { ra_tanh_bwd_chunk_avx2(grad_out, input, dx, b) };
+    }
+    #[cfg(target_arch = "aarch64")]
+    if std::arch::is_aarch64_feature_detected!("neon") {
+        return unsafe { crate::neon::ra::ra_tanh_bwd_chunk_neon(grad_out, input, dx, b) };
     }
     for i in 0..input.len() {
         dx[i] = ra_tanh_bwd_scalar_elem(grad_out[i], input[i], b);
@@ -207,13 +206,14 @@ fn ra_swiglu_bwd_chunk(
     b: f32,
 ) {
     #[cfg(target_arch = "x86_64")]
-    {
-        if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma")
-        {
-            unsafe {
-                return ra_swiglu_bwd_chunk_avx2(grad_out, gate, up, dgate, dup, b);
-            }
-        }
+    if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma") {
+        return unsafe { ra_swiglu_bwd_chunk_avx2(grad_out, gate, up, dgate, dup, b) };
+    }
+    #[cfg(target_arch = "aarch64")]
+    if std::arch::is_aarch64_feature_detected!("neon") {
+        return unsafe {
+            crate::neon::ra::ra_swiglu_bwd_chunk_neon(grad_out, gate, up, dgate, dup, b)
+        };
     }
     for i in 0..gate.len() {
         let (dg, du) = ra_swiglu_bwd_scalar_elem(grad_out[i], gate[i], up[i], b);
@@ -232,13 +232,14 @@ fn ra_glu_bwd_chunk(
     b: f32,
 ) {
     #[cfg(target_arch = "x86_64")]
-    {
-        if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma")
-        {
-            unsafe {
-                return ra_glu_bwd_chunk_avx2(grad_out, gate, up, dgate, dup, b);
-            }
-        }
+    if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma") {
+        return unsafe { ra_glu_bwd_chunk_avx2(grad_out, gate, up, dgate, dup, b) };
+    }
+    #[cfg(target_arch = "aarch64")]
+    if std::arch::is_aarch64_feature_detected!("neon") {
+        return unsafe {
+            crate::neon::ra::ra_glu_bwd_chunk_neon(grad_out, gate, up, dgate, dup, b)
+        };
     }
     for i in 0..gate.len() {
         let (dg, du) = ra_glu_bwd_scalar_elem(grad_out[i], gate[i], up[i], b);

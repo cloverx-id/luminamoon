@@ -23,13 +23,12 @@ pub fn ra_norm_slice(
     }
 
     #[cfg(target_arch = "x86_64")]
-    {
-        if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma")
-        {
-            unsafe {
-                return ra_norm_slice_avx2(input, output, weight, bias, eps);
-            }
-        }
+    if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma") {
+        return unsafe { ra_norm_slice_avx2(input, output, weight, bias, eps) };
+    }
+    #[cfg(target_arch = "aarch64")]
+    if std::arch::is_aarch64_feature_detected!("neon") {
+        return unsafe { crate::neon::ra::ra_norm_slice_neon(input, output, weight, bias, eps) };
     }
 
     ra_norm_slice_scalar(input, output, weight, bias, eps);
@@ -78,15 +77,13 @@ const RA_ELEM_PAR_THRESHOLD: usize = 32_768;
 #[inline]
 fn ra_tanh_chunk(input: &[f32], output: &mut [f32], b: f32) {
     #[cfg(target_arch = "x86_64")]
-    {
-        if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma")
-        {
-            unsafe {
-                return ra_tanh_slice_avx2(input, output, b);
-            }
-        }
+    if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma") {
+        return unsafe { ra_tanh_slice_avx2(input, output, b) };
     }
-
+    #[cfg(target_arch = "aarch64")]
+    if std::arch::is_aarch64_feature_detected!("neon") {
+        return unsafe { crate::neon::ra::ra_tanh_slice_neon(input, output, b) };
+    }
     ra_tanh_slice_scalar(input, output, b);
 }
 
@@ -115,9 +112,11 @@ pub fn ra_tanh_slice(input: &[f32], output: &mut [f32], b: f32) {
 fn ra_swiglu_chunk(gate: &[f32], up: &[f32], output: &mut [f32], b: f32) {
     #[cfg(target_arch = "x86_64")]
     if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma") {
-        unsafe {
-            return ra_swiglu_slice_avx2(gate, up, output, b);
-        }
+        return unsafe { ra_swiglu_slice_avx2(gate, up, output, b) };
+    }
+    #[cfg(target_arch = "aarch64")]
+    if std::arch::is_aarch64_feature_detected!("neon") {
+        return unsafe { crate::neon::ra::ra_swiglu_slice_neon(gate, up, output, b) };
     }
     ra_swiglu_slice_scalar(gate, up, output, b);
 }
@@ -151,15 +150,13 @@ pub fn ra_swiglu_slice(gate: &[f32], up: &[f32], output: &mut [f32], b: f32) {
 #[inline]
 fn ra_glu_chunk(gate: &[f32], up: &[f32], output: &mut [f32], b: f32) {
     #[cfg(target_arch = "x86_64")]
-    {
-        if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma")
-        {
-            unsafe {
-                return ra_glu_slice_avx2(gate, up, output, b);
-            }
-        }
+    if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma") {
+        return unsafe { ra_glu_slice_avx2(gate, up, output, b) };
     }
-
+    #[cfg(target_arch = "aarch64")]
+    if std::arch::is_aarch64_feature_detected!("neon") {
+        return unsafe { crate::neon::ra::ra_glu_slice_neon(gate, up, output, b) };
+    }
     ra_glu_slice_scalar(gate, up, output, b);
 }
 
@@ -229,13 +226,13 @@ pub fn ra_norm_slice_scalar(
 }
 
 #[inline(always)]
-fn ra_tanh_eval_scalar(x: f32, b: f32) -> f32 {
+pub(crate) fn ra_tanh_eval_scalar(x: f32, b: f32) -> f32 {
     let (ub, ua, uz) = ra_norm_terms_scalar(x, b);
     (b * (ub + ua) * uz) / (ub * (ub + ua) + ua * ua)
 }
 
 #[inline(always)]
-fn ra_swiglu_gate_scalar(z: f32, b: f32) -> f32 {
+pub(crate) fn ra_swiglu_gate_scalar(z: f32, b: f32) -> f32 {
     let (ub, ua, uz) = ra_norm_terms_scalar(z, b);
     let inv_dn = 1.0_f32 / (ub * (ub + ua) + ua * ua);
     if z >= 0.0_f32 {

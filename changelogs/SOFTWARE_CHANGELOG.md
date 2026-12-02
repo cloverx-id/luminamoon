@@ -10,6 +10,9 @@ For the mathematical and kernel evolution of the **LuminaV Optimizer** specifica
 
 ## [Unreleased]
 
+### Added
+- **ARM64 NEON SIMD Kernels for CPU `luminamoon.nn` (`optimizer/crates/luminav-simd/src/neon/ra.rs`, `ra_softmax/neon.rs`)**: Added AArch64 NEON forward and backward kernels for `RaNorm`, `RaTanh`, `RaSwiGLU`, `RaGLU`, and `ra_softmax` (in-place and out-of-place), wired into runtime CPU dispatch alongside existing x86_64 AVX2 (and `ra_softmax` AVX-512) paths.
+
 ### Changed
 - **Experimental FP16 & Tensor Core Paths (`python/luminamoon/experimental/`)**:
   * Enabled `torch.float16` support (with unbiased FP16 stochastic rounding, $\pm 65504$ overflow clamping, and branchless weight decay for `sm_75` Triton MLIR compatibility) across all three fused Triton kernels (`fp8_packed16`, `mix_fp8_fp4`, `fp4_packed8`), fused buckets, and the eager fallback in `LuminaVL1Experimental`.
