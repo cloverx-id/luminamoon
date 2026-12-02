@@ -138,6 +138,13 @@ class TestCausalMemoryTapV2:
             tap(x, torch.randn(3, 4, 32))
         with pytest.raises(ValueError, match="alias"):
             tap(x, x)
+        for bad_keys in (
+            torch.randn(1, 4, 4, 8),
+            torch.randn(4, 4, 8),
+            torch.randn(3, 4, 4, 8),
+        ):
+            with pytest.raises(ValueError, match="cached_keys must have shape"):
+                tap(x, past, cached_keys=bad_keys, is_continuation=torch.tensor([True, False]))
 
         # Invalid is_continuation must fail even when past_chunks is None.
         for bad_mask in (

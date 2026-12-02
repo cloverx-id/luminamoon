@@ -298,6 +298,10 @@ class CausalMemoryTap(BaseModule):
             raise ValueError(
                 f"past_chunks must have shape ({batch}, N, {self.dim}), got {tuple(past_chunks.shape)}."
             )
+        if cached_keys is not None:
+            expected_keys_shape = (batch, self.num_heads, past_chunks.shape[1], self.head_dim)
+            if tuple(cached_keys.shape) != expected_keys_shape:
+                raise ValueError(f"cached_keys must have shape {expected_keys_shape}, got {tuple(cached_keys.shape)}.")
         if batch == 0 or past_chunks.shape[1] == 0 or seq_len == 0:
             return x
         if (
