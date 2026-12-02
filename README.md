@@ -7,6 +7,7 @@
   <a href="https://github.com/cloverx-id/luminamoon/actions/workflows/ci.yml"><img src="https://github.com/cloverx-id/luminamoon/actions/workflows/ci.yml/badge.svg" alt="CI Status"></a>
   <a href="eval/LSE_Methodology.pdf"><img src="https://img.shields.io/badge/Eval_Methodology-PDF-b31b1b" alt="Eval Methodology"></a>
   <a href="https://cloverx-id.github.io/luminamoon/"><img src="https://img.shields.io/badge/docs-GitHub_Pages-06b6d4" alt="Documentation"></a>
+  <a href="docs/faq/README.md"><img src="https://img.shields.io/badge/Q%26A-FAQ-f59e0b" alt="Q&amp;A (FAQ)"></a>
   <a href="https://pypi.org/project/luminamoon/"><img src="https://img.shields.io/badge/python-3.10%20%E2%86%92%203.15t%20(free--threaded)-10b981" alt="Python Versions"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License"></a>
 </p>
@@ -237,6 +238,7 @@ For contributors working on **Loomy (`luminamoon`)**:
 - **Workspace Dependency Notes**: [`docs/dependencies/`](docs/dependencies/README.md)
 - **Data Engine Architecture & User Guide**: [`data/README.md`](data/README.md)
 - **User Documentation**: [`docs/en/`](docs/en/README.md)
+- **Q&A (FAQ)**: [`docs/faq/`](docs/faq/README.md)
 
 ## Theoretical References & Citation
 
