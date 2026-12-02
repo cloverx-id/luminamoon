@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 import queue
 import threading
 from typing import Any
@@ -91,6 +91,10 @@ def iter_staged_batches(
         drop_last=pipeline.drop_last,
         device=pipeline.device,
         non_blocking=pipeline.non_blocking,
+        overlap=getattr(pipeline, "overlap", 0),
+        position_mode=getattr(pipeline, "position_mode", "global"),
+        cont_token_id=getattr(pipeline, "cont_token_id", None),
+        carry_boundary_label=getattr(pipeline, "carry_boundary_label", None),
     )
     pending_dedup: dict[tuple[str, int], tuple[str, int]] = {}
     skipped_refs = []
@@ -131,6 +135,9 @@ def iter_staged_batches(
         if not toks:
             skipped_refs.append((name, idx))
             continue
+        loss_mask = item.get("loss_mask") if isinstance(item, Mapping) else None
+        if loss_mask is not None:
+            loss_mask = [bool(m) for m in loss_mask]
         pos_offset = 0
         if pending_straddle is not None and pending_straddle[0] == name and pending_straddle[1] == idx:
             tok_off = pending_straddle[2]
@@ -139,12 +146,14 @@ def iter_staged_batches(
                 skipped_refs.append((name, idx))
                 continue
             toks = toks[tok_off:]
+            if loss_mask is not None:
+                loss_mask = loss_mask[tok_off:]
             pos_offset = tok_off
         if pipeline.deduplicator is not None and dedup_txt is not None and dedup_h is not None:
             with pipeline._lock:
                 seen_hashes.add(dedup_h)
             pending_dedup[(name, idx)] = (dedup_txt, dedup_h)
-        packer.add_document(toks, source_name=name, row_idx=idx, pos_offset=pos_offset)
+        packer.add_document(toks, source_name=name, row_idx=idx, pos_offset=pos_offset, loss_mask=loss_mask)
         for batch, straddle in packer.pop_ready_batches_with_meta():
             n_toks = int(batch.attention_mask.sum().item()) if hasattr(batch.attention_mask, "sum") else 0
             yield batch, list(batch.source_refs), n_toks, skipped_refs, _extract_batch_dedup(batch), straddle

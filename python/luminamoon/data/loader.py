@@ -6,6 +6,7 @@ from pathlib import Path
 import threading
 from typing import Any
 
+from ._packing_ops import validate_packing_options
 from ._sources import atomic_write_json, iter_mixed_records, normalize_sources, resolve_distributed_context
 from .cleaner import TextCleaner
 from .collate import create_resumable_collate
@@ -22,7 +23,7 @@ class DataPipeline:
 
     Combines multi-source weighted mixing, distributed rank/worker sharding, deterministic
     shuffling, Rust-backed curation (clean -> quality -> dedup -> PII -> custom filter),
-    document-isolated sequence packing (`best_fit` / `concat` / `pad`), and resumable
+    document-isolated sequence packing (`best_fit` / `concat` / `pad` / `continue`), and resumable
     checkpointing (`commit()`, `state_dict()`, `load_state_dict()`).
     """
 
@@ -38,20 +39,23 @@ class DataPipeline:
         rank: int | None = None, world_size: int | None = None, seed: int | None = None,
         shuffle_buffer: int = 0, checkpoint: str | Path | None = None,
         device: Any | None = None, non_blocking: bool = True, return_string_tensor: bool = False,
-        prefetch_batches: int = 0,
+        prefetch_batches: int = 0, overlap: int = 0, position_mode: str = "global",
+        cont_token_id: int | None = None, carry_boundary_label: bool | None = None,
     ) -> None:
-        if batch_size <= 0:
-            raise ValueError(f"batch_size must be > 0, got {batch_size}.")
-        if seq_len <= 0:
-            raise ValueError(f"seq_len must be > 0, got {seq_len}.")
         if prefetch_batches < 0:
             raise ValueError(f"prefetch_batches must be >= 0, got {prefetch_batches}.")
-        if packing not in SequencePacker.VALID_MODES:
-            raise ValueError(f"Unsupported packing mode '{packing}'. Expected one of {SequencePacker.VALID_MODES}.")
+        validate_packing_options(
+            mode=packing, valid_modes=SequencePacker.VALID_MODES, position_mode=position_mode,
+            valid_position_modes=SequencePacker.VALID_POSITION_MODES, batch_size=batch_size,
+            seq_len=seq_len, overlap=overlap, cont_token_id=cont_token_id,
+        )
 
         self._sources, self._is_mixture = normalize_sources(source)
         self.tokenizer, self.batch_size, self.seq_len = tokenizer, int(batch_size), int(seq_len)
         self.packing, self.pack_window = packing, max(self.batch_size, int(pack_window))
+        self.overlap, self.position_mode, self.cont_token_id, self.carry_boundary_label = (
+            int(overlap), position_mode, cont_token_id, carry_boundary_label
+        )
         self.ignore_index, self.drop_last, self.text_key = int(ignore_index), bool(drop_last), text_key
         self.filter_fn, self.seed, self.shuffle_buffer = filter_fn, seed, max(0, int(shuffle_buffer))
         self.device, self.non_blocking, self.return_string_tensor = device, bool(non_blocking), bool(return_string_tensor)
