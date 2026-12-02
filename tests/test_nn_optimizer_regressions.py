@@ -1,4 +1,4 @@
-"""Regression tests covering RC1 safety and stability fixes across Rust FFI, optimizer, nn, data, and tools."""
+"""Regression tests covering safety and stability across Rust FFI, optimizer, nn, data, and tools."""
 
 from __future__ import annotations
 
@@ -27,9 +27,7 @@ def _get_rs_ext():
         return None
 
 
-# ---------------------------------------------------------------------------
 # 1. Rust FFI, Core Math & SIMD Safety
-# ---------------------------------------------------------------------------
 
 
 def test_ffi_rejects_readonly_numpy_and_fake_non_cpu_device():
@@ -113,7 +111,7 @@ def test_large_magnitude_coord_bound_and_rpm_stay_finite_across_backends():
     assert np.isfinite(p_np).all()
 
 
-def test_ra_norm_bwd_and_softmax_bwd_extreme_values_stay_finite():
+def test_ra_norm_bwd_and_softmax_bwd_large_values_stay_finite():
     rs_ext = _get_rs_ext()
     if rs_ext is None:
         pytest.skip("Native Rust extension unavailable")
@@ -176,9 +174,7 @@ def test_fp16_sub_min_sr_unbiased_and_cwd_subnormal_sign():
     assert abs(float(p_sub.item()) - (-2.0e-25)) < 1e-28
 
 
-# ---------------------------------------------------------------------------
 # 2. Optimizer Python, Buckets, In-Backward, Standalone & Probe
-# ---------------------------------------------------------------------------
 
 
 def test_multigroup_prng_seeds_do_not_collide():
@@ -237,9 +233,7 @@ def test_in_backward_resets_counter_on_exception_and_standalone_deepcopy():
     assert resolve_cpu_backend_label("auto", 64, hw, has_rust=True, is_torch=True, aot_eligible=False) == "simd"
 
 
-# ---------------------------------------------------------------------------
 # 3. Neural Layers
-# ---------------------------------------------------------------------------
 
 
 def test_nn_infinite_compile_fallback_and_empty_memory_and_bn2d_numpy():
@@ -277,9 +271,7 @@ def test_nn_infinite_compile_fallback_and_empty_memory_and_bn2d_numpy():
     assert tuple(bn.running_mean.shape) == (1,)
 
 
-# ---------------------------------------------------------------------------
 # 4. Data Engine & Sync Tool
-# ---------------------------------------------------------------------------
 
 
 def test_data_engine_safety_and_concat_resume(tmp_path: Path):

@@ -18,7 +18,7 @@ import luminamoon.optimizer.luminav as lum_mod
 from luminamoon import LuminaV
 
 
-def test_canonical_v2_enum_normalization():
+def test_enum_normalization():
     p = torch.nn.Parameter(torch.randn(16))
 
     for buf_in, buf_out in ((2, 2), (1, 1), ("t1", "t1"), ("T1", "t1"), ("t2", "t2"), ("T2", "t2")):
@@ -413,7 +413,7 @@ def test_removed_v1_api_migration_messages() -> None:
             LuminaV([p], **kwargs)  # type: ignore[arg-type]
 
 
-def test_v2_new_knobs_defaults_and_validation() -> None:
+def test_optimizer_defaults_and_validation() -> None:
     from luminamoon.optimizer import VarianceType
 
     assert VarianceType is not None

@@ -175,7 +175,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
 # Python API and parity tests
-pytest -q tests/test_optimizer_api_v2.py tests/test_optimizer_parity_v2.py
+pytest -q tests/test_optimizer_api.py tests/test_optimizer_parity.py
 
 # Standalone NumPy test
 python optimizer/tests/test_standalone_numpy.py

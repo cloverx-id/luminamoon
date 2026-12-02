@@ -64,6 +64,6 @@ cargo test -p luminamoon-dataloader
 npx pyright python/luminamoon
 
 # Run Python Data Engine & StringTensor tests
-pytest -q tests/test_data_core_v2.py tests/test_data_fallbacks_modular.py tests/test_data_pipeline_v2.py tests/test_data_v2_unified.py
-python -B tests/test_gpu_vs_cpu_strings.py
+pytest -q tests/test_data_core.py tests/test_data_fallbacks_modular.py tests/test_data_pipeline.py tests/test_data_unified.py
+python -B tests/test_string_tensor_layouts.py
 ```

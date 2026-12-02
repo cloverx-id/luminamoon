@@ -1,4 +1,4 @@
-"""Regression tests for pre-RC3 core, attention, optimizer, experimental, and data edge cases."""
+"""Regression tests for core, attention, optimizer, experimental, and data edge cases."""
 
 from __future__ import annotations
 

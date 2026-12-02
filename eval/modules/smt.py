@@ -344,7 +344,6 @@ def run_smt_checks() -> bool:
     return all_passed
 
 
-run_z3_smt_audit = run_smt_checks
 
 if __name__ == "__main__":
     run_smt_checks()

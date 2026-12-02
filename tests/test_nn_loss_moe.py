@@ -401,7 +401,7 @@ class TestRaMoE:
         assert torch.allclose(v1.grad, v2.grad, atol=1e-10, rtol=1e-9)
 
 
-class TestNNParityAndConsistencyV2:
+class TestNNParityAndConsistency:
     """Regression tests for non-unit b gradients, FP16 softmax, NumPy parity, ND Rust SIMD, and API consistency."""
 
     def test_ra_tanh_gradcheck_non_unit_b(self) -> None:

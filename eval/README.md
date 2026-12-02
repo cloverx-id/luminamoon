@@ -7,7 +7,7 @@ This directory holds the algorithm-agnostic evaluation standard [**`eval/LSE_Met
 ### Already Implemented & Tested (`Active` / `Experimental`)
 - **`P1.1` & `P1.5` (Formal & Math — `eval/modules/smt.py`, `eval/modules/math_verification.py`)**: 28 negated Z3 SMT queries (`Q1–Q20`, `SMT-BV1–BV5`, `SMT-FP1–FP3`), SymPy limits/continuity (`S1–S3`), `200k`-sample SR TOST (`S4`), and `M=500` sub-ULP drift (`S5`).
 - **`P2.1–P2.3`, `P2.5` (`S-B1–S-B5`), `P2.6` (Numerical & Synthetic)**: `float64` `gradcheck`, ULP/multi-layer drift, synthetic diagnostic surfaces (`benchmarks_2d.py`, `stochastic.py`), and hyperparameter sweeps (`hyperparam_sweeps.py`, `ablation_sweep.py`).
-- **`P3.1`, `P3.2`, `P3.3` (`Tier D2`, `Tier D3a`)**: Single-pass vs two-pass parity (`parity_audit.py`), `72`-config checkpoint roundtrip (`checkpoint_test.py`), in-backward hooks, multi-process CPU `gloo` (`Tier D2`), and single-GPU `nccl` (`Tier D3a`).
+- **`P3.1`, `P3.2`, `P3.3` (`Tier D2`, `Tier D3a`)**: Single-pass vs two-pass parity (`parity_check.py`), `72`-config checkpoint roundtrip (`checkpoint_test.py`), in-backward hooks, multi-process CPU `gloo` (`Tier D2`), and single-GPU `nccl` (`Tier D3a`).
 - **`P4.1–P4.3` (Neural Layers & Kernels)**: Tail masking on non-power-of-2 shapes, determinism checks, `torch.compile(fullgraph=True)`, and CUDA Graph replay safety.
 - **`P5.4–P5.6` (Data Engine & Lossless Codec)**: Shard resume rollback, Arrow C-Data Interface PyCapsule export, and bit-exact 65,536-pattern 16-bit codec roundtrip.
 - **`P6.1–P6.3` (Runtime, AOT & Security)**: CUDA (`sm_75..sm_121`) / ROCm (`gfx908..gfx1250`) resolver routing, SHA-256 verification of 182 bundled ELF64 AOT kernels, `default = []` feature-gate isolation, memory soak, and zero-leakage checks.
@@ -36,7 +36,7 @@ This directory holds the algorithm-agnostic evaluation standard [**`eval/LSE_Met
 | [`modules/smt.py`](modules/smt.py) | `P1.1` | 28 negated Z3 SMT queries (`Q1–Q20`, `SMT-BV1–BV5`, `SMT-FP1–FP3`). |
 | [`modules/math_verification.py`](modules/math_verification.py) | `P1.5` | SymPy limits/continuity checks, `200k`-sample SR TOST (`S4`), and `M=500` sub-ULP drift (`S5`). |
 | [`modules/benchmarks_2d.py`](modules/benchmarks_2d.py), [`modules/stochastic.py`](modules/stochastic.py) | `P2.5` | Diagnostic synthetic surfaces (`S-B1–S-B5`) and sweep helpers (`lambda_sweep.py`, `hyperparam_sweeps.py`, `ablation_sweep.py`). |
-| [`modules/parity_audit.py`](modules/parity_audit.py), [`modules/checkpoint_test.py`](modules/checkpoint_test.py) | `P3.1–P3.2` | Single-pass vs two-pass parity and `72`-config `state_dict` resumption. |
+| [`modules/parity_check.py`](modules/parity_check.py), [`modules/checkpoint_test.py`](modules/checkpoint_test.py) | `P3.1–P3.2` | Single-pass vs two-pass parity and `72`-config `state_dict` resumption. |
 | [`v_eval_suite.py`](v_eval_suite.py), [`modules/v_eval.py`](modules/v_eval.py), [`modules/v_eval_optimizers.py`](modules/v_eval_optimizers.py) | `P8` | Vision evaluation runner, backbone factories, and module-aware parameter-group splitting. |
 | [`stage1_smt_and_precision.py`](stage1_smt_and_precision.py) | `P1–P3` | Compatibility wrapper delegating to `eval.run_all.run_all()`. |
 

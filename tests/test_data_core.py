@@ -343,7 +343,7 @@ def test_dedup_nested_wal_and_batch_isolation_and_nested_json_serialize() -> Non
         pass
 
 
-def test_data_v2_exports_and_line_limits() -> None:
+def test_data_exports_and_line_limits() -> None:
     import luminamoon.data as data_mod
 
     for removed in ("LumiRingBuffer", "get_version", "list_versions", "set_version"):
@@ -367,7 +367,7 @@ def test_data_v2_exports_and_line_limits() -> None:
         assert lines <= 650, f"{test_file.name} has {lines} lines (limit 650)"
 
 
-def test_data_v2_edge_cases_and_fallback_thread_safety() -> None:
+def test_data_edge_cases_and_fallback_thread_safety() -> None:
     from concurrent.futures import ThreadPoolExecutor
     import pytest
     from luminamoon.data.fallbacks.dedup import StreamDeduplicator as PyDedup
