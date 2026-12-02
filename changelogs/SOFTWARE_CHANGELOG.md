@@ -11,6 +11,7 @@ For the mathematical and kernel evolution of the **LuminaV Optimizer** specifica
 ## [Unreleased]
 
 ### Added
+- **FineWeb Heuristics & ASCII Fast-Path in `QualityFilter` (`data/src/quality.rs`, `python/luminamoon/data/`)**: Added opt-in FineWeb line-level thresholds (preset defaults: `min_punct_line_ratio=0.12`, `max_dup_line_char_ratio=0.10`, `max_short_line_ratio=0.67`), `QualityFilter.for_fineweb()`, `fineweb_heuristics=True`, `DataPipeline(..., quality="fineweb")`, and Rust `passes_quality_fast` short-circuiting with `is_ascii()` fast-paths, with matching line heuristics and short-circuiting in the pure-Python fallback.
 - **SIMD Kernels for CPU `luminamoon.nn` (`optimizer/crates/luminav-simd/`)**:
   * Added AArch64 NEON forward and backward kernels for `RaNorm`, `RaTanh`, `RaSwiGLU`, `RaGLU`, and `ra_softmax` (in-place and out-of-place) in `neon/ra.rs` and `ra_softmax/neon.rs`, wired into runtime CPU dispatch alongside existing x86_64 AVX2 (and `ra_softmax` AVX-512) paths.
   * Added x86_64 AVX2+FMA and AArch64 NEON SIMD kernels for `qrope_batch_f32` (`qrope.rs`) with scalar tail fallback and parity tests.

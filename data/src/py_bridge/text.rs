@@ -25,8 +25,12 @@ impl PyQualityFilter {
         min_words = 0,
         min_entropy = 0.0,
         max_repetition_ratio = 1.0,
-        max_symbol_ratio = 1.0
+        max_symbol_ratio = 1.0,
+        min_punct_line_ratio = 0.0,
+        max_dup_line_char_ratio = 1.0,
+        max_short_line_ratio = 1.0
     ))]
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         min_chars: usize,
         max_chars: usize,
@@ -34,6 +38,9 @@ impl PyQualityFilter {
         min_entropy: f64,
         max_repetition_ratio: f64,
         max_symbol_ratio: f64,
+        min_punct_line_ratio: f64,
+        max_dup_line_char_ratio: f64,
+        max_short_line_ratio: f64,
     ) -> Self {
         Self {
             cfg: QualityConfig {
@@ -43,12 +50,15 @@ impl PyQualityFilter {
                 min_entropy,
                 max_repetition_ratio,
                 max_symbol_ratio,
+                min_punct_line_ratio,
+                max_dup_line_char_ratio,
+                max_short_line_ratio,
             },
         }
     }
 
     pub fn is_high_quality(&self, py: Python<'_>, text: &str) -> bool {
-        py.detach(|| crate::quality::evaluate_quality(text, &self.cfg).is_passed)
+        py.detach(|| crate::quality::passes_quality_fast(text, &self.cfg))
     }
 
     pub fn metrics(&self, py: Python<'_>, text: &str) -> (usize, usize, f64, f64, f64, bool) {
@@ -63,6 +73,10 @@ impl PyQualityFilter {
         )
     }
 
+    pub fn line_metrics(&self, py: Python<'_>, text: &str) -> (f64, f64, f64) {
+        py.detach(|| crate::quality::compute_line_heuristics(text))
+    }
+
     pub fn filter_flags(&self, py: Python<'_>, texts: Vec<String>) -> Vec<bool> {
         let cfg = self.cfg.clone();
         py.detach(|| crate::quality::filter_quality_batch_parallel(&texts, &cfg))
@@ -73,7 +87,7 @@ impl PyQualityFilter {
         py.detach(|| {
             texts
                 .into_par_iter()
-                .filter(|t| crate::quality::evaluate_quality(t, &cfg).is_passed)
+                .filter(|t| crate::quality::passes_quality_fast(t, &cfg))
                 .collect()
         })
     }

@@ -242,7 +242,7 @@ fn run_fused_indexed(
         .enumerate()
         .filter_map(|(idx, raw)| {
             let cleaned = crate::postprocess::process_single_record(raw, post_cfg)?;
-            if filter_quality && !crate::quality::evaluate_quality(&cleaned, qual_cfg).is_passed {
+            if filter_quality && !crate::quality::passes_quality_fast(&cleaned, qual_cfg) {
                 return None;
             }
             let h = if need_hash {
@@ -339,6 +339,7 @@ pub fn fused_pipeline_process_batch(
         min_entropy,
         max_repetition_ratio,
         max_symbol_ratio,
+        ..Default::default()
     };
     let (tensor, _) = py
         .detach(|| {
@@ -412,6 +413,7 @@ pub fn fused_pipeline_process_batch_indexed(
         min_entropy,
         max_repetition_ratio,
         max_symbol_ratio,
+        ..Default::default()
     };
     let (tensor, indices) = py
         .detach(|| {
