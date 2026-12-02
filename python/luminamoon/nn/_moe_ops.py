@@ -6,9 +6,10 @@ from contextlib import contextmanager
 import threading
 from typing import Any, Iterator, Optional, Tuple
 
-from ._compat import _is_torch_compiling, torch
+from ._compat import _is_torch_compiling, np, torch
 from ._simd_ops import _cpu_ra_gated_packed
-from .activation import ra_glu, ra_swiglu
+from .activation import ra_glu, ra_swiglu, ra_tanh
+from .softmax import ra_softmax
 
 # Small-batch token count threshold for zero-sync batched GEMM decode (B=1..4, L=1).
 SMALL_BATCH_DECODE_MAX_TOKENS = 4
@@ -108,3 +109,219 @@ def _small_batch_routed_forward(
 
     weights = top_weights.to(out_k.dtype).reshape(num_tokens, top_k, 1)
     return (out_k.reshape(num_tokens, top_k, -1) * weights).sum(dim=1)
+
+
+def _normalize_router_gate(router_gate: str) -> str:
+    rg = router_gate.strip().lower().replace("-", "_")
+    if rg in ("ra_softmax", "rasoftmax"):
+        return "ra_softmax"
+    if rg in ("ra_sigmoid", "rasigmoid"):
+        return "ra_sigmoid"
+    raise ValueError(f"Unsupported router_gate '{router_gate}'. Expected 'ra_softmax' or 'ra_sigmoid'.")
+
+
+def _route_tokens_torch(
+    router_logits: Any,
+    *,
+    top_k: int,
+    ra_scale: float,
+    router_gate: str,
+    expert_bias: Optional[Any],
+) -> Tuple[Any, Any, Optional[Any]]:
+    """Computes `(top_indices, top_weights, full_probs)` for `ra_softmax` or `ra_sigmoid`."""
+    if router_gate == "ra_sigmoid":
+        scores = 0.5 * (1.0 + ra_tanh(router_logits, b=1.0))
+        sel = scores + expert_bias.to(scores.dtype) if expert_bias is not None else scores
+        top_indices = torch.topk(sel, k=top_k, dim=-1).indices
+        sel_scores = scores.gather(dim=-1, index=top_indices)
+        if top_k == 1:
+            top_weights = sel_scores
+        else:
+            denom = sel_scores.sum(dim=-1, keepdim=True).clamp_min(1e-8)
+            top_weights = sel_scores / denom
+        return top_indices, top_weights, scores
+
+    if expert_bias is not None:
+        full_probs = ra_softmax(router_logits, dim=-1, scale=ra_scale)
+        sel = full_probs + expert_bias.to(full_probs.dtype)
+        top_indices = torch.topk(sel, k=top_k, dim=-1).indices
+        if top_k == 1:
+            top_weights = full_probs.gather(dim=-1, index=top_indices)
+        else:
+            top_vals = router_logits.gather(dim=-1, index=top_indices)
+            top_weights = ra_softmax(top_vals, dim=-1, scale=ra_scale)
+        return top_indices, top_weights, full_probs
+
+    top_vals, top_indices = torch.topk(router_logits, k=top_k, dim=-1)
+    if top_k == 1:
+        full_probs = ra_softmax(router_logits, dim=-1, scale=ra_scale)
+        top_weights = full_probs.gather(dim=-1, index=top_indices)
+        return top_indices, top_weights, full_probs
+    return top_indices, ra_softmax(top_vals, dim=-1, scale=ra_scale), None
+
+
+def _route_tokens_np(
+    router_logits: Any,
+    *,
+    top_k: int,
+    ra_scale: float,
+    router_gate: str,
+    expert_bias: Optional[Any],
+) -> Tuple[Any, Any, Any]:
+    """NumPy parity counterpart of `_route_tokens_torch` returning `(top_indices, top_weights, full_probs)`."""
+    if router_gate == "ra_sigmoid":
+        scores = np.asarray(0.5 * (1.0 + ra_tanh(router_logits, b=1.0)), dtype=np.float32)
+        sel = scores + expert_bias if expert_bias is not None else scores
+    elif expert_bias is not None:
+        scores = np.asarray(ra_softmax(router_logits, dim=-1, scale=ra_scale), dtype=np.float32)
+        sel = scores + expert_bias
+    else:
+        scores = None
+        sel = router_logits
+
+    top_indices = np.argsort(-sel, axis=-1, kind="stable")[:, :top_k]
+
+    if router_gate == "ra_sigmoid":
+        assert scores is not None
+        sel_scores = np.take_along_axis(scores, top_indices, axis=-1)
+        if top_k == 1:
+            top_weights = sel_scores
+        else:
+            denom = np.maximum(np.sum(sel_scores, axis=-1, keepdims=True), np.float32(1e-8))
+            top_weights = sel_scores / denom
+        return top_indices, top_weights.astype(np.float32), scores
+
+    full_probs = (
+        scores
+        if scores is not None
+        else np.asarray(ra_softmax(router_logits, dim=-1, scale=ra_scale), dtype=np.float32)
+    )
+    if top_k == 1:
+        top_weights = np.take_along_axis(full_probs, top_indices, axis=-1)
+    else:
+        top_vals = np.take_along_axis(router_logits, top_indices, axis=-1)
+        top_weights = np.asarray(ra_softmax(top_vals, dim=-1, scale=ra_scale), dtype=np.float32)
+    return top_indices, top_weights.astype(np.float32), full_probs
+
+
+def _expert_counts_torch(top_indices: Any, num_experts: int) -> Any:
+    flat_indices = top_indices.reshape(-1).to(torch.int64)
+    if flat_indices.device.type == "cpu" and not _is_torch_compiling():
+        return torch.bincount(flat_indices, minlength=num_experts)
+    counts = torch.zeros((num_experts,), device=flat_indices.device, dtype=torch.int64)
+    counts.scatter_add_(0, flat_indices, torch.ones_like(flat_indices, dtype=torch.int64))
+    return counts
+
+
+def _apply_expert_bias_update_torch(
+    expert_bias: Any,
+    counts: Any,
+    *,
+    num_experts: int,
+    router_gate: str,
+    bias_update_speed: float,
+) -> None:
+    if bias_update_speed == 0.0:
+        return
+    with torch.no_grad():
+        counts_f = counts.to(device=expert_bias.device, dtype=torch.float32)
+        total = counts_f.sum()
+        avg_load = total / float(num_experts)
+        load_err = avg_load - counts_f
+        if router_gate == "ra_sigmoid":
+            delta = torch.sign(load_err) * float(bias_update_speed)
+        else:
+            delta = (load_err / avg_load.clamp_min(1.0)) * float(bias_update_speed)
+        expert_bias.add_(torch.where(total > 0.0, delta, torch.zeros_like(delta)))
+
+
+def _apply_expert_bias_update_np(
+    expert_bias: Any,
+    counts: Any,
+    *,
+    num_experts: int,
+    router_gate: str,
+    bias_update_speed: float,
+) -> None:
+    if bias_update_speed == 0.0:
+        return
+    counts_f = np.asarray(counts, dtype=np.float32)
+    total = float(np.sum(counts_f))
+    if total <= 0.0:
+        return
+    avg_load = np.float32(total / float(num_experts))
+    load_err = avg_load - counts_f
+    if router_gate == "ra_sigmoid":
+        delta = np.sign(load_err) * np.float32(bias_update_speed)
+    else:
+        delta = (load_err / max(float(avg_load), 1.0)) * np.float32(bias_update_speed)
+    expert_bias += delta.astype(np.float32)
+
+
+def _forward_ramoe_numpy(moe: Any, x: Any, *, ret_aux: bool) -> Any:
+    """NumPy forward implementation for `RaMoE`."""
+    x_np = np.asarray(x, dtype=np.float32)
+    orig_shape = x_np.shape
+    if x_np.ndim < 2 or orig_shape[-1] != moe.in_features:
+        raise ValueError(
+            f"Expected input array with shape (..., {moe.in_features}), got {orig_shape}."
+        )
+    x_2d = x_np.reshape(-1, moe.in_features)
+    m_rows = x_2d.shape[0]
+    out_shape = orig_shape[:-1] + (moe.out_features,)
+
+    if m_rows == 0:
+        empty_out = np.empty(out_shape, dtype=np.float32)
+        moe.last_aux_loss = np.float32(0.0)
+        return (empty_out, moe.last_aux_loss) if ret_aux else empty_out
+
+    r_w = moe.router_weight if hasattr(moe, "router_weight") else moe.router.weight.detach().cpu().numpy()
+    router_logits = x_2d @ r_w.T
+    if moe.router_logit_bound is not None:
+        router_logits = ra_tanh(router_logits, b=moe.router_logit_bound)
+    eb_np = (
+        moe.expert_bias.detach().cpu().numpy()
+        if (torch is not None and isinstance(moe.expert_bias, torch.Tensor))
+        else moe.expert_bias
+    )
+    top_indices, top_weights, router_probs = _route_tokens_np(
+        router_logits,
+        top_k=moe.top_k,
+        ra_scale=moe.ra_scale,
+        router_gate=moe.router_gate,
+        expert_bias=eb_np,
+    )
+
+    flat_experts = top_indices.reshape(-1)
+    flat_weights = top_weights.reshape(-1)
+    perm = np.argsort(flat_experts, kind="stable")
+    token_indices = perm // moe.top_k
+    permuted_x = x_2d[token_indices]
+    sorted_weights = flat_weights[perm]
+    counts = np.bincount(flat_experts, minlength=moe.num_experts)
+
+    permuted_out = np.zeros((permuted_x.shape[0], moe.out_features), dtype=np.float32)
+    offset = 0
+    for e_idx, count in enumerate(counts.tolist()):
+        if count > 0:
+            end = offset + count
+            permuted_out[offset:end] = moe.eval_expert(e_idx, permuted_x[offset:end])
+            offset = end
+
+    permuted_out = permuted_out * sorted_weights[:, None]
+    out_2d = np.zeros((m_rows, moe.out_features), dtype=np.float32)
+    np.add.at(out_2d, token_indices, permuted_out)
+
+    if moe.shared_experts is not None:
+        for shared_exp in moe.shared_experts:
+            out_2d = out_2d + shared_exp(x_2d)
+
+    if isinstance(moe.expert_bias, np.ndarray) and getattr(moe, "training", False):
+        moe.update_expert_bias(counts)
+
+    mean_prob = np.mean(router_probs, axis=0)
+    frac = counts.astype(np.float32) / float(max(1, flat_experts.size))
+    aux_np = np.float32(moe.num_experts * moe.aux_loss_coef * np.sum(mean_prob * frac))
+    moe.last_aux_loss = aux_np
+    out = out_2d.reshape(out_shape)
+    return (out, aux_np) if ret_aux else out
