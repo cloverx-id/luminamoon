@@ -213,6 +213,35 @@ class TestLuminaVFuseTensorsAliasing:
         assert base.untyped_storage().data_ptr() == sub.untyped_storage().data_ptr()
         assert torch.equal(base.data[4:12], sub.data)
 
+    def test_fuse_tensors_rebuild_after_load_state_dict_and_post_fusion_tying(self) -> None:
+        from luminamoon.optimizer.buckets import build_contiguous_buckets
+
+        p1 = nn.Parameter(torch.randn(16, 8))
+        p2 = nn.Parameter(torch.randn(8, 8))
+        opt = LuminaV([p1, p2], lr=1e-2, fuse_tensors=True, execution="eager")
+        assert len(opt._fused_buckets) == 1
+        for _ in range(2):
+            p1.grad = torch.ones_like(p1)
+            p2.grad = torch.ones_like(p2)
+            opt.step()
+        sd = opt.state_dict()
+
+        # Rebuilding already-fused disjoint slices via load_state_dict must preserve fusion.
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            opt.load_state_dict(sd)
+        assert not any("aliasing the same storage" in str(w.message) for w in caught)
+        assert len(opt._fused_buckets) == 1
+
+        # Tying a new parameter to an already-fused slice must still trigger alias protection.
+        p3 = nn.Parameter(p1.data)
+        with warnings.catch_warnings(record=True) as caught_tie:
+            warnings.simplefilter("always")
+            opt.add_param_group({"params": [p3], "lr": 1e-2, "fuse_tensors": True})
+            build_contiguous_buckets(opt, force_rebuild=True)
+        assert any("aliasing the same storage" in str(w.message) for w in caught_tie)
+        assert p3.untyped_storage().data_ptr() == p1.untyped_storage().data_ptr()
+
 
 class TestQRoPEEdgeCases:
     def test_torch_compile_dynamic_offset_beyond_initial_cache(self) -> None:

@@ -40,6 +40,19 @@ def build_contiguous_buckets(opt: Any, force_rebuild: bool = False) -> None:
     """
     if not getattr(opt, "_is_torch_mode", False) or not (HAS_TORCH and torch is not None):
         return
+    def _storage_key(tensor: Any) -> Tuple[Any, int]:
+        try:
+            return (tensor.device, int(tensor.untyped_storage().data_ptr()))
+        except Exception:
+            return (tensor.device, int(tensor.data_ptr()))
+
+    def _byte_span(t: Any) -> Tuple[int, int]:
+        es, off = int(t.element_size()), int(t.storage_offset())
+        lo = off + sum((int(s) - 1) * int(st) for s, st in zip(t.shape, t.stride()) if st < 0)
+        hi = off + sum((int(s) - 1) * int(st) for s, st in zip(t.shape, t.stride()) if st > 0)
+        return (lo * es, (hi + 1) * es)
+
+    own_flat_keys = {_storage_key(b["flat_p"]) for b in opt._fused_buckets if isinstance(b.get("flat_p"), torch.Tensor)}
     if force_rebuild:
         opt._fused_buckets.clear()
 
@@ -47,20 +60,21 @@ def build_contiguous_buckets(opt: Any, force_rebuild: bool = False) -> None:
     seen_param_ids: Set[int] = {id(p) for b in opt._fused_buckets for p, *_ in b.get("slices", [])}
     is_compiling = _is_torch_compiling()
 
-    def _storage_key(tensor: Any) -> Tuple[Any, int]:
-        try:
-            return (tensor.device, int(tensor.untyped_storage().data_ptr()))
-        except Exception:
-            return (tensor.device, int(tensor.data_ptr()))
-
-    # Pre-scan all groups before mutating p.data so cross-group tying and slice views are caught.
-    storage_owners: Dict[Tuple[Any, int], Set[int]] = {}
+    # Pre-scan all groups before mutating p.data so cross-group tying and slice views are caught,
+    # while disjoint slices in this optimizer's own prior buckets can still be rebuilt.
+    storage_spans: Dict[Tuple[Any, int], Dict[int, Tuple[int, int]]] = {}
     all_params = [p for b in opt._fused_buckets for p, *_ in b.get("slices", [])]
     all_params.extend(p for grp in opt.param_groups for p in grp.get("params", []))
     for p in all_params:
         if isinstance(p, torch.Tensor) and p.numel() > 0 and (p.requires_grad or p.grad is not None):
-            storage_owners.setdefault(_storage_key(p), set()).add(id(p))
-    aliased_storages: Set[Tuple[Any, int]] = {k for k, owners in storage_owners.items() if len(owners) > 1}
+            storage_spans.setdefault(_storage_key(p), {})[id(p)] = _byte_span(p)
+    aliased_storages: Set[Tuple[Any, int]] = set()
+    for k, spans_by_pid in storage_spans.items():
+        if len(spans_by_pid) <= 1:
+            continue
+        spans = sorted(spans_by_pid.values())
+        if k not in own_flat_keys or any(spans[i][1] > spans[i + 1][0] for i in range(len(spans) - 1)):
+            aliased_storages.add(k)
 
     for group in opt.param_groups:
         if id(group) in existing_groups:
@@ -160,11 +174,8 @@ def build_contiguous_buckets(opt: Any, force_rebuild: bool = False) -> None:
                         v_slice.copy_(convert_torch_state_buffer(st["exp_avg_sq"], dev, state_dtype))
                     if mp_slice is not None and isinstance(st.get("master_param"), torch.Tensor) and st["master_param"].numel() == n:
                         mp_slice.copy_(st["master_param"].to(device=dev, dtype=torch.float32))
-                    if "step" in st:
-                        s_raw = st["step"]
-                        st["step"] = int(s_raw.item() if hasattr(s_raw, "item") else s_raw)
-                    else:
-                        st["step"] = 0
+                    s_raw = st.get("step", 0)
+                    st["step"] = int(s_raw.item() if hasattr(s_raw, "item") else s_raw)
                     if isinstance(st.get("scratch"), torch.Tensor) and st["scratch"].numel() >= 6:
                         sc_slice.copy_(st["scratch"].to(device=dev, dtype=torch.float32)[:6])
 
@@ -180,30 +191,26 @@ def build_contiguous_buckets(opt: Any, force_rebuild: bool = False) -> None:
                         st.pop("master_param", None)
                     st["buf_count"] = buf_count
 
-                    slices_meta.append(
-                        (p, p_slice, m_slice, v_slice, mp_slice, sc_slice, p_slice.data_ptr(), st, param_idx)
-                    )
+                    slices_meta.append((p, p_slice, m_slice, v_slice, mp_slice, sc_slice, p_slice.data_ptr(), st, param_idx))
                     offset += n
 
-                opt._fused_buckets.append(
-                    {
-                        "group": group,
-                        "device": dev,
-                        "dtype": dt,
-                        "state_dtype": state_dtype,
-                        "buf_count": buf_count,
-                        "master_mode": master_mode,
-                        "bucket_cap_mb": cap_bytes / (1024 * 1024),
-                        "flat_p": flat_p,
-                        "flat_m": flat_m,
-                        "flat_v": flat_v,
-                        "flat_mp": flat_mp,
-                        "flat_scratches": flat_scratches,
-                        "slices": slices_meta,
-                        "param_ids": frozenset(id(item[0]) for item in slices_meta),
-                        "group_param_ids_sig": tuple(id(p) for p in group.get("params", [])),
-                    }
-                )
+                opt._fused_buckets.append({
+                    "group": group,
+                    "device": dev,
+                    "dtype": dt,
+                    "state_dtype": state_dtype,
+                    "buf_count": buf_count,
+                    "master_mode": master_mode,
+                    "bucket_cap_mb": cap_bytes / (1024 * 1024),
+                    "flat_p": flat_p,
+                    "flat_m": flat_m,
+                    "flat_v": flat_v,
+                    "flat_mp": flat_mp,
+                    "flat_scratches": flat_scratches,
+                    "slices": slices_meta,
+                    "param_ids": frozenset(id(item[0]) for item in slices_meta),
+                    "group_param_ids_sig": tuple(id(p) for p in group.get("params", [])),
+                })
     gc.collect()
 
 
@@ -282,11 +289,8 @@ def sync_or_rebuild_fused_buckets(opt: Any) -> None:
                         target_mp.copy_(p_slice.float())
                     st["master_param"] = target_mp
 
-                if "step" in st:
-                    s_raw = st["step"]
-                    st["step"] = int(s_raw.item() if hasattr(s_raw, "item") else s_raw)
-                else:
-                    st["step"] = 0
+                s_raw = st.get("step", 0)
+                st["step"] = int(s_raw.item() if hasattr(s_raw, "item") else s_raw)
 
                 if isinstance(st.get("scratch"), torch.Tensor) and st["scratch"].numel() >= 6:
                     if st["scratch"].data_ptr() != target_sc.data_ptr():
