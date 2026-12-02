@@ -161,3 +161,4 @@ nav:
           - Changelog Index: changelogs/README.md
           - LuminaV Algorithm Changelog: changelogs/LUMINAV_ALGORITHM_CHANGELOG.md
           - Software Release Changelog: changelogs/SOFTWARE_CHANGELOG.md
+  - Q&A: faq/README.md
