@@ -11,7 +11,9 @@ For the mathematical and kernel evolution of the **LuminaV Optimizer** specifica
 ## [Unreleased]
 
 ### Added
-- **ARM64 NEON SIMD Kernels for CPU `luminamoon.nn` (`optimizer/crates/luminav-simd/src/neon/ra.rs`, `ra_softmax/neon.rs`)**: Added AArch64 NEON forward and backward kernels for `RaNorm`, `RaTanh`, `RaSwiGLU`, `RaGLU`, and `ra_softmax` (in-place and out-of-place), wired into runtime CPU dispatch alongside existing x86_64 AVX2 (and `ra_softmax` AVX-512) paths.
+- **SIMD Kernels for CPU `luminamoon.nn` (`optimizer/crates/luminav-simd/`)**:
+  * Added AArch64 NEON forward and backward kernels for `RaNorm`, `RaTanh`, `RaSwiGLU`, `RaGLU`, and `ra_softmax` (in-place and out-of-place) in `neon/ra.rs` and `ra_softmax/neon.rs`, wired into runtime CPU dispatch alongside existing x86_64 AVX2 (and `ra_softmax` AVX-512) paths.
+  * Added x86_64 AVX2+FMA and AArch64 NEON SIMD kernels for `qrope_batch_f32` (`qrope.rs`) with scalar tail fallback and parity tests.
 
 ### Changed
 - **Experimental FP16 & Tensor Core Paths (`python/luminamoon/experimental/`)**:

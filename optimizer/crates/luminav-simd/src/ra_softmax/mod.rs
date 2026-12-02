@@ -326,6 +326,9 @@ mod neon_tests {
             scalar::ra_softmax_row_with_stats_inplace_scalar(&mut buf_s, scale, n);
         assert_eq!((mni, idni), (msi, idsi));
         assert!((lni - lsi).abs() < 1e-6);
+        for i in 0..n {
+            assert!((buf_n[i] - buf_s[i]).abs() < 1e-6);
+        }
 
         let (mut dsn, mut pn, mut dss, mut ps) =
             (vec![0.0; n], vec![0.0; n], vec![0.0; n], vec![0.0; n]);
