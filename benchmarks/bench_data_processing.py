@@ -352,10 +352,8 @@ def benchmark_serialization(records: List[str]) -> List[BenchmarkResult]:
 
 
 def main() -> None:
-    print("=================================================================")
-    print("  Lumina Moon Data Processing Engine Benchmark Suite")
-    print(f"  CPU Architecture / SIMD ISA: {rs.dataloader_cpu_isa()}")
-    print("=================================================================\n")
+    print("Lumina Moon Data Processing Engine Benchmark")
+    print(f"CPU Architecture / SIMD ISA: {rs.dataloader_cpu_isa()}\n")
 
     num_records = 10000
     print(f"Generating synthetic workload ({num_records:,} records)...")

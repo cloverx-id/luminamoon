@@ -24,7 +24,7 @@ from luminamoon.nn._custom_ops import (
 
 
 @pytest.mark.skipif(not _HAS_CUSTOM_OP, reason="torch.library.custom_op requires PyTorch >= 2.4")
-class TestCustomOpsAndOptionalCompileV2:
+class TestCustomOpsAndOptionalCompile:
     """Verifies optional torch.compile / CUDA Graphs custom_op integration and Inductor fusion."""
 
     def test_custom_ops_opcheck_contiguous_and_non_contiguous_cpu(self) -> None:

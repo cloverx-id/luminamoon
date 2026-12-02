@@ -34,7 +34,7 @@ def _make_active_tap(
     return tap
 
 
-class TestCausalMemoryTapV2:
+class TestCausalMemoryTap:
     def test_zero_init_identity_and_parameter_scaling(self) -> None:
         torch.manual_seed(0)
         tap = CausalMemoryTap(dim=32, num_heads=4, num_terminals=4, slots_per_terminal=2, memory_dropout=0.0).eval()

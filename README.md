@@ -222,7 +222,7 @@ npx pyright python/luminamoon
 pytest -q tests/
 python optimizer/tests/test_standalone_numpy.py
 python optimizer/tests/test_end_to_end_training.py
-python -B tests/test_gpu_vs_cpu_strings.py
+python -B tests/test_string_tensor_layouts.py
 
 # Run LSE-Methodology verification
 python -m eval

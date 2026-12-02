@@ -54,5 +54,5 @@ Workspace-wide crate versions and compatibility notes (including `arrow-*` / `pa
 | Rust Workspace Linter | `cargo clippy --workspace --all-targets -- -D warnings` | Zero-warning Rust static lint across workspace targets |
 | Rust Release Tests | `cargo test --workspace` | Rust unit and integration tests across crates |
 | Python Static Type Check | `npx pyright python/luminamoon` | Static type check across Python package modules |
-| Python Modular Data Tests | `pytest -q tests/test_data_core_v2.py tests/test_data_fallbacks_modular.py tests/test_data_pipeline_v2.py tests/test_data_v2_unified.py` | Data Engine unit, fallback, pipeline, and checkpoint tests |
-| Python StringTensor CPU/GPU Tests | `python -B tests/test_gpu_vs_cpu_strings.py` | `StringTensor` Arrow PyCapsule and CPU/GPU buffer parity |
+| Python Modular Data Tests | `pytest -q tests/test_data_core.py tests/test_data_fallbacks_modular.py tests/test_data_pipeline.py tests/test_data_unified.py` | Data Engine unit, fallback, pipeline, and checkpoint tests |
+| Python StringTensor CPU/GPU Tests | `python -B tests/test_string_tensor_layouts.py` | `StringTensor` Arrow PyCapsule and CPU/GPU buffer parity |

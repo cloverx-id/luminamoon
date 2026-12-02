@@ -17,7 +17,7 @@ try:
         run_defect_factor_sweep,
         run_hyperparameter_sweeps,
         run_ablation_sweep,
-        run_parity_audit,
+        run_parity_checks,
         run_checkpoint_checks,
     )
     from eval.v_eval_suite import verify_veval_architecture
@@ -30,7 +30,7 @@ except ImportError:
         run_defect_factor_sweep,
         run_hyperparameter_sweeps,
         run_ablation_sweep,
-        run_parity_audit,
+        run_parity_checks,
         run_checkpoint_checks,
     )
     from v_eval_suite import verify_veval_architecture
@@ -47,7 +47,7 @@ def run_all() -> bool:
     s2_2a = run_defect_factor_sweep()
     s2_2b = run_hyperparameter_sweeps()
     s2_3a = run_ablation_sweep()
-    s2_3b = run_parity_audit()
+    s2_3b = run_parity_checks()
     s2_4 = run_checkpoint_checks()
     stage2_ok = all([s2_1a, s2_1b, s2_2a, s2_2b, s2_3a, s2_3b, s2_4])
     print(f"\nLSE-Methodology v2.0.0 Stage II Overall Status    : {'PASSED' if stage2_ok else 'FAILED'}\n")

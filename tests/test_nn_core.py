@@ -570,7 +570,7 @@ class TestRaSoftmaxClosedFormAutograd:
         assert torch.allclose(s1.grad, s2.grad, atol=1e-5, rtol=1e-4)
 
 
-class TestNnV2ApiContract:
+class TestNnApiContract:
     """Verify v2 exports and file line limits for luminamoon.nn."""
 
     def test_v2_exports_and_removed_aliases(self) -> None:
@@ -614,7 +614,7 @@ class TestNnV2ApiContract:
             assert lines <= limit, f"{py_file.relative_to(nn_root)} has {lines} lines (limit {limit})"
 
         tests_root = Path(__file__).resolve().parent
-        for test_file in sorted(tests_root.glob("test_nn_*_v2.py")):
+        for test_file in sorted(tests_root.glob("test_nn_*.py")):
             lines = len(test_file.read_text(encoding="utf-8").splitlines())
             assert lines <= 650, f"{test_file.name} has {lines} lines (limit 650)"
 

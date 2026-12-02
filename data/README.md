@@ -194,7 +194,7 @@ cargo test -p luminamoon-dataloader
 Run Python tests:
 
 ```bash
-pytest -q tests/test_data_core_v2.py tests/test_data_pipeline_v2.py
+pytest -q tests/test_data_core.py tests/test_data_pipeline.py
 ```
 
 ---

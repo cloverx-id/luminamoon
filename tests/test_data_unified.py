@@ -165,7 +165,7 @@ def test_data_pipeline_multi_source_mixing_and_distributed_sharding() -> None:
     assert b1 + rest == web
 
 
-def test_primitives_bugfixes_arrow_pycapsule_minhash_and_ring_buffer() -> None:
+def test_primitives_arrow_pycapsule_minhash_and_ring_buffer() -> None:
     # 1. Arrow PyCapsule zero-copy roundtrip
     pa = pytest.importorskip("pyarrow")
     samples = ["hi", "twelve_bytes", "a much longer string stored in buffer pool", ""]

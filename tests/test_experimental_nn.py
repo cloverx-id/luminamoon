@@ -149,7 +149,7 @@ def test_f2_linear_hash_homomorphism_and_prefix_balance() -> None:
 
 @pytest.mark.parametrize("mode", ["w8a8g8", "w4a8g8", "w4a4g8", "fp16_e8m0"])
 @pytest.mark.parametrize("scale", [1e-18, 1.0, 1e18])
-def test_scale_resilient_linear_extreme_dynamic_range(mode: str, scale: float) -> None:
+def test_scale_resilient_linear_wide_dynamic_range(mode: str, scale: float) -> None:
     torch.manual_seed(31)
     # Prime shapes (13 -> 37) test non-multiple-of-16/32 padding boundaries.
     base = nn.Linear(13, 37)
@@ -498,6 +498,6 @@ def test_experimental_files_respect_line_budget() -> None:
         assert lines <= limit, f"{py_file.relative_to(exp_root)} has {lines} lines (limit {limit})"
 
     tests_root = Path(__file__).resolve().parent
-    for test_file in sorted(tests_root.glob("test_experimental_*_v2.py")):
+    for test_file in sorted(tests_root.glob("test_experimental_*.py")):
         lines = len(test_file.read_text(encoding="utf-8").splitlines())
         assert lines <= 650, f"{test_file.name} has {lines} lines (limit 650)"
