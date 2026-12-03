@@ -11,7 +11,7 @@ Class and function signatures, parameter tables, public methods, and validation 
 
 ## API 2.0 Stability and Deprecation Policy
 
-> **Pre-Release Notice (`v2.0.0rc2`)**: This release is a **Release Candidate (`rc2`)** prior to `2.0.0` GA. While the core structure is nearing completion, **public APIs, argument names, and defaults may still change across `2.0.0rc*` builds** without a deprecation window. The full `5–8` minor-release stability contract below takes effect starting from **`2.0.0` GA**.
+> **Pre-Release Notice (`v2.0.0rc3`)**: This release is a **Release Candidate (`rc3`)** prior to `2.0.0` GA. While the core structure is nearing completion, **public APIs, argument names, and defaults may still change across `2.0.0rc*` builds** without a deprecation window. The full `5–8` minor-release stability contract below takes effect starting from **`2.0.0` GA**.
 
 The **Lumina Moon 2.0** public API aims to remain stable across the `2.x.y` release line once `2.0.0` GA ships. Breaking changes to documented public signatures, default behaviors, or return contracts are avoided across minor and patch updates.
 

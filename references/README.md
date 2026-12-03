@@ -1,6 +1,6 @@
 # Theoretical References & Architectural Positioning
 
-This document explains how `luminamoon` (`v2.0.0rc2`, LuminaV Math `v2.0.0`) differs from prior implementations across `luminamoon.nn`, `luminamoon.optimizer`, and `luminamoon.data`, maps each component to its mathematical basis and primary literature, and records current scope and limitations.
+This document explains how `luminamoon` (`v2.0.0rc3`, LuminaV Math `v2.0.0`) differs from prior implementations across `luminamoon.nn`, `luminamoon.optimizer`, and `luminamoon.data`, maps each component to its mathematical basis and primary literature, and records current scope and limitations.
 
 ---
 
@@ -13,7 +13,7 @@ Modern LLM training stacks face four coupled bottlenecks documented in 2024–20
 3. **Half-precision optimizer state overhead and rounding drift**: Standard AdamW stores two FP32 moments alongside FP32 master weights, while naive FP16/BF16 updates stall under round-to-nearest truncation or lose accuracy under quantization or low-rank compression.
 4. **Fragmented offline data preparation**: Heuristic filtering, exact/fuzzy deduplication, and non-truncating document packing (Penedo et al., NeurIPS 2024; Ding et al., ICML 2024) are typically split across disconnected batch jobs that lack resumable byte/token crash recovery.
 
-Most prior methods address one layer in isolation while keeping standard exponential or square-root primitives everywhere else. Lumina Moon (`2.0` series, currently `v2.0.0rc2`) instead explores **algebraic, low-precision co-design across layers, optimization, and data streaming**, focusing on fixed rational operators, atomic-free kernels, and bounded memory layouts.
+Most prior methods address one layer in isolation while keeping standard exponential or square-root primitives everywhere else. Lumina Moon (`2.0` series, currently `v2.0.0rc3`) instead explores **algebraic, low-precision co-design across layers, optimization, and data streaming**, focusing on fixed rational operators, atomic-free kernels, and bounded memory layouts.
 
 ### Summary of Architectural Differences
 

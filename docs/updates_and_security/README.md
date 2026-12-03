@@ -34,7 +34,7 @@ A common question when backporting a security fix to `2.0.0` after `2.1.0` alrea
 
 | Version Line | Bug Fixes | Security Updates | Lifecycle Window |
 | :--- | :--- | :--- | :--- |
-| **Latest active `2.x` minor** (currently `2.0.x` / `2.0.0rc2+`) | Yes | Yes (All severities) | Active until superseded by the next `2.x` minor. |
+| **Latest active `2.x` minor** (currently `2.0.x` / `2.0.0rc3+`) | Yes | Yes (All severities) | Active until superseded by the next `2.x` minor. |
 | **`2.1.x` (Python 3.10 bridge)** | No (after `2.2.0`) | Yes (**Critical / High only**) | Supported for **6 months** after `2.2.0` drops Python 3.10 support, then EOL. |
 | **Other older `2.x` minors** | No | No | Unsupported once a newer backward-compatible `2.x` minor is available; users should upgrade within `2.x`. |
 | **Final `2.x` minor (future `3.0.0` transition)** | No (after `3.0.0`) | Yes (**Critical / High only**) | Supported for **6–12 months** after a future `3.0.0` major release, then EOL. |
