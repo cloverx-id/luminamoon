@@ -52,15 +52,15 @@ def _load_pin_file(path: str | Path, *, expected_algo_id: int | None = None) -> 
         raise ValueError(f"Unsupported hash-pin file version {version} in '{src}' (expected {_VERSION}).")
     if algo_id not in _ALGO_NAMES:
         raise ValueError(f"Unsupported hash algorithm id {algo_id} in '{src}'.")
-    if expected_algo_id is not None and algo_id != expected_algo_id:
-        raise ValueError(
-            f"Hash algorithm mismatch in '{src}': file uses '{_ALGO_NAMES[algo_id]}', "
-            f"but the active runtime backend uses '{_ALGO_NAMES[expected_algo_id]}'."
-        )
     expected_size = _HEADER_STRUCT.size + count * _HASH_BYTES
     if len(raw) != expected_size:
         raise ValueError(
             f"Corrupted hash-pin file '{src}': expected {expected_size} bytes for {count} hashes, got {len(raw)}."
+        )
+    if expected_algo_id is not None and algo_id != expected_algo_id:
+        raise ValueError(
+            f"Hash algorithm mismatch in '{src}': file uses '{_ALGO_NAMES[algo_id]}', "
+            f"but the active runtime backend uses '{_ALGO_NAMES[expected_algo_id]}'."
         )
     out: list[int] = []
     offset = _HEADER_STRUCT.size

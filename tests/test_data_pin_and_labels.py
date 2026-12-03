@@ -265,11 +265,16 @@ def test_hash_pin_filter_record_save_replay_disjoint_and_drift(tmp_path: Path) -
     bad_file.write_bytes(b"NOPE" + struct.pack("<HHQ", 1, 1, 0))
     with pytest.raises(ValueError, match="expected magic"):
         HashPinFilter.load(bad_file)
+    active_algo = 1 if val_rec.hash_algorithm == "xxh3_128" else 2
+    wrong_algo = 2 if active_algo == 1 else 1
     trunc_file = tmp_path / "trunc_pins.bin"
-    trunc_file.write_bytes(struct.pack("<4sHHQ", b"LMPN", 1, 1, 2) + b"\x00" * 16)
+    trunc_file.write_bytes(struct.pack("<4sHHQ", b"LMPN", 1, active_algo, 2) + b"\x00" * 16)
     with pytest.raises(ValueError, match="Corrupted hash-pin file"):
         HashPinFilter.load(trunc_file)
-    wrong_algo = 2 if val_rec.hash_algorithm == "xxh3_128" else 1
+    trunc_wrong_algo = tmp_path / "trunc_wrong_algo_pins.bin"
+    trunc_wrong_algo.write_bytes(struct.pack("<4sHHQ", b"LMPN", 1, wrong_algo, 2) + b"\x00" * 16)
+    with pytest.raises(ValueError, match="Corrupted hash-pin file"):
+        HashPinFilter.load(trunc_wrong_algo)
     mismatch_file = tmp_path / "mismatch_algo.bin"
     mismatch_file.write_bytes(struct.pack("<4sHHQ", b"LMPN", 1, wrong_algo, 0))
     with pytest.raises(ValueError, match="Hash algorithm mismatch"):
