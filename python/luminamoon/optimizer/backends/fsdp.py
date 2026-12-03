@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import math
+import os
 from typing import Any, Dict, List, Optional, Tuple
+import warnings
 
 import torch
 from torch import Tensor
@@ -9,10 +11,42 @@ from torch import Tensor
 from ..config import StepOptions
 
 ProcessGroupTuple = Tuple[Any, ...]
+_SUPPRESS_WARN_VALUES = frozenset({"1", "true", "yes", "on"})
 
 
 def is_dtensor(t: Any) -> bool:
     return hasattr(t, "to_local") and hasattr(t, "device_mesh") and hasattr(t, "placements")
+
+
+def is_flat_parameter(t: Any) -> bool:
+    return bool(getattr(t, "_is_flat_param", False)) or type(t).__name__ == "FlatParameter"
+
+
+def warn_plain_tensor_fsdp_sync(opt: Any, params: List[Any]) -> None:
+    """Emit a one-time warning when fsdp_sync=True is used on plain (non-sharded) tensors across ranks."""
+    if not params or getattr(opt, "_warned_plain_fsdp_sync", False):
+        return
+    if os.environ.get("LUMINAMOON_SUPPRESS_WARNINGS", "").strip().lower() in _SUPPRESS_WARN_VALUES:
+        return
+    if not (
+        hasattr(torch, "distributed")
+        and torch.distributed.is_available()
+        and torch.distributed.is_initialized()
+        and torch.distributed.get_world_size() > 1
+    ):
+        return
+    if any(is_dtensor(p) or is_flat_parameter(p) for p in params):
+        return
+    opt._warned_plain_fsdp_sync = True
+    warnings.warn(
+        "LuminaV: fsdp_sync=True is enabled on plain tensors (not DTensor or FSDP1 FlatParameter). "
+        "Use fsdp_sync=True only for sharded parameters (FSDP1/FSDP2/HSDP); for replicated DDP models, "
+        "leave fsdp_sync=False so stateless stochastic rounding and per-parameter statistics stay identical "
+        "across ranks without extra collectives. Set LUMINAMOON_SUPPRESS_WARNINGS=1 to silence this warning "
+        "(for example under FSDP1 use_orig_params=True).",
+        UserWarning,
+        stacklevel=3,
+    )
 
 
 def _to_local_tensor(t: Any) -> Tensor:

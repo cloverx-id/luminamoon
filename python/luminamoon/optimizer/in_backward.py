@@ -74,6 +74,9 @@ def _step_single_param(
 
     is_dt = _is_dtensor_param(p)
     fsdp_sync = bool(group["fsdp_sync"])
+    if fsdp_sync and HAS_TORCH and torch is not None:
+        from .backends.fsdp import warn_plain_tensor_fsdp_sync
+        warn_plain_tensor_fsdp_sync(opt, group["params"])
     p_numel = getattr(p, "to_local")().numel() if is_dt else _numel(p)
     if p_numel == 0 and not fsdp_sync:
         if clear_grad:

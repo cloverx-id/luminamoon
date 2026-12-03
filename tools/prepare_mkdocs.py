@@ -196,7 +196,7 @@ def inject_search_frontmatter(content: str, rel_posix: str) -> str:
     if content.startswith("---\n") or content.startswith("---\r\n"):
         return content
     if rel_posix == "overview.md":
-        return "---\nhide:\n  - navigation\nsearch:\n  boost: 1.2\n---\n\n" + content
+        return "---\nsearch:\n  boost: 1.2\n---\n\n" + content
     if rel_posix in PRIMARY_SEARCH_BOOST_DOCS:
         return "---\nsearch:\n  boost: 1.5\n---\n\n" + content
     if rel_posix in LOW_SEARCH_BOOST_DOCS:
