@@ -18,7 +18,7 @@ flowchart TD
 
 ## 2. Distributed FSDP Collective Synchronization (`backends/fsdp.py` & `backends/gpu.py`)
 
-When training across distributed GPU clusters using PyTorch FSDP1, FSDP2 (`DTensor`), HSDP, or DDP:
+When training across distributed GPU clusters with sharded parameters using PyTorch FSDP1, FSDP2 (`DTensor`), or HSDP (leave `fsdp_sync=False` for replicated DDP models, where every rank already holds full parameters and identical averaged gradients):
 
 1. **Pass 1 Reduction Coalescing**:
    Partial cautious masks $\sum \mathcal{M}_i$, raw update norm squares $\sum u_i^2$, and parameter norm squares $\sum w_i^2$ are coalesced into a single flat scratch tensor per device, unwrapping `DTensor` shards via `_to_local_tensor`.

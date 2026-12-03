@@ -23,7 +23,7 @@ def is_flat_parameter(t: Any) -> bool:
 
 
 def warn_plain_tensor_fsdp_sync(opt: Any, params: List[Any]) -> None:
-    """Emit a one-time warning when fsdp_sync=True is used on plain (non-sharded) tensors across ranks."""
+    """Emit a one-time warning when a parameter group with fsdp_sync=True contains plain (non-sharded) tensors across ranks."""
     if not params or getattr(opt, "_warned_plain_fsdp_sync", False):
         return
     if os.environ.get("LUMINAMOON_SUPPRESS_WARNINGS", "").strip().lower() in _SUPPRESS_WARN_VALUES:
@@ -35,7 +35,7 @@ def warn_plain_tensor_fsdp_sync(opt: Any, params: List[Any]) -> None:
         and torch.distributed.get_world_size() > 1
     ):
         return
-    if any(is_dtensor(p) or is_flat_parameter(p) for p in params):
+    if all(is_dtensor(p) or is_flat_parameter(p) for p in params):
         return
     opt._warned_plain_fsdp_sync = True
     warnings.warn(

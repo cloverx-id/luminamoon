@@ -384,7 +384,7 @@ class LuminaV(OptimizerBase, metaclass=_LuminaVMeta):
 
                 global_active: Optional[List[bool]] = None
                 global_steps: Optional[List[int]] = None
-                if fsdp_sync and group_params and HAS_TORCH and torch is not None:
+                if self._is_torch_mode and fsdp_sync and group_params and HAS_TORCH and torch is not None:
                     from .backends.fsdp import sync_fsdp_grad_presence, warn_plain_tensor_fsdp_sync
                     warn_plain_tensor_fsdp_sync(self, group_params)
                     global_active, global_steps = sync_fsdp_grad_presence(

@@ -559,16 +559,54 @@ def test_warn_plain_tensor_fsdp_sync_behavior(monkeypatch: pytest.MonkeyPatch) -
     assert "fsdp_sync=True is enabled on plain tensors" in str(caught[0].message)
     assert "DDP" in str(caught[0].message)
 
-    # Silent on FSDP1 FlatParameter and DTensor-like objects.
+    # Silent on FSDP1 FlatParameter and DTensor-like objects (individually or combined).
     flat_p = torch.nn.Parameter(torch.randn(8))
     setattr(flat_p, "_is_flat_param", True)
     dt_p = types.SimpleNamespace(to_local=lambda: plain_p, device_mesh=object(), placements=())
-    for sharded in (flat_p, dt_p):
+    for sharded_group in ([flat_p], [dt_p], [flat_p, dt_p]):
         opt_sh = types.SimpleNamespace()
         with warnings.catch_warnings(record=True) as caught_sh:
             warnings.simplefilter("always")
-            warn_plain_tensor_fsdp_sync(opt_sh, [sharded])
+            warn_plain_tensor_fsdp_sync(opt_sh, sharded_group)
         assert len(caught_sh) == 0
+
+    # Mixed sharded + plain parameter groups MUST still warn so replicated params cannot diverge silently.
+    for mixed_group in ([dt_p, plain_p], [flat_p, plain_p]):
+        opt_mix = types.SimpleNamespace()
+        with warnings.catch_warnings(record=True) as caught_mix:
+            warnings.simplefilter("always")
+            warn_plain_tensor_fsdp_sync(opt_mix, mixed_group)
+        assert len(caught_mix) == 1
+        assert "fsdp_sync=True is enabled on plain tensors" in str(caught_mix[0].message)
+
+    # Standalone NumPy mode must not invoke torch.distributed fsdp_sync warning/collectives.
+    import numpy as np
+
+    w_np = np.ones(8, dtype=np.float32)
+    g_np = np.full(8, 0.1, dtype=np.float32)
+    opt_np = LuminaV([w_np], lr=1e-2, fsdp_sync=True, execution="scalar", prewarm_jit=False)
+    with warnings.catch_warnings(record=True) as caught_np:
+        warnings.simplefilter("always")
+        opt_np.step(grads=[g_np])
+    assert not any("fsdp_sync=True is enabled on plain tensors" in str(w.message) for w in caught_np)
+
+    # attach_in_backward(warn=False) suppresses the plain-tensor fsdp_sync warning as well.
+    p_ib = torch.nn.Parameter(torch.ones(8, dtype=torch.float32))
+    opt_ib = LuminaV([p_ib], lr=1e-2, fsdp_sync=True, execution="eager", prewarm_jit=False)
+    monkeypatch.setattr(dist, "all_reduce", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        "luminamoon.optimizer.backends.fsdp.extract_shard_element_offsets",
+        lambda *args, **kwargs: [0],
+    )
+    ctrl = opt_ib.attach_in_backward(warn=False)
+    try:
+        with warnings.catch_warnings(record=True) as caught_ib:
+            warnings.simplefilter("always")
+            p_ib.sum().backward()
+    finally:
+        ctrl.detach()
+    assert ctrl.stepped_in_pass == 1
+    assert not any("fsdp_sync=True is enabled on plain tensors" in str(w.message) for w in caught_ib)
 
     # Silent when LUMINAMOON_SUPPRESS_WARNINGS=1 is set.
     monkeypatch.setenv("LUMINAMOON_SUPPRESS_WARNINGS", "1")
