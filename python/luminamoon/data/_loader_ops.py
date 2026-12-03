@@ -134,7 +134,7 @@ def iter_staged_batches(
         text_buf: list[tuple[str, int, str, str | None, int | None, int | None]] = []
         skipped_refs: list[tuple[str, int]] = []
         defer_dedup = pipeline.prefetch_batches > 0
-        defer_pin = pipeline.prefetch_batches > 0
+        defer_pin = True
         for name, idx, item in mixed:
             if pipeline._closed or (stop_event is not None and stop_event.is_set()):
                 break

@@ -97,6 +97,8 @@ class HashPinFilter:
     ) -> None:
         if mode not in ("record", "replay"):
             raise ValueError(f"mode must be 'record' or 'replay', got {mode!r}.")
+        if mode == "replay" and max_docs is not None:
+            raise ValueError("max_docs is only supported when mode='record'.")
         if max_docs is not None:
             if isinstance(max_docs, bool) or not isinstance(max_docs, int) or max_docs < 0:
                 raise ValueError(f"max_docs must be a non-negative int or None, got {max_docs!r}.")

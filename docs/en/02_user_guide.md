@@ -286,15 +286,14 @@ pipe.set_epoch(1)
 
 > **Causal Label Alignment (`shift_labels` & `as_hf_inputs()`)**: By default (`shift_labels=True`), `TokenBatch.labels` is already shifted by 1 token (`labels[:, t]` holds `input_ids[:, t + 1]`, with `ignore_index=-100` at packed document boundaries). Pass `(hidden, batch.labels)` directly to `LinearCrossEntropy` without slicing `labels[:, 1:]`. When passing batches to models that shift labels internally (such as Hugging Face `AutoModelForCausalLM`), set `shift_labels=False` on `DataPipeline` or call `batch.as_hf_inputs()` so packed document boundaries remain masked in `labels` without double-shifting (for `mode="continue"` with `overlap >= 1`, prefer `shift_labels=False` directly so chunk-boundary transitions are preserved). You can verify alignment at step 0 with `verify_causal_label_alignment(batch.input_ids, batch.labels)`.
 
-For reproducible streaming splits without storing preprocessed memmaps on disk, `HashPinFilter` records and replays 16-byte-per-document 128-bit manifests (`LMPN`, using `XXH3-128` via the Rust extension or `BLAKE2b-128` in the pure-Python fallback) directly via `DataPipeline(..., filter_fn=...)`. Note that `mode="record"` stops accepting documents after `max_docs` without terminating an unbounded source stream (and `packing="best_fit"` buffers up to `pack_window` before flushing), so either record pins directly over the stream until `val_pins.is_complete` is `True` or pass a bounded source:
+For reproducible streaming splits without storing preprocessed memmaps on disk, `HashPinFilter` records and replays 16-byte-per-document 128-bit manifests (`LMPN`, using `XXH3-128` via the Rust extension or `BLAKE2b-128` in the pure-Python fallback) directly via `DataPipeline(..., filter_fn=...)`. Because `DataPipeline` runs `filter_fn` on text after `clean` and `mask_pii`, keep the same `clean` and `mask_pii` settings across record and replay runs. Note that `mode="record"` stops accepting documents after `max_docs` without terminating an unbounded source stream (and `packing="best_fit"` buffers up to `pack_window` before flushing), so record validation pins with `tokenizer=None, batch_size=1` until `val_pins.is_complete` is `True` (or pass a bounded source):
 
 ```python
 from luminamoon.data import DataPipeline, HashPinFilter
 
-# First run: record hash-disjoint validation and training pin manifests
+# First run: record hash-disjoint validation and training pin manifests with identical curation
 val_pins = HashPinFilter(mode="record", max_docs=256)
-for doc in raw_stream:
-    val_pins(doc)
+for _ in DataPipeline(raw_stream, tokenizer=None, batch_size=1, dedup=None, filter_fn=val_pins):
     if val_pins.is_complete:
         break
 val_pins.save("./cache/val_pins.bin")

@@ -378,3 +378,72 @@ def test_hash_pin_filter_prefetch_resume_dedup_isolation_and_concurrent_save(tmp
     # 6. Top-level lazy exports stay in sync with luminamoon.data.
     assert luminamoon.HashPinFilter is HashPinFilter
     assert luminamoon.verify_causal_label_alignment is verify_causal_label_alignment
+
+    # 7. tokenizer=None + prefetch_batches=0 + drop_last=True must not commit dropped tail docs.
+    tail_docs = [f"Doc {i} unique payload {i * 19}" for i in range(6)]
+    rec_drop = HashPinFilter(mode="record")
+    yielded_drop = [
+        d
+        for batch in DataPipeline(
+            tail_docs,
+            tokenizer=None,
+            batch_size=4,
+            clean=False,
+            dedup=None,
+            drop_last=True,
+            prefetch_batches=0,
+            filter_fn=rec_drop,
+        )
+        for d in batch
+    ]
+    assert len(yielded_drop) == 4
+    assert rec_drop.matched_count == 4
+    drop_pin_path = tmp_path / "drop_last_pins.bin"
+    rec_drop.save(drop_pin_path)
+
+    # Replay mode with tokenizer=None, prefetch_batches=0, drop_last=True also commits only yielded docs.
+    rep_drop = HashPinFilter.load(drop_pin_path)
+    yielded_rep = [
+        d
+        for batch in DataPipeline(
+            tail_docs,
+            tokenizer=None,
+            batch_size=3,
+            clean=False,
+            dedup=None,
+            drop_last=True,
+            prefetch_batches=0,
+            filter_fn=rep_drop,
+        )
+        for d in batch
+    ]
+    assert len(yielded_rep) == 3
+    assert rep_drop.matched_count == 3
+    assert rep_drop.missing_count == 1
+
+    # 8. mode="replay" rejects max_docs explicitly instead of silently ignoring it.
+    with pytest.raises(ValueError, match="max_docs is only supported when mode='record'"):
+        HashPinFilter(mode="replay", pinned_hashes=[101, 202], max_docs=1)
+
+    # 9. Consistent default clean=True curation keeps val/train hash-disjoint on whitespace/CRLF inputs.
+    dirty_docs = [
+        "  Validation sample with whitespace and CRLF.\r\n",
+        "  Training sample with whitespace and CRLF.\r\n",
+    ]
+    val_clean_pins = HashPinFilter(mode="record", max_docs=1)
+    for _ in DataPipeline(dirty_docs, tokenizer=None, batch_size=1, dedup=None, filter_fn=val_clean_pins):
+        if val_clean_pins.is_complete:
+            break
+    val_clean_path = tmp_path / "val_clean_pins.bin"
+    val_clean_pins.save(val_clean_path)
+
+    train_clean_pins = HashPinFilter(mode="record", exclude_path=val_clean_path)
+    train_clean_batches = list(
+        DataPipeline(dirty_docs, tokenizer=tok, batch_size=1, seq_len=32, packing="pad", filter_fn=train_clean_pins)
+    )
+    assert len(train_clean_batches) == 1
+    assert train_clean_pins.matched_count == 1
+    val_clean_rep = HashPinFilter.load(val_clean_path)
+    _ = list(DataPipeline(dirty_docs, tokenizer=tok, batch_size=1, seq_len=32, packing="pad", filter_fn=val_clean_rep))
+    assert val_clean_rep.matched_count == 1
+    assert val_clean_rep.missing_count == 0
