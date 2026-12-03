@@ -38,7 +38,7 @@ if is_triton_available():
         USE_FP16_SR: tl.constexpr,
         BLK: tl.constexpr,
         BLOCKS_PER_PROG: tl.constexpr,
-        RESET_S: tl.constexpr = False,
+        RESET_S: tl.constexpr,
     ):
         """Fused T2-L1 fp8_packed16 + RTV kernel (supports optional USE_NATIVE_FP8 or portable bit-shift FP8)."""
         pid = tl.program_id(0)
@@ -140,7 +140,7 @@ if is_triton_available():
         USE_FP16_SR: tl.constexpr,
         PAIRS_PER_BLK: tl.constexpr,
         BLOCKS_PER_PROG: tl.constexpr,
-        RESET_S: tl.constexpr = False,
+        RESET_S: tl.constexpr,
     ):
         """Fused Mix FP8(m) + signed FP4(s) + Tile-Mean + RTV kernel (~1.69 B/p state VRAM)."""
         pid = tl.program_id(0)
@@ -278,7 +278,7 @@ if is_triton_available():
         USE_FP16_SR: tl.constexpr,
         BLK: tl.constexpr,
         BLOCKS_PER_PROG: tl.constexpr,
-        RESET_S: tl.constexpr = False,
+        RESET_S: tl.constexpr,
     ):
         """Fused Pure FP4 4x4 + RTV kernel (1 byte/param = m_fp4 | s_fp4<<4, 8.125 B/p RW)."""
         pid = tl.program_id(0)
