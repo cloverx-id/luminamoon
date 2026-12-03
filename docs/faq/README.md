@@ -7,6 +7,8 @@
 
 Ah, hm... so you actually clicked on the Q&A? Well, alright then, sit down..., take a breath..., and let's go through whatever you're wondering about **Loomy (`luminamoon`)**. No stiff corporate speeches, promise...
 
+*(Looking for setup, `AutoTune`, `execution="auto"`, `fsdp_sync`, `HashPinFilter`, or troubleshooting answers instead? Head over to the [Technical Q&A](technical/README.md).)*
+
 ---
 
 ## About, Funding & License
@@ -44,6 +46,7 @@ Simple: whenever you don't trust it... Really, there's no prize for forcing a ne
 
 ### What hardware has it been tested on?
 Let's see... trying to remember the exact list here:
+
 - **Before `2.0` (`1.x`):** tested on NVIDIA **G4 (Blackwell)**, **A100**, **L4**, and **T4** GPUs.
 - **`2.0` (`2.0.0rc*`):** so far only tested on NVIDIA **2x T4** and **L4** GPUs (alongside Linux, Windows, and macOS CPU CI).
 
@@ -68,7 +71,12 @@ Now, just to be completely upfront so nobody gets surprised: the **online GitHub
 
 ### How can I contribute, report bugs, or report security issues?
 Well, if you're hoping to drop by and say hi, here's where everything lives:
+
 - **Public PR contributions:** not open to the public right now, sorry...
 - **Bug reports:** open a [GitHub Issue](https://github.com/cloverx-id/luminamoon/issues) so we can actually track and fix it.
 - **Questions & ideas:** drop by the [Discussions](https://github.com/cloverx-id/luminamoon/discussions) tab and chat.
 - **Security issues:** check [`SECURITY.md`](../../SECURITY.md) (Private Vulnerability Reporting or email [`leafmoon.idn@gmail.com`](mailto:leafmoon.idn@gmail.com)).
+
+---
+
+Ready for the actual knobs, code snippets, and troubleshooting cards? Hop over to the [Technical Q&A](technical/README.md) whenever you're ready...
