@@ -58,6 +58,7 @@ def _step_single_param(
     *,
     clear_grad: bool,
     resolved_cache: Dict[int, Tuple[Any, bool, Optional[ExecutionMode]]],
+    warn: bool = True,
 ) -> bool:
     """Execute one LuminaV update for a single PyTorch parameter during backward."""
     g = getattr(p, "grad", None)
@@ -74,6 +75,9 @@ def _step_single_param(
 
     is_dt = _is_dtensor_param(p)
     fsdp_sync = bool(group["fsdp_sync"])
+    if warn and fsdp_sync and HAS_TORCH and torch is not None:
+        from .backends.fsdp import warn_plain_tensor_fsdp_sync
+        warn_plain_tensor_fsdp_sync(opt, group["params"])
     p_numel = getattr(p, "to_local")().numel() if is_dt else _numel(p)
     if p_numel == 0 and not fsdp_sync:
         if clear_grad:
@@ -308,6 +312,7 @@ class InBackwardController:
                                             cur_opt, grp, tensor, p_idx,
                                             clear_grad=ctrl._clear_grad,
                                             resolved_cache=ctrl._resolved_group_exec,
+                                            warn=ctrl._warn,
                                         )
                                     if stepped:
                                         ctrl._stepped_in_pass += 1

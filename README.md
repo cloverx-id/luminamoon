@@ -103,7 +103,7 @@ All default values below are defined in `luminamoon.optimizer.constants` and pri
 | `bucket_cap_mb` | `float` | `500.0` | Maximum memory capacity per contiguous bucket chunk in megabytes when `fuse_tensors=True`. Partitions large models into bounded chunks. Emits a `UserWarning` if set to a non-default value (`!= 500.0`) or overridden in a param group while `fuse_tensors=False`. |
 | `prewarm_jit` | `bool` | `True` | Pre-compiles Triton GPU kernels on 64-element dummy buffers (`lr=0.0`) during initialization to avoid first-step JIT compilation delay. |
 | `ema_decay` | <code>str &#124; float &#124; None</code> | `"auto"` | EMA decay for lagged cautious/radial scalars (`"auto"` or `None` resolves to `0.80` for `buffer=2`/`"T2"` and `0.95` for `buffer=1`/`"T1"`). |
-| `fsdp_sync` | `bool` | `False` | Synchronizes global reduction scratch buffers across `torch.distributed` FSDP1, FSDP2 (`DTensor`), HSDP, and DDP shards. |
+| `fsdp_sync` | `bool` | `False` | Synchronizes global reduction scratch buffers and shard offsets across sharded `torch.distributed` parameters (FSDP1, FSDP2 `DTensor`, HSDP). Leave `False` for replicated DDP models so stateless stochastic rounding and per-parameter statistics stay identical across ranks without extra collectives. |
 | `seed` | `int` | `1337` | Base seed for deterministic MurmurHash3 + 3D Weyl-Kronecker stochastic rounding. |
 | `tuning` | <code>AutoTune &#124; dict &#124; None</code> | `None` | Optional `AutoTune(model[, loss_fn=...])` or override dict that replaces omitted defaults while preserving explicit arguments and saving resolved settings in `state_dict()["luminav_tuning"]`. |
 

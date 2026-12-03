@@ -232,13 +232,13 @@ optimizer.load_state_dict(loaded_checkpoint["optimizer_state"])
 
 ## 8. Distributed Training (`FSDP1`, `FSDP2` / `DTensor`, `HSDP`, `DDP`)
 
-In distributed training with PyTorch FSDP1, FSDP2 (`DTensor`), HSDP (2D device mesh), or DDP:
+For **sharded** distributed training with PyTorch FSDP1, FSDP2 (`DTensor`), or HSDP (2D device mesh), enable `fsdp_sync=True`:
 
 ```python
 optimizer = LuminaV(
     model.parameters(),
     lr=3e-4,
-    fsdp_sync=True,  # Synchronizes global reduction scalars across ranks
+    fsdp_sync=True,  # Synchronizes reduction scalars and SR shard offsets across sharded ranks
     cautious=True,
     bound=True,
     bound_type="radial",
@@ -248,8 +248,11 @@ optimizer = LuminaV(
 When `fsdp_sync=True`:
 
 - Global reductions for `mask.sum()`, $\lVert u\rVert_2^2$, and $\lVert\theta\rVert_2^2$ are batched into a single collective `all_reduce` over the active process group (including `DTensor` sharding meshes under FSDP2 and HSDP).
+- Global flat-element shard offsets keep stateless stochastic rounding aligned across sharded ranks.
 - Empty shards across ranks are handled deterministically without stalling collective barriers.
 - If `fuse_tensors=True` is combined with `DTensor` parameters, LuminaV skips bucket coalescing for those sharded tensors and emits a warning.
+
+For standard **replicated DDP** (`DistributedDataParallel`), leave `fsdp_sync=False` (the default): every rank already holds full parameters and averaged gradients, so local statistics are already global and stateless stochastic rounding stays identical across ranks without extra collectives. Enabling `fsdp_sync=True` on plain tensors across multiple ranks emits a one-time `UserWarning` (silence with `LUMINAMOON_SUPPRESS_WARNINGS=1` when intentionally using FSDP1 `use_orig_params=True`).
 
 ---
 

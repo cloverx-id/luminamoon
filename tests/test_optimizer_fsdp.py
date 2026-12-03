@@ -537,3 +537,96 @@ def test_fsdp2_fully_shard_dtensor_and_hsdp_2d(
             )
             if not sr:
                 assert torch.allclose(sc_f[3:5], sc_r[3:5], atol=1e-5, rtol=1e-5)
+
+
+def test_warn_plain_tensor_fsdp_sync_behavior(monkeypatch: pytest.MonkeyPatch) -> None:
+    import types
+    import warnings
+    from luminamoon.optimizer.backends.fsdp import warn_plain_tensor_fsdp_sync
+
+    monkeypatch.delenv("LUMINAMOON_SUPPRESS_WARNINGS", raising=False)
+    monkeypatch.setattr(dist, "is_available", lambda: True)
+    monkeypatch.setattr(dist, "is_initialized", lambda: True)
+    monkeypatch.setattr(dist, "get_world_size", lambda: 2)
+
+    plain_p = torch.nn.Parameter(torch.randn(8))
+    opt_plain = types.SimpleNamespace()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        warn_plain_tensor_fsdp_sync(opt_plain, [plain_p])
+        warn_plain_tensor_fsdp_sync(opt_plain, [plain_p])
+    assert len(caught) == 1
+    assert "fsdp_sync=True is enabled on plain tensors" in str(caught[0].message)
+    assert "DDP" in str(caught[0].message)
+
+    # Silent on FSDP1 FlatParameter and DTensor-like objects (individually or combined).
+    flat_p = torch.nn.Parameter(torch.randn(8))
+    setattr(flat_p, "_is_flat_param", True)
+    dt_p = types.SimpleNamespace(to_local=lambda: plain_p, device_mesh=object(), placements=())
+    for sharded_group in ([flat_p], [dt_p], [flat_p, dt_p]):
+        opt_sh = types.SimpleNamespace()
+        with warnings.catch_warnings(record=True) as caught_sh:
+            warnings.simplefilter("always")
+            warn_plain_tensor_fsdp_sync(opt_sh, sharded_group)
+        assert len(caught_sh) == 0
+
+    # Mixed sharded + plain parameter groups MUST still warn so replicated params cannot diverge silently.
+    for mixed_group in ([dt_p, plain_p], [flat_p, plain_p]):
+        opt_mix = types.SimpleNamespace()
+        with warnings.catch_warnings(record=True) as caught_mix:
+            warnings.simplefilter("always")
+            warn_plain_tensor_fsdp_sync(opt_mix, mixed_group)
+        assert len(caught_mix) == 1
+        assert "fsdp_sync=True is enabled on plain tensors" in str(caught_mix[0].message)
+
+    # Standalone NumPy mode must not invoke torch.distributed fsdp_sync warning/collectives.
+    import numpy as np
+
+    w_np = np.ones(8, dtype=np.float32)
+    g_np = np.full(8, 0.1, dtype=np.float32)
+    opt_np = LuminaV([w_np], lr=1e-2, fsdp_sync=True, execution="scalar", prewarm_jit=False)
+    with warnings.catch_warnings(record=True) as caught_np:
+        warnings.simplefilter("always")
+        opt_np.step(grads=[g_np])
+    assert not any("fsdp_sync=True is enabled on plain tensors" in str(w.message) for w in caught_np)
+
+    # attach_in_backward(warn=False) suppresses the plain-tensor fsdp_sync warning as well.
+    p_ib = torch.nn.Parameter(torch.ones(8, dtype=torch.float32))
+    opt_ib = LuminaV([p_ib], lr=1e-2, fsdp_sync=True, execution="eager", prewarm_jit=False)
+    monkeypatch.setattr(dist, "all_reduce", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        "luminamoon.optimizer.backends.fsdp.extract_shard_element_offsets",
+        lambda *args, **kwargs: [0],
+    )
+    ctrl = opt_ib.attach_in_backward(warn=False)
+    try:
+        with warnings.catch_warnings(record=True) as caught_ib:
+            warnings.simplefilter("always")
+            p_ib.sum().backward()
+    finally:
+        ctrl.detach()
+    assert ctrl.stepped_in_pass == 1
+    assert not any("fsdp_sync=True is enabled on plain tensors" in str(w.message) for w in caught_ib)
+
+    # Silent when LUMINAMOON_SUPPRESS_WARNINGS=1 is set.
+    monkeypatch.setenv("LUMINAMOON_SUPPRESS_WARNINGS", "1")
+    opt_sup = types.SimpleNamespace()
+    with warnings.catch_warnings(record=True) as caught_sup:
+        warnings.simplefilter("always")
+        warn_plain_tensor_fsdp_sync(opt_sup, [plain_p])
+    assert len(caught_sup) == 0
+
+
+def test_prepare_mkdocs_overview_preserves_navigation_sidebar() -> None:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "prepare_mkdocs", Path(__file__).resolve().parents[1] / "tools" / "prepare_mkdocs.py"
+    )
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    out = mod.inject_search_frontmatter("# Loomy\n", "overview.md")
+    assert "boost: 1.2" in out
+    assert "hide:" not in out
+    assert "navigation" not in out
