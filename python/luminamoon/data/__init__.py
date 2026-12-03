@@ -13,7 +13,8 @@ from .fused import FusedPipeline, fused_process_batch
 from .loader import DataPipeline
 from .masker import PIIMasker, mask_pii
 from .minhash import MinHashDeduplicator, jaccard_similarity
-from .packing import SequencePacker, TokenBatch
+from .packing import SequencePacker, TokenBatch, verify_causal_label_alignment
+from .pin_hash import HashPinFilter
 from .pipeline import ResumablePipeline
 from .quality import QualityFilter, filter_quality, is_high_quality
 from .ring_buffer import TokenRingBuffer
@@ -27,6 +28,7 @@ from .string_tensor import StringTensor
 __all__ = [
     "DataPipeline",
     "FusedPipeline",
+    "HashPinFilter",
     "MinHashDeduplicator",
     "PIIMasker",
     "QualityFilter",
@@ -58,6 +60,7 @@ __all__ = [
     "serialize_to_jsonl",
     "serialize_to_parquet",
     "suggest_closest_matches",
+    "verify_causal_label_alignment",
 ]
 
 

@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from .data import (
         DataPipeline,
         FusedPipeline,
+        HashPinFilter,
         MinHashDeduplicator,
         PIIMasker,
         QualityFilter,
@@ -63,6 +64,7 @@ if TYPE_CHECKING:
         serialize_to_jsonl,
         serialize_to_parquet,
         suggest_closest_matches,
+        verify_causal_label_alignment,
     )
     from .nn import (
         DynamicRaTanh,
@@ -118,6 +120,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     # Data pipeline components
     "DataPipeline": (".data", "DataPipeline"),
     "FusedPipeline": (".data", "FusedPipeline"),
+    "HashPinFilter": (".data", "HashPinFilter"),
     "MinHashDeduplicator": (".data", "MinHashDeduplicator"),
     "PIIMasker": (".data", "PIIMasker"),
     "QualityFilter": (".data", "QualityFilter"),
@@ -144,6 +147,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "serialize_to_jsonl": (".data", "serialize_to_jsonl"),
     "serialize_to_parquet": (".data", "serialize_to_parquet"),
     "suggest_closest_matches": (".data", "suggest_closest_matches"),
+    "verify_causal_label_alignment": (".data", "verify_causal_label_alignment"),
 }
 
 __all__ = [
@@ -179,6 +183,7 @@ __all__ = [
     "permute_tokens_by_expert",
     "DataPipeline",
     "FusedPipeline",
+    "HashPinFilter",
     "MinHashDeduplicator",
     "PIIMasker",
     "QualityFilter",
@@ -205,6 +210,7 @@ __all__ = [
     "serialize_to_jsonl",
     "serialize_to_parquet",
     "suggest_closest_matches",
+    "verify_causal_label_alignment",
 ]
 
 

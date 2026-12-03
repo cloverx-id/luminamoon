@@ -1,6 +1,6 @@
 # StringTensor, Sequence Packing & Streaming Pipelines
 
-[`data/src/string_tensor.rs`](https://github.com/cloverx-id/luminamoon/blob/main/data/src/string_tensor.rs) and the pipeline modules under `python/luminamoon/data/` (`loader.py`, `_sources.py`, `packing.py`, `collate.py`, `pipeline.py`, `ring_buffer.py`) provide CPU/GPU string layouts, document-isolated sequence packing, and resumable streaming pipelines.
+[`data/src/string_tensor.rs`](https://github.com/cloverx-id/luminamoon/blob/main/data/src/string_tensor.rs) and the pipeline modules under `python/luminamoon/data/` (`loader.py`, `_sources.py`, `packing.py`, `pin_hash.py`, `collate.py`, `pipeline.py`, `ring_buffer.py`) provide CPU/GPU string layouts, document-isolated sequence packing, and resumable streaming pipelines.
 
 ---
 
@@ -32,7 +32,9 @@ pub struct StringView16 {
 1. **`DataPipeline`, `SequencePacker`, and `TokenBatch` (`loader.py`, `packing.py`)**:
     - Primary v2.0 entrypoint supporting multi-source mixing, rank/worker sharding, document curation (`quality="pretraining"` or `"fineweb"`), document-isolated packing (`"best_fit"`, `"concat"`, `"pad"`, and lane-locked `"continue"` with `overlap`, `position_mode`, `cont_token_id`, `carry_boundary_label`, and per-token `loss_mask`), resumable `.state.json` + $O(\Delta)$ `.dedup` WAL checkpointing (`commit()`), and multi-epoch iteration (`reset()`, `set_epoch()`).
     - **Background Prefetching**: Set `prefetch_batches > 0` to overlap curation, tokenization, and packing with training; cursor and exact-dedup staging wait until each batch is yielded to the consumer.
-    - `TokenBatch` provides `input_ids`, `labels`, `doc_ids`, `position_ids`, `cu_seqlens`, `attention_mask`, `is_continuation` (for `mode="continue"`), `causal_doc_mask()` (preventing cross-document attention leakage), `as_xy()`, and `.to(device)`.
+    - `TokenBatch` provides `input_ids`, `labels`, `doc_ids`, `position_ids`, `cu_seqlens`, `attention_mask`, `is_continuation` (for `mode="continue"`), `labels_shifted`, `causal_doc_mask()` (preventing cross-document attention leakage), `as_xy()`, `as_hf_inputs()`, and `.to(device)`.
+    - **Causal Label Convention**: `TokenBatch.labels` is pre-shifted by 1 token by default (`shift_labels=True`) for direct use with `LinearCrossEntropy(hidden, batch.labels)`. Pass `shift_labels=False` or call `batch.as_hf_inputs()` for Hugging Face `AutoModelForCausalLM` models that shift labels internally, and use `verify_causal_label_alignment(input_ids, labels)` as a step-0 check for label-shift mismatches or accidental double-shifting.
+    - **Hash-Pinned Streaming Splits (`pin_hash.py`)**: `HashPinFilter` records (`mode="record"`) and replays (`HashPinFilter.load(...)`) 16-byte-per-document 128-bit manifests (`LMPN`, using `XXH3-128` via the Rust extension or `BLAKE2b-128` in pure-Python fallback) via `DataPipeline(..., filter_fn=...)`, keeping validation and training splits hash-disjoint (when using `exclude_path` or `exclude_hashes`) and reproducible across runs without storing preprocessed memmaps on disk.
     - Long documents split across multiple chunks only record `source_refs` on their final chunk (`is_final=True`), preventing tail loss on `commit()` + resume.
 2. **`ResumablePipeline` (`pipeline.py`)**:
     - Low-level streaming text pipeline with `StateTracker` 256-byte `LMDL v2` Ping-Pong coordinate tracking, background thread prefetching (`prefetch_batches > 0`), and `state_dict()` / `load_state_dict()`.
