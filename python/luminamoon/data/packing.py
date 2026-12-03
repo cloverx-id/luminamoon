@@ -4,6 +4,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from ._label_ops import build_hf_inputs, materialize_token_batch, verify_causal_label_alignment
 from ._packing_ops import (
     ContinueLaneScheduler,
     _PackedRow,
@@ -26,13 +27,20 @@ class TokenBatch:
 
     Attributes:
         input_ids: `(B, T)` int64 input token IDs.
-        labels: `(B, T)` int64 next-token targets (`ignore_index` on pad, masked tokens, and doc ends).
+        labels: `(B, T)` int64 causal targets (`ignore_index` on pad, masked tokens, and doc boundaries).
+            When `labels_shifted=True` (default), `labels[:, t]` holds the next-token target
+            `input_ids[:, t + 1]` (predicted from `hidden[:, t]`), so you can pass
+            `(hidden, batch.labels)` directly to `LinearCrossEntropy` without slicing `labels[:, 1:]`.
+            When `labels_shifted=False`, `labels[:, t]` aligns with `input_ids[:, t]` for models
+            that shift labels internally (such as Hugging Face `AutoModelForCausalLM`).
         doc_ids: `(B, T)` int32 document IDs per row (`0` = padding, `1..K` = distinct documents).
         position_ids: `(B, T)` int64 per-document position indices.
         cu_seqlens: list of per-row cumulative document segment lengths (`[0, l1, l1+l2, ...]`).
         attention_mask: `(B, T)` bool mask (`True` for real tokens, `False` for padding).
         source_refs: list of `(source_name, source_row_idx)` records represented in this batch.
         is_continuation: optional `(B,)` bool mask indicating lane-locked continuation rows (`mode="continue"`).
+        labels_shifted: whether `labels` are already shifted by `+1` token (`True`) or unshifted (`False`).
+        ignore_index: sentinel label ID excluded from cross-entropy loss (default `-100`).
     """
 
     input_ids: Any
@@ -43,10 +51,24 @@ class TokenBatch:
     attention_mask: Any
     source_refs: list[tuple[str, int]] = field(default_factory=list)
     is_continuation: Any | None = None
+    labels_shifted: bool = True
+    ignore_index: int = -100
 
     def as_xy(self) -> tuple[Any, Any]:
         """Return classic `(input_ids, labels)` pair."""
         return self.input_ids, self.labels
+
+    def as_hf_inputs(self) -> dict[str, Any]:
+        """Return a Hugging Face `AutoModelForCausalLM`-compatible dict with unshifted `labels`.
+
+        When `self.labels_shifted=True`, constructs unshifted `labels` whose `labels[:, 1:]` matches
+        `self.labels[:, :-1]`, preserving document-boundary label masking, `loss_mask`, and
+        padding without double-shifting inside Hugging Face causal LM `forward()`.
+        (Pass `batch.causal_doc_mask()` separately when using 4D attention isolation in eager or
+        SDPA models. For `mode="continue"` with `overlap >= 1`, construct the packer/pipeline with
+        `shift_labels=False` directly so chunk-boundary transitions are preserved.)
+        """
+        return build_hf_inputs(self)
 
     def to(self, device: Any, *, non_blocking: bool = True) -> TokenBatch:
         """Move all PyTorch tensors in this batch to `device`."""
@@ -66,6 +88,8 @@ class TokenBatch:
             attention_mask=self.attention_mask.to(device=device, non_blocking=non_blocking),
             source_refs=self.source_refs,
             is_continuation=is_cont,
+            labels_shifted=self.labels_shifted,
+            ignore_index=self.ignore_index,
         )
 
     def causal_doc_mask(self, *, as_bool: bool = True, dtype: Any | None = None) -> Any:
@@ -102,96 +126,6 @@ class TokenBatch:
         return out
 
 
-def _materialize_token_batch(
-    rows: Sequence[_PackedRow],
-    *,
-    seq_len: int,
-    pad_token_id: int = 0,
-    ignore_index: int = -100,
-    position_mode: str = "global",
-    include_continuation: bool = False,
-    device: Any | None = None,
-    non_blocking: bool = True,
-) -> TokenBatch:
-    """Materialize a sequence of `_PackedRow` into a `TokenBatch` with document boundaries."""
-    np = import_numpy()
-    B = len(rows)
-    T = int(seq_len)
-    ign = int(ignore_index)
-    chunk_local = position_mode == "chunk_local"
-
-    input_ids = np.full((B, T), int(pad_token_id), dtype=np.int64)
-    labels = np.full((B, T), ign, dtype=np.int64)
-    doc_ids = np.zeros((B, T), dtype=np.int32)
-    position_ids = np.zeros((B, T), dtype=np.int64)
-    attention_mask = np.zeros((B, T), dtype=bool)
-    is_cont_arr = np.zeros((B,), dtype=bool) if include_continuation else None
-    cu_seqlens: list[list[int]] = []
-    source_refs: list[tuple[str, int]] = []
-
-    for b, row in enumerate(rows):
-        if is_cont_arr is not None:
-            is_cont_arr[b] = bool(row.is_continuation)
-        cursor = 0
-        row_cu = [0]
-        for doc_idx, seg in enumerate(row.segments, start=1):
-            toks = seg.tokens
-            seg_len = min(len(toks), T - cursor)
-            if seg_len <= 0:
-                break
-            end = cursor + seg_len
-            arr = np.asarray(toks[:seg_len], dtype=np.int64)
-            input_ids[b, cursor:end] = arr
-
-            # Shift causal targets within this segment; mask targets by loss_mask[t + 1].
-            if seg_len > 1:
-                tgt = arr[1:].copy()
-                if seg.loss_mask is not None:
-                    lm_next = np.asarray(seg.loss_mask[1:seg_len], dtype=bool)
-                    tgt[~lm_next] = ign
-                labels[b, cursor : end - 1] = tgt
-            if seg.next_token is not None and seg.next_loss_mask and seg_len == len(toks):
-                labels[b, end - 1] = int(seg.next_token)
-            if seg.prefix_mask_len > 0:
-                mask_end = cursor + min(seg.prefix_mask_len, seg_len)
-                labels[b, cursor:mask_end] = ign
-
-            doc_ids[b, cursor:end] = doc_idx
-            pos_start = 0 if chunk_local else seg.pos_offset
-            position_ids[b, cursor:end] = np.arange(pos_start, pos_start + seg_len, dtype=np.int64)
-            attention_mask[b, cursor:end] = True
-            if seg.is_final:
-                source_refs.append((seg.source_name, seg.row_idx))
-            cursor = end
-            row_cu.append(cursor)
-        cu_seqlens.append(row_cu)
-
-    torch_mod = try_import_torch()
-    if torch_mod is not None:
-        batch = TokenBatch(
-            input_ids=torch_mod.from_numpy(input_ids),
-            labels=torch_mod.from_numpy(labels),
-            doc_ids=torch_mod.from_numpy(doc_ids),
-            position_ids=torch_mod.from_numpy(position_ids),
-            cu_seqlens=cu_seqlens,
-            attention_mask=torch_mod.from_numpy(attention_mask),
-            source_refs=source_refs,
-            is_continuation=torch_mod.from_numpy(is_cont_arr) if is_cont_arr is not None else None,
-        )
-        return batch.to(device, non_blocking=non_blocking) if device is not None else batch
-
-    return TokenBatch(
-        input_ids=input_ids,
-        labels=labels,
-        doc_ids=doc_ids,
-        position_ids=position_ids,
-        cu_seqlens=cu_seqlens,
-        attention_mask=attention_mask,
-        source_refs=source_refs,
-        is_continuation=is_cont_arr,
-    )
-
-
 class SequencePacker:
     """Streaming sequence packer supporting `'best_fit'`, `'concat'`, `'pad'`, and `'continue'` modes."""
 
@@ -214,6 +148,7 @@ class SequencePacker:
         position_mode: str = "global",
         cont_token_id: int | None = None,
         carry_boundary_label: bool | None = None,
+        shift_labels: bool = True,
     ) -> None:
         validate_packing_options(
             mode=mode, valid_modes=self.VALID_MODES,
@@ -233,8 +168,16 @@ class SequencePacker:
         self.overlap = int(overlap)
         self.position_mode = position_mode
         self.cont_token_id = cont_token_id
+        self.shift_labels = bool(shift_labels)
+        if not self.shift_labels and carry_boundary_label is True:
+            raise ValueError(
+                "carry_boundary_label=True requires shift_labels=True because unshifted (B, T) labels "
+                "cannot represent a target token beyond index T - 1."
+            )
         self.carry_boundary_label = (
-            (mode == "continue") if carry_boundary_label is None else bool(carry_boundary_label)
+            ((mode == "continue") and self.shift_labels)
+            if carry_boundary_label is None
+            else bool(carry_boundary_label)
         )
 
         self._window: list[_PackedSegment] = []
@@ -355,13 +298,15 @@ class SequencePacker:
         self._window.clear()
 
     def _materialize(self, chunk: Sequence[_PackedRow]) -> TokenBatch:
-        return _materialize_token_batch(
+        return materialize_token_batch(
+            TokenBatch,
             chunk,
             seq_len=self.seq_len,
             pad_token_id=self.pad_token_id,
             ignore_index=self.ignore_index,
             position_mode=self.position_mode,
             include_continuation=(self.mode == "continue"),
+            shift_labels=self.shift_labels,
             device=self.device,
             non_blocking=self.non_blocking,
         )
@@ -445,4 +390,4 @@ class SequencePacker:
         return [batch for batch, _ in self.flush_with_meta()]
 
 
-__all__ = ["SequencePacker", "TokenBatch"]
+__all__ = ["SequencePacker", "TokenBatch", "verify_causal_label_alignment"]

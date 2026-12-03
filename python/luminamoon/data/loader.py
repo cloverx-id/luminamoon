@@ -41,6 +41,7 @@ class DataPipeline:
         device: Any | None = None, non_blocking: bool = True, return_string_tensor: bool = False,
         prefetch_batches: int = 0, overlap: int = 0, position_mode: str = "global",
         cont_token_id: int | None = None, carry_boundary_label: bool | None = None,
+        shift_labels: bool = True,
     ) -> None:
         if prefetch_batches < 0:
             raise ValueError(f"prefetch_batches must be >= 0, got {prefetch_batches}.")
@@ -56,6 +57,12 @@ class DataPipeline:
         self.overlap, self.position_mode, self.cont_token_id, self.carry_boundary_label = (
             int(overlap), position_mode, cont_token_id, carry_boundary_label
         )
+        self.shift_labels = bool(shift_labels)
+        if not self.shift_labels and self.carry_boundary_label is True:
+            raise ValueError(
+                "carry_boundary_label=True requires shift_labels=True because unshifted (B, T) labels "
+                "cannot represent a target token beyond index T - 1."
+            )
         self.ignore_index, self.drop_last, self.text_key = int(ignore_index), bool(drop_last), text_key
         self.filter_fn, self.seed, self.shuffle_buffer = filter_fn, seed, max(0, int(shuffle_buffer))
         self.device, self.non_blocking, self.return_string_tensor = device, bool(non_blocking), bool(return_string_tensor)
@@ -164,12 +171,6 @@ class DataPipeline:
             if rank_state is not None:
                 self.load_state_dict(rank_state)
 
-    def _encode_text(self, text: str) -> list[int]:
-        from ._loader_ops import encode_text_with_eos_flag
-
-        toks, _ = encode_text_with_eos_flag(self.tokenizer, text, self.eos_token_id)
-        return toks
-
     def _curate_text(
         self,
         raw_text: str,
@@ -177,32 +178,22 @@ class DataPipeline:
         batch_id: int,
         defer_dedup_stage: bool = False,
         window_seen: set[int] | None = None,
-    ) -> tuple[str, str | None, int | None] | None:
-        text: str | None = self.cleaner.clean_single(raw_text) if self.cleaner else raw_text
-        if text is None:
-            return None
-        if self.quality_filter is not None and not self.quality_filter.is_high_quality(text):
-            return None
-        dedup_text: str | None = None
-        dedup_hash: int | None = None
-        if self.deduplicator is not None:
-            if defer_dedup_stage:
-                if self.deduplicator.is_seen(text):
-                    return None
-                h = self.deduplicator.compute_hash_128(text)
-                if window_seen is not None and h in window_seen:
-                    return None
-                dedup_text = text
-                dedup_hash = h
-            elif not self.deduplicator.is_unique(text, batch_id=batch_id):
-                return None
-        if self.minhash is not None and not self.minhash.is_unique(text):
-            return None
-        if self.masker is not None:
-            text = self.masker.mask(text)
-        if self.filter_fn is not None and not self.filter_fn(text):
-            return None
-        return text, dedup_text, dedup_hash
+        defer_pin_commit: bool = False,
+        pin_window_counts: dict[int, int] | None = None,
+        pin_pending_count: int = 0,
+    ) -> tuple[str, str | None, int | None, int | None] | None:
+        from ._loader_ops import curate_text
+
+        return curate_text(
+            self,
+            raw_text,
+            batch_id=batch_id,
+            defer_dedup_stage=defer_dedup_stage,
+            window_seen=window_seen,
+            defer_pin_commit=defer_pin_commit,
+            pin_window_counts=pin_window_counts,
+            pin_pending_count=pin_pending_count,
+        )
 
     def _record_consumed_refs(self, refs: list[tuple[str, int]], num_tokens: int) -> None:
         with self._lock:
@@ -239,6 +230,7 @@ class DataPipeline:
         world_size: int,
         stop_event: threading.Event | None = None,
         window_seen: set[int] | None = None,
+        pin_window_counts: dict[int, int] | None = None,
     ) -> Iterator[Any]:
         from ._loader_ops import iter_staged_batches
 
@@ -254,7 +246,13 @@ class DataPipeline:
             shuffle_buffer=self.shuffle_buffer,
             saved_state=self._committed_source_state,
         )
-        return iter_staged_batches(self, mixed, stop_event=stop_event, window_seen=window_seen)
+        return iter_staged_batches(
+            self,
+            mixed,
+            stop_event=stop_event,
+            window_seen=window_seen,
+            pin_window_counts=pin_window_counts,
+        )
 
     def _finalize_yielded_batch(
         self,
@@ -266,6 +264,8 @@ class DataPipeline:
         concat_straddle: tuple[str, int, int] | None = None,
         source_state: dict[str, Any] | None = None,
         packer_state: dict[str, Any] | None = None,
+        pin_items: list[int] | None = None,
+        pin_window_counts: dict[int, int] | None = None,
     ) -> None:
         with self._lock:
             for name, idx in skipped_refs:
@@ -283,6 +283,15 @@ class DataPipeline:
                     self.deduplicator.is_unique(txt, batch_id=bid)
                     if window_seen is not None:
                         window_seen.discard(h_val)
+            if pin_items and self.filter_fn is not None and hasattr(self.filter_fn, "_commit_hash"):
+                for h_pin in pin_items:
+                    self.filter_fn._commit_hash(h_pin)  # type: ignore[union-attr]
+                    if pin_window_counts is not None:
+                        rem = pin_window_counts.get(h_pin, 0) - 1
+                        if rem > 0:
+                            pin_window_counts[h_pin] = rem
+                        else:
+                            pin_window_counts.pop(h_pin, None)
 
     def __iter__(self) -> Iterator[TokenBatch | list[str] | StringTensor]:
         rank, world_size = resolve_distributed_context(self._explicit_rank, self._explicit_world_size)
@@ -291,9 +300,10 @@ class DataPipeline:
             self._configure_checkpoint_paths(rank, world_size)
 
         window_seen: set[int] = set()
+        pin_window_counts: dict[int, int] = {}
         if self.prefetch_batches <= 0:
-            for payload, refs, n_toks, skipped, dedup_items, straddle, src_state, pack_state in self._iter_staged_batches(
-                rank, world_size, window_seen=window_seen
+            for payload, refs, n_toks, skipped, dedup_items, pin_items, straddle, src_state, pack_state in self._iter_staged_batches(
+                rank, world_size, window_seen=window_seen, pin_window_counts=pin_window_counts
             ):
                 self._finalize_yielded_batch(
                     refs,
@@ -304,6 +314,8 @@ class DataPipeline:
                     concat_straddle=straddle,
                     source_state=src_state,
                     packer_state=pack_state,
+                    pin_items=pin_items,
+                    pin_window_counts=pin_window_counts,
                 )
                 yield payload
             return
@@ -313,9 +325,10 @@ class DataPipeline:
         yield from run_prefetched_batches(
             self,
             lambda stop_event: self._iter_staged_batches(
-                rank, world_size, stop_event=stop_event, window_seen=window_seen
+                rank, world_size, stop_event=stop_event, window_seen=window_seen, pin_window_counts=pin_window_counts
             ),
             window_seen,
+            pin_window_counts,
         )
 
     def commit(self) -> None:
