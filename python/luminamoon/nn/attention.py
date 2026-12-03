@@ -90,6 +90,13 @@ def ra_attention(
         N_Q, N_K = q.shape[-2], k.shape[-2]
         doc_ids_t = _normalize_doc_ids_torch(doc_ids, q.shape[0], N_Q, N_K, q.device) if doc_ids is not None else None
 
+        if q.shape[0] == 0 or h_q == 0 or N_Q == 0 or N_K == 0:
+            out = torch.zeros((q.shape[0], h_q, N_Q, v.shape[-1]), device=q.device, dtype=q.dtype)
+            if torch.is_grad_enabled() and (q.requires_grad or k.requires_grad or v.requires_grad):
+                zero_ref = q.reshape(-1)[:0].sum() + k.reshape(-1)[:0].sum() + v.reshape(-1)[:0].sum()
+                out = out + zero_ref.to(dtype=q.dtype)
+            return out.squeeze(1) if squeeze_head else out
+
         if (
             _is_torch_compiling()
             and _HAS_CUSTOM_OP
@@ -174,6 +181,12 @@ def ra_attention(
             )
 
         D = q_np.shape[-1]
+        if D <= 0:
+            raise ValueError(f"ra_attention requires head dimension D > 0, got {D}.")
+        N_Q, N_K = q_np.shape[-2], k_np.shape[-2]
+        if q_np.shape[0] == 0 or h_q == 0 or N_Q == 0 or N_K == 0:
+            out_shape = (q_np.shape[0], N_Q, v_np.shape[-1]) if squeeze_head else (q_np.shape[0], h_q, N_Q, v_np.shape[-1])
+            return np.zeros(out_shape, dtype=q_np.dtype)
         sm_scale = float(scale) if scale is not None else (1.0 / math.sqrt(D))
         if h_q != h_kv:
             g = h_q // h_kv

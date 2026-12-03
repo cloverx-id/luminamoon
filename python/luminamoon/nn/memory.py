@@ -4,152 +4,13 @@ from __future__ import annotations
 
 import math
 from typing import Any, Callable, Optional, Tuple
-import warnings
 
-from ._attention_dispatch import AttentionBackend
+from ._attention_dispatch import AttentionBackend, dispatch_attention, validate_attention_backend
+from ._causal_check import assert_causal_no_leak
 from ._compat import BaseModule, _HAS_TORCH, _is_torch_compiling, nn, torch
 from ._latent_attention import SlotCrossAttention
-from ._moe_ops import _batch_invariant_moe
+from ._orthogonal_hub import OrthogonalHub
 from .norm import RaNorm
-
-
-class OrthogonalHub(BaseModule):
-    """SO(H) orthogonal prefix hub parameterized via a float32 Cayley transform.
-
-    Computes `Q = (I + S)^{-1}(I - S)` from a skew-symmetric matrix `S` in float32
-    so BF16/FP16 models work with `torch.linalg.solve` without low-precision solve error,
-    with eval-mode caching keyed on parameter version, device, and dtype. When
-    `use_context_gate=True` in a causal LM, pass only past or prefix tokens as `context`.
-    """
-
-    def __init__(
-        self,
-        hub_size: int = 128,
-        dim: int = 512,
-        use_context_gate: bool = False,
-        eps: float = 1e-6,
-    ) -> None:
-        super().__init__()
-        if not _HAS_TORCH:
-            raise ImportError("OrthogonalHub requires PyTorch.")
-        if hub_size <= 0 or dim <= 0:
-            raise ValueError(f"hub_size and dim must be > 0, got hub_size={hub_size}, dim={dim}.")
-
-        self.hub_size = int(hub_size)
-        self.dim = int(dim)
-        self.use_context_gate = bool(use_context_gate)
-
-        self.weight_skew = nn.Parameter(torch.randn(self.hub_size, self.hub_size) * 0.01)
-        self.hub_basis = nn.Parameter(torch.randn(self.hub_size, self.dim) * 0.02)
-        self.context_gate: Optional[Any] = nn.Linear(self.dim, self.dim, bias=False) if self.use_context_gate else None
-        self.norm = RaNorm(self.dim, eps=eps, elementwise_affine=True, bias=False)
-
-        self._cached_q_entry: Optional[Tuple[Any, int, int]] = None
-        self._cached_basis_entry: Optional[Tuple[Any, Tuple[Any, ...]]] = None
-
-    def _invalidate_cache(self) -> None:
-        self._cached_q_entry = None
-        self._cached_basis_entry = None
-
-    def _load_from_state_dict(self, *args: Any, **kwargs: Any) -> None:
-        self._invalidate_cache()
-        super()._load_from_state_dict(*args, **kwargs)
-
-    def train(self, mode: bool = True) -> "OrthogonalHub":
-        if mode:
-            self._invalidate_cache()
-        return super().train(mode)
-
-    def get_orthogonal_matrix(self) -> Any:
-        compiling = _is_torch_compiling()
-        can_cache = (
-            not compiling
-            and not self.training
-            and not (torch.is_grad_enabled() and self.weight_skew.requires_grad)
-        )
-        cur_ptr = 0
-        if can_cache:
-            cur_ptr = int(self.weight_skew.data_ptr())
-            entry = self._cached_q_entry
-            if entry is not None:
-                cached_q, cached_ver, cached_ptr = entry
-                if (
-                    cached_ver == self.weight_skew._version
-                    and cached_ptr == cur_ptr
-                    and cached_q.device == self.weight_skew.device
-                    and cached_q.dtype == self.hub_basis.dtype
-                ):
-                    return cached_q
-
-        # torch.linalg.solve requires float32/float64 on CPU and CUDA.
-        w_f32 = self.weight_skew.to(torch.float32)
-        skew = 0.5 * (w_f32 - w_f32.T)
-        eye = torch.eye(self.hub_size, device=skew.device, dtype=torch.float32)
-        q_mat = torch.linalg.solve(eye + skew, eye - skew).to(dtype=self.hub_basis.dtype)
-
-        if can_cache:
-            # Clone as a normal tensor so cached entries created under inference_mode remain autograd-safe.
-            q_cached = q_mat.detach()
-            if q_cached.is_inference():
-                with torch.inference_mode(False):
-                    q_cached = q_cached.clone()
-            self._cached_q_entry = (q_cached, int(self.weight_skew._version), cur_ptr)
-        return q_mat
-
-    def forward(self, batch_size: int, context: Optional[Any] = None) -> Any:
-        if batch_size <= 0:
-            raise ValueError(f"batch_size must be > 0, got {batch_size}.")
-        if context is None:
-            norm_w = self.norm.weight
-            can_cache = (
-                not _is_torch_compiling()
-                and not self.training
-                and not (
-                    torch.is_grad_enabled()
-                    and (
-                        self.weight_skew.requires_grad
-                        or self.hub_basis.requires_grad
-                        or (norm_w is not None and norm_w.requires_grad)
-                    )
-                )
-            )
-            cache_key: Optional[Tuple[Any, ...]] = None
-            if can_cache:
-                cache_key = (
-                    int(self.weight_skew._version),
-                    int(self.weight_skew.data_ptr()),
-                    int(self.hub_basis._version),
-                    int(self.hub_basis.data_ptr()),
-                    int(norm_w._version) if norm_w is not None else -1,
-                    int(norm_w.data_ptr()) if norm_w is not None else 0,
-                    str(self.hub_basis.device),
-                    self.hub_basis.dtype,
-                )
-                entry = self._cached_basis_entry
-                if entry is not None and entry[1] == cache_key:
-                    return entry[0].expand(batch_size, -1, -1)
-            q_mat = self.get_orthogonal_matrix()
-            # Normalize the shared (hub_size, dim) basis before expanding across the batch.
-            normed = self.norm(torch.matmul(q_mat, self.hub_basis)).unsqueeze(0)
-            if can_cache and cache_key is not None:
-                cached = normed.detach()
-                if cached.is_inference():
-                    with torch.inference_mode(False):
-                        cached = cached.clone()
-                self._cached_basis_entry = (cached, cache_key)
-            return normed.expand(batch_size, -1, -1)
-
-        if self.context_gate is None:
-            raise ValueError("context was passed to OrthogonalHub with use_context_gate=False.")
-        q_mat = self.get_orthogonal_matrix()
-        basis = torch.matmul(q_mat, self.hub_basis).unsqueeze(0).expand(batch_size, -1, -1)
-        if context.shape[1] == 0:
-            return self.norm(basis)
-        ctx_summary = self.context_gate(context.mean(dim=1, keepdim=True))
-        return self.norm(basis + 0.5 * ctx_summary)
-
-    def extra_repr(self) -> str:
-        return f"hub_size={self.hub_size}, dim={self.dim}, use_context_gate={self.use_context_gate}"
 
 
 class DirectiveGate(BaseModule):
@@ -341,110 +202,164 @@ class TwoTierMemory(BaseModule):
         )
 
 
-def _extract_first_tensor(out: Any) -> Any:
-    if isinstance(out, torch.Tensor):
-        return out
-    if isinstance(out, (tuple, list)):
-        for item in out:
-            if isinstance(item, torch.Tensor):
-                return item
-    raise TypeError(f"Expected callable output to be a torch.Tensor or tuple/list containing one, got {type(out).__name__}.")
-
-
-def assert_causal_no_leak(
-    fn: Callable[[Any], Any],
-    sample_input: Any,
-    *,
-    atol: float = 0.0,
-    token_dim: int = 1,
-    raise_on_leak: bool = True,
-) -> float:
-    """Detect causal future-token leakage by perturbing the last position of `sample_input`.
-
-    Perturbs only the final index along `token_dim`, runs `fn` twice under `torch.no_grad()`,
-    and measures the maximum absolute difference across all earlier positions `0 .. S-2`.
-    Raises `RuntimeError` (or emits `RuntimeWarning` when `raise_on_leak=False`) if `max_diff > atol`.
-    """
-    if not _HAS_TORCH or not isinstance(sample_input, torch.Tensor):
-        raise TypeError("assert_causal_no_leak requires a torch.Tensor sample_input.")
-    dim = token_dim if token_dim >= 0 else sample_input.ndim + token_dim
-    if dim < 0 or dim >= sample_input.ndim:
-        raise ValueError(f"token_dim {token_dim} out of range for input with ndim={sample_input.ndim}.")
-    seq_len = int(sample_input.shape[dim])
-    if seq_len < 2:
-        raise ValueError(f"assert_causal_no_leak requires seq_len >= 2 along token_dim={token_dim}, got {seq_len}.")
-
-    perturbed = sample_input.clone()
-    last_slice: list[Any] = [slice(None)] * sample_input.ndim
-    last_slice[dim] = -1
-    last_idx = tuple(last_slice)
-    if perturbed.is_floating_point():
-        perturbed[last_idx] = perturbed[last_idx] + 1.0
+def _validate_continuation_mask(is_continuation: Any, batch: int, device: Any) -> Any:
+    if isinstance(is_continuation, torch.Tensor):
+        if is_continuation.dtype != torch.bool:
+            raise ValueError(f"is_continuation must have dtype torch.bool, got {is_continuation.dtype}.")
+        mask = is_continuation.to(device=device)
     else:
-        perturbed[last_idx] = perturbed[last_idx] ^ 1
-
-    fn_mod: Any = fn if isinstance(fn, nn.Module) else None
-    prev_training = bool(fn_mod.training) if fn_mod is not None else None
-    try:
-        if fn_mod is not None:
-            fn_mod.eval()
-        with torch.no_grad(), _batch_invariant_moe():
-            out1 = _extract_first_tensor(fn(sample_input))
-            out2 = _extract_first_tensor(fn(perturbed))
-    finally:
-        if fn_mod is not None and prev_training is not None:
-            fn_mod.train(prev_training)
-
-    prefix_slice: list[Any] = [slice(None)] * out1.ndim
-    prefix_slice[dim] = slice(0, seq_len - 1)
-    p_idx = tuple(prefix_slice)
-    diff = (out1[p_idx].to(torch.float32) - out2[p_idx].to(torch.float32)).abs()
-    max_diff = float(diff.max().item()) if diff.numel() > 0 else 0.0
-
-    if max_diff > float(atol) or math.isnan(max_diff):
-        msg = (
-            f"Causal future-token leakage detected (max_diff={max_diff:.3e} > atol={atol:.3e}). "
-            "Perturbing the final token changed earlier hidden states. Ensure non-causal modules "
-            "(such as DirectiveGate, TwoTierMemory, SlotCrossAttention, or sequence mean-pooling) "
-            "only receive past or prefix tokens rather than the full target sequence."
-        )
-        if raise_on_leak:
-            raise RuntimeError(msg)
-        warnings.warn(msg, RuntimeWarning, stacklevel=2)
-    return max_diff
+        if hasattr(is_continuation, "dtype") and getattr(is_continuation.dtype, "kind", None) != "b":
+            raise ValueError(f"is_continuation must be boolean, got dtype {is_continuation.dtype}.")
+        if isinstance(is_continuation, (list, tuple)) and len(is_continuation) == 0:
+            mask = torch.empty((0,), dtype=torch.bool, device=device)
+        else:
+            mask = torch.as_tensor(is_continuation, device=device)
+            if mask.dtype != torch.bool:
+                raise ValueError(f"is_continuation must have boolean values, got {mask.dtype}.")
+    if mask.ndim != 1 or int(mask.shape[0]) != batch:
+        raise ValueError(f"is_continuation must have shape ({batch},), got {tuple(mask.shape)}.")
+    return mask
 
 
 class CausalMemoryTap(BaseModule):
-    """Causal memory tap combining TwoTierMemory, DirectiveGate, and SlotCrossAttention over past chunks."""
+    """Causal memory tap combining TwoTierMemory, DirectiveGate, SlotCrossAttention, and per-token cross-attention."""
 
     def __init__(
-        self, dim: int, num_heads: int = 4, max_l1: int = 2, max_l2: int = 4,
-        num_terminals: int = 4, slots_per_terminal: int = 2, memory_dropout: float = 0.15,
-        attention_backend: AttentionBackend = "auto", eps: float = 1e-6,
+        self,
+        dim: int,
+        num_heads: int = 4,
+        max_l1: int = 2,
+        max_l2: int = 4,
+        num_terminals: int = 4,
+        slots_per_terminal: int = 2,
+        memory_dropout: float = 0.15,
+        attention_backend: AttentionBackend = "auto",
+        attention_fn: Optional[Callable[..., Any]] = None,
+        eps: float = 1e-6,
     ) -> None:
         super().__init__()
         if not _HAS_TORCH:
             raise ImportError("CausalMemoryTap requires PyTorch.")
-        self.dim, self.num_terminals = int(dim), int(num_terminals)
-        self.memory = TwoTierMemory(dim=self.dim, max_l1=max_l1, max_l2=max_l2, num_heads=num_heads, memory_dropout=memory_dropout, eps=eps)
+        if dim <= 0 or num_heads <= 0 or dim % num_heads != 0:
+            raise ValueError(f"dim ({dim}) must be positive and divisible by num_heads ({num_heads}).")
+        if num_terminals <= 0 or slots_per_terminal <= 0:
+            raise ValueError("num_terminals and slots_per_terminal must be > 0.")
+        if attention_fn is not None and not callable(attention_fn):
+            raise TypeError(f"attention_fn must be callable or None, got {type(attention_fn).__name__}.")
+        validated_backend = validate_attention_backend(attention_backend)
+
+        self.dim = int(dim)
+        self.num_heads = int(num_heads)
+        self.head_dim = self.dim // self.num_heads
+        self.num_terminals = int(num_terminals)
+        self.slots_per_terminal = int(slots_per_terminal)
+        self.attention_backend: AttentionBackend = validated_backend
+        self.attention_fn = attention_fn
+        self.scale = 1.0 / math.sqrt(self.head_dim)
+
+        self.memory = TwoTierMemory(
+            dim=self.dim, max_l1=max_l1, max_l2=max_l2, num_heads=self.num_heads,
+            memory_dropout=memory_dropout, eps=eps,
+        )
         self.directive_gate = DirectiveGate(dim=self.dim, eps=eps)
-        self.slot_attn = SlotCrossAttention(dim=self.dim, num_heads=num_heads, num_terminals=self.num_terminals, slots_per_terminal=slots_per_terminal, attention_backend=attention_backend, eps=eps)
+        self.slot_attn = SlotCrossAttention(
+            dim=self.dim, num_heads=self.num_heads, num_terminals=self.num_terminals,
+            slots_per_terminal=self.slots_per_terminal, attention_backend=validated_backend,
+            attention_fn=attention_fn, eps=eps,
+        )
         self.term_proj = nn.Linear(self.dim, self.num_terminals * self.dim, bias=False)
-        self.fuse_proj = nn.Linear(self.num_terminals * int(slots_per_terminal) * self.dim, self.dim, bias=False)
+        self.read_q_norm = RaNorm(self.dim, eps=eps, elementwise_affine=True, bias=False)
+        self.read_q_proj = nn.Linear(self.dim, self.dim, bias=False)
+        self.read_k_proj = nn.Linear(self.dim, self.dim, bias=False)
+        self.read_v_proj = nn.Linear(self.dim, self.dim, bias=False)
+        # Zero-init residual projection keeps the module an identity map at step 0.
+        self.fuse_proj = nn.Linear(self.dim, self.dim, bias=False)
         nn.init.zeros_(self.fuse_proj.weight)
 
-    def forward(self, x: Any, past_chunks: Optional[Any] = None, *, cached_keys: Optional[Any] = None) -> Any:
-        if past_chunks is None or past_chunks.shape[1] == 0:
+    def forward(
+        self,
+        x: Any,
+        past_chunks: Optional[Any] = None,
+        *,
+        cached_keys: Optional[Any] = None,
+        is_continuation: Optional[Any] = None,
+    ) -> Any:
+        if x.ndim != 3 or int(x.shape[2]) != self.dim:
+            raise ValueError(f"x must have shape (B, S, {self.dim}), got {tuple(x.shape)}.")
+        batch, seq_len, _ = x.shape
+        cont_mask = (
+            _validate_continuation_mask(is_continuation, batch, x.device)
+            if is_continuation is not None
+            else None
+        )
+        if past_chunks is None:
             return x
-        if past_chunks.data_ptr() == x.data_ptr() and x.shape[1] > 1:
+        if past_chunks.ndim != 3 or int(past_chunks.shape[0]) != batch or int(past_chunks.shape[2]) != self.dim:
+            raise ValueError(
+                f"past_chunks must have shape ({batch}, N, {self.dim}), got {tuple(past_chunks.shape)}."
+            )
+        if cached_keys is not None:
+            expected_keys_shape = (batch, self.num_heads, past_chunks.shape[1], self.head_dim)
+            if tuple(cached_keys.shape) != expected_keys_shape:
+                raise ValueError(f"cached_keys must have shape {expected_keys_shape}, got {tuple(cached_keys.shape)}.")
+        if batch == 0 or past_chunks.shape[1] == 0 or seq_len == 0:
+            return x
+        if (
+            not _is_torch_compiling()
+            and x.device.type != "meta"
+            and past_chunks.device.type != "meta"
+            and seq_len > 1
+            and past_chunks.data_ptr() != 0
+            and past_chunks.data_ptr() == x.data_ptr()
+        ):
             raise ValueError("past_chunks must not alias the target sequence x in CausalMemoryTap.")
-        l1, l2 = self.memory(past_chunks, cached_keys=cached_keys)
+
+        # Pre-mask inactive lanes instead of returning early so NaNs or uninitialized values
+        # in non-continuing lanes do not corrupt gradients and DDP parameters stay active.
+        if cont_mask is not None:
+            past_in = torch.where(cont_mask.view(batch, 1, 1), past_chunks, torch.zeros_like(past_chunks))
+            keys_in = (
+                torch.where(cont_mask.view(batch, 1, 1, 1), cached_keys, torch.zeros_like(cached_keys))
+                if cached_keys is not None
+                else None
+            )
+        else:
+            past_in = past_chunks
+            keys_in = cached_keys
+
+        l1, l2 = self.memory(past_in, cached_keys=keys_in)
         if l1.shape[1] == 0 and l2.shape[1] == 0:
             return x
         mem_ctx = self.directive_gate(torch.cat((l1, l2), dim=1))
-        term_base = self.term_proj(past_chunks[:, -1]).view(x.shape[0], self.num_terminals, self.dim)
+        term_base = self.term_proj(past_in[:, -1]).view(batch, self.num_terminals, self.dim)
         slots = self.slot_attn(term_base, mem_ctx)
-        return x + self.fuse_proj(slots.reshape(x.shape[0], -1)).unsqueeze(1)
+
+        # Each token queries past-chunk slots independently; keys and values depend only on past_chunks.
+        total_slots = int(slots.shape[1])
+        q = self.read_q_proj(self.read_q_norm(x)).view(batch, seq_len, self.num_heads, self.head_dim).transpose(1, 2)
+        k = self.read_k_proj(slots).view(batch, total_slots, self.num_heads, self.head_dim).transpose(1, 2)
+        v = self.read_v_proj(slots).view(batch, total_slots, self.num_heads, self.head_dim).transpose(1, 2)
+        readout = dispatch_attention(
+            self.attention_backend,
+            self.attention_fn,
+            q,
+            k,
+            v,
+            attn_mask=None,
+            is_causal=False,
+            scale=self.scale,
+        )
+        readout = readout.transpose(1, 2).contiguous().view(batch, seq_len, self.dim)
+        delta = self.fuse_proj(readout)
+        if cont_mask is not None:
+            return torch.where(cont_mask.view(batch, 1, 1), x + delta, x)
+        return x + delta
+
+    def extra_repr(self) -> str:
+        return (
+            f"dim={self.dim}, num_heads={self.num_heads}, num_terminals={self.num_terminals}, "
+            f"slots_per_terminal={self.slots_per_terminal}, backend={self.attention_backend!r}"
+        )
 
 
 __all__ = ["OrthogonalHub", "DirectiveGate", "TwoTierMemory", "CausalMemoryTap", "assert_causal_no_leak"]

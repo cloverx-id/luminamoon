@@ -79,7 +79,6 @@ def _infer_architecture(model_or_params: Any) -> Tuple[str, bool, bool]:
 
     conv_count = 0
     bn_count = 0
-    ln_count = 0
     emb_count = 0
     attn_count = 0
     linear_count = 0
@@ -93,8 +92,6 @@ def _infer_architecture(model_or_params: Any) -> Tuple[str, bool, bool]:
             mod, (torch.nn.BatchNorm1d, torch.nn.BatchNorm2d, torch.nn.BatchNorm3d, torch.nn.SyncBatchNorm)
         ) or "batchnorm" in cls_name:
             bn_count += 1
-        if isinstance(mod, torch.nn.LayerNorm) or any(tok in cls_name for tok in ("rmsnorm", "ranorm", "layernorm")):
-            ln_count += 1
         if isinstance(mod, torch.nn.Embedding):
             emb_count += 1
         if isinstance(mod, (torch.nn.MultiheadAttention, torch.nn.TransformerEncoderLayer, torch.nn.TransformerDecoderLayer)) or (

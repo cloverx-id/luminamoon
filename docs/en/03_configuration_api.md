@@ -11,7 +11,7 @@ Class and function signatures, parameter tables, public methods, and validation 
 
 ## API 2.0 Stability and Deprecation Policy
 
-> **Pre-Release Notice (`v2.0.0rc2`)**: This release is a **Release Candidate (`rc2`)** prior to `2.0.0` GA. While the core structure is nearing completion, **public APIs, argument names, and defaults may still change across `2.0.0rc*` builds** without a deprecation window. The full `5–8` minor-release stability contract below takes effect starting from **`2.0.0` GA**.
+> **Pre-Release Notice (`v2.0.0rc3`)**: This release is a **Release Candidate (`rc3`)** prior to `2.0.0` GA. While the core structure is nearing completion, **public APIs, argument names, and defaults may still change across `2.0.0rc*` builds** without a deprecation window. The full `5–8` minor-release stability contract below takes effect starting from **`2.0.0` GA**.
 
 The **Lumina Moon 2.0** public API aims to remain stable across the `2.x.y` release line once `2.0.0` GA ships. Breaking changes to documented public signatures, default behaviors, or return contracts are avoided across minor and patch updates.
 
@@ -27,8 +27,9 @@ Whenever a documented public class, function, keyword argument, or option value 
 
 | Surface Tier | Scope | Compatibility Commitment (`2.0.0+` GA) |
 | :--- | :--- | :--- |
-| **Stable Public API (`2.0.0+` GA)** | Top-level exports in `luminamoon`, `luminamoon.optimizer` (`LuminaV`, `AutoTune`), `luminamoon.nn` (`RaNorm`, `RaBatchNorm2d`, `RaTanh`, `RaGELU`, `RaSwiGLU`, `RaGLU`, `ra_softmax`, `RaAttention`, `LinearCrossEntropy`, `RaMoE`, functional counterparts, and PyTorch position/latent-attention/reversible-block/memory modules such as `QRoPE`, `LatentKVAttention`, `SlotCrossAttention`, `ReversibleDKDBlock`, `ReversibleDKDStack`, `OrthogonalHub`, `DirectiveGate`, `TwoTierMemory`, `use_attention_backend`), `luminamoon.data` (`DataPipeline`, `TokenBatch`, `SequencePacker`, `FusedPipeline`, `StringTensor`, `StateTracker`, `StreamCoordinate`, `ResumablePipeline`, `TokenRingBuffer`, filters, deduplicators), and `luminamoon.cli`. | Backward compatibility across `2.x.y`; any removal requires a `DeprecationWarning` kept active for **5–8 minor releases (`2.<minor>.x`)**. *(May still change during `2.0.0rc*` pre-releases.)* |
+| **Stable Public API (`2.0.0+` GA)** | Top-level exports in `luminamoon`, `luminamoon.optimizer` (`LuminaV`, `AutoTune`), `luminamoon.nn` (`RaNorm`, `RaBatchNorm2d`, `DynamicRaTanh`, `RaTanh`, `RaGELU`, `RaSwiGLU`, `RaGLU`, `ra_softmax`, `RaAttention`, `LinearCrossEntropy`, `RaMoE`, functional counterparts, and PyTorch position/latent-attention/reversible-block/memory modules such as `QRoPE`, `LatentKVAttention`, `SlotCrossAttention`, `ReversibleDKDBlock`, `ReversibleDKDStack`, `OrthogonalHub`, `DirectiveGate`, `TwoTierMemory`, `CausalMemoryTap`, `use_attention_backend`), `luminamoon.data` (`DataPipeline`, `TokenBatch`, `SequencePacker`, `FusedPipeline`, `StringTensor`, `StateTracker`, `StreamCoordinate`, `ResumablePipeline`, `TokenRingBuffer`, filters, deduplicators), and `luminamoon.cli`. | Backward compatibility across `2.x.y`; any removal requires a `DeprecationWarning` kept active for **5–8 minor releases (`2.<minor>.x`)**. *(May still change during `2.0.0rc*` pre-releases.)* |
 | **Opt-in & Hardware-Gated Backends** | Feature-gated crates (`cubecl`), pre-compiled AOT GPU targets, and upstream runtime hooks (such as `torch._grouped_mm` on `sm_90+`). | Public selection flags (`execution="auto"`, etc.) remain stable; internal dispatch automatically falls back to standard kernels if an optional runtime or driver is unavailable. |
+| **Experimental Modules (`luminamoon.experimental`)** | Opt-in research modules under `luminamoon.experimental` (`nn`, `optimizer`, `data`), such as `PrecisionWrapper`, `LuminaVL1Experimental`, `HadamardRaNorm`, and low-bit / compressed helpers. | Requires PyTorch when accessing `experimental.{nn, optimizer, data}`; emits `LuminaExperimentalWarning` on use (`warn=False`, `LUMINAMOON_SUPPRESS_EXPERIMENTAL_WARNINGS=1`, or `LUMINAMOON_SUPPRESS_WARNINGS=1` to silence) and may change or be removed across minor releases without a deprecation window. |
 | **Private Internals (`_*`)** | Underscore-prefixed modules, helpers, and raw FFI bindings (`_luminamoon_*`, `_compat`, `_sources`, `_loader_ops`, `_ring_codec`, `_attention_ops`, `_attention_bias_ops`, `_attention_dispatch`, `_reversible_ops`, `_custom_ops*`, `_loss_ops`, `_cli_sections`). | Internal implementation details; may change between minor releases without deprecation warnings. |
 
 ---
@@ -103,7 +104,7 @@ optimizer = LuminaV(
 | `bucket_cap_mb` | `float` | `500.0` | $> 0.0$ | Maximum memory capacity per contiguous chunk in MB when `fuse_tensors=True`. Emits a `UserWarning` if set to a non-default value (`!= 500.0`) or specified in a param group while `fuse_tensors=False`. |
 | `prewarm_jit` | `bool` | `True` | `True`, `False` | Pre-compiles Triton launch kernels during initialization before the first training step. |
 | `ema_decay` | `float \| str \| None` | `"auto"` | `"auto"`, `None`, or float $(0.0, 1.0)$ | EMA tracking coefficient for mask and bounding. `"auto"` or `None` sets `0.95` (`buffer=1`, `"T1"`) or `0.80` (`buffer=2`, `"T2"`). |
-| `fsdp_sync` | `bool` | `False` | `True`, `False` | Enables global sync across distributed GPU ranks (FSDP1, FSDP2/`DTensor`, HSDP, DDP). |
+| `fsdp_sync` | `bool` | `False` | `True`, `False` | Synchronizes reduction statistics and global stochastic-rounding shard offsets across sharded parameter ranks (FSDP1, FSDP2/`DTensor`, HSDP). Leave `False` for replicated DDP models, where each rank already holds full parameters and stateless stochastic rounding stays identical across ranks without extra collectives. |
 | `seed` | `int` | `1337` | $0 \le \text{seed} \le 4294967295$ | Base seed for deterministic MurmurHash3 + 3D Weyl-Kronecker stochastic rounding. |
 | `tuning` | `AutoTune \| dict \| None` | `None` | `AutoTune(model[, loss_fn=...])`, dict, `None` | Overrides default hyperparameters (`lr`, `betas`, `weight_decay`, `cautious_weight_decay`, `variance_type`, `buffer`, `stochastic_rounding`, `bound_type`, `bound_ratio`, `bound_floor`, `master_weights`, `execution`, `fuse_tensors`, `fused_single_pass`, `prewarm_jit`) without overriding explicit user arguments, and saves resolved settings under `state_dict()["luminav_tuning"]`. |
 
@@ -115,7 +116,7 @@ optimizer = LuminaV(
     - **Summary & Checkpointing**: Prints the active parameter table and setting sources when `verbose=True`, exposes `tune.summary()` / `tune.to_metadata()`, and saves the effective setup into `LuminaV.state_dict()["luminav_tuning"]` (`weights_only=True`-safe).
     - **Use with Other Optimizers**: Pass `optimizer_cls=torch.optim.AdamW` (or `SGD`, etc.) or call `tune.for_optimizer(cls)` / `tune.build(cls, model.parameters())` to filter tuned hyperparameters for external PyTorch optimizers while `LuminaV` remains the default.
 2. **`step(closure=None, grads=None)`**: Executes a single optimization step. `grads` is required when operating on standalone NumPy arrays.
-3. **`attach_in_backward(*, clear_grad=True, enabled=True, pre_resolve_execution=True) -> InBackwardController`**: Registers PyTorch >= 2.1 `Tensor.register_post_accumulate_grad_hook` callbacks so each trainable leaf parameter updates during `loss.backward()` and sets `param.grad = None` when `clear_grad=True`. Also exported as `luminamoon.optimizer.attach_in_backward` and `InBackwardController` (`accumulate()`, `finish_step()`, `refresh()`, `detach()`).
+3. **`attach_in_backward(*, clear_grad=True, enabled=True, pre_resolve_execution=True, warn=True) -> InBackwardController`**: Registers PyTorch >= 2.1 `Tensor.register_post_accumulate_grad_hook` callbacks so each trainable leaf parameter updates during `loss.backward()` and sets `param.grad = None` when `clear_grad=True` (pass `warn=False` to suppress the `clip_grad_norm_` reminder). Also exported as `luminamoon.optimizer.attach_in_backward` and `InBackwardController` (`accumulate()`, `finish_step()`, `refresh()`, `detach()`).
 4. **`zero_grad(set_to_none=True)`**: Resets gradients of all optimized parameters.
 5. **`state_dict()`**: Returns a `weights_only=True`-safe dict containing `state`, `param_groups`, and `luminav_tuning` (resolved settings, sources, and backend timings) with transient hardware buffers stripped.
 6. **`load_state_dict(state_dict)`**: Restores optimizer state and `tuning_info` metadata from a saved checkpoint while resetting host-local `execution="auto"` resolution for cross-hardware portability.
@@ -151,13 +152,17 @@ pipe = DataPipeline(
     tokenizer=my_tokenizer,
     batch_size=4,
     seq_len=2048,
-    packing="best_fit",           # "best_fit" | "concat" | "pad"
+    packing="best_fit",           # "best_fit" | "concat" | "pad" | "continue"
     pack_window=64,
-    quality="pretraining",        # None | "pretraining" | QualityFilter
+    quality="pretraining",        # None | "pretraining" | "fineweb" | QualityFilter
     dedup="exact",                # None | "exact" | "minhash" | "hybrid" | deduplicator
     mask_pii=False,
     filter_fn=None,
     checkpoint="./cache/train",
+    overlap=0,                    # mode="continue": overlap tokens across consecutive chunks
+    position_mode="global",       # "global" | "chunk_local"
+    cont_token_id=None,           # optional continuation prefix token for mode="continue"
+    carry_boundary_label=None,    # None defaults to True for "continue", False otherwise
 )
 for batch in pipe:
     # Prefer passing batch.doc_ids directly to RaAttention / ra_attention on CUDA
@@ -279,7 +284,7 @@ from luminamoon.data import (
 
 isa: str = data_cpu_isa()  # 'AVX-512', 'AVX2', 'NEON', or 'SCALAR'
 cleaner = TextCleaner(trim_whitespace=True, normalize_newlines=True)
-qfilter = QualityFilter.for_pretraining()
+qfilter = QualityFilter.for_pretraining()   # or QualityFilter.for_fineweb()
 dedup = StreamDeduplicator(wal_path="./cache/dedup.dedup")
 minhash = MinHashDeduplicator(threshold=0.8, k_shingle=5, num_perm=64)
 masker = PIIMasker()
@@ -327,6 +332,7 @@ ring = TokenRingBuffer(
 | :--- | :--- |
 | `RaNorm(normalized_shape, eps=1e-6, elementwise_affine=True, bias=False)` | Square-root-free $L_1$ token normalization ($x / (\mathrm{mean}(\lvert x \rvert) + \epsilon)$). |
 | `RaBatchNorm2d(num_features, eps=1e-5, momentum=0.1, affine=True, track_running_stats=True)` | 2D MAD batch normalization with `fold_into_conv(conv)`. |
+| `DynamicRaTanh(normalized_shape, *, alpha_init=0.5, shift_init=0.0, learnable_shift=True, b=1.0, elementwise_affine=True, bias=True)` | Normalization-free rational tanh layer (`weight * ra_tanh(alpha * x + shift; b) + bias`, NumPy & PyTorch). |
 | `RaTanh(b=1.0)` / `ra_tanh(x, b=1.0)` | Rational hyperbolic tangent bounded on $(-b, b)$. |
 | `RaGELU()` / `ra_gelu(x)` / `pos_ra_gate(z, b=1.0)` | Rational GELU and strictly positive rational gate on $(0, 1)$. |
 | `RaSwiGLU(in_features, hidden_features=None, out_features=None, bias=False, b=1.0)` / `ra_swiglu(gate, up, b=1.0)` | Rational SwiGLU FFN block (default `hidden_features = int(in_features * 8 / 3)`). |
@@ -334,8 +340,8 @@ ring = TokenRingBuffer(
 | `RaAttention(dim, num_heads=8, num_kv_heads=None, qkv_bias=False, qk_norm=False, attn_drop=0.0, proj_drop=0.0, is_causal=False, scale=None, ra_scale=0.0625, q_chunk_size=None)` / `ra_attention(...)` | MHA/GQA tiled rational attention supporting packed-sequence `doc_ids` (`forward(x, attn_mask=None, doc_ids=None)` / `ra_attention(..., doc_ids=None)`), additive float masks, and boolean masks (`True`=attend, `False`=mask). |
 | `ra_softmax(scores, dim=-1, scale=0.0625)` | Cayley-Padé rational softmax with compact support ($\Delta < 1 / \mathrm{scale}$). |
 | `LinearCrossEntropy(in_features=None, vocab_size=None, *, bias=False, ignore_index=-100, reduction="mean", label_smoothing=0.0, logit_scale=1.0, chunk_size=None, save_logits=False)` / `linear_cross_entropy(...)` | Chunked fused linear projection + cross-entropy loss (`save_logits=True` trades memory for faster backward). |
-| `RaMoE(in_features, hidden_features=None, out_features=None, num_experts=8, top_k=2, *, num_shared_experts=0, expert_type="ra_swiglu", b=1.0, ra_scale=0.0625, router_logit_bound=None, bias=False, aux_loss_coef=0.01, return_aux_loss=False)` / `permute_tokens_by_expert(...)` | Packed 3D-weight Mixture-of-Experts with grouped GEMM and optional `router_logit_bound` (via `ra_tanh`). |
-| `QRoPE(head_dim=32, max_seq_len=4096, base=10000.0, freq_ratio=0.6180339887498949)` / `qrope(...)` | PyTorch Double-Quaternion Rotary Position Embedding ($\mathrm{Spin}(4)$ rotation on 4-element head blocks, `head_dim % 4 == 0`), with fused Triton CUDA kernels (`apply_qk` single-launch QK path) and a Rayon-parallelized float32 CPU Rust path. |
+| `RaMoE(in_features, hidden_features=None, out_features=None, num_experts=8, top_k=2, *, num_shared_experts=0, shared_expert_hidden_features=None, expert_type="ra_swiglu", b=1.0, ra_scale=0.0625, router_gate="ra_softmax", router_logit_bound=None, bias=False, loss_free_balance=False, bias_update_speed=0.001, aux_loss_coef=None, return_aux_loss=False)` / `permute_tokens_by_expert(...)` | Packed 3D-weight Mixture-of-Experts with grouped GEMM, optional `router_logit_bound` (`ra_tanh`), and auxiliary-loss-free load balancing (`loss_free_balance=True`, `update_expert_bias(counts)`). `aux_loss_coef=None` resolves to `0.0` when `loss_free_balance=True` else `0.01`. Also exposes `eval_expert(expert_idx, x_e)`. |
+| `QRoPE(head_dim=32, max_seq_len=4096, base=10000.0, freq_ratio=0.6180339887498949)` / `qrope(...)` | PyTorch Double-Quaternion Rotary Position Embedding ($\mathrm{Spin}(4)$ rotation on 4-element head blocks, `head_dim % 4 == 0`), accepting scalar, 1D `(S,)`, or per-batch 2D `(B, S)` position tensors via `offset`, with fused Triton CUDA kernels (`apply_qk` single-launch QK path) and a Rayon-parallelized float32 CPU Rust path. |
 | `DistanceDecayBias(num_heads=8, hub_size=0, ..., mode="linear" \| "rational", learnable=False)` / `Sinusoidal3DEmbedding(dim, theta=10000.0)` | PyTorch additive per-head distance decay bias (with optional prefix hub damping and bounded LRU caching) and 3D `(z, y, x)` sinusoidal coordinate embeddings. |
 | `LatentKVAttention(dim, num_heads=8, head_dim=None, kv_latent_dim=None, hub_size=0, ..., bias_mode="linear", attention_backend="auto", attention_fn=None, cache_mode="latent")` | PyTorch low-rank Key-Value (KV) latent attention with `QK-RaNorm`, full `QRoPE` after up-projection, `DistanceDecayBias`, incremental `"latent"` or `"kv"` caching, and GPU shared-memory (SRAM) bias/hub fusion on Triton `"ra"` (`torch.library.custom_op`) or compiled CUDA `"flex"`. |
 | `SlotCrossAttention(dim, num_heads=8, num_terminals=16, slots_per_terminal=4, attention_backend="auto", attention_fn=None)` / `use_attention_backend(backend)` / `get_attention_backend()` | PyTorch slot cross-attention with Feature-wise Linear Modulation (FiLM), returning zeros on empty `context_states`, and thread-safe `ContextVar` helpers for `"auto"` attention backend selection (`"sdpa"` = Scaled Dot-Product Attention, `"ra"`, `"flash"`, `"cudnn"`, `"fa3"`, `"flex"`). |

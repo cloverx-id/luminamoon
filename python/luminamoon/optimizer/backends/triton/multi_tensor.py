@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import array
+from collections import OrderedDict
+import threading
 from typing import Any, Dict, List, Optional, Tuple
 
 import torch
@@ -30,9 +32,10 @@ _MULTI_TENSOR_BLOCK_SIZE: int = 2048
 _MULTI_TENSOR_NUM_WARPS: int = 8
 _META_CACHE_MAX_ENTRIES: int = 64
 
+_META_CACHE_LOCK = threading.Lock()
 _DEVICE_SM_COUNT_CACHE: Dict[Tuple[str, int], int] = {}
-_MULTI_TENSOR_META_CACHE: Dict[Any, Dict[str, Any]] = {}
-_POST_EMA_META_CACHE: Dict[Any, Tuple[Tensor, Tensor]] = {}
+_MULTI_TENSOR_META_CACHE: OrderedDict[Any, Dict[str, Any]] = OrderedDict()
+_POST_EMA_META_CACHE: OrderedDict[Any, Tuple[Tensor, Tensor]] = OrderedDict()
 
 
 def _device_cache_key(device: torch.device) -> Tuple[str, int]:
@@ -41,7 +44,8 @@ def _device_cache_key(device: torch.device) -> Tuple[str, int]:
 
 def _get_device_sm_count(device: torch.device) -> int:
     key = _device_cache_key(device)
-    cached = _DEVICE_SM_COUNT_CACHE.get(key)
+    with _META_CACHE_LOCK:
+        cached = _DEVICE_SM_COUNT_CACHE.get(key)
     if cached is not None:
         return cached
     num_sms = 64
@@ -50,7 +54,8 @@ def _get_device_sm_count(device: torch.device) -> int:
     elif device.type == "xpu" and hasattr(torch, "xpu") and torch.xpu.is_available():
         props = torch.xpu.get_device_properties(device)
         num_sms = int(getattr(props, "max_compute_units", getattr(props, "gpu_subslice_count", 64)))
-    _DEVICE_SM_COUNT_CACHE[key] = num_sms
+    with _META_CACHE_LOCK:
+        _DEVICE_SM_COUNT_CACHE[key] = num_sms
     return num_sms
 
 
@@ -406,20 +411,23 @@ def launch_multi_tensor_post_step_ema(
     sc_ptrs = tuple(int(sc.data_ptr()) for sc in sc_list)
     totals_t = tuple(int(t) for t in total_elements_list)
     cache_key = (_device_cache_key(device), sc_ptrs, totals_t)
-    cached = _POST_EMA_META_CACHE.get(cache_key)
     capturing = _is_stream_capturing(device)
+    with _META_CACHE_LOCK:
+        cached = _POST_EMA_META_CACHE.get(cache_key)
+        if cached is not None:
+            _POST_EMA_META_CACHE.move_to_end(cache_key)
     if cached is not None:
         sc_arr, numels_arr = cached
     else:
         if capturing:
-            # Avoid pageable H2D metadata transfer and unreferenced allocations during CUDA Graph capture.
             return False
         meta_i64 = _i64_tensor_from_ints(sc_ptrs + totals_t).to(device=device)
-        sc_arr = meta_i64[:num_tensors]
-        numels_arr = meta_i64[num_tensors : 2 * num_tensors]
-        if len(_POST_EMA_META_CACHE) >= _META_CACHE_MAX_ENTRIES:
-            _POST_EMA_META_CACHE.pop(next(iter(_POST_EMA_META_CACHE)))
-        _POST_EMA_META_CACHE[cache_key] = (sc_arr, numels_arr)
+        sc_arr, numels_arr = meta_i64[:num_tensors], meta_i64[num_tensors : 2 * num_tensors]
+        with _META_CACHE_LOCK:
+            _POST_EMA_META_CACHE[cache_key] = (sc_arr, numels_arr)
+            _POST_EMA_META_CACHE.move_to_end(cache_key)
+            while len(_POST_EMA_META_CACHE) > _META_CACHE_MAX_ENTRIES:
+                _POST_EMA_META_CACHE.popitem(last=False)
     _lumina_post_step_ema_multi_kernel[(num_tensors,)](
         sc_arr, numels_arr, opts.lr, opts.clamp_min, opts.ema_decay,
         opts.bound_mode, opts.bound_ratio, opts.cautious,
@@ -471,35 +479,34 @@ def launch_multi_tensor_step(
 
     dev_key = _device_cache_key(device)
     static_key = (dev_key, p_ptrs, mp_ptrs, m_ptrs, v_ptrs, sc_ptrs, numels, shard_offs, seeds)
-    entry = _MULTI_TENSOR_META_CACHE.get(static_key)
     capturing = _is_stream_capturing(device)
+    with _META_CACHE_LOCK:
+        entry = _MULTI_TENSOR_META_CACHE.get(static_key)
+        if entry is not None:
+            _MULTI_TENSOR_META_CACHE.move_to_end(static_key)
+            cached_g_arr = entry["g_arr"] if g_ptrs == entry["last_g_ptrs"] else None
+        else:
+            cached_g_arr = None
 
     if entry is not None:
         running_blocks = entry["running_blocks"]
         if running_blocks == 0:
             return True
-        p_arr = entry["p_arr"]
-        mp_arr = entry["mp_arr"]
-        m_arr = entry["m_arr"]
-        v_arr = entry["v_arr"]
-        sc_arr = entry["sc_arr"]
-        numels_arr = entry["numels_arr"]
-        block_offs_arr = entry["block_offs_arr"]
-        shard_offs_arr = entry["shard_offs_arr"]
-        seeds_t = entry["seeds_t"]
-        num_progs = entry["num_progs"]
-        if g_ptrs == entry["last_g_ptrs"]:
-            g_arr = entry["g_arr"]
+        p_arr, mp_arr, m_arr = entry["p_arr"], entry["mp_arr"], entry["m_arr"]
+        v_arr, sc_arr, numels_arr = entry["v_arr"], entry["sc_arr"], entry["numels_arr"]
+        block_offs_arr, shard_offs_arr = entry["block_offs_arr"], entry["shard_offs_arr"]
+        seeds_t, num_progs = entry["seeds_t"], entry["num_progs"]
+        if cached_g_arr is not None:
+            g_arr = cached_g_arr
         elif capturing:
-            # Defer to direct-pointer single-tensor kernels during CUDA Graph capture to avoid H2D/UAF.
             return False
         else:
-            g_arr = entry["g_arr"]
-            g_arr.copy_(_i64_tensor_from_ints(g_ptrs))
-            entry["last_g_ptrs"] = g_ptrs
+            # Allocate a fresh buffer instead of mutating a shared cached tensor across concurrent threads.
+            g_arr = _i64_tensor_from_ints(g_ptrs).to(device=device)
+            with _META_CACHE_LOCK:
+                entry["g_arr"], entry["last_g_ptrs"] = g_arr, g_ptrs
     else:
         if capturing:
-            # Cold metadata cache during CUDA Graph capture: fall back to direct-pointer kernels.
             return False
         block_offs: List[int] = [0]
         running_blocks = 0
@@ -509,43 +516,30 @@ def launch_multi_tensor_step(
         if running_blocks == 0:
             return True
 
-        # Why: split static pointers/metadata from g_ptrs so steady-state steps avoid
-        # allocating and copying metadata entries on every optimizer step.
         static_i64 = _i64_tensor_from_ints(
             p_ptrs + mp_ptrs + m_ptrs + v_ptrs + sc_ptrs + numels + tuple(block_offs) + shard_offs
         ).to(device=device)
         seeds_t = _i32_tensor_from_ints(seeds).to(device=device)
         g_arr = _i64_tensor_from_ints(g_ptrs).to(device=device)
 
-        p_arr = static_i64[0:num_tensors]
-        mp_arr = static_i64[num_tensors : 2 * num_tensors]
-        m_arr = static_i64[2 * num_tensors : 3 * num_tensors]
-        v_arr = static_i64[3 * num_tensors : 4 * num_tensors]
-        sc_arr = static_i64[4 * num_tensors : 5 * num_tensors]
-        numels_arr = static_i64[5 * num_tensors : 6 * num_tensors]
+        p_arr, mp_arr = static_i64[0:num_tensors], static_i64[num_tensors : 2 * num_tensors]
+        m_arr, v_arr = static_i64[2 * num_tensors : 3 * num_tensors], static_i64[3 * num_tensors : 4 * num_tensors]
+        sc_arr, numels_arr = static_i64[4 * num_tensors : 5 * num_tensors], static_i64[5 * num_tensors : 6 * num_tensors]
         block_offs_arr = static_i64[6 * num_tensors : 7 * num_tensors + 1]
         shard_offs_arr = static_i64[7 * num_tensors + 1 : 8 * num_tensors + 1]
-        num_sms = _get_device_sm_count(device)
-        num_progs = min(running_blocks, max(1, num_sms * 4))
+        num_progs = min(running_blocks, max(1, _get_device_sm_count(device) * 4))
 
-        if len(_MULTI_TENSOR_META_CACHE) >= _META_CACHE_MAX_ENTRIES:
-            _MULTI_TENSOR_META_CACHE.pop(next(iter(_MULTI_TENSOR_META_CACHE)))
-        _MULTI_TENSOR_META_CACHE[static_key] = {
-            "static_i64": static_i64,
-            "p_arr": p_arr,
-            "mp_arr": mp_arr,
-            "m_arr": m_arr,
-            "v_arr": v_arr,
-            "sc_arr": sc_arr,
-            "numels_arr": numels_arr,
-            "block_offs_arr": block_offs_arr,
-            "shard_offs_arr": shard_offs_arr,
-            "seeds_t": seeds_t,
-            "g_arr": g_arr,
-            "last_g_ptrs": g_ptrs,
-            "running_blocks": running_blocks,
-            "num_progs": num_progs,
+        new_entry = {
+            "static_i64": static_i64, "p_arr": p_arr, "mp_arr": mp_arr, "m_arr": m_arr, "v_arr": v_arr,
+            "sc_arr": sc_arr, "numels_arr": numels_arr, "block_offs_arr": block_offs_arr,
+            "shard_offs_arr": shard_offs_arr, "seeds_t": seeds_t, "g_arr": g_arr, "last_g_ptrs": g_ptrs,
+            "running_blocks": running_blocks, "num_progs": num_progs,
         }
+        with _META_CACHE_LOCK:
+            _MULTI_TENSOR_META_CACHE[static_key] = new_entry
+            _MULTI_TENSOR_META_CACHE.move_to_end(static_key)
+            while len(_MULTI_TENSOR_META_CACHE) > _META_CACHE_MAX_ENTRIES:
+                _MULTI_TENSOR_META_CACHE.popitem(last=False)
 
     c1, c2 = opts.dual_coefficients(step) if is_dual else (0.0, 0.0)
     use_rtv = opts.use_rtv(step)

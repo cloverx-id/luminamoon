@@ -1,15 +1,43 @@
 from __future__ import annotations
 
 import importlib
+import os
+import sys
 from typing import TYPE_CHECKING, Any
+import warnings
 
 from ._version import __version__, get_version
+
+_SUPPRESS_WARNING_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
+def _warn_python310_deprecation(
+    version_info: tuple[int, ...] | None = None,
+    *,
+    stacklevel: int = 2,
+) -> None:
+    ver = sys.version_info if version_info is None else version_info
+    if (
+        ver < (3, 11)
+        and os.environ.get("LUMINAMOON_SUPPRESS_WARNINGS", "").strip().lower() not in _SUPPRESS_WARNING_VALUES
+    ):
+        warnings.warn(
+            "Python 3.10 support in luminamoon is deprecated and will end in 2.2.0 "
+            "(Python 3.10 remains supported through 2.0.x and 2.1.x). "
+            "Upgrade to Python 3.11 or newer, or set LUMINAMOON_SUPPRESS_WARNINGS=1 to silence this warning.",
+            DeprecationWarning,
+            stacklevel=stacklevel,
+        )
+
+
+_warn_python310_deprecation(stacklevel=3)
 
 if TYPE_CHECKING:
     from . import cli, data, experimental, nn, optimizer
     from .data import (
         DataPipeline,
         FusedPipeline,
+        HashPinFilter,
         MinHashDeduplicator,
         PIIMasker,
         QualityFilter,
@@ -36,8 +64,10 @@ if TYPE_CHECKING:
         serialize_to_jsonl,
         serialize_to_parquet,
         suggest_closest_matches,
+        verify_causal_label_alignment,
     )
     from .nn import (
+        DynamicRaTanh,
         LinearCrossEntropy,
         RaAttention,
         RaBatchNorm2d,
@@ -70,6 +100,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     # Neural network components
     "RaNorm": (".nn", "RaNorm"),
     "RaBatchNorm2d": (".nn", "RaBatchNorm2d"),
+    "DynamicRaTanh": (".nn", "DynamicRaTanh"),
     "RaTanh": (".nn", "RaTanh"),
     "ra_tanh": (".nn", "ra_tanh"),
     "RaGELU": (".nn", "RaGELU"),
@@ -89,6 +120,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     # Data pipeline components
     "DataPipeline": (".data", "DataPipeline"),
     "FusedPipeline": (".data", "FusedPipeline"),
+    "HashPinFilter": (".data", "HashPinFilter"),
     "MinHashDeduplicator": (".data", "MinHashDeduplicator"),
     "PIIMasker": (".data", "PIIMasker"),
     "QualityFilter": (".data", "QualityFilter"),
@@ -115,6 +147,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "serialize_to_jsonl": (".data", "serialize_to_jsonl"),
     "serialize_to_parquet": (".data", "serialize_to_parquet"),
     "suggest_closest_matches": (".data", "suggest_closest_matches"),
+    "verify_causal_label_alignment": (".data", "verify_causal_label_alignment"),
 }
 
 __all__ = [
@@ -131,6 +164,7 @@ __all__ = [
     "LuminaV",
     "RaNorm",
     "RaBatchNorm2d",
+    "DynamicRaTanh",
     "RaTanh",
     "ra_tanh",
     "RaGELU",
@@ -149,6 +183,7 @@ __all__ = [
     "permute_tokens_by_expert",
     "DataPipeline",
     "FusedPipeline",
+    "HashPinFilter",
     "MinHashDeduplicator",
     "PIIMasker",
     "QualityFilter",
@@ -175,6 +210,7 @@ __all__ = [
     "serialize_to_jsonl",
     "serialize_to_parquet",
     "suggest_closest_matches",
+    "verify_causal_label_alignment",
 ]
 
 
@@ -195,6 +231,11 @@ def __getattr__(name: str) -> Any:
     msg = removed_top_level_attr_message(name)
     if msg is not None:
         raise AttributeError(msg)
+    from .nn import _REMOVED_NN_MIGRATION
+
+    nn_hint = _REMOVED_NN_MIGRATION.get(name)
+    if nn_hint is not None:
+        raise AttributeError(f"luminamoon.{name}: {nn_hint}")
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 

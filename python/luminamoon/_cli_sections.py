@@ -8,17 +8,19 @@ ___
 
 Import:
   from luminamoon import (
-      RaNorm, RaBatchNorm2d, RaTanh, RaGELU, RaSwiGLU, RaGLU,
+      RaNorm, RaBatchNorm2d, DynamicRaTanh, RaTanh, RaGELU, RaSwiGLU, RaGLU,
       RaAttention, LinearCrossEntropy, RaMoE,
       ra_tanh, ra_gelu, pos_ra_gate, ra_swiglu, ra_glu,
       ra_attention, ra_softmax, linear_cross_entropy, permute_tokens_by_expert,
   )
   from luminamoon.nn import (
-      QRoPE, qrope, DistanceDecayBias, Sinusoidal3DEmbedding,
+      BaseModule, QRoPE, qrope, DistanceDecayBias, Sinusoidal3DEmbedding,
       LatentKVAttention, SlotCrossAttention, use_attention_backend, get_attention_backend,
       ReversibleDKDBlock, ReversibleDKDStack, resolve_selective_reversible,
       ResidualRollout, OrthogonalHub, DirectiveGate, TwoTierMemory,
       CausalMemoryTap, assert_causal_no_leak,
+      is_torch_available, is_numpy_available, is_triton_available,
+      is_rust_simd_available, is_cubecl_available,
   )
 
 Modules & Functional APIs:
@@ -27,6 +29,9 @@ Modules & Functional APIs:
          device=None, dtype=None)
   RaBatchNorm2d(num_features, eps=1e-5, momentum=0.1, affine=True,           2D zero-sqrt L1 rational batch normalization with running L1 mean/dev.
                 track_running_stats=True, device=None, dtype=None)
+  DynamicRaTanh(normalized_shape, *, alpha_init=0.5, shift_init=0.0,         Normalization-free rational tanh layer: weight * ra_tanh(alpha * x + shift; b) + bias.
+                learnable_shift=True, b=1.0, elementwise_affine=True,
+                bias=True, device=None, dtype=None)
   RaTanh(b=1.0) / ra_tanh(x, b=1.0)                                          Normalized rational tanh: b * (b + |x|) * x / (b * (b + |x|) + x^2) on (-b, b).
   RaGELU() / ra_gelu(x)                                                      Cancellation-free rational GELU: x * pos_ra_gate(sqrt(2 / pi) * x, b=1.0).
   pos_ra_gate(z, b=1.0)                                                      Strictly positive rational gate on (0, 1) without per-element exp() or erf().
@@ -49,15 +54,18 @@ Modules & Functional APIs:
   linear_cross_entropy(x, weight, target, bias=None, *, ignore_index=-100,   Functional chunked fused linear cross-entropy with FP16 underflow protection.
                        reduction="mean", label_smoothing=0.0,
                        logit_scale=1.0, chunk_size=None, save_logits=False)
-  RaMoE(in_features, hidden_features=None, out_features=None, num_experts=8, Rational Mixture-of-Experts with packed 3D weights, grouped GEMM, and optional
-        top_k=2, *, num_shared_experts=0, expert_type="ra_swiglu", b=1.0,    router_logit_bound (via ra_tanh) to prevent compact-support dead experts.
-        ra_scale=0.0625, router_logit_bound=None, bias=False,
-        aux_loss_coef=0.01, return_aux_loss=False, device=None, dtype=None)
+  RaMoE(in_features, hidden_features=None, out_features=None, num_experts=8, Rational Mixture-of-Experts with packed 3D weights, grouped GEMM, optional
+        top_k=2, *, num_shared_experts=0,                                    `router_logit_bound` (ra_tanh), and ALF-LB (`loss_free_balance=True`,
+        shared_expert_hidden_features=None, expert_type="ra_swiglu", b=1.0,  `update_expert_bias(counts)`). `aux_loss_coef=None` resolves to `0.0`
+        ra_scale=0.0625, router_gate="ra_softmax", router_logit_bound=None,  when `loss_free_balance=True` else `0.01`. Also exposes `eval_expert()`.
+        bias=False, loss_free_balance=False, bias_update_speed=0.001,
+        aux_loss_coef=None, return_aux_loss=False, device=None, dtype=None)
   permute_tokens_by_expert(x_2d, top_indices, top_weights, num_experts)      Permute tokens into an expert-grouped buffer with on-device int64 counts.
+  BaseModule / is_{torch,numpy,triton,rust_simd,cubecl}_available()          Optional-PyTorch module base class and runtime backend capability probes.
 
 PyTorch-Only Position, Latent Attention, Reversible Blocks & Memory (`luminamoon.nn`):
-  QRoPE(head_dim=32, max_seq_len=4096, base=10000.0,                         Spin(4) double-quaternion rotary embedding (`qrope` + Triton CUDA).
-        freq_ratio=0.618...)
+  QRoPE(head_dim=32, max_seq_len=4096, base=10000.0,                         Spin(4) double-quaternion rotary embedding (`qrope` + Triton CUDA);
+        freq_ratio=0.618...)                                                 accepts scalar, 1D `(S,)`, or per-batch 2D `(B, S)` position tensors via `offset`.
   DistanceDecayBias(num_heads=8, hub_size=0, ..., mode="linear"|"rational",  Per-head distance-decay bias (clamped [-10, 0]) + hub damping.
                     learnable=False, ...)
   Sinusoidal3DEmbedding(dim, theta=10000.0)                                  3D coordinate `(z, y, x)` sinusoidal embedding (even `dim >= 6`).
@@ -104,17 +112,21 @@ Import:
 Core Classes & Functions:
   Component / Function                                                       Default Arguments & Description
   DataPipeline(source, *, tokenizer=None, batch_size=4, seq_len=2048,        Streaming data pipeline: multi-source mixing, rank/worker sharding,
-               packing="best_fit", pack_window=64, eos_token_id=None,        clean/quality/dedup/PII/custom filter, document-isolated packing,
-               pad_token_id=None, ignore_index=-100, drop_last=False,        optional `prefetch_batches`, `commit()`, and PyTorch `state_dict()`.
-               text_key="text", clean=True, quality=None, dedup=None,
-               mask_pii=False, filter_fn=None, rank=None, world_size=None,
+               packing="best_fit", pack_window=64, eos_token_id=None,        clean/quality (`"pretraining"`|`"fineweb"`)/dedup/PII/custom filter,
+               pad_token_id=None, ignore_index=-100, drop_last=False,        document-isolated packing (`"best_fit"`|`"concat"`|`"pad"`|`"continue"`),
+               text_key="text", clean=True, quality=None, dedup=None,        `overlap`/`position_mode`/`cont_token_id`/`carry_boundary_label`,
+               mask_pii=False, filter_fn=None, rank=None, world_size=None,   optional `prefetch_batches`, `commit()`, and PyTorch `state_dict()`.
                seed=None, shuffle_buffer=0, checkpoint=None, device=None,
-               ..., prefetch_batches=0)
-  TokenBatch(input_ids, labels, doc_ids, position_ids, cu_seqlens,           Packed LM batch (`doc_ids` for `RaAttention`, `causal_doc_mask()` for dense
-             attention_mask, source_refs)                                    attention, `as_xy()`, `.to(device)`).
-  SequencePacker(*, batch_size=4, seq_len=2048, mode="best_fit",             Low-level document packer (`"best_fit"`, `"concat"`, `"pad"`).
-                 pack_window=64, pad_token_id=0, ignore_index=-100,
-                 drop_last=False, device=None, non_blocking=True)
+               non_blocking=True, return_string_tensor=False,
+               prefetch_batches=0, overlap=0, position_mode="global",
+               cont_token_id=None, carry_boundary_label=None)
+  TokenBatch(input_ids, labels, doc_ids, position_ids, cu_seqlens,           Packed LM batch (`doc_ids` for `RaAttention`, `causal_doc_mask()`,
+             attention_mask, source_refs, is_continuation=None)              `is_continuation` for `mode="continue"`, `as_xy()`, `.to(device)`).
+  SequencePacker(*, batch_size=4, seq_len=2048, mode="best_fit",             Low-level document packer (`"best_fit"`, `"concat"`, `"pad"`, `"continue"`).
+                 pack_window=64, pad_token_id=0, ignore_index=-100,          `add_document(..., loss_mask=None)` supports token-level SFT masking.
+                 drop_last=False, device=None, non_blocking=True,
+                 overlap=0, position_mode="global", cont_token_id=None,
+                 carry_boundary_label=None)
   FusedPipeline(*, trim_whitespace=True, normalize_newlines=True,            Single-pass Rust Rayon text cleaning, quality filtering, and
                 min_byte_len=None, max_byte_len=None,                        128-bit exact deduplication returning `StringTensor`.
                 truncate_over_max=False, json_extract_key=None,
@@ -125,8 +137,10 @@ Core Classes & Functions:
               min_byte_len=None, max_byte_len=None, truncate_over_max=False, truncator, and dotted-path JSON extractor.
               json_extract_key=None)
   QualityFilter(min_chars=None, max_chars=None, min_words=None,              1-pass heuristic document filter (entropy, trigram repetition,
-                min_entropy=None, max_repetition_ratio=None,                 symbol ratio). Use `QualityFilter.for_pretraining()` preset.
-                max_symbol_ratio=None)
+                min_entropy=None, max_repetition_ratio=None,                 symbol ratio, and FineWeb line heuristics). Presets:
+                max_symbol_ratio=None, min_punct_line_ratio=None,            `QualityFilter.for_pretraining()` and `QualityFilter.for_fineweb()`.
+                max_dup_line_char_ratio=None, max_short_line_ratio=None,
+                *, fineweb_heuristics=False)
   PIIMasker(mask_emails=True, mask_ips=True, mask_api_keys=True,             PII masker with boundary checks and Luhn card validation
             mask_cards=True, mask_phones=False, *, validate_luhn=True)       (`[EMAIL]`, `[IP]`, `[API_KEY]`, `[CARD]`, `[PHONE]`).
   StreamDeduplicator(wal_path=None, initial_hashes=None, max_capacity=None)  128-bit XXH3 two-stage deduplicator with O(delta) append-only WAL.

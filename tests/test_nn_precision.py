@@ -15,7 +15,7 @@ from luminamoon.nn import (
 )
 
 
-def test_v2_precision_hardening_fp16_lce_bf16_gelu_extreme_fp32_and_moe_bound() -> None:
+def test_precision_fp16_lce_bf16_gelu_large_fp32_and_moe_bound() -> None:
     # 1. RaGELU BF16 negative-tail cancellation-free verification
     x_tail_f64 = torch.tensor([-10.0, -50.0, -5000.0], dtype=torch.float64)
     x_tail_bf16 = x_tail_f64.to(torch.bfloat16)

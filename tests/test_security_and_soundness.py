@@ -1,4 +1,4 @@
-"""Regression tests for v2.0.0rc2 wheel privacy, numerical edge cases, and CLI version text."""
+"""Regression tests for wheel privacy, numerical edge cases, and CLI version text."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Regression tests for v2.0.0rc2 core NN, optimizer, and data engine fixes."""
+"""Regression tests for core NN, optimizer, and data engine behavior."""
 
 from __future__ import annotations
 

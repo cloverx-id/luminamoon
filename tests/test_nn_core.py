@@ -15,13 +15,11 @@ if str(ROOT_PYTHON) not in sys.path:
     sys.path.insert(0, str(ROOT_PYTHON))
 
 from luminamoon.nn import (
-    BaseModule,
     RaBatchNorm2d,
     RaGELU,
     RaGLU,
     RaNorm,
     RaSwiGLU,
-    RaTanh,
     is_numpy_available,
     is_torch_available,
     pos_ra_gate,
@@ -300,7 +298,7 @@ class TestRaActivation:
         """Verify RaGELU matches 0.5 * x * (1 + RaTanh(sqrt(2/pi) * x))."""
         x = torch.linspace(-5.0, 5.0, 100)
         gelu = RaGELU()
-        out = gelu(x)
+        assert torch.isfinite(gelu(x)).all()
 
         # Origin: RaGELU(0) = 0
         assert math.isclose(ra_gelu(0.0), 0.0, abs_tol=1e-7)
@@ -572,16 +570,16 @@ class TestRaSoftmaxClosedFormAutograd:
         assert torch.allclose(s1.grad, s2.grad, atol=1e-5, rtol=1e-4)
 
 
-class TestNnV2ApiContract:
+class TestNnApiContract:
     """Verify v2 exports and file line limits for luminamoon.nn."""
 
     def test_v2_exports_and_removed_aliases(self) -> None:
         import luminamoon.nn as nn_mod
 
         expected = {
-            "activation", "attention", "blocks", "loss", "memory", "moe", "norm", "position", "softmax",
+            "activation", "attention", "blocks", "dynamic_tanh", "loss", "memory", "moe", "norm", "position", "softmax",
             "BaseModule", "is_torch_available", "is_numpy_available", "is_triton_available",
-            "is_rust_simd_available", "is_cubecl_available", "RaNorm", "RaBatchNorm2d",
+            "is_rust_simd_available", "is_cubecl_available", "RaNorm", "RaBatchNorm2d", "DynamicRaTanh",
             "ra_tanh", "RaTanh", "ra_gelu", "RaGELU", "pos_ra_gate", "ra_swiglu", "RaSwiGLU",
             "ra_glu", "RaGLU", "qrope", "QRoPE", "DistanceDecayBias", "Sinusoidal3DEmbedding",
             "ra_softmax", "ra_attention", "RaAttention", "LatentKVAttention", "SlotCrossAttention", "use_attention_backend",
@@ -616,7 +614,7 @@ class TestNnV2ApiContract:
             assert lines <= limit, f"{py_file.relative_to(nn_root)} has {lines} lines (limit {limit})"
 
         tests_root = Path(__file__).resolve().parent
-        for test_file in sorted(tests_root.glob("test_nn_*_v2.py")):
+        for test_file in sorted(tests_root.glob("test_nn_*.py")):
             lines = len(test_file.read_text(encoding="utf-8").splitlines())
             assert lines <= 650, f"{test_file.name} has {lines} lines (limit 650)"
 

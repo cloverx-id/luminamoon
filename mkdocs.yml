@@ -149,6 +149,7 @@ nav:
       - Verification & Security:
           - Eval Methodology (v2.0.0): lse_methodology.md
           - Security Policy & Contacts: security.md
+          - Updates & Security Lifecycle: updates_and_security/README.md
           - Dependency Compatibility Index: dependencies/README.md
           - 01. Rust Toolchain & SIMD: dependencies/01_rust_toolchain_and_simd.md
           - 02. Python PyO3 & Maturin: dependencies/02_python_pyo3_and_maturin.md
@@ -160,3 +161,4 @@ nav:
           - Changelog Index: changelogs/README.md
           - LuminaV Algorithm Changelog: changelogs/LUMINAV_ALGORITHM_CHANGELOG.md
           - Software Release Changelog: changelogs/SOFTWARE_CHANGELOG.md
+  - Q&A: faq/README.md

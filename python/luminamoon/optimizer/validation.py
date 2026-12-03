@@ -26,13 +26,22 @@ def _no_grad_decorator(fn: Callable) -> Callable:
 
 
 def _is_torch_compiling() -> bool:
-    return bool(
-        HAS_TORCH
-        and torch is not None
-        and hasattr(torch, "compiler")
-        and hasattr(torch.compiler, "is_compiling")
-        and torch.compiler.is_compiling()
-    )
+    if not (HAS_TORCH and torch is not None):
+        return False
+    compiler_mod = getattr(torch, "compiler", None)
+    if compiler_mod is not None and hasattr(compiler_mod, "is_compiling"):
+        return bool(compiler_mod.is_compiling())
+    dynamo_mod = getattr(torch, "_dynamo", None)
+    if dynamo_mod is not None and hasattr(dynamo_mod, "is_compiling"):
+        return bool(dynamo_mod.is_compiling())
+    return False
+
+
+def _is_distributed_multi_rank() -> bool:
+    if not (HAS_TORCH and torch is not None and hasattr(torch, "distributed")):
+        return False
+    dist = torch.distributed
+    return bool(dist.is_available() and dist.is_initialized() and dist.get_world_size() > 1)
 
 
 def _numel(x: Any) -> int:

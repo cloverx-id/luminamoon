@@ -1,8 +1,3 @@
-try:
-    from . import common as _common
-except (ImportError, ValueError):
-    import common as _common
-
 import numpy as np
 
 
@@ -79,7 +74,7 @@ def run_ema_comparison_standard(buffer_mode, use_ema, ema_decay=0.8, lr=0.02, ma
     return max_steps, loss, "MAX_STEPS"
 
 
-def run_parity_audit() -> bool:
+def run_parity_checks() -> bool:
     print("\n1-Pass Fused Scratchpad EMA vs 2-Pass Instantaneous Parity:")
     ema_configs = [
         (1, False, 0.0, "Buffer 1 (Instantaneous 2-Pass)"),
@@ -108,4 +103,4 @@ def run_parity_audit() -> bool:
 
 
 if __name__ == "__main__":
-    run_parity_audit()
+    run_parity_checks()

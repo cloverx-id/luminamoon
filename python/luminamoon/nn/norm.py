@@ -330,6 +330,8 @@ class RaBatchNorm2d(BaseModule):
             use_batch_stats = bool(self.training or not self.track_running_stats)
             if not use_batch_stats and (self.running_mean is None or self.running_mad is None):
                 raise RuntimeError("Running statistics not tracked in eval mode.")
+            if x.numel() == 0:
+                return x.clone()
 
             if (
                 _HAS_TRITON and not _is_torch_compiling() and x.is_cuda
@@ -374,6 +376,8 @@ class RaBatchNorm2d(BaseModule):
                 raise ValueError(f"RaBatchNorm2d expects a 4D array (B, C, H, W), got {x.ndim}D.")
             if x.shape[1] != self.num_features:
                 raise ValueError(f"Expected {self.num_features} channels, got {x.shape[1]}.")
+            if x.size == 0:
+                return x.copy()
 
             if self.training or not self.track_running_stats:
                 mean = np.mean(x, axis=(0, 2, 3), keepdims=True)

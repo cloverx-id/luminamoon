@@ -120,7 +120,7 @@ def test_data_ffi_stubs_and_fallbacks_surface_parity() -> None:
             "export_hashes",
         ),
         "StateTracker": ("read", "update", "commit", "committed_batch_id"),
-        "QualityFilter": ("is_high_quality", "metrics", "filter_flags", "filter_batch"),
+        "QualityFilter": ("is_high_quality", "metrics", "line_metrics", "filter_flags", "filter_batch"),
         "MinHashDeduplicator": ("is_unique", "similarity", "count", "clear"),
         "StringTensor": (
             "from_list",
@@ -164,6 +164,36 @@ def test_data_ffi_stubs_and_fallbacks_surface_parity() -> None:
         assert [p.default for p in stub_params] == [p.default for p in fb_params], (
             f"Param defaults mismatch for {fn_name}"
         )
+
+
+def test_python310_deprecation_warning_and_suppression(monkeypatch: pytest.MonkeyPatch) -> None:
+    import warnings
+    import luminamoon as lm
+
+    monkeypatch.delenv("LUMINAMOON_SUPPRESS_WARNINGS", raising=False)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        lm._warn_python310_deprecation((3, 10, 15))
+    dep_msgs = [str(w.message) for w in caught if issubclass(w.category, DeprecationWarning)]
+    assert len(dep_msgs) == 1
+    assert "3.10" in dep_msgs[0] and "2.2.0" in dep_msgs[0]
+
+    with warnings.catch_warnings(record=True) as caught_311:
+        warnings.simplefilter("always")
+        lm._warn_python310_deprecation((3, 11, 0))
+    assert not any(issubclass(w.category, DeprecationWarning) for w in caught_311)
+
+    monkeypatch.setenv("LUMINAMOON_SUPPRESS_WARNINGS", "1")
+    with warnings.catch_warnings(record=True) as caught_suppressed:
+        warnings.simplefilter("always")
+        lm._warn_python310_deprecation((3, 10, 15))
+    assert not any(issubclass(w.category, DeprecationWarning) for w in caught_suppressed)
+
+    monkeypatch.setenv("LUMINAMOON_SUPPRESS_WARNINGS", "0")
+    with warnings.catch_warnings(record=True) as caught_zero:
+        warnings.simplefilter("always")
+        lm._warn_python310_deprecation((3, 10, 15))
+    assert any(issubclass(w.category, DeprecationWarning) for w in caught_zero)
 
 
 def test_root_python_file_line_limit() -> None:

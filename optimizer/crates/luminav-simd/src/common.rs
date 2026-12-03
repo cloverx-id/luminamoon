@@ -184,3 +184,31 @@ pub(crate) unsafe fn ra_norm_terms_avx2(
         _mm256_blendv_ps(_mm256_mul_ps(z, inv_m), sign_one, is_inf),
     )
 }
+
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "neon")]
+#[inline]
+pub(crate) unsafe fn ra_norm_terms_neon(
+    z: std::arch::aarch64::float32x4_t,
+    b_vec: std::arch::aarch64::float32x4_t,
+    one_vec: std::arch::aarch64::float32x4_t,
+    inf_vec: std::arch::aarch64::float32x4_t,
+    sign_mask: std::arch::aarch64::uint32x4_t,
+) -> (
+    std::arch::aarch64::float32x4_t,
+    std::arch::aarch64::float32x4_t,
+    std::arch::aarch64::float32x4_t,
+) {
+    use std::arch::aarch64::*;
+    let abs_z = vabsq_f32(z);
+    let is_inf = vceqq_f32(abs_z, inf_vec);
+    let inv_m = vdivq_f32(one_vec, vmaxq_f32(b_vec, abs_z));
+    let ub = vmulq_f32(b_vec, inv_m);
+    let ua = vbslq_f32(is_inf, one_vec, vmulq_f32(abs_z, inv_m));
+    let sign_one = vreinterpretq_f32_u32(vorrq_u32(
+        vandq_u32(vreinterpretq_u32_f32(z), sign_mask),
+        vreinterpretq_u32_f32(one_vec),
+    ));
+    let uz = vbslq_f32(is_inf, sign_one, vmulq_f32(z, inv_m));
+    (ub, ua, uz)
+}

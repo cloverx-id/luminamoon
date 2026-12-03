@@ -232,13 +232,13 @@ optimizer.load_state_dict(loaded_checkpoint["optimizer_state"])
 
 ## 8. Distributed Training (`FSDP1`, `FSDP2` / `DTensor`, `HSDP`, `DDP`)
 
-In distributed training with PyTorch FSDP1, FSDP2 (`DTensor`), HSDP (2D device mesh), or DDP:
+For **sharded** distributed training with PyTorch FSDP1, FSDP2 (`DTensor`), or HSDP (2D device mesh), enable `fsdp_sync=True`:
 
 ```python
 optimizer = LuminaV(
     model.parameters(),
     lr=3e-4,
-    fsdp_sync=True,  # Synchronizes global reduction scalars across ranks
+    fsdp_sync=True,  # Synchronizes reduction scalars and SR shard offsets across sharded ranks
     cautious=True,
     bound=True,
     bound_type="radial",
@@ -248,14 +248,17 @@ optimizer = LuminaV(
 When `fsdp_sync=True`:
 
 - Global reductions for `mask.sum()`, $\lVert u\rVert_2^2$, and $\lVert\theta\rVert_2^2$ are batched into a single collective `all_reduce` over the active process group (including `DTensor` sharding meshes under FSDP2 and HSDP).
+- Global flat-element shard offsets keep stateless stochastic rounding aligned across sharded ranks.
 - Empty shards across ranks are handled deterministically without stalling collective barriers.
 - If `fuse_tensors=True` is combined with `DTensor` parameters, LuminaV skips bucket coalescing for those sharded tensors and emits a warning.
+
+For standard **replicated DDP** (`DistributedDataParallel`), leave `fsdp_sync=False` (the default): every rank already holds full parameters and averaged gradients, so local statistics are already global and stateless stochastic rounding stays identical across ranks without extra collectives. Enabling `fsdp_sync=True` on plain tensors across multiple ranks emits a one-time `UserWarning` (silence with `LUMINAMOON_SUPPRESS_WARNINGS=1` when intentionally using FSDP1 `use_orig_params=True`).
 
 ---
 
 ## 9. `DataPipeline` & Packed `TokenBatch`
 
-`DataPipeline` is the primary entrypoint in `luminamoon.data`. It combines multi-source mixing, rank/worker sharding, text curation, document-isolated sequence packing (`best_fit`, `concat`, `pad`), and resumable checkpointing:
+`DataPipeline` is the primary entrypoint in `luminamoon.data`. It combines multi-source mixing, rank/worker sharding, text curation (`quality="pretraining"` or `"fineweb"`), document-isolated sequence packing (`best_fit`, `concat`, `pad`, `continue` with optional `overlap`, `position_mode`, `cont_token_id`, `carry_boundary_label`, and per-token `loss_mask`), and resumable checkpointing:
 
 ```python
 from luminamoon.data import DataPipeline
@@ -279,6 +282,31 @@ for batch in pipe:
 
 # Multi-epoch training (for datasets without cross-epoch dedup)
 pipe.set_epoch(1)
+```
+
+> **Causal Label Alignment (`shift_labels` & `as_hf_inputs()`)**: By default (`shift_labels=True`), `TokenBatch.labels` is already shifted by 1 token (`labels[:, t]` holds `input_ids[:, t + 1]`, with `ignore_index=-100` at packed document boundaries). Pass `(hidden, batch.labels)` directly to `LinearCrossEntropy` without slicing `labels[:, 1:]`. When passing batches to models that shift labels internally (such as Hugging Face `AutoModelForCausalLM`), set `shift_labels=False` on `DataPipeline` or call `batch.as_hf_inputs()` so packed document boundaries remain masked in `labels` without double-shifting (for `mode="continue"` with `overlap >= 1`, prefer `shift_labels=False` directly so chunk-boundary transitions are preserved). You can verify alignment at step 0 with `verify_causal_label_alignment(batch.input_ids, batch.labels)`.
+
+For reproducible streaming splits without storing preprocessed memmaps on disk, `HashPinFilter` records and replays 16-byte-per-document 128-bit manifests (`LMPN`, using `XXH3-128` via the Rust extension or `BLAKE2b-128` in the pure-Python fallback) directly via `DataPipeline(..., filter_fn=...)`. Because `DataPipeline` runs `filter_fn` on text after `clean` and `mask_pii`, keep the same `clean` and `mask_pii` settings across record and replay runs. Note that `mode="record"` stops accepting documents after `max_docs` without terminating an unbounded source stream (and `packing="best_fit"` buffers up to `pack_window` before flushing), so record validation pins with `tokenizer=None, batch_size=1` until `val_pins.is_complete` is `True` (or pass a bounded source):
+
+```python
+from luminamoon.data import DataPipeline, HashPinFilter
+
+# First run: record hash-disjoint validation and training pin manifests with identical curation
+val_pins = HashPinFilter(mode="record", max_docs=256)
+for _ in DataPipeline(raw_stream, tokenizer=None, batch_size=1, dedup=None, filter_fn=val_pins):
+    if val_pins.is_complete:
+        break
+val_pins.save("./cache/val_pins.bin")
+
+train_pins = HashPinFilter(mode="record", exclude_path="./cache/val_pins.bin")
+for batch in DataPipeline(bounded_train_stream, tokenizer=tok, filter_fn=train_pins):
+    pass
+train_pins.save("./cache/train_pins.bin")
+
+# Subsequent runs / baselines: replay the pinned validation and training splits
+val_replay = HashPinFilter.load("./cache/val_pins.bin")
+train_replay = HashPinFilter.load("./cache/train_pins.bin", exclude_path="./cache/val_pins.bin")
+# Check val_replay.missing_count after replay to detect missing upstream documents.
 ```
 
 For lower-level batch text curation without tokenization or packing, `FusedPipeline` runs cleaning, quality filtering, and deduplication in one Rust Rayon pass and returns a `StringTensor`:

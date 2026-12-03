@@ -1,15 +1,21 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Optional, Tuple, Union
+from typing import Any, Optional, Tuple, Union, cast
 
 from ._compat import BaseModule, _HAS_NUMPY, _HAS_TORCH, _as_numpy, _is_torch_compiling, nn, np, torch
 from ._custom_ops import _HAS_CUSTOM_OP, compiled_moe_grouped_gemm, compiled_ra_gated_packed
 from ._moe_ops import (
     SMALL_BATCH_DECODE_MAX_TOKENS,
     _BATCH_INVARIANT_BMM_MAX_TOKENS,
+    _apply_expert_bias_update_np,
+    _apply_expert_bias_update_torch,
     _can_use_grouped_mm,
+    _expert_counts_torch,
+    _forward_ramoe_numpy,
     _is_batch_invariant_moe,
+    _normalize_router_gate,
+    _route_tokens_torch,
     _small_batch_routed_forward,
     _sort_routing_indices,
 )
@@ -62,6 +68,7 @@ class RaMoE(BaseModule):
     b_gate_up: Any
     b_down: Any
     shared_experts: Any
+    expert_bias: Optional[Any]
 
     def __init__(
         self,
@@ -72,12 +79,16 @@ class RaMoE(BaseModule):
         top_k: int = 2,
         *,
         num_shared_experts: int = 0,
+        shared_expert_hidden_features: Optional[int] = None,
         expert_type: str = "ra_swiglu",
+        router_gate: str = "ra_softmax",
         b: float = 1.0,
         ra_scale: float = 0.0625,
         router_logit_bound: Optional[float] = None,
+        loss_free_balance: bool = False,
+        bias_update_speed: float = 1e-3,
         bias: bool = False,
-        aux_loss_coef: float = 0.01,
+        aux_loss_coef: Optional[float] = None,
         return_aux_loss: bool = False,
         device: Optional[Any] = None,
         dtype: Optional[Any] = None,
@@ -95,13 +106,17 @@ class RaMoE(BaseModule):
 
         self.in_features = in_features
         self.hidden_features = int(hidden_features) if hidden_features is not None else int(in_features * 8 / 3)
+        self.shared_expert_hidden_features = (
+            int(shared_expert_hidden_features) if shared_expert_hidden_features is not None else self.hidden_features
+        )
         self.out_features = int(out_features) if out_features is not None else in_features
-        if self.hidden_features <= 0 or self.out_features <= 0:
-            raise ValueError(f"hidden_features ({self.hidden_features}) and out_features ({self.out_features}) must be > 0.")
+        if self.hidden_features <= 0 or self.shared_expert_hidden_features <= 0 or self.out_features <= 0:
+            raise ValueError(f"hidden_features ({self.hidden_features}), shared_expert_hidden_features ({self.shared_expert_hidden_features}), and out_features ({self.out_features}) must be > 0.")
         self.num_experts = int(num_experts)
         self.top_k = int(top_k)
         self.num_shared_experts = int(num_shared_experts)
         self.expert_type = _normalize_expert_type(expert_type)
+        self.router_gate = _normalize_router_gate(router_gate)
         self.b = float(b)
         if not (math.isfinite(self.b) and self.b > 0.0):
             raise ValueError(f"b must be finite and > 0, got {b}.")
@@ -111,7 +126,12 @@ class RaMoE(BaseModule):
         if router_logit_bound is not None and not (math.isfinite(float(router_logit_bound)) and float(router_logit_bound) > 0.0):
             raise ValueError(f"router_logit_bound must be finite and > 0 when set, got {router_logit_bound}.")
         self.router_logit_bound = float(router_logit_bound) if router_logit_bound is not None else None
-        self.aux_loss_coef = float(aux_loss_coef)
+        self.loss_free_balance = bool(loss_free_balance)
+        self.bias_update_speed = float(bias_update_speed)
+        if not (math.isfinite(self.bias_update_speed) and self.bias_update_speed >= 0.0):
+            raise ValueError(f"bias_update_speed must be finite and >= 0, got {bias_update_speed}.")
+        resolved_aux = 0.0 if (aux_loss_coef is None and self.loss_free_balance) else (0.01 if aux_loss_coef is None else float(aux_loss_coef))
+        self.aux_loss_coef = resolved_aux
         if not (math.isfinite(self.aux_loss_coef) and self.aux_loss_coef >= 0.0):
             raise ValueError(f"aux_loss_coef must be finite and >= 0, got {aux_loss_coef}.")
         self.return_aux_loss = bool(return_aux_loss)
@@ -129,12 +149,16 @@ class RaMoE(BaseModule):
             else:
                 self.register_parameter("b_gate_up", None)
                 self.register_parameter("b_down", None)
+            self.register_buffer(
+                "expert_bias",
+                torch.zeros((self.num_experts,), device=device, dtype=torch.float32) if self.loss_free_balance else None,
+            )
             self._reset_expert_parameters()
 
             if self.num_shared_experts > 0:
                 self.shared_experts = nn.ModuleList([
                     _build_shared_expert(
-                        self.in_features, self.hidden_features, self.out_features,
+                        self.in_features, self.shared_expert_hidden_features, self.out_features,
                         self.expert_type, self.b, self.has_bias, device=device, dtype=dtype,
                     )
                     for _ in range(self.num_shared_experts)
@@ -144,24 +168,31 @@ class RaMoE(BaseModule):
         elif _HAS_NUMPY:
             bound_in = 1.0 / math.sqrt(self.in_features)
             bound_hid = 1.0 / math.sqrt(max(1, self.hidden_features))
-            self.router_weight = np.random.uniform(
-                -bound_in, bound_in, size=(self.num_experts, self.in_features)
-            ).astype(np.float32)
-            self.w_gate_up = np.random.uniform(
-                -bound_in, bound_in, size=(self.num_experts, self.in_features, 2 * self.hidden_features)
-            ).astype(np.float32)
-            self.w_down = np.random.uniform(
-                -bound_hid, bound_hid, size=(self.num_experts, self.hidden_features, self.out_features)
-            ).astype(np.float32)
+            self.router_weight = np.random.uniform(-bound_in, bound_in, size=(self.num_experts, self.in_features)).astype(np.float32)
+            self.w_gate_up = np.random.uniform(-bound_in, bound_in, size=(self.num_experts, self.in_features, 2 * self.hidden_features)).astype(np.float32)
+            self.w_down = np.random.uniform(-bound_hid, bound_hid, size=(self.num_experts, self.hidden_features, self.out_features)).astype(np.float32)
             self.b_gate_up = np.zeros((self.num_experts, 2 * self.hidden_features), dtype=np.float32) if self.has_bias else None
             self.b_down = np.zeros((self.num_experts, self.out_features), dtype=np.float32) if self.has_bias else None
+            eb_init = np.zeros((self.num_experts,), dtype=np.float32) if self.loss_free_balance else None
+            cast(Any, self).register_buffer("expert_bias", eb_init)
+            self.expert_bias = eb_init
             self.shared_experts = [
-                _build_shared_expert(
-                    self.in_features, self.hidden_features, self.out_features,
-                    self.expert_type, self.b, self.has_bias,
-                )
+                _build_shared_expert(self.in_features, self.shared_expert_hidden_features, self.out_features, self.expert_type, self.b, self.has_bias)
                 for _ in range(self.num_shared_experts)
             ] if self.num_shared_experts > 0 else None
+
+    def _apply(self, fn: Any, recurse: bool = True) -> Any:
+        super()._apply(fn, recurse=recurse)
+        if _HAS_TORCH and isinstance(self.expert_bias, torch.Tensor) and self.expert_bias.dtype != torch.float32:
+            self.expert_bias = self.expert_bias.to(dtype=torch.float32)
+        return self
+
+    def update_expert_bias(self, counts: Any) -> None:
+        """Applies an auxiliary-loss-free dynamic bias update from per-expert token counts."""
+        if self.expert_bias is None:
+            return
+        fn = _apply_expert_bias_update_torch if (_HAS_TORCH and isinstance(self.expert_bias, torch.Tensor)) else _apply_expert_bias_update_np
+        fn(self.expert_bias, counts, num_experts=self.num_experts, router_gate=self.router_gate, bias_update_speed=self.bias_update_speed)
 
     def _reset_expert_parameters(self) -> None:
         bound_in = 1.0 / math.sqrt(self.in_features)
@@ -255,6 +286,8 @@ class RaMoE(BaseModule):
         if router_logits.shape[0] == 0:
             return torch.zeros((), device=router_logits.device, dtype=router_logits.dtype)
         probs = router_probs.to(torch.float32) if router_probs is not None else ra_softmax(router_logits.to(torch.float32), dim=-1, scale=self.ra_scale)
+        if self.router_gate == "ra_sigmoid":
+            probs = probs / probs.sum(dim=-1, keepdim=True).clamp_min(1e-8)
         flat_indices = top_indices.reshape(-1).to(torch.int64)
         if flat_indices.device.type == "cpu" and not _is_torch_compiling():
             counts = torch.bincount(flat_indices, minlength=self.num_experts).to(torch.float32)
@@ -294,17 +327,20 @@ class RaMoE(BaseModule):
             router_logits = self.router(x_2d) if x_2d.dtype == self.router.weight.dtype else torch.nn.functional.linear(x_2d, self.router.weight.to(x_2d.dtype))
             if self.router_logit_bound is not None:
                 router_logits = ra_tanh(router_logits, b=self.router_logit_bound)
-            top_vals, top_indices = torch.topk(router_logits, k=self.top_k, dim=-1)
-            full_probs: Optional[Any] = None
-            if self.top_k == 1:
-                full_probs = ra_softmax(router_logits, dim=-1, scale=self.ra_scale)
-                top_weights = full_probs.gather(dim=-1, index=top_indices)
-            else:
-                top_weights = ra_softmax(top_vals, dim=-1, scale=self.ra_scale)
+            top_indices, top_weights, full_probs = _route_tokens_torch(
+                router_logits,
+                top_k=self.top_k,
+                ra_scale=self.ra_scale,
+                router_gate=self.router_gate,
+                expert_bias=self.expert_bias,
+            )
 
             aux_loss: Any = None
             if self.training or ret_aux:
-                aux_loss = self._compute_aux_loss_torch(router_logits, top_indices, router_probs=full_probs)
+                if self.aux_loss_coef == 0.0:
+                    aux_loss = torch.zeros((), device=x.device, dtype=x.dtype)
+                else:
+                    aux_loss = self._compute_aux_loss_torch(router_logits, top_indices, router_probs=full_probs)
                 if not _is_torch_compiling():
                     self.last_aux_loss = aux_loss.detach()
 
@@ -312,6 +348,7 @@ class RaMoE(BaseModule):
             w_gu = self.w_gate_up.to(x_2d.dtype) if amp_cast else self.w_gate_up
             w_dn = self.w_down.to(x_2d.dtype) if amp_cast else self.w_down
             batch_inv = _is_batch_invariant_moe() and not _is_torch_compiling()
+            counts_for_bias: Optional[Any] = None
             if (M <= SMALL_BATCH_DECODE_MAX_TOKENS or (batch_inv and M <= _BATCH_INVARIANT_BMM_MAX_TOKENS)) and x.device.type != "meta":
                 out_2d = _small_batch_routed_forward(
                     x_2d,
@@ -344,6 +381,7 @@ class RaMoE(BaseModule):
                     token_indices, sorted_weights, counts, sorted_experts = _sort_routing_indices(
                         top_indices, top_weights, self.num_experts
                     )
+                    counts_for_bias = counts
                     if can_compile_triton_moe:
                         offs = counts.cumsum(0).to(torch.int32)
                         gu = compiled_moe_grouped_gemm(x_2d, w_gu, offs, gather_idx=token_indices)
@@ -362,6 +400,11 @@ class RaMoE(BaseModule):
                     out_2d = torch.zeros((M, self.out_features), device=x.device, dtype=x.dtype)
                     out_2d.index_add_(0, token_indices, permuted_out)
 
+            if self.expert_bias is not None and self.training and not _is_torch_compiling() and not batch_inv and x.device.type != "meta":
+                self.update_expert_bias(
+                    counts_for_bias if counts_for_bias is not None else _expert_counts_torch(top_indices, self.num_experts)
+                )
+
             if self.shared_experts is not None:
                 for shared_exp in self.shared_experts:
                     out_2d = out_2d + shared_exp(x_2d)
@@ -370,71 +413,7 @@ class RaMoE(BaseModule):
             return (out, aux_loss) if ret_aux else out
 
         if _HAS_NUMPY and isinstance(x, np.ndarray):
-            x_np = np.asarray(x, dtype=np.float32)
-            orig_shape = x_np.shape
-            if x_np.ndim < 2 or orig_shape[-1] != self.in_features:
-                raise ValueError(
-                    f"Expected input array with shape (..., {self.in_features}), got {orig_shape}."
-                )
-            x_2d = x_np.reshape(-1, self.in_features)
-            M = x_2d.shape[0]
-            out_shape = orig_shape[:-1] + (self.out_features,)
-
-            if M == 0:
-                empty_out = np.empty(out_shape, dtype=np.float32)
-                self.last_aux_loss = np.float32(0.0)
-                return (empty_out, self.last_aux_loss) if ret_aux else empty_out
-
-            r_w = self.router_weight if hasattr(self, "router_weight") else self.router.weight.detach().cpu().numpy()
-            router_logits = x_2d @ r_w.T
-            if self.router_logit_bound is not None:
-                router_logits = ra_tanh(router_logits, b=self.router_logit_bound)
-            part_idx = np.argpartition(-router_logits, kth=self.top_k - 1, axis=-1)[:, : self.top_k]
-            row_idx = np.arange(M)[:, None]
-            part_vals = router_logits[row_idx, part_idx]
-            order = np.argsort(-part_vals, axis=-1)
-            top_indices = part_idx[row_idx, order]
-            top_vals = part_vals[row_idx, order]
-
-            if self.top_k == 1:
-                full_probs = np.asarray(ra_softmax(router_logits, dim=-1, scale=self.ra_scale))
-                top_weights = np.take_along_axis(full_probs, top_indices, axis=-1)
-            else:
-                top_weights = ra_softmax(top_vals, dim=-1, scale=self.ra_scale)
-
-            flat_experts = top_indices.reshape(-1)
-            flat_weights = top_weights.reshape(-1)
-            perm = np.argsort(flat_experts, kind="stable")
-            token_indices = perm // self.top_k
-            permuted_x = x_2d[token_indices]
-            sorted_weights = flat_weights[perm]
-            counts = np.bincount(flat_experts, minlength=self.num_experts)
-
-            permuted_out = np.zeros((permuted_x.shape[0], self.out_features), dtype=np.float32)
-            offset = 0
-            for e_idx, count in enumerate(counts.tolist()):
-                if count > 0:
-                    end = offset + count
-                    permuted_out[offset:end] = self.eval_expert(e_idx, permuted_x[offset:end])
-                    offset = end
-
-            permuted_out = permuted_out * sorted_weights[:, None]
-            out_2d = np.zeros((M, self.out_features), dtype=np.float32)
-            np.add.at(out_2d, token_indices, permuted_out)
-
-            if self.shared_experts is not None:
-                for shared_exp in self.shared_experts:
-                    out_2d = out_2d + shared_exp(x_2d)
-
-            router_probs = ra_softmax(router_logits, dim=-1, scale=self.ra_scale)
-            mean_prob = np.mean(router_probs, axis=0)
-            frac = counts.astype(np.float32) / float(max(1, flat_experts.size))
-            aux_np = np.float32(
-                self.num_experts * self.aux_loss_coef * np.sum(mean_prob * frac)
-            )
-            self.last_aux_loss = aux_np
-            out = out_2d.reshape(out_shape)
-            return (out, aux_np) if ret_aux else out
+            return _forward_ramoe_numpy(self, x, ret_aux=ret_aux)
 
         raise TypeError(f"Unsupported input type for RaMoE: {type(x)}")
 
@@ -443,7 +422,8 @@ class RaMoE(BaseModule):
             f"in_features={self.in_features}, hidden_features={self.hidden_features}, "
             f"out_features={self.out_features}, num_experts={self.num_experts}, "
             f"top_k={self.top_k}, num_shared_experts={self.num_shared_experts}, "
-            f"expert_type='{self.expert_type}'"
+            f"expert_type='{self.expert_type}', router_gate='{self.router_gate}', "
+            f"loss_free_balance={self.loss_free_balance}"
         )
 
 

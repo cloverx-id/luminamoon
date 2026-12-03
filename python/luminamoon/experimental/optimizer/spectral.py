@@ -134,7 +134,7 @@ class LuminaVHybridSpectralExperimental(Optimizer):
         super().__init__(params, defaults)
 
     @torch.no_grad()
-    def step(self, closure: Optional[Callable[[], float]] = None) -> Optional[float]:
+    def step(self, closure: Optional[Callable[[], float]] = None) -> Optional[float]:  # type: ignore[override]
         loss = None
         if closure is not None:
             with torch.enable_grad():

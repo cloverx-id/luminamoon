@@ -1,4 +1,4 @@
-"""Regression tests for v2.0.0rc2 post-merge fixes across data, optimizer, nn, and tooling."""
+"""Regression tests for runtime edge cases across data, optimizer, nn, and tooling."""
 
 from __future__ import annotations
 

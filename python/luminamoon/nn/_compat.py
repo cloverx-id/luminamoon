@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple, cast
 
 # 1. Automatic PyTorch Detection
 try:
@@ -106,11 +106,26 @@ def _is_torch_compiling() -> bool:
     return False
 
 
+_HAS_CUSTOM_OP: bool = bool(
+    _HAS_TORCH
+    and torch is not None
+    and hasattr(torch, "library")
+    and hasattr(torch.library, "custom_op")
+)
+
+
+def _custom_op(
+    name: str, *, mutates_args: Tuple[str, ...] = ()
+) -> Callable[[Callable[..., Any]], Any]:
+    return cast(Any, torch.library.custom_op(name, mutates_args=mutates_args))
+
+
 def _as_numpy(val: Any) -> Any:
     if val is None:
         return None
     if _HAS_TORCH and isinstance(val, torch.Tensor):
-        return val.detach().cpu().numpy()
+        t = val.detach().cpu()
+        return t.to(torch.float32).numpy() if t.dtype == torch.bfloat16 else t.numpy()
     return val
 
 

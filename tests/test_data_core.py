@@ -223,6 +223,53 @@ def test_quality_filter() -> None:
     assert qf_rep.is_high_quality(sym) is True
 
 
+def test_quality_filter_fineweb_heuristics_and_fallback_parity() -> None:
+    from luminamoon.data.fallbacks.quality import QualityFilter as FallbackQualityFilter
+
+    qf_fw = QualityFilter.for_fineweb()
+    qf_flag = QualityFilter.for_pretraining(fineweb_heuristics=True)
+    fb_fw = FallbackQualityFilter.for_fineweb()
+
+    samples = [
+        "First full sentence explaining how distributed training works across nodes.\n"
+        "Second full sentence covering checkpoint recovery and deterministic replay.",
+        "Header line without punctuation at the end of this first sentence\n"
+        "Another long line that still has no terminal punctuation anywhere",
+        "Repeated boilerplate navigation line that is longer than thirty characters.\n"
+        "Repeated boilerplate navigation line that is longer than thirty characters.\n"
+        "One unique ending sentence that is also longer than thirty characters.",
+        "Home\nAbout\nContact\nPricing\nDocs\nBlog\nSign in\nThis is one normal sentence that is longer than thirty characters.",
+        "Kalimat pertama dalam bahasa Indonesia tentang pelatihan model bahasa besar.\n"
+        "Kalimat kedua membahas penyimpanan checkpoint dan efisiensi memori.",
+    ]
+
+    assert qf_fw.filter_flags(samples) == [True, False, False, False, True]
+    assert qf_flag.filter_flags(samples) == [True, False, False, False, True]
+    assert fb_fw.filter_flags(samples) == [True, False, False, False, True]
+
+    for sample in samples:
+        m = qf_fw.metrics(sample)
+        p_fb, d_fb, s_fb = fb_fw.line_metrics(sample)
+        assert abs(m["punct_line_ratio"] - round(p_fb, 4)) <= 1e-4
+        assert abs(m["dup_line_char_ratio"] - round(d_fb, 4)) <= 1e-4
+        assert abs(m["short_line_ratio"] - round(s_fb, 4)) <= 1e-4
+
+    from luminamoon.data import DataPipeline
+
+    pipe = DataPipeline(samples, quality="fineweb", batch_size=8, clean=False)
+    batches = list(pipe)
+    assert len(batches) == 1
+    assert batches[0] == [samples[0], samples[4]]
+
+    # Parity on vertical tab (\x0b) and negative max_repetition_ratio with < 4 words.
+    assert QualityFilter(min_words=3).is_high_quality("alpha\x0bbeta\x0bgamma") is True
+    assert FallbackQualityFilter(min_words=3).is_high_quality("alpha\x0bbeta\x0bgamma") is True
+    assert QualityFilter().metrics("abcdef\x0b")["symbol_ratio"] == 0.0
+    assert QualityFilter(max_repetition_ratio=-0.1).is_high_quality("Hello world.") is False
+    assert FallbackQualityFilter(max_repetition_ratio=-0.1).is_high_quality("Hello world.") is False
+    assert FallbackQualityFilter(max_repetition_ratio=float("-inf")).is_high_quality("Hello world.") is False
+
+
 def test_minhash_deduplicator() -> None:
     minhash = MinHashDeduplicator(threshold=0.80)
     doc_1 = "The quick brown fox jumps over the lazy dog and runs across the green meadow."
@@ -296,7 +343,7 @@ def test_dedup_nested_wal_and_batch_isolation_and_nested_json_serialize() -> Non
         pass
 
 
-def test_data_v2_exports_and_line_limits() -> None:
+def test_data_exports_and_line_limits() -> None:
     import luminamoon.data as data_mod
 
     for removed in ("LumiRingBuffer", "get_version", "list_versions", "set_version"):
@@ -320,7 +367,7 @@ def test_data_v2_exports_and_line_limits() -> None:
         assert lines <= 650, f"{test_file.name} has {lines} lines (limit 650)"
 
 
-def test_data_v2_edge_cases_and_fallback_thread_safety() -> None:
+def test_data_edge_cases_and_fallback_thread_safety() -> None:
     from concurrent.futures import ThreadPoolExecutor
     import pytest
     from luminamoon.data.fallbacks.dedup import StreamDeduplicator as PyDedup

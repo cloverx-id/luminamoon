@@ -6,12 +6,8 @@ from pathlib import Path
 import threading
 from typing import Any
 
-from ._sources import (
-    atomic_write_json,
-    iter_mixed_records,
-    normalize_sources,
-    resolve_distributed_context,
-)
+from ._packing_ops import validate_packing_options
+from ._sources import atomic_write_json, iter_mixed_records, normalize_sources, resolve_distributed_context
 from .cleaner import TextCleaner
 from .collate import create_resumable_collate
 from .dedup import StreamDeduplicator
@@ -27,7 +23,7 @@ class DataPipeline:
 
     Combines multi-source weighted mixing, distributed rank/worker sharding, deterministic
     shuffling, Rust-backed curation (clean -> quality -> dedup -> PII -> custom filter),
-    document-isolated sequence packing (`best_fit` / `concat` / `pad`), and resumable
+    document-isolated sequence packing (`best_fit` / `concat` / `pad` / `continue`), and resumable
     checkpointing (`commit()`, `state_dict()`, `load_state_dict()`).
     """
 
@@ -43,20 +39,30 @@ class DataPipeline:
         rank: int | None = None, world_size: int | None = None, seed: int | None = None,
         shuffle_buffer: int = 0, checkpoint: str | Path | None = None,
         device: Any | None = None, non_blocking: bool = True, return_string_tensor: bool = False,
-        prefetch_batches: int = 0,
+        prefetch_batches: int = 0, overlap: int = 0, position_mode: str = "global",
+        cont_token_id: int | None = None, carry_boundary_label: bool | None = None,
+        shift_labels: bool = True,
     ) -> None:
-        if batch_size <= 0:
-            raise ValueError(f"batch_size must be > 0, got {batch_size}.")
-        if seq_len <= 0:
-            raise ValueError(f"seq_len must be > 0, got {seq_len}.")
         if prefetch_batches < 0:
             raise ValueError(f"prefetch_batches must be >= 0, got {prefetch_batches}.")
-        if packing not in SequencePacker.VALID_MODES:
-            raise ValueError(f"Unsupported packing mode '{packing}'. Expected one of {SequencePacker.VALID_MODES}.")
+        validate_packing_options(
+            mode=packing, valid_modes=SequencePacker.VALID_MODES, position_mode=position_mode,
+            valid_position_modes=SequencePacker.VALID_POSITION_MODES, batch_size=batch_size,
+            seq_len=seq_len, overlap=overlap, cont_token_id=cont_token_id,
+        )
 
         self._sources, self._is_mixture = normalize_sources(source)
         self.tokenizer, self.batch_size, self.seq_len = tokenizer, int(batch_size), int(seq_len)
         self.packing, self.pack_window = packing, max(self.batch_size, int(pack_window))
+        self.overlap, self.position_mode, self.cont_token_id, self.carry_boundary_label = (
+            int(overlap), position_mode, cont_token_id, carry_boundary_label
+        )
+        self.shift_labels = bool(shift_labels)
+        if not self.shift_labels and self.carry_boundary_label is True:
+            raise ValueError(
+                "carry_boundary_label=True requires shift_labels=True because unshifted (B, T) labels "
+                "cannot represent a target token beyond index T - 1."
+            )
         self.ignore_index, self.drop_last, self.text_key = int(ignore_index), bool(drop_last), text_key
         self.filter_fn, self.seed, self.shuffle_buffer = filter_fn, seed, max(0, int(shuffle_buffer))
         self.device, self.non_blocking, self.return_string_tensor = device, bool(non_blocking), bool(return_string_tensor)
@@ -77,14 +83,14 @@ class DataPipeline:
         self.cleaner: TextCleaner | None = (
             clean if isinstance(clean, TextCleaner) else (TextCleaner() if clean else None)
         )
-        if quality is None:
-            self.quality_filter: QualityFilter | None = None
-        elif isinstance(quality, QualityFilter):
-            self.quality_filter = quality
+        if quality is None or isinstance(quality, QualityFilter):
+            self.quality_filter: QualityFilter | None = quality
         elif isinstance(quality, str) and quality.lower() == "pretraining":
             self.quality_filter = QualityFilter.for_pretraining()
+        elif isinstance(quality, str) and quality.lower() == "fineweb":
+            self.quality_filter = QualityFilter.for_fineweb()
         else:
-            raise ValueError(f"Unsupported quality preset '{quality}'. Use None, 'pretraining', or QualityFilter.")
+            raise ValueError(f"Unsupported quality preset '{quality}'. Use None, 'pretraining', 'fineweb', or QualityFilter.")
 
         self.deduplicator: StreamDeduplicator | None = None
         self._owns_deduplicator = False
@@ -133,6 +139,10 @@ class DataPipeline:
         self._committed_tokens = 0
         self._committed_concat_straddle: tuple[str, int, int] | None = None
         self._emitted_concat_straddle: tuple[str, int, int] | None = None
+        self._committed_source_state: dict[str, Any] | None = None
+        self._emitted_source_state: dict[str, Any] | None = None
+        self._committed_packer_state: dict[str, Any] | None = None
+        self._emitted_packer_state: dict[str, Any] | None = None
         self._closed = False
 
         if saved_disk_state is not None:
@@ -161,27 +171,6 @@ class DataPipeline:
             if rank_state is not None:
                 self.load_state_dict(rank_state)
 
-    def _encode_text(self, text: str) -> list[int]:
-        if self.tokenizer is None:
-            return list(text.encode("utf-8", errors="replace"))
-        tok = self.tokenizer
-        ids: Any
-        if hasattr(tok, "encode"):
-            ids = tok.encode(text)
-        elif callable(tok):
-            out = tok(text)
-            ids = out["input_ids"] if isinstance(out, Mapping) and "input_ids" in out else out
-        else:
-            raise TypeError(f"Unsupported tokenizer object: {type(tok)}")
-        if hasattr(ids, "ids") and not isinstance(ids, (list, tuple)):
-            ids = ids.ids
-        if isinstance(ids, (list, tuple)) and ids and isinstance(ids[0], (list, tuple)):
-            ids = ids[0]
-        result = [int(t) for t in ids]
-        if self.eos_token_id is not None and (not result or result[-1] != int(self.eos_token_id)):
-            result.append(int(self.eos_token_id))
-        return result
-
     def _curate_text(
         self,
         raw_text: str,
@@ -189,32 +178,22 @@ class DataPipeline:
         batch_id: int,
         defer_dedup_stage: bool = False,
         window_seen: set[int] | None = None,
-    ) -> tuple[str, str | None, int | None] | None:
-        text: str | None = self.cleaner.clean_single(raw_text) if self.cleaner else raw_text
-        if text is None:
-            return None
-        if self.quality_filter is not None and not self.quality_filter.is_high_quality(text):
-            return None
-        dedup_text: str | None = None
-        dedup_hash: int | None = None
-        if self.deduplicator is not None:
-            if defer_dedup_stage:
-                if self.deduplicator.is_seen(text):
-                    return None
-                h = self.deduplicator.compute_hash_128(text)
-                if window_seen is not None and h in window_seen:
-                    return None
-                dedup_text = text
-                dedup_hash = h
-            elif not self.deduplicator.is_unique(text, batch_id=batch_id):
-                return None
-        if self.minhash is not None and not self.minhash.is_unique(text):
-            return None
-        if self.masker is not None:
-            text = self.masker.mask(text)
-        if self.filter_fn is not None and not self.filter_fn(text):
-            return None
-        return text, dedup_text, dedup_hash
+        defer_pin_commit: bool = False,
+        pin_window_counts: dict[int, int] | None = None,
+        pin_pending_count: int = 0,
+    ) -> tuple[str, str | None, int | None, int | None] | None:
+        from ._loader_ops import curate_text
+
+        return curate_text(
+            self,
+            raw_text,
+            batch_id=batch_id,
+            defer_dedup_stage=defer_dedup_stage,
+            window_seen=window_seen,
+            defer_pin_commit=defer_pin_commit,
+            pin_window_counts=pin_window_counts,
+            pin_pending_count=pin_pending_count,
+        )
 
     def _record_consumed_refs(self, refs: list[tuple[str, int]], num_tokens: int) -> None:
         with self._lock:
@@ -251,16 +230,8 @@ class DataPipeline:
         world_size: int,
         stop_event: threading.Event | None = None,
         window_seen: set[int] | None = None,
-    ) -> Iterator[
-        tuple[
-            TokenBatch | list[str] | StringTensor,
-            list[tuple[str, int]],
-            int,
-            list[tuple[str, int]],
-            list[tuple[str, int]],
-            tuple[str, int, int] | None,
-        ]
-    ]:
+        pin_window_counts: dict[int, int] | None = None,
+    ) -> Iterator[Any]:
         from ._loader_ops import iter_staged_batches
 
         eff_seed = (self.seed + self._epoch) if self.seed is not None else None
@@ -273,8 +244,15 @@ class DataPipeline:
             committed_above=self._committed_above,
             seed=eff_seed,
             shuffle_buffer=self.shuffle_buffer,
+            saved_state=self._committed_source_state,
         )
-        return iter_staged_batches(self, mixed, stop_event=stop_event, window_seen=window_seen)
+        return iter_staged_batches(
+            self,
+            mixed,
+            stop_event=stop_event,
+            window_seen=window_seen,
+            pin_window_counts=pin_window_counts,
+        )
 
     def _finalize_yielded_batch(
         self,
@@ -284,6 +262,10 @@ class DataPipeline:
         dedup_items: list[tuple[str, int]],
         window_seen: set[int] | None = None,
         concat_straddle: tuple[str, int, int] | None = None,
+        source_state: dict[str, Any] | None = None,
+        packer_state: dict[str, Any] | None = None,
+        pin_items: list[int] | None = None,
+        pin_window_counts: dict[int, int] | None = None,
     ) -> None:
         with self._lock:
             for name, idx in skipped_refs:
@@ -293,12 +275,23 @@ class DataPipeline:
                 self._read_cursors[name] = max(self._read_cursors.get(name, 0), idx + 1)
             self._record_consumed_refs(refs, num_tokens)
             self._emitted_concat_straddle = concat_straddle
+            self._emitted_source_state = source_state
+            self._emitted_packer_state = packer_state
             if self.deduplicator is not None and dedup_items:
                 bid = self._emitted_batches
                 for txt, h_val in dedup_items:
                     self.deduplicator.is_unique(txt, batch_id=bid)
                     if window_seen is not None:
                         window_seen.discard(h_val)
+            if pin_items and self.filter_fn is not None and hasattr(self.filter_fn, "_commit_hash"):
+                for h_pin in pin_items:
+                    self.filter_fn._commit_hash(h_pin)  # type: ignore[union-attr]
+                    if pin_window_counts is not None:
+                        rem = pin_window_counts.get(h_pin, 0) - 1
+                        if rem > 0:
+                            pin_window_counts[h_pin] = rem
+                        else:
+                            pin_window_counts.pop(h_pin, None)
 
     def __iter__(self) -> Iterator[TokenBatch | list[str] | StringTensor]:
         rank, world_size = resolve_distributed_context(self._explicit_rank, self._explicit_world_size)
@@ -307,12 +300,22 @@ class DataPipeline:
             self._configure_checkpoint_paths(rank, world_size)
 
         window_seen: set[int] = set()
+        pin_window_counts: dict[int, int] = {}
         if self.prefetch_batches <= 0:
-            for payload, refs, n_toks, skipped, dedup_items, straddle in self._iter_staged_batches(
-                rank, world_size, window_seen=window_seen
+            for payload, refs, n_toks, skipped, dedup_items, pin_items, straddle, src_state, pack_state in self._iter_staged_batches(
+                rank, world_size, window_seen=window_seen, pin_window_counts=pin_window_counts
             ):
                 self._finalize_yielded_batch(
-                    refs, n_toks, skipped, dedup_items, window_seen=window_seen, concat_straddle=straddle
+                    refs,
+                    n_toks,
+                    skipped,
+                    dedup_items,
+                    window_seen=window_seen,
+                    concat_straddle=straddle,
+                    source_state=src_state,
+                    packer_state=pack_state,
+                    pin_items=pin_items,
+                    pin_window_counts=pin_window_counts,
                 )
                 yield payload
             return
@@ -322,9 +325,10 @@ class DataPipeline:
         yield from run_prefetched_batches(
             self,
             lambda stop_event: self._iter_staged_batches(
-                rank, world_size, stop_event=stop_event, window_seen=window_seen
+                rank, world_size, stop_event=stop_event, window_seen=window_seen, pin_window_counts=pin_window_counts
             ),
             window_seen,
+            pin_window_counts,
         )
 
     def commit(self) -> None:
@@ -340,6 +344,8 @@ class DataPipeline:
             self._committed_batches = self._emitted_batches
             self._committed_tokens = self._emitted_tokens
             self._committed_concat_straddle = self._emitted_concat_straddle
+            self._committed_source_state = self._emitted_source_state
+            self._committed_packer_state = self._emitted_packer_state
 
             if self.deduplicator is not None:
                 self.deduplicator.commit_up_to(batch_id=self._committed_batches)
@@ -360,16 +366,10 @@ class DataPipeline:
             "dedup_count": self.deduplicator.count if self.deduplicator is not None else 0,
             "cursors": dict(self._committed_cursors),
             "emitted_above": {k: sorted(v) for k, v in self._committed_above.items()},
-            "concat_straddle": (
-                list(self._committed_concat_straddle)
-                if self._committed_concat_straddle is not None
-                else None
-            ),
-            "dedup": (
-                self.deduplicator.state_dict()
-                if (include_dedup_hashes and self.deduplicator is not None)
-                else None
-            ),
+            "concat_straddle": list(self._committed_concat_straddle) if self._committed_concat_straddle is not None else None,
+            "source_state": self._committed_source_state,
+            "packer_state": self._committed_packer_state,
+            "dedup": self.deduplicator.state_dict() if (include_dedup_hashes and self.deduplicator is not None) else None,
         }
 
     def state_dict(self) -> dict[str, Any]:
@@ -381,24 +381,18 @@ class DataPipeline:
         """Restore exact resume state from `state_dict()`."""
         with self._lock:
             self._epoch = int(state.get("epoch", 0))
-            self._committed_batches = int(state.get("committed_batches", 0))
-            self._emitted_batches = self._committed_batches
-            self._committed_tokens = int(state.get("committed_tokens", 0))
-            self._emitted_tokens = self._committed_tokens
-            cursors = state.get("cursors") or {}
-            self._committed_cursors = {
-                name: int(cursors.get(name, 0)) for name, _, _ in self._sources
-            }
-            above = state.get("emitted_above") or {}
-            self._committed_above = {
-                name: {int(x) for x in above.get(name, ())} for name, _, _ in self._sources
-            }
+            self._committed_batches = self._emitted_batches = int(state.get("committed_batches", 0))
+            self._committed_tokens = self._emitted_tokens = int(state.get("committed_tokens", 0))
+            cursors, above = state.get("cursors") or {}, state.get("emitted_above") or {}
+            self._committed_cursors = {name: int(cursors.get(name, 0)) for name, _, _ in self._sources}
+            self._committed_above = {name: {int(x) for x in above.get(name, ())} for name, _, _ in self._sources}
             cs = state.get("concat_straddle")
-            if isinstance(cs, (list, tuple)) and len(cs) == 3:
-                self._committed_concat_straddle = (str(cs[0]), int(cs[1]), int(cs[2]))
-            else:
-                self._committed_concat_straddle = None
+            self._committed_concat_straddle = (str(cs[0]), int(cs[1]), int(cs[2])) if isinstance(cs, (list, tuple)) and len(cs) == 3 else None
             self._emitted_concat_straddle = self._committed_concat_straddle
+            self._committed_source_state = state.get("source_state") if isinstance(state.get("source_state"), dict) else None
+            self._emitted_source_state = self._committed_source_state
+            self._committed_packer_state = state.get("packer_state") if isinstance(state.get("packer_state"), dict) else None
+            self._emitted_packer_state = self._committed_packer_state
             self._emitted_by_source = {name: set() for name, _, _ in self._sources}
             self._read_cursors = dict(self._committed_cursors)
             if self.deduplicator is not None and state.get("dedup") is not None:
@@ -410,8 +404,9 @@ class DataPipeline:
             self._closed = False
             self._committed_cursors = {name: 0 for name, _, _ in self._sources}
             self._committed_above = {name: set() for name, _, _ in self._sources}
-            self._committed_concat_straddle = None
-            self._emitted_concat_straddle = None
+            self._committed_concat_straddle = self._emitted_concat_straddle = None
+            self._committed_source_state = self._emitted_source_state = None
+            self._committed_packer_state = self._emitted_packer_state = None
             self._emitted_by_source = {name: set() for name, _, _ in self._sources}
             self._read_cursors = {name: 0 for name, _, _ in self._sources}
 

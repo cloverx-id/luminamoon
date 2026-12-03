@@ -21,20 +21,20 @@ from luminamoon import LuminaV
 
 
 # 1. Synthetic Vision Dataset Generation
-def generate_hard_synthetic_vision_dataset(
+def generate_synthetic_vision_dataset(
     num_samples: int = 256,
     height: int = 64,
     width: int = 64,
     num_classes: int = 8,
     seed: int = 2026,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
-    """Generates an extremely difficult synthetic image dataset.
+    """Generate a synthetic multi-channel image classification dataset.
 
     Features:
     - Channel 0: Multi-octave Fractal Brownian Motion (fBm) with non-stationary phase shifts.
     - Channel 1: High-frequency chirp & radial Moire vortex with cross-quadrature modulation.
-    - Channel 2: Chaotic double-well reaction-diffusion attractor pattern with high spatial curvature.
-    - Target: Non-linear topological invariant coupling cross-channel gradients with label ambiguity.
+    - Channel 2: Double-well non-linear spatial pattern with high curvature.
+    - Target: Non-linear cross-channel class mapping with 10% label noise.
     """
     rng = np.random.RandomState(seed)
 
@@ -120,7 +120,7 @@ class ResidualConvBlock(nn.Module):
         return F.silu(out + res)
 
 
-class HardVisionConvNet(nn.Module):
+class ResidualVisionConvNet(nn.Module):
     def __init__(self, in_channels: int = 3, num_classes: int = 8):
         super().__init__()
         # Initial stem
@@ -186,7 +186,7 @@ def run_benchmark_trial(
     torch.manual_seed(seed)
     np.random.seed(seed)
 
-    model = HardVisionConvNet(in_channels=3, num_classes=8)
+    model = ResidualVisionConvNet(in_channels=3, num_classes=8)
     criterion = nn.CrossEntropyLoss()
     optimizer = optimizer_fn(model.parameters())
 
@@ -268,9 +268,7 @@ def run_benchmark_trial(
 
 # 4. Main Comparison Across Modes
 def main():
-    print("=" * 80)
-    print("LuminaV Vision Mode Internal Benchmark")
-    print("=" * 80)
+    print("LuminaV Vision Mode Benchmark\n")
 
     hw = LuminaV.detect_hardware()
     print("[Hardware Environment]")
@@ -280,22 +278,20 @@ def main():
     print(f"  Wave32 Hardware Support: {hw.get('wave32_supported')}")
     try:
         import triton
-        print(f"  Triton Windows Package:  Version {triton.__version__} ({triton.__file__})")
+        print(f"  Triton Package:          Version {triton.__version__} ({triton.__file__})")
     except Exception as e:
-        print(f"  Triton Windows Package:  Failed ({e})")
-    print("-" * 80)
+        print(f"  Triton Package:          Unavailable ({e})")
 
-    print("[Dataset Generation] Generating synthetic vision images (64x64, 3ch)...")
-    images, labels = generate_hard_synthetic_vision_dataset(
+    print("\n[Dataset Generation] Generating synthetic vision images (64x64, 3ch)...")
+    images, labels = generate_synthetic_vision_dataset(
         num_samples=256, height=64, width=64, num_classes=8, seed=2026
     )
     print(f"  Generated {images.shape[0]} images | Shape: {images.shape} | Labels: {labels.shape}")
-    print(f"  Label distribution: {torch.bincount(labels).tolist()}")
-    print("-" * 80)
+    print(f"  Label distribution: {torch.bincount(labels).tolist()}\n")
 
     # Define test configurations across all LuminaV modes and architectures
     configurations = [
-        # --- Triton Windows Backends ---
+        # Triton backends
         (
             "LuminaV (triton, Dual-Buffer)",
             lambda p: LuminaV(p, lr=1e-3, buffer=2, execution="triton", bound=True, cautious=True),
@@ -304,7 +300,7 @@ def main():
             "LuminaV (triton, Single-Buffer TD-CLM)",
             lambda p: LuminaV(p, lr=1e-3, buffer=1, execution="triton", bound=True, cautious=True),
         ),
-        # --- Hardware Backends (CubeCL GPU if available, SIMD AVX-512, Scalar Core) ---
+        # Hardware backends (CubeCL GPU if available, SIMD, scalar core)
         *(
             [
                 (
@@ -316,14 +312,14 @@ def main():
             else []
         ),
         (
-            "LuminaV (simd AVX-512, Dual-Buffer)",
+            "LuminaV (simd, Dual-Buffer)",
             lambda p: LuminaV(p, lr=1e-3, buffer=2, execution="simd", bound=True, cautious=True),
         ),
         (
             "LuminaV (scalar, Dual-Buffer)",
             lambda p: LuminaV(p, lr=1e-3, buffer=2, execution="scalar", bound=True, cautious=True),
         ),
-        # --- Buffer Architectures ---
+        # Buffer architectures
         (
             "LuminaV (auto, Single-Buffer TD-CLM)",
             lambda p: LuminaV(p, lr=1e-3, buffer=1, execution="auto", bound=True, cautious=True),
@@ -340,7 +336,7 @@ def main():
             "LuminaV (auto, T2 Dual-Buffer Triangle)",
             lambda p: LuminaV(p, lr=1e-3, buffer="T2", execution="auto", bound=True, cautious=True),
         ),
-        # --- Advanced Vision Features ---
+        # Additional vision options
         (
             "LuminaV (auto, fuse_tensors=True)",
             lambda p: LuminaV(p, lr=1e-3, buffer=2, execution="auto", fuse_tensors=True),
@@ -349,7 +345,7 @@ def main():
             "LuminaV (auto, radial bound)",
             lambda p: LuminaV(p, lr=1e-3, buffer=2, execution="auto", bound=True, bound_type="radial"),
         ),
-        # --- Baseline Comparison ---
+        # Baseline comparison
         (
             "Baseline AdamW (PyTorch)",
             lambda p: torch.optim.AdamW(p, lr=1e-3, betas=(0.9, 0.999), weight_decay=0.01),
@@ -373,15 +369,12 @@ def main():
             f"State Mem: {res['state_mem_mb']:.2f} MB"
         )
 
-    print("\n" + "=" * 105)
-    print("INTERNAL BENCHMARK COMPARISON TABLE")
-    print("=" * 105)
+    print("\nBenchmark Comparison Summary")
     header = (
         f"{'Mode Configuration':<40} | {'Init Loss':<10} | {'Final Loss':<10} | "
         f"{'Reduction':<10} | {'Accuracy':<9} | {'Avg Step':<11} | {'State RAM':<9}"
     )
     print(header)
-    print("-" * 105)
 
     for r in results:
         row = (
@@ -394,8 +387,6 @@ def main():
             f"{r['state_mem_mb']:>7.2f} MB"
         )
         print(row)
-
-    print("=" * 105)
 
 
 if __name__ == "__main__":

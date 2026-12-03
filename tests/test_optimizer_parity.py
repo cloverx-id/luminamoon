@@ -50,7 +50,7 @@ def test_tanh_pade_matches_std_tanh():
     assert err < 3.0e-7
 
 
-def test_extreme_gradient_zeroing_parity():
+def test_zero_gradient_parity():
     g_raw = torch.tensor([2.0e38, -2.0e38, float("inf"), float("nan"), 0.5, -0.25], dtype=torch.float32)
 
     p_rust = torch.nn.Parameter(torch.ones(6, dtype=torch.float32))

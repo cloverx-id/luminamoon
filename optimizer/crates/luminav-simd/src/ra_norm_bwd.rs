@@ -116,7 +116,7 @@ unsafe fn ra_norm_bwd_row_avx2(
     }
 }
 
-fn ra_norm_bwd_row_scalar(
+pub(crate) fn ra_norm_bwd_row_scalar(
     gy: &[f32],
     x: &[f32],
     weight: Option<&[f32]>,
@@ -175,13 +175,14 @@ fn ra_norm_bwd_row(
     eps: f32,
 ) {
     #[cfg(target_arch = "x86_64")]
-    {
-        if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma")
-        {
-            unsafe {
-                return ra_norm_bwd_row_avx2(gy, x, weight, dx, dw_acc, db_acc, eps);
-            }
-        }
+    if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma") {
+        return unsafe { ra_norm_bwd_row_avx2(gy, x, weight, dx, dw_acc, db_acc, eps) };
+    }
+    #[cfg(target_arch = "aarch64")]
+    if std::arch::is_aarch64_feature_detected!("neon") {
+        return unsafe {
+            crate::neon::ra::ra_norm_bwd_row_neon(gy, x, weight, dx, dw_acc, db_acc, eps)
+        };
     }
     ra_norm_bwd_row_scalar(gy, x, weight, dx, dw_acc, db_acc, eps);
 }
