@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Optional, Tuple, Union
+from typing import Any, Optional, Tuple, Union, cast
 
 from ._compat import BaseModule, _HAS_NUMPY, _HAS_TORCH, _as_numpy, _is_torch_compiling, nn, np, torch
 from ._custom_ops import _HAS_CUSTOM_OP, compiled_moe_grouped_gemm, compiled_ra_gated_packed
@@ -174,7 +174,7 @@ class RaMoE(BaseModule):
             self.b_gate_up = np.zeros((self.num_experts, 2 * self.hidden_features), dtype=np.float32) if self.has_bias else None
             self.b_down = np.zeros((self.num_experts, self.out_features), dtype=np.float32) if self.has_bias else None
             eb_init = np.zeros((self.num_experts,), dtype=np.float32) if self.loss_free_balance else None
-            self.register_buffer("expert_bias", eb_init)
+            cast(Any, self).register_buffer("expert_bias", eb_init)
             self.expert_bias = eb_init
             self.shared_experts = [
                 _build_shared_expert(self.in_features, self.shared_expert_hidden_features, self.out_features, self.expert_type, self.b, self.has_bias)
