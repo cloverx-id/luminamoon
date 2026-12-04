@@ -300,10 +300,17 @@ def test_experimental_0numel_spectral_reload_and_veval_nan_guards() -> None:
     assert opt_sp2.state[p16]["m"].dtype == torch.float32
     assert tiled_newton_schulz(torch.full((4, 4), 5e-8)).abs().max().item() > 0.0
 
-    repo_root = str(Path(__file__).resolve().parents[1])
-    if repo_root not in sys.path:
-        sys.path.insert(0, repo_root)
-    from eval.modules.v_eval_stats import VEvalRunMetrics, compute_paired_ci, evaluate_veval_multiseed_verdict
+    import importlib.util
+
+    stats_path = Path(__file__).resolve().parents[1] / "eval" / "modules" / "v_eval_stats.py"
+    spec = importlib.util.spec_from_file_location("_v_eval_stats_standalone", stats_path)
+    assert spec is not None and spec.loader is not None
+    v_eval_stats = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = v_eval_stats
+    spec.loader.exec_module(v_eval_stats)
+    VEvalRunMetrics = v_eval_stats.VEvalRunMetrics
+    compute_paired_ci = v_eval_stats.compute_paired_ci
+    evaluate_veval_multiseed_verdict = v_eval_stats.evaluate_veval_multiseed_verdict
 
     ci = compute_paired_ci([0.5, float("nan"), 0.5])
     assert math.isnan(ci.min_delta) and math.isnan(ci.max_delta)
