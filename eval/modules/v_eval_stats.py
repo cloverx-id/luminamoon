@@ -119,6 +119,7 @@ class VEvalRunMetrics:
     top1_acc: Optional[float] = None
     map_50_95: Optional[float] = None
     flow_mse_loss: Optional[float] = None
+    fid: Optional[float] = None
 
 
 @dataclass
@@ -136,6 +137,7 @@ class VEvalParetoVerdict:
     delta_vram_opt_pct_vs_lion_bf16: Optional[float] = None
     delta_val_loss_vs_lion_bf16: Optional[float] = None
     delta_top1_acc_vs_lion_bf16: Optional[float] = None
+    delta_fid: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -170,6 +172,7 @@ class VEvalMultiSeedVerdict:
     delta_vram_opt_pct_vs_lion_bf16: Optional[float] = None
     delta_val_loss_vs_lion_bf16: Optional[VEvalPairedCI] = None
     delta_top1_acc_vs_lion_bf16: Optional[VEvalPairedCI] = None
+    delta_fid: Optional[VEvalPairedCI] = None
 
 
 def compute_paired_ci(deltas: Sequence[float]) -> VEvalPairedCI:
@@ -215,7 +218,12 @@ def compute_paired_ci(deltas: Sequence[float]) -> VEvalPairedCI:
 
 
 def _is_class_i_contender(contender_name: str) -> bool:
-    return ("Buffer2" in contender_name) or ("T2" in contender_name)
+    return (
+        ("Buffer2" in contender_name)
+        or ("T2" in contender_name)
+        or ("AdamW" in contender_name)
+        or ("FP32_Master" in contender_name)
+    )
 
 
 def evaluate_veval_pareto_verdict(
@@ -267,6 +275,11 @@ def evaluate_veval_pareto_verdict(
         if (candidate.flow_mse_loss is not None and baseline_adamw_bf16.flow_mse_loss is not None)
         else None
     )
+    delta_fid = (
+        candidate.fid - baseline_adamw_bf16.fid
+        if (candidate.fid is not None and baseline_adamw_bf16.fid is not None)
+        else None
+    )
 
     if is_class_i:
         tier = "Class I (Dual-Buffer / Full-State)"
@@ -279,6 +292,8 @@ def evaluate_veval_pareto_verdict(
             qual_checks.append(math.isfinite(delta_map) and delta_map >= -0.2)
         if delta_fm is not None:
             qual_checks.append(math.isfinite(delta_fm) and delta_fm <= 0.002)
+        if delta_fid is not None:
+            qual_checks.append(math.isfinite(delta_fid) and delta_fid <= 0.5)
         if len(qual_checks) == 1:
             qual_checks.append(delta_loss <= 0.01)
         passed = bool(candidate.passed_f1_f2 and vram_ok and latency_ok and all(qual_checks))
@@ -298,6 +313,8 @@ def evaluate_veval_pareto_verdict(
             qual_checks.append(math.isfinite(delta_map) and delta_map >= -1.0)
         if delta_fm is not None:
             qual_checks.append(math.isfinite(delta_fm) and delta_fm <= 0.02)
+        if delta_fid is not None:
+            qual_checks.append(math.isfinite(delta_fid) and delta_fid <= 2.0)
         lion_qual_ok = True
         if baseline_lion_bf16 is not None:
             lion_checks: List[bool] = []
@@ -329,6 +346,7 @@ def evaluate_veval_pareto_verdict(
         delta_vram_opt_pct_vs_lion_bf16=delta_vram_lion_pct,
         delta_val_loss_vs_lion_bf16=delta_loss_lion,
         delta_top1_acc_vs_lion_bf16=delta_acc_lion,
+        delta_fid=delta_fid,
     )
 
 
@@ -356,11 +374,13 @@ def evaluate_veval_multiseed_verdict(
     baselines_lion_bf16: Optional[Sequence[VEvalRunMetrics]] = None,
 ) -> VEvalMultiSeedVerdict:
     """
-    Evaluates LSE-Methodology v2.0.0 multi-seed Two-Class Acceptance using paired-seed
-    Student-t one-sided 95% non-inferiority bounds (CI_{90%, lo/hi}) and the Class II
-    2x worst-seed stability guard. Inputs with K == 1 receive protocol_status
-    "single_seed_ref" (passed=False) and K == 2 receive "insufficient_seeds" (passed=False)
-    because comparative claims require K >= 3 (K >= 5 for Class I -0.2 pp non-inferiority).
+    Evaluates LSE-Methodology v2.0.0 multi-seed Two-Class Acceptance:
+    - Class I (> 2.5 B/p): paired Student-t one-sided 95% non-inferiority bounds
+      (CI_{90%, lo/hi}); requires K >= 5 seeds for formal -0.2 pp non-inferiority.
+    - Class II (<= 2.5 B/p): conjunctive cross-seed mean bounds plus the 2x worst-seed
+      stability guard; requires K >= 3 seeds.
+    Single-seed inputs (K == 1) receive protocol_status="single_seed_ref" (passed=False)
+    and under-seeded inputs (K < min_seeds) receive "insufficient_seeds" (passed=False).
     """
     k = len(candidates)
     if k == 0 or len(baselines_adamw_bf16) != k:
@@ -402,6 +422,7 @@ def evaluate_veval_multiseed_verdict(
     delta_acc_ci = _paired_optional_ci(candidates, baselines_adamw_bf16, "top1_acc")
     delta_map_ci = _paired_optional_ci(candidates, baselines_adamw_bf16, "map_50_95")
     delta_fm_ci = _paired_optional_ci(candidates, baselines_adamw_bf16, "flow_mse_loss")
+    delta_fid_ci = _paired_optional_ci(candidates, baselines_adamw_bf16, "fid")
 
     delta_vram_lion_pct: Optional[float] = None
     delta_loss_lion_ci: Optional[VEvalPairedCI] = None
@@ -415,6 +436,7 @@ def evaluate_veval_multiseed_verdict(
         delta_acc_lion_ci = _paired_optional_ci(candidates, baselines_lion_bf16, "top1_acc")
 
     worst_seed_ok = True
+    min_seeds = 5 if is_class_i else 3
     if is_class_i:
         tier = "Class I (Dual-Buffer / Full-State)"
         vram_ok = (cand_vram - bf16_vram) <= 1e-4
@@ -426,6 +448,8 @@ def evaluate_veval_multiseed_verdict(
             qual_checks.append(math.isfinite(delta_map_ci.ci90_lo) and delta_map_ci.ci90_lo >= -0.2)
         if delta_fm_ci is not None:
             qual_checks.append(math.isfinite(delta_fm_ci.ci90_hi) and delta_fm_ci.ci90_hi <= 0.002)
+        if delta_fid_ci is not None:
+            qual_checks.append(math.isfinite(delta_fid_ci.ci90_hi) and delta_fid_ci.ci90_hi <= 0.5)
         if len(qual_checks) == 1:
             qual_checks.append(math.isfinite(delta_loss_ci.ci90_hi) and delta_loss_ci.ci90_hi <= 0.01)
         criteria_ok = bool(all_f1_f2 and vram_ok and latency_ok and all(qual_checks))
@@ -438,17 +462,21 @@ def evaluate_veval_multiseed_verdict(
         if fp32_step_ms is not None:
             latency_ok = latency_ok and (cand_step_ms < fp32_step_ms)
 
-        qual_checks = [all_loss_finite and math.isfinite(delta_loss_ci.ci90_hi) and delta_loss_ci.ci90_hi <= 0.25]
+        # PDF Sec. 10.3: Class II uses conjunctive cross-seed means plus the 2x worst-seed guard.
+        qual_checks = [all_loss_finite and math.isfinite(delta_loss_ci.mean) and delta_loss_ci.mean <= 0.25]
         worst_checks: List[bool] = [all_loss_finite and delta_loss_ci.max_delta <= 0.50]
         if delta_acc_ci is not None:
-            qual_checks.append(math.isfinite(delta_acc_ci.ci90_lo) and delta_acc_ci.ci90_lo >= -1.5)
+            qual_checks.append(math.isfinite(delta_acc_ci.mean) and delta_acc_ci.mean >= -1.5)
             worst_checks.append(math.isfinite(delta_acc_ci.min_delta) and delta_acc_ci.min_delta >= -3.0)
         if delta_map_ci is not None:
-            qual_checks.append(math.isfinite(delta_map_ci.ci90_lo) and delta_map_ci.ci90_lo >= -1.0)
+            qual_checks.append(math.isfinite(delta_map_ci.mean) and delta_map_ci.mean >= -1.0)
             worst_checks.append(math.isfinite(delta_map_ci.min_delta) and delta_map_ci.min_delta >= -2.0)
         if delta_fm_ci is not None:
-            qual_checks.append(math.isfinite(delta_fm_ci.ci90_hi) and delta_fm_ci.ci90_hi <= 0.02)
+            qual_checks.append(math.isfinite(delta_fm_ci.mean) and delta_fm_ci.mean <= 0.02)
             worst_checks.append(math.isfinite(delta_fm_ci.max_delta) and delta_fm_ci.max_delta <= 0.04)
+        if delta_fid_ci is not None:
+            qual_checks.append(math.isfinite(delta_fid_ci.mean) and delta_fid_ci.mean <= 2.0)
+            worst_checks.append(math.isfinite(delta_fid_ci.max_delta) and delta_fid_ci.max_delta <= 4.0)
         worst_seed_ok = all(worst_checks)
 
         lion_qual_ok = True
@@ -456,11 +484,11 @@ def evaluate_veval_multiseed_verdict(
             lion_checks: List[bool] = []
             if delta_loss_lion_ci is not None:
                 lion_checks.append(
-                    math.isfinite(delta_loss_lion_ci.ci90_hi) and delta_loss_lion_ci.ci90_hi <= 0.05
+                    math.isfinite(delta_loss_lion_ci.mean) and delta_loss_lion_ci.mean <= 0.05
                 )
             if delta_acc_lion_ci is not None:
                 lion_checks.append(
-                    math.isfinite(delta_acc_lion_ci.ci90_lo) and delta_acc_lion_ci.ci90_lo >= -0.5
+                    math.isfinite(delta_acc_lion_ci.mean) and delta_acc_lion_ci.mean >= -0.5
                 )
             lion_qual_ok = all(lion_checks) if lion_checks else True
 
@@ -477,10 +505,10 @@ def evaluate_veval_multiseed_verdict(
         protocol_status = "single_seed_ref"
         passed = False
         summary = f"SINGLE_SEED_REF ({tier}; point_checks={'PASS' if criteria_ok else 'FAIL'})"
-    elif k < 3:
+    elif k < min_seeds:
         protocol_status = "insufficient_seeds"
         passed = False
-        summary = f"INSUFFICIENT_SEEDS ({tier}, K={k}; requires K>=3)"
+        summary = f"INSUFFICIENT_SEEDS ({tier}, K={k}; requires K>={min_seeds})"
     else:
         protocol_status = "evaluated"
         passed = criteria_ok
@@ -504,4 +532,5 @@ def evaluate_veval_multiseed_verdict(
         delta_vram_opt_pct_vs_lion_bf16=delta_vram_lion_pct,
         delta_val_loss_vs_lion_bf16=delta_loss_lion_ci,
         delta_top1_acc_vs_lion_bf16=delta_acc_lion_ci,
+        delta_fid=delta_fid_ci,
     )

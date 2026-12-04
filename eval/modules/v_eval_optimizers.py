@@ -466,7 +466,7 @@ class AdamWBF16SR(torch.optim.Optimizer):
 class CautiousAdamW(torch.optim.Optimizer):
     """
     Mandatory LSE-Methodology v2.0.0 ablation baseline isolating sign-aligned cautious
-    masking (Liang et al., 2024) from candidate update rules. Defaults to p.dtype
+    masking (Liang et al., ICLR 2026) from candidate update rules. Defaults to p.dtype
     states without stochastic rounding (stochastic_rounding=False) to isolate cautious
     masking against AdamW_Native_BF16.
     """
@@ -703,7 +703,7 @@ def build_veval_optimizer(
     weight decay parameter grouping. Defaults weight_decay to 0.0 for V-A5 (SiT-S/2).
     """
     is_finetune = track.upper().startswith("V-B")
-    is_sit_task = (task_code is not None) and (task_code.upper() == "V-A5")
+    is_sit_task = (task_code is not None) and (task_code.upper() in ("V-A5", "P8.5"))
     sig_params = inspect.signature(LuminaV.__init__).parameters
     extra_kwargs: Dict[str, Any] = {}
     for k, v in (("fuse_tensors", True), ("bucket_cap_mb", 500.0), ("prewarm_jit", True)):
