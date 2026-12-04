@@ -6,7 +6,7 @@ hide:
   - toc
 ---
 
-# Loomy (`luminamoon`) Documentation
+# Loomy 2 (`luminamoon`) Documentation
 
 - **[01. Getting Started & Framework Integrations](en/01_getting_started.md)**
 - **[02. User Guide (`LuminaV` & Data Engine)](en/02_user_guide.md)**

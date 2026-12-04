@@ -1,6 +1,6 @@
 # LSE-Methodology: Lumina Moon Standard Evaluation Methodology (v2.0.0)
 
-This directory holds the algorithm-agnostic evaluation standard [**`eval/LSE_Methodology.pdf`**](LSE_Methodology.pdf) and the live implementation/execution status for **Loomy (`luminamoon`)**. Keeping the methodology PDF separate from repository test status lets the standard stay stable while empirical coverage grows step by step.
+This directory holds the algorithm-agnostic evaluation standard [**`eval/LSE_Methodology.pdf`**](LSE_Methodology.pdf) and the live implementation/execution status for **Loomy 2 (`luminamoon`)**. Keeping the methodology PDF separate from repository test status lets the standard stay stable while empirical coverage grows step by step.
 
 ## Live Verification Status in `luminamoon`
 

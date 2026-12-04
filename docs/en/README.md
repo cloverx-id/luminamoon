@@ -1,6 +1,6 @@
-# Loomy (luminamoon) Documentation (English)
+# Loomy 2 (luminamoon) Documentation (English)
 
-**Loomy (`luminamoon`)** is a deep learning optimization, rational neural architecture, and dataset text processing library built in Rust (Edition 2024) with a Python C-extension bridge (`PyO3 0.30.1` `abi3-py310` & `abi3t`). It includes:
+**Loomy 2 (`luminamoon`)** is a deep learning optimization, rational neural architecture, and dataset text processing library built in Rust (Edition 2024) with a Python C-extension bridge (`PyO3 0.30.1` `abi3-py310` & `abi3t`). It includes:
 
 1. **LuminaV Optimizer v2.0.0**: Low-precision numerical optimization library with host CPU SIMD (`AVX-512`, `AVX2`, `NEON`), optional CubeCL portable GPU compute (`wgpu`, Vulkan, Metal, CUDA, HIP, CPU), Triton JIT/AOT GPU kernels, CWD, RTV, configurable `bound_floor`, FSDP1/FSDP2 (`DTensor`)/HSDP sync, and MurmurHash3 + 3D Weyl-Kronecker stochastic rounding.
 2. **Lumina Moon Data Engine v2.0.0**: `DataPipeline` with document-isolated `SequencePacker` / `TokenBatch`, `AVX-512BW` / `AVX2` / `NEON` CPU SIMD text normalization, `StringTensor` (16-byte `StringView16`, Arrow PyCapsule `__arrow_c_array__`, and contiguous GPU buffers), heuristic Shannon quality filtering, two-stage `XXH3-128` (`LMWL v2` WAL) and double-hashed MinHash LSH (adapted from Kirsch-Mitzenmacher) deduplication, code-safe PII masking, `TokenRingBuffer`, and 256-byte `LMDL v2` Ping-Pong CRC32 checkpointing.

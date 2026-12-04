@@ -1,4 +1,4 @@
-# Loomy
+# Loomy 2
 
 <p align="left">
   <a href="https://doi.org/10.5281/zenodo.23973325"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.23973325.svg" alt="DOI"></a>
@@ -12,7 +12,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License"></a>
 </p>
 
-**Loomy (`luminamoon`)** provides low-precision numerical optimization, rational neural network layers, and dataset text preprocessing utilities developed by **Silver Moon ([@cloverxion](https://github.com/cloverxion))** and **Lumina Moon ([@cloverx-id](https://github.com/cloverx-id)) contributors**.
+**Loomy 2 (`luminamoon`)** provides low-precision numerical optimization, rational neural network layers, and dataset text preprocessing utilities developed by **Silver Moon ([@cloverxion](https://github.com/cloverxion))** and **Lumina Moon ([@cloverx-id](https://github.com/cloverx-id)) contributors**.
 
 Written in Rust and Python, it includes:
 
@@ -229,7 +229,7 @@ python -m eval
 
 ## Developer Resources
 
-For contributors working on **Loomy (`luminamoon`)**:
+For contributors working on **Loomy 2 (`luminamoon`)**:
 
 - **Changelogs (Software & Algorithm)**: [`changelogs/`](changelogs/README.md)
 - **Optimizer Modular Documentation**: [`docs/optimize/`](docs/optimize/README.md)
@@ -250,18 +250,18 @@ To cite this repository in academic work:
 ```bibtex
 @misc{loomy2026,
   author = {Silver Moon and {Lumina Moon contributors}},
-  title = {Loomy: Low-Precision Numerical Optimization, Rational Neural Architecture, and Data Processing Repository},
+  title = {Loomy 2: Low-Precision Numerical Optimization, Rational Neural Architecture, and Data Processing Repository},
   year = {2026},
   publisher = {GitHub},
   howpublished = {\url{https://github.com/cloverx-id/luminamoon}},
   doi = {10.5281/zenodo.23973325},
-  note = {Loomy repository}
+  note = {Loomy 2 repository}
 }
 ```
 
 ## Authors & Maintenance
 
-**Loomy (`luminamoon`)** is developed and maintained by:
+**Loomy 2 (`luminamoon`)** is developed and maintained by:
 
 - **Silver Moon ([@cloverxion](https://github.com/cloverxion))**
 - **Lumina Moon ([@cloverx-id](https://github.com/cloverx-id)) contributors**

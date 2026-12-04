@@ -37,7 +37,7 @@ def build_standalone_luminav_py(math_version: str) -> str:
 # Licensed under the Apache License, Version 2.0 (see LICENSE for details).
 
 """
-LuminaV v{math_version} (Loomy / luminamoon):
+LuminaV v{math_version} (Loomy 2 / luminamoon):
 Low-Precision BF16/FP16 Deep Learning Optimizer with Dual-Buffer Convex Lookahead
 Momentum (CLM), Single-Buffer Triangle-Defect Convex Lookahead Momentum (TD-CLM),
 Rational Pade [13/6] Hyperbolic Bounding, and 3D Weyl-Kronecker Stochastic Rounding.

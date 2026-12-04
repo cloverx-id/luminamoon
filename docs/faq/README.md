@@ -5,7 +5,7 @@
   <sub><em>Image: Nihilux / Aha from Honkai: Star Rail</em></sub>
 </p>
 
-Ah, hm... so you actually clicked on the Q&A? Well, alright then, sit down..., take a breath..., and let's go through whatever you're wondering about **Loomy (`luminamoon`)**. No stiff corporate speeches, promise...
+Ah, hm... so you actually clicked on the Q&A? Well, alright then, sit down..., take a breath..., and let's go through whatever you're wondering about **Loomy 2 (`luminamoon`)**. No stiff corporate speeches, promise...
 
 *(Looking for setup, `AutoTune`, `execution="auto"`, `fsdp_sync`, `HashPinFilter`, or troubleshooting answers instead? Head over to the [Technical Q&A](technical/README.md).)*
 
@@ -13,7 +13,7 @@ Ah, hm... so you actually clicked on the Q&A? Well, alright then, sit down..., t
 
 ## About, Funding & License
 
-### Who is behind `luminamoon` / `Loomy`?
+### Who is behind `luminamoon` / `Loomy 2`?
 Hmm... how do I even say this? Just a bored developer from Indonesia who woke up one day and randomly decided to build something that, honestly, nobody might ever even care about... It's developed under the persona **Silver Moon (`@cloverxion`)**, with **Loomy (`@loomi-id`)** handling pull request reviews and merges, and it belongs to the **`cloverx-id` (Lumina Moon)** organization.
 
 Oh, and please don't get the wrong idea, okay? This is *not* some grand official foundation like PyTorch or anything like that. Still, if this little organization somehow sticks around into the future and people end up contributing, every single contributor will be written down and properly credited.

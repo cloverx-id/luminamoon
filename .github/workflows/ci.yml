@@ -301,15 +301,15 @@ jobs:
               out.write(f"make_latest={str(not is_pre).lower()}\n")
           if is_pre:
               intro = (
-                  f"Pre-release `{release_tag}` for Loomy (`luminamoon`), built for testing "
+                  f"Pre-release `{release_tag}` for Loomy 2 (`luminamoon`), built for testing "
                   "ahead of the next stable release. Feedback and bug reports are welcome."
               )
           else:
-              intro = f"Release `{release_tag}` of Loomy (`luminamoon`)."
+              intro = f"Release `{release_tag}` of Loomy 2 (`luminamoon`)."
           text = pathlib.Path("changelogs/SOFTWARE_CHANGELOG.md").read_text(encoding="utf-8")
           pattern = rf"^## \[{re.escape(tag)}\].*?(?=^## \[|\Z)"
           match = re.search(pattern, text, flags=re.MULTILINE | re.DOTALL)
-          body = re.sub(r"\n+---\s*$", "", match.group(0).strip()) if match else f"## [{tag}]\n\nRelease of Loomy (`luminamoon`) v{tag}."
+          body = re.sub(r"\n+---\s*$", "", match.group(0).strip()) if match else f"## [{tag}]\n\nRelease of Loomy 2 (`luminamoon`) v{tag}."
           parts = [
               intro,
               body,

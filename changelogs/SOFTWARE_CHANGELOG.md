@@ -14,7 +14,7 @@ For the mathematical and kernel evolution of the **LuminaV Optimizer** specifica
 
 ## [2.0.0] - 2026-12-04
 
-General Availability release of **Loomy (`luminamoon` `v2.0.0`)**, stabilizing the public `2.0` API surface across `LuminaV`, `AutoTune`, `luminamoon.nn` (Ra-Family), `luminamoon.data` (`DataPipeline`), and `luminamoon.cli`.
+General Availability release of **Loomy 2 (`luminamoon` `v2.0.0`)**, stabilizing the public `2.0` API surface across `LuminaV`, `AutoTune`, `luminamoon.nn` (Ra-Family), `luminamoon.data` (`DataPipeline`), and `luminamoon.cli`.
 
 ### Added
 - **PyPI & Hugging Face Distribution Link Rewriting (`tools/build_universal_wheel.py`, `tools/build_wheel.py`, `tools/sync_huggingface.py`, `.github/workflows/ci.yml`)**: Automatically rewrites relative Markdown and HTML `<a href>` links in PyPI wheel/sdist `METADATA`/`PKG-INFO` to absolute GitHub `blob/main` / `tree/main` URLs (stripping unrendered Mermaid blocks) and rewrites relative Markdown and HTML links across staged Hugging Face Markdown files to absolute Hugging Face `blob/main` / `tree/main` URLs.
