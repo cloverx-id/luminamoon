@@ -185,8 +185,9 @@ def compute_paired_ci(deltas: Sequence[float]) -> VEvalPairedCI:
     vals = [float(x) for x in deltas]
     k = len(vals)
     mean_v = sum(vals) / float(k)
-    min_v = min(vals)
-    max_v = max(vals)
+    has_nan = any(math.isnan(x) for x in vals)
+    min_v = float("nan") if has_nan else min(vals)
+    max_v = float("nan") if has_nan else max(vals)
     if k == 1:
         return VEvalPairedCI(
             n_seeds=1,
@@ -398,12 +399,27 @@ def evaluate_veval_multiseed_verdict(
         for c, b in zip(candidates, baselines_adamw_bf16)
     )
 
-    cand_vram = statistics.median(c.vram_opt_gb for c in candidates)
-    bf16_vram = max(statistics.median(b.vram_opt_gb for b in baselines_adamw_bf16), 1e-9)
+    all_vram_finite = all(
+        math.isfinite(c.vram_opt_gb) and math.isfinite(b.vram_opt_gb)
+        for c, b in zip(candidates, baselines_adamw_bf16)
+    ) and (
+        references_adamw_fp32 is None or all(math.isfinite(r.vram_opt_gb) for r in references_adamw_fp32)
+    ) and (
+        baselines_lion_bf16 is None or all(math.isfinite(b.vram_opt_gb) for b in baselines_lion_bf16)
+    )
+    all_step_finite = all(
+        math.isfinite(c.opt_step_ms) and math.isfinite(b.opt_step_ms)
+        for c, b in zip(candidates, baselines_adamw_bf16)
+    ) and (
+        references_adamw_fp32 is None or all(math.isfinite(r.opt_step_ms) for r in references_adamw_fp32)
+    )
+
+    cand_vram = statistics.median(c.vram_opt_gb for c in candidates) if all_vram_finite else float("nan")
+    bf16_vram = max(statistics.median(b.vram_opt_gb for b in baselines_adamw_bf16), 1e-9) if all_vram_finite else float("nan")
     delta_vram_bf16_pct = 100.0 * (cand_vram - bf16_vram) / bf16_vram
 
-    cand_step_ms = statistics.median(c.opt_step_ms for c in candidates)
-    bf16_step_ms = statistics.median(b.opt_step_ms for b in baselines_adamw_bf16)
+    cand_step_ms = statistics.median(c.opt_step_ms for c in candidates) if all_step_finite else float("nan")
+    bf16_step_ms = statistics.median(b.opt_step_ms for b in baselines_adamw_bf16) if all_step_finite else float("nan")
 
     fp32_step_ms: Optional[float] = None
     if references_adamw_fp32 is not None:
@@ -439,8 +455,8 @@ def evaluate_veval_multiseed_verdict(
     min_seeds = 5 if is_class_i else 3
     if is_class_i:
         tier = "Class I (Dual-Buffer / Full-State)"
-        vram_ok = (cand_vram - bf16_vram) <= 1e-4
-        latency_ok = cand_step_ms <= (1.15 * bf16_step_ms)
+        vram_ok = all_vram_finite and (cand_vram - bf16_vram) <= 1e-4
+        latency_ok = all_step_finite and cand_step_ms <= (1.15 * bf16_step_ms)
         qual_checks: List[bool] = [all_loss_finite]
         if delta_acc_ci is not None:
             qual_checks.append(math.isfinite(delta_acc_ci.ci90_lo) and delta_acc_ci.ci90_lo >= -0.2)
@@ -455,10 +471,10 @@ def evaluate_veval_multiseed_verdict(
         criteria_ok = bool(all_f1_f2 and vram_ok and latency_ok and all(qual_checks))
     else:
         tier = "Class II (Single-Buffer / Compressed-State)"
-        vram_ok = (delta_vram_bf16_pct <= -35.0) and (delta_vram_fp32_pct <= -70.0)
+        vram_ok = all_vram_finite and (delta_vram_bf16_pct <= -35.0) and (delta_vram_fp32_pct <= -70.0)
         if delta_vram_lion_pct is not None:
             vram_ok = vram_ok and (delta_vram_lion_pct <= 25.0)
-        latency_ok = cand_step_ms <= (1.15 * bf16_step_ms)
+        latency_ok = all_step_finite and cand_step_ms <= (1.15 * bf16_step_ms)
         if fp32_step_ms is not None:
             latency_ok = latency_ok and (cand_step_ms < fp32_step_ms)
 

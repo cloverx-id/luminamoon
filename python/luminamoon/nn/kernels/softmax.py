@@ -86,7 +86,7 @@ elif HAS_TRITON:
         sum_phi = tl.sum(phi, axis=0)
         safe_sum = tl.where(sum_phi > 0.0, sum_phi, 1.0)
 
-        sum_gp = tl.sum(tl.where(finite, g * p, 0.0), axis=0)
+        sum_gp = tl.sum(tl.where(active & (p != 0.0), g * p, 0.0), axis=0)
         # Factored single-division form avoids dividing by (1 - u^2) near u -> 1^-.
         pw = ((16.0 * scale) / safe_sum) * q7 * (inv_1pu * inv_1pu)
         ds_direct = tl.where(active, pw * (g - sum_gp), 0.0)

@@ -10,8 +10,97 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import zipfile
+
+from build_universal_wheel import rewrite_pypi_readme
+
+
+def rewrite_pypi_metadata_in_dist(dist_dir: Path, root_dir: Path) -> int:
+    """Rewrite relative README links to GitHub URLs inside METADATA/PKG-INFO for all .whl and .tar.gz artifacts."""
+    updated = 0
+    for whl_path in sorted(dist_dir.glob("*.whl")):
+        temp_fd, temp_zip = tempfile.mkstemp(suffix=".whl")
+        os.close(temp_fd)
+        temp_zip_path = Path(temp_zip)
+        try:
+            changed = False
+            record_name: str | None = None
+            entries: list[tuple[zipfile.ZipInfo, bytes]] = []
+            with zipfile.ZipFile(whl_path, "r") as zf:
+                for item in zf.infolist():
+                    data = zf.read(item.filename)
+                    if item.filename.endswith("/RECORD") or item.filename == "RECORD":
+                        record_name = item.filename
+                        continue
+                    if item.filename.endswith("/METADATA") or item.filename == "METADATA":
+                        text = data.decode("utf-8")
+                        sep = "\r\n\r\n" if "\r\n\r\n" in text else "\n\n"
+                        if sep in text:
+                            hdr, body = text.split(sep, 1)
+                            new_body = rewrite_pypi_readme(body, root_dir)
+                            if new_body != body:
+                                data = (hdr + sep + new_body).encode("utf-8")
+                                changed = True
+                    entries.append((item, data))
+            if changed and record_name:
+                by_name = {info.filename: data for info, data in entries}
+                rec_lines = [
+                    f"{fn},sha256={_b64_sha256(by_name[fn])},{len(by_name[fn])}"
+                    for fn in sorted(by_name.keys())
+                ]
+                rec_lines.append(f"{record_name},,")
+                with zipfile.ZipFile(temp_zip_path, "w", compression=zipfile.ZIP_DEFLATED) as out_zf:
+                    for info, fdata in entries:
+                        out_zf.writestr(info, fdata)
+                    out_zf.writestr(record_name, "\n".join(rec_lines).encode("utf-8"))
+                shutil.move(str(temp_zip_path), str(whl_path))
+                updated += 1
+            elif temp_zip_path.exists():
+                temp_zip_path.unlink()
+        except Exception:
+            if temp_zip_path.exists():
+                temp_zip_path.unlink()
+            raise
+
+    for sdist_path in sorted(dist_dir.glob("*.tar.gz")):
+        temp_fd, temp_tar = tempfile.mkstemp(suffix=".tar.gz")
+        os.close(temp_fd)
+        temp_tar_path = Path(temp_tar)
+        try:
+            changed = False
+            with tarfile.open(sdist_path, "r:gz") as src_tf, tarfile.open(temp_tar_path, "w:gz") as dst_tf:
+                for member in src_tf.getmembers():
+                    fobj = src_tf.extractfile(member) if member.isfile() else None
+                    if fobj is None:
+                        dst_tf.addfile(member)
+                        continue
+                    raw = fobj.read()
+                    if member.name.endswith("/PKG-INFO") or member.name == "PKG-INFO":
+                        text = raw.decode("utf-8")
+                        sep = "\r\n\r\n" if "\r\n\r\n" in text else "\n\n"
+                        if sep in text:
+                            hdr, body = text.split(sep, 1)
+                            new_body = rewrite_pypi_readme(body, root_dir)
+                            if new_body != body:
+                                raw = (hdr + sep + new_body).encode("utf-8")
+                                member.size = len(raw)
+                                changed = True
+                    import io
+                    dst_tf.addfile(member, io.BytesIO(raw))
+            if changed:
+                shutil.move(str(temp_tar_path), str(sdist_path))
+                updated += 1
+            elif temp_tar_path.exists():
+                temp_tar_path.unlink()
+        except Exception:
+            if temp_tar_path.exists():
+                temp_tar_path.unlink()
+            raise
+
+    print(f"[PYPI] Rewrote README links to GitHub URLs in {updated} distribution artifact(s) under {dist_dir}")
+    return updated
 
 
 def _b64_sha256(data: bytes) -> str:
@@ -272,6 +361,7 @@ def build_wheel(
             raise RuntimeError(f"Build succeeded but no native wheel found in {out_dir}")
 
         _sanitize_wheel_privacy(built_wheel, root_dir)
+        rewrite_pypi_metadata_in_dist(out_dir, root_dir)
 
         cache_payload = {
             "fingerprint": fingerprint,
@@ -337,8 +427,17 @@ def main() -> None:
         action="store_true",
         help="Install the built or cached wheel into the current Python environment",
     )
+    parser.add_argument(
+        "--rewrite-pypi-metadata",
+        type=Path,
+        default=None,
+        help="Rewrite relative README links to GitHub URLs in all .whl/.tar.gz files inside the given directory",
+    )
 
     args, unknown = parser.parse_known_args()
+    if args.rewrite_pypi_metadata is not None:
+        rewrite_pypi_metadata_in_dist(args.rewrite_pypi_metadata, args.root)
+        return
     build_wheel(
         root_dir=args.root,
         out_dir=args.out,

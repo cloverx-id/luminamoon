@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+import copy
 import inspect
 import itertools
 import math
@@ -12,6 +13,10 @@ from ._model_profile import round_sig
 SearchStrategy = str
 ScheduleSpec = Union[str, Callable[[int, int, float], float]]
 PruningMode = str
+
+
+class _DataContractError(ValueError):
+    """Raised when user-supplied data iterable violates the non-empty batch contract."""
 
 
 def resolve_warmup_steps(lr_warmup_steps: Union[int, float], total_steps: int) -> int:
@@ -38,21 +43,11 @@ def resolve_warmup_steps(lr_warmup_steps: Union[int, float], total_steps: int) -
 
 
 def validate_schedule_spec(lr_schedule: ScheduleSpec) -> None:
-    if callable(lr_schedule):
-        return
-    if lr_schedule not in ("constant", "cosine", "linear"):
-        raise ValueError(
-            f"Invalid lr_schedule {lr_schedule!r}. Expected 'constant', 'cosine', 'linear', or a callable."
-        )
-
+    if not callable(lr_schedule) and lr_schedule not in ("constant", "cosine", "linear"):
+        raise ValueError(f"Invalid lr_schedule {lr_schedule!r}. Expected 'constant', 'cosine', 'linear', or a callable.")
 
 def compute_probe_lr(
-    step_idx: int,
-    total_steps: int,
-    peak_lr: float,
-    warmup_steps: int,
-    lr_schedule: ScheduleSpec,
-    min_lr_ratio: float = 0.05,
+    step_idx: int, total_steps: int, peak_lr: float, warmup_steps: int, lr_schedule: ScheduleSpec, min_lr_ratio: float = 0.05,
 ) -> float:
     """Compute step learning rate (0-indexed step_idx in [0, total_steps - 1])."""
     if callable(lr_schedule):
@@ -60,30 +55,23 @@ def compute_probe_lr(
         if not math.isfinite(val) or val < 0.0:
             raise ValueError(f"Custom lr_schedule returned invalid LR {val!r} at step {step_idx}.")
         return val
-
     if warmup_steps > 0 and step_idx < warmup_steps:
         return peak_lr * (float(step_idx + 1) / float(warmup_steps))
-
     if lr_schedule == "constant" or total_steps <= warmup_steps + 1:
         return peak_lr
-
     decay_steps = max(1, total_steps - warmup_steps - 1)
     prog = min(1.0, max(0.0, float(step_idx - warmup_steps) / float(decay_steps)))
     if lr_schedule == "linear":
         mult = min_lr_ratio + (1.0 - min_lr_ratio) * (1.0 - prog)
     else:
-        # Cosine annealing decay to min_lr_ratio * peak_lr
         mult = min_lr_ratio + (1.0 - min_lr_ratio) * 0.5 * (1.0 + math.cos(math.pi * prog))
     return peak_lr * mult
 
-
 def scale_optimizer_lr(optimizer: Any, base_group_lrs: Sequence[float], ratio: float) -> None:
     """Scale each param group's LR relative to its base LR so custom per-group scales stay intact."""
-    groups = getattr(optimizer, "param_groups", ())
-    for idx, group in enumerate(groups):
+    for idx, group in enumerate(getattr(optimizer, "param_groups", ())):
         base = float(base_group_lrs[idx]) if idx < len(base_group_lrs) else float(group.get("lr", 0.0))
         group["lr"] = base * float(ratio)
-
 
 def set_optimizer_lr(optimizer: Any, lr_val: float) -> None:
     for group in getattr(optimizer, "param_groups", ()):
@@ -104,15 +92,21 @@ class TrialDataCursor:
     ) -> None:
         self._data = data
         self._reset_data_fn = reset_data_fn
-        # Check Iterator ABC instead of calling iter(data), avoiding DataLoader RNG advance and extra worker spawns.
-        self._is_one_shot_iter = bool(data is not None and isinstance(data, Iterator))
+        _sd_fn = getattr(data, "state_dict", None) if data is not None else None
+        _lsd_fn = getattr(data, "load_state_dict", None) if data is not None else None
+        self._stateful_snap: Any = (
+            copy.deepcopy(_sd_fn()) if (callable(_sd_fn) and callable(_lsd_fn)) else None
+        )
+        # Cache batches for one-shot iterators and stateful streaming pipelines so every trial sees identical batches.
+        self._is_one_shot_iter = bool(data is not None and (isinstance(data, Iterator) or self._stateful_snap is not None))
+        self._one_shot_src: Optional[Iterator[Any]] = data if isinstance(data, Iterator) else None  # type: ignore[assignment]
         self._cached_batches: List[Any] = []
         self._exhausted_one_shot = False
         self._cur_iter: Optional[Iterator[Any]] = None
         self._cache_pos = 0
         self._epoch = 0
         self._gen_snaps: List[Tuple[Any, Any]] = []
-        self._samplers: List[Any] = []
+        self._samplers: List[Tuple[Any, Optional[int]]] = []
         if data is not None:
             bs = getattr(data, "batch_sampler", None)
             sources = (data, getattr(data, "sampler", None), bs, getattr(bs, "sampler", None))
@@ -123,7 +117,8 @@ class TrialDataCursor:
                     continue
                 if id(obj) not in seen_samp and callable(getattr(obj, "set_epoch", None)):
                     seen_samp.add(id(obj))
-                    self._samplers.append(obj)
+                    orig_ep = getattr(obj, "epoch", None)
+                    self._samplers.append((obj, int(orig_ep) if isinstance(orig_ep, int) else None))
                 gen = getattr(obj, "generator", None)
                 if gen is not None and id(gen) not in seen_gen and callable(getattr(gen, "get_state", None)):
                     seen_gen.add(id(gen))
@@ -140,9 +135,20 @@ class TrialDataCursor:
     def restore_generators(self) -> None:
         for gen, state in self._gen_snaps:
             gen.set_state(state.clone())
+        for sampler, orig_ep in self._samplers:
+            if orig_ep is not None:
+                try:
+                    sampler.set_epoch(orig_ep)
+                except Exception:
+                    pass
+        if self._stateful_snap is not None and self._data is not None:
+            try:
+                getattr(self._data, "load_state_dict")(copy.deepcopy(self._stateful_snap))
+            except Exception:
+                pass
 
     def _set_samplers_epoch(self, epoch: int) -> None:
-        for sampler in self._samplers:
+        for sampler, _ in self._samplers:
             try:
                 sampler.set_epoch(epoch)
             except Exception:
@@ -171,14 +177,16 @@ class TrialDataCursor:
                 return batch
             if not self._exhausted_one_shot:
                 try:
-                    batch = next(self._data)  # type: ignore[arg-type]
+                    if self._one_shot_src is None:
+                        self._one_shot_src = iter(self._data)
+                    batch = next(self._one_shot_src)
                     self._cached_batches.append(batch)
                     self._cache_pos += 1
                     return batch
                 except StopIteration:
                     self._exhausted_one_shot = True
             if not self._cached_batches:
-                raise ValueError("AutoTune `data` iterable yielded zero batches.")
+                raise _DataContractError("AutoTune `data` iterable yielded zero batches.")
             batch = self._cached_batches[self._cache_pos % len(self._cached_batches)]
             self._cache_pos += 1
             return batch
@@ -195,7 +203,7 @@ class TrialDataCursor:
             try:
                 return next(self._cur_iter)
             except StopIteration as exc:
-                raise ValueError("AutoTune `data` iterable yielded zero batches.") from exc
+                raise _DataContractError("AutoTune `data` iterable yielded zero batches.") from exc
 
 
 def inspect_callable_arity(fn: Callable[..., Any]) -> Tuple[int, bool]:
@@ -215,26 +223,16 @@ def inspect_callable_arity(fn: Callable[..., Any]) -> Tuple[int, bool]:
 
 
 def call_probe_loss(
-    loss_fn: Callable[..., Any],
-    model_or_params: Any,
-    batch: Any,
-    has_batch: bool,
-    step_idx: Optional[int],
-    arity: Tuple[int, bool],
+    loss_fn: Callable[..., Any], model_or_params: Any, batch: Any, has_batch: bool, step_idx: Optional[int], arity: Tuple[int, bool],
 ) -> Any:
     pos_count, has_varargs = arity
     if has_batch:
-        if has_varargs or pos_count >= 3:
-            return loss_fn(model_or_params, batch, step_idx)
-        if pos_count == 2:
-            return loss_fn(model_or_params, batch)
-        if pos_count == 1:
-            return loss_fn(batch)
+        if has_varargs or pos_count >= 3: return loss_fn(model_or_params, batch, step_idx)
+        if pos_count == 2: return loss_fn(model_or_params, batch)
+        if pos_count == 1: return loss_fn(batch)
         return loss_fn()
-    if has_varargs or pos_count >= 2:
-        return loss_fn(model_or_params, step_idx)
-    if pos_count == 1:
-        return loss_fn(model_or_params)
+    if has_varargs or pos_count >= 2: return loss_fn(model_or_params, step_idx)
+    if pos_count == 1: return loss_fn(model_or_params)
     return loss_fn()
 
 
@@ -437,7 +435,7 @@ def score_trial_trajectory(
 
 
 __all__ = [
-    "PruningMode", "ScheduleSpec", "SearchStrategy", "TrialDataCursor",
+    "_DataContractError", "PruningMode", "ScheduleSpec", "SearchStrategy", "TrialDataCursor",
     "build_refinement_candidates", "build_search_candidates", "call_probe_loss",
     "compute_halving_rungs", "compute_probe_lr", "inspect_callable_arity",
     "resolve_warmup_steps", "scale_optimizer_lr", "score_trial_trajectory",

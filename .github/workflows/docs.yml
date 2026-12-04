@@ -4,7 +4,7 @@ on:
   push:
     branches: [ "main" ]
   pull_request:
-    branches: [ "main", "development", "dev/*" ]
+    branches: [ "main", "development", "dev/*", "release/*" ]
     paths:
       - "docs/**"
       - "mkdocs.yml"
@@ -22,7 +22,7 @@ permissions:
 
 concurrency:
   group: "pages-${{ github.ref }}"
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:

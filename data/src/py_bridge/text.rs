@@ -210,7 +210,21 @@ impl PyStringTensor {
         let array_data = {
             let _guard = ARROW_CAPSULE_IMPORT_LOCK.lock();
             unsafe {
-                if (*schema_ptr.cast::<*const std::ffi::c_char>()).is_null() {
+                // Arrow C Data Interface layout: format is field 0, release callback is field 7.
+                #[repr(C)]
+                struct RawArrowSchema {
+                    format: *const std::ffi::c_char,
+                    _name: *const std::ffi::c_char,
+                    _metadata: *const std::ffi::c_char,
+                    _flags: i64,
+                    _n_children: i64,
+                    _children: *mut *mut RawArrowSchema,
+                    _dictionary: *mut RawArrowSchema,
+                    release: *const std::ffi::c_void,
+                    _private_data: *mut std::ffi::c_void,
+                }
+                let raw_schema = &*schema_ptr.cast::<RawArrowSchema>();
+                if raw_schema.release.is_null() || raw_schema.format.is_null() {
                     return Err(PyValueError::new_err(
                         "Arrow schema capsule is empty, released, or has a null format pointer",
                     ));

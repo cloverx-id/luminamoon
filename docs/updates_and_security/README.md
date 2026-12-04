@@ -34,7 +34,7 @@ A common question when backporting a security fix to `2.0.0` after `2.1.0` alrea
 
 | Version Line | Bug Fixes | Security Updates | Lifecycle Window |
 | :--- | :--- | :--- | :--- |
-| **Latest active `2.x` minor** (currently `2.0.x` / `2.0.0rc3+`) | Yes | Yes (All severities) | Active until superseded by the next `2.x` minor. |
+| **Latest active `2.x` minor** (currently `2.0.x`) | Yes | Yes (All severities) | Active until superseded by the next `2.x` minor. |
 | **`2.1.x` (Python 3.10 bridge)** | No (after `2.2.0`) | Yes (**Critical / High only**) | Supported for **6 months** after `2.2.0` drops Python 3.10 support, then EOL. |
 | **Other older `2.x` minors** | No | No | Unsupported once a newer backward-compatible `2.x` minor is available; users should upgrade within `2.x`. |
 | **Final `2.x` minor (future `3.0.0` transition)** | No (after `3.0.0`) | Yes (**Critical / High only**) | Supported for **6–12 months** after a future `3.0.0` major release, then EOL. |
@@ -85,7 +85,7 @@ flowchart LR
    - Run `cargo check --workspace` so `Cargo.lock` reflects the updated workspace crate versions (and any dependency updates).
 5. **Update release notes** in [`changelogs/SOFTWARE_CHANGELOG.md`](../../changelogs/SOFTWARE_CHANGELOG.md) under the new patch version heading, noting affected versions and any GHSA/CVE identifier.
 6. **Verify before tagging**:
-   - All CI tests (Python, Rust, Free-Threaded No-GIL, Pyright), CodeQL, and dependency vulnerability checks (`tools/security_audit.py`, `pip-audit`) pass on the maintenance branch. *(When opening the first `release/*` maintenance branch, add `release/*` to the branch triggers in `.github/workflows/ci.yml` and `.github/workflows/security.yml`, or run via `workflow_dispatch` and local commands.)*
+   - All CI tests (Python, Rust, Free-Threaded No-GIL, Pyright), CodeQL, and dependency vulnerability checks (`tools/security_audit.py`, `pip-audit`) pass on the maintenance branch (`release/*` triggers are configured in `.github/workflows/ci.yml` and `.github/workflows/security.yml`).
    - Independent review passes before merging the backport PR into `release/2.x`.
 7. **Tag and publish**:
    - Push the annotated release tag (e.g. `v2.1.1`) on the `release/2.x` tip to build distribution wheels and create a draft GitHub Release. Review and publish the draft release to trigger PyPI publication (when publishing a patch for an older bridge minor, do not mark it as the repository's latest release).

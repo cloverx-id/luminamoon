@@ -3,7 +3,15 @@ from __future__ import annotations
 from typing import Any
 
 from ..cli import help
-from .autotune import AutoTune, MemoryPriority, ModelProfile, TuneStrategy
+from .autotune import (
+    AutoTune,
+    MemoryPriority,
+    ModelProfile,
+    PruningMode,
+    ScheduleSpec,
+    SearchStrategy,
+    TuneStrategy,
+)
 from .config import BoundType, BufferMode, ExecutionMode, MasterWeights, MomentumType, VarianceType
 from .in_backward import InBackwardController, attach_in_backward
 from .luminav import LuminaV
@@ -21,6 +29,9 @@ __all__ = [
     "MemoryPriority",
     "ModelProfile",
     "MomentumType",
+    "PruningMode",
+    "ScheduleSpec",
+    "SearchStrategy",
     "TuneStrategy",
     "VarianceType",
     "attach_in_backward",

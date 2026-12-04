@@ -297,9 +297,14 @@ impl TritonAotEngine {
             .clone();
         let rel_path = std::path::Path::new(&target_cfg.binary_path);
         if rel_path.is_absolute()
-            || rel_path
-                .components()
-                .any(|c| matches!(c, std::path::Component::ParentDir))
+            || rel_path.components().any(|c| {
+                matches!(
+                    c,
+                    std::path::Component::ParentDir
+                        | std::path::Component::RootDir
+                        | std::path::Component::Prefix(_)
+                )
+            })
         {
             return Err(TritonAotError::ArtifactIo {
                 path: target_cfg.binary_path.clone(),

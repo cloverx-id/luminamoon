@@ -135,7 +135,7 @@ offsets_bytes, payload_bytes = st.to_gpu_buffers()  # Raw (bytes, bytes) for uin
 off_tensor, pay_tensor = st.to_torch_gpu()          # PyTorch tensors (default device="cpu")
 off_arr, pay_arr = st.to_numpy_gpu()                # NumPy uint32 / uint8 arrays
 arrow_array = st.to_arrow()                         # Apache Arrow array via __arrow_c_array__
-polars_series = st.to_polars()                      # Polars Series (pip install --pre "luminamoon[data]")
+polars_series = st.to_polars()                      # Polars Series (pip install "luminamoon[data]")
 ```
 
 ### 3.6. Fused Single-Pass Pipeline

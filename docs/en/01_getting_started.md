@@ -1,6 +1,6 @@
 # Getting Started
 
-Setup guide, system requirements, source compilation, hardware verification, and framework integration examples for **Lumina Moon `v2.0.0rc3`** (**LuminaV Math `v2.0.0`**, **Ra-Family**, and **Data Engine**).
+Setup guide, system requirements, source compilation, hardware verification, and framework integration examples for **Lumina Moon `v2.0.0`** (**LuminaV Math `v2.0.0`**, **Ra-Family**, and **Data Engine**).
 
 ## System Requirements
 
@@ -18,10 +18,10 @@ Setup guide, system requirements, source compilation, hardware verification, and
 
 ### 1. Standard Installation
 
-The core `luminamoon` package has no mandatory Python dependencies (`dependencies = []`), providing `LuminaV`, `luminamoon.nn`, `luminamoon.data`, and the `luminamoon` CLI. Because `2.0.0rc3` is currently a Release Candidate, pass `--pre` (once `2.0.0` GA ships, `pip install luminamoon` installs `2.0.0+` directly):
+The core `luminamoon` package has no mandatory Python dependencies (`dependencies = []`), providing `LuminaV`, `luminamoon.nn`, `luminamoon.data`, and the `luminamoon` CLI:
 
 ```bash
-pip install --pre luminamoon
+pip install luminamoon
 ```
 
 ### 2. Installation with Optional Extras
@@ -30,19 +30,19 @@ If you plan to use Lumina Moon with specific ML frameworks, Arrow/Polars exports
 
 ```bash
 # PyTorch integration
-pip install --pre "luminamoon[torch]"
+pip install "luminamoon[torch]"
 
 # Triton JIT GPU acceleration (CUDA / ROCm)
-pip install --pre "luminamoon[gpu]"
+pip install "luminamoon[gpu]"
 
 # Apache Arrow & Polars integration for Data Engine
-pip install --pre "luminamoon[data]"
+pip install "luminamoon[data]"
 
 # NumPy 2.x standard
-pip install --pre "luminamoon[numpy]"
+pip install "luminamoon[numpy]"
 
 # All optional extras (NumPy + PyTorch + Triton GPU + Apache Arrow & Polars)
-pip install --pre "luminamoon[all]"
+pip install "luminamoon[all]"
 ```
 
 ### 3. Compiling from Source
@@ -218,7 +218,7 @@ for batch in pipe:
 fused = FusedPipeline(trim_whitespace=True, normalize_newlines=True, min_chars=10, min_entropy=2.0)
 tensor = fused([d["text"] for d in raw_docs])
 arrow_array = tensor.to_arrow()    # Exports via Arrow C-Data Interface (__arrow_c_array__)
-polars_series = tensor.to_polars() # Requires optional extra: pip install --pre "luminamoon[data]"
+polars_series = tensor.to_polars() # Requires optional extra: pip install "luminamoon[data]"
 ```
 
 ## Framework Integrations (Works Alongside Your Stack)

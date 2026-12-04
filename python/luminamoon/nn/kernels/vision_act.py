@@ -173,7 +173,7 @@ elif HAS_TRITON:
         else:
             y = (x - mean_c) * inv_d_c
         if IS_FP16:
-            y = tl.maximum(tl.minimum(y, 65504.0), -65504.0)
+            y = tl.where(y == y, tl.maximum(tl.minimum(y, 65504.0), -65504.0), y)
         tl.store(y_ptr + ptr_off, y, mask=mask)
 
     @triton.jit
@@ -267,7 +267,7 @@ elif HAS_TRITON:
         sgn = (d > 0.0).to(tl.float32) - (d < 0.0).to(tl.float32)
         dx = inv_d_c * ((u - u_bar_c) - c1_c * (sgn - s_bar_c))
         if IS_FP16:
-            dx = tl.maximum(tl.minimum(dx, 65504.0), -65504.0)
+            dx = tl.where(dx == dx, tl.maximum(tl.minimum(dx, 65504.0), -65504.0), dx)
         tl.store(dx_ptr + ptr_off, dx, mask=mask)
 else:
     _ra_gelu_fwd_kernel = None

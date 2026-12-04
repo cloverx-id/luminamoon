@@ -48,14 +48,14 @@ Simple: whenever you don't trust it... Really, there's no prize for forcing a ne
 Let's see... trying to remember the exact list here:
 
 - **Before `2.0` (`1.x`):** tested on NVIDIA **G4 (Blackwell)**, **A100**, **L4**, and **T4** GPUs.
-- **`2.0` (`2.0.0rc*`):** so far only tested on NVIDIA **2x T4** and **L4** GPUs (alongside Linux, Windows, and macOS CPU CI).
+- **`2.0.0`:** tested on NVIDIA **2x T4** and **L4** GPUs (alongside Linux, Windows, and macOS CPU CI).
 
 And what about bigger multi-node clusters? Haha, no... where on earth would I even get the money to rent a cluster that expensive? Maybe someday, if luck is feeling generous...
 
-### How stable are `2.0.0rc*` releases, and why is `luminamoon.experimental` there?
-Hmm... I'm really not sure how else to put this: `rc` releases are *not* stable yet... Things can still shift, break, or get renamed before `2.0.0` settles down.
+### How stable is `2.0.0`, and why is `luminamoon.experimental` there?
+Starting with `2.0.0`, the public API across `LuminaV`, `luminamoon.nn`, `luminamoon.data`, and `luminamoon.cli` follows our `2.x` compatibility policy (`5–8` minor releases with a `DeprecationWarning` before any removal).
 
-As for `luminamoon.experimental`, it lives cleanly apart from the main modules, and it ships alongside the current releases mostly so testing is easier and faster without messing up the core API.
+As for `luminamoon.experimental`, it stays separate from the main modules, and it ships alongside the current releases mostly so testing is easier and faster without messing up the core API.
 
 ### Is there a paper, and how do I cite this repo?
 Maybe someday in the future, who knows...? Writing a proper paper takes time, and right now there's no published paper yet. If you'd like to cite the repository anyway, grab the BibTeX in [`README.md`](../../README.md) or visit Zenodo at [`10.5281/zenodo.23973325`](https://doi.org/10.5281/zenodo.23973325). You can pick either the concept DOI or the exact release DOI you used.

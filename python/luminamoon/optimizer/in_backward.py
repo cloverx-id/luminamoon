@@ -113,7 +113,9 @@ def _step_single_param(
             resolved_cache[id(group)] = (cur_sig, cur_det, exec_for_step)
 
     prev_auto_exec = getattr(opt, "_active_auto_exec", None)
+    prev_no_coll = getattr(opt, "_in_backward_no_collectives", False)
     opt._active_auto_exec = exec_for_step
+    opt._in_backward_no_collectives = True
     try:
         state = ensure_param_state(opt, p, p, group, True)
         prev_step = state["step"]
@@ -138,6 +140,7 @@ def _step_single_param(
             raise
     finally:
         opt._active_auto_exec = prev_auto_exec
+        opt._in_backward_no_collectives = prev_no_coll
 
     if clear_grad:
         p.grad = None

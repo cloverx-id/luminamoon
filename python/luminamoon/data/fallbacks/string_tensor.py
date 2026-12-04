@@ -55,7 +55,10 @@ class RustStringTensor:
         return [(self._offsets[i + 1] - self._offsets[i]) <= 12 for i in range(len(self._strings))]
 
     def get(self, idx: int) -> Optional[str]:
-        if 0 <= idx < len(self._strings):
+        n = len(self._strings)
+        if idx < 0:
+            idx += n
+        if 0 <= idx < n:
             return self._strings[idx]
         return None
 

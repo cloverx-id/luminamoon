@@ -55,7 +55,8 @@ def filter_kwargs_for_optimizer(
     bound_kw: Set[str] = set(getattr(optimizer_cls, "keywords", None) or ())
     var_kw_names = {n for n, p in params.items() if p.kind == inspect.Parameter.VAR_KEYWORD}
     extra_set: Set[str] = {str(k) for k in extra_allowed} if extra_allowed is not None else set()
-    if accepts_var_kw and getattr(optimizer_cls, "__name__", "") == "LuminaV":
+    base_name = getattr(getattr(optimizer_cls, "func", optimizer_cls), "__name__", "")
+    if accepts_var_kw and base_name == "LuminaV":
         accepted = set(params.keys()) - {"self", "params"} - var_kw_names
     elif accepts_var_kw:
         accepted = (set(params.keys()) - {"self", "params"} - var_kw_names) | {
@@ -196,7 +197,7 @@ class _FullModelSnapshot:
         )
         self.param_snaps = [p.detach().cpu().clone() for p in self.all_params]
         self.orig_grads = [
-            p.grad.detach().cpu().clone() if getattr(p, "grad", None) is not None else None
+            (p.grad.detach().cpu().clone(), p.grad.device) if getattr(p, "grad", None) is not None else None
             for p in self.all_params
         ]
         self.buffers: List[Any] = list(model_or_params.buffers()) if self.is_module else []
@@ -225,7 +226,7 @@ class _FullModelSnapshot:
                 b.copy_(bsnap.to(device=b.device, dtype=b.dtype, copy=True))
             for p, gsnap in zip(self.all_params, self.orig_grads):
                 if restore_grads:
-                    p.grad = None if gsnap is None else gsnap.to(device=p.device, dtype=p.dtype, copy=True)
+                    p.grad = None if gsnap is None else gsnap[0].to(device=gsnap[1], dtype=gsnap[0].dtype, copy=True)
                 else:
                     p.grad = None
         if self.is_module and self.model is not None:
@@ -260,8 +261,10 @@ def measure_grad_stats(trainable_params: List[Any]) -> Tuple[float, float]:
         g = getattr(p, "grad", None)
         if g is None or g.numel() == 0:
             continue
-        gf = g.detach().float()
+        gf = g.detach().to(torch.float64)
         g_abs = gf.abs()
+        if not bool(torch.isfinite(g_abs).all().item()):
+            return float("nan"), 0.0
         sq_sum += float(gf.pow(2).sum().item())
         abs_sum += float(g_abs.sum().item())
         g_max = float(g_abs.max().item())

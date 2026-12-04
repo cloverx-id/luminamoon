@@ -40,18 +40,16 @@ def _tanh_pade_numpy(x_in: Any) -> Any:
 def _radial_scale(r: float, is_triangle: bool) -> float:
     if math.isnan(r):
         return 1.0
+    if not math.isfinite(r):
+        return 0.0
     if is_triangle:
         if r <= 0.0:
             return 1.0
-        if not math.isfinite(r):
-            return 0.0
         if r > 1.0:
             inv_r = 1.0 / r
             inv_r2 = inv_r * inv_r
             return (inv_r + inv_r2) / (1.0 + inv_r + inv_r2)
         return (1.0 + r) / (1.0 + r + r * r)
-    if not math.isfinite(r):
-        return 0.0
     if r < 1e-4:
         return 1.0
     x = max(min(r, 7.9988117), -7.9988117)

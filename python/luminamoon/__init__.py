@@ -226,14 +226,12 @@ def __getattr__(name: str) -> Any:
         val = getattr(mod, attr_name)
         globals()[name] = val
         return val
-    from .optimizer.migration import removed_top_level_attr_message
+    from ._migration_hints import REMOVED_NN_MIGRATION, REMOVED_TOP_LEVEL_EXPORTS
 
-    msg = removed_top_level_attr_message(name)
+    msg = REMOVED_TOP_LEVEL_EXPORTS.get(name)
     if msg is not None:
         raise AttributeError(msg)
-    from .nn import _REMOVED_NN_MIGRATION
-
-    nn_hint = _REMOVED_NN_MIGRATION.get(name)
+    nn_hint = REMOVED_NN_MIGRATION.get(name)
     if nn_hint is not None:
         raise AttributeError(f"luminamoon.{name}: {nn_hint}")
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -134,6 +134,8 @@ class HadamardKVCacheQuantizer:
         dtype: Optional[torch.dtype] = None,
     ) -> torch.Tensor:
         """Dequantize INT8 KV tensor and optionally invert the Hadamard transform."""
+        if q_int8.numel() == 0:
+            return torch.empty(q_int8.shape, dtype=dtype or torch.float32, device=q_int8.device)
         blocks = q_int8.to(torch.float32).reshape(*q_int8.shape[:-1], -1, self.block_size)
         rot = (blocks * scales.unsqueeze(-1)).reshape(q_int8.shape)
         out = hadamard_transform(rot, block_size=self.block_size, warn=False) if invert else rot

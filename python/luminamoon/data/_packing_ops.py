@@ -250,7 +250,7 @@ class ContinueLaneScheduler:
             # Mask prefix targets already supervised in the prior chunk (and the cont_token_id slot).
             prefix_mask = (1 if has_cont else 0) + (ov if self.carry_boundary_label else max(ov - 1, 0))
             # Align real document tokens to their true document offsets when a continuation token is prepended.
-            pos_off = seg.pos_offset + start - (1 if has_cont else 0)
+            pos_off = max(0, seg.pos_offset + start - (1 if has_cont else 0))
         else:
             take_new = min(self.seq_len, total - lane.offset)
             start = lane.offset
@@ -344,11 +344,18 @@ class ContinueLaneScheduler:
         lanes: list[_ContinueLane | None] = [None] * self.batch_size
         for idx, item in enumerate(raw_lanes[: self.batch_size]):
             if item is not None:
-                lanes[idx] = _ContinueLane(
-                    seg=segment_from_state(item["seg"]),
-                    offset=int(item.get("offset", 0)),
-                    chunk_index=int(item.get("chunk_index", 0)),
-                )
+                seg = segment_from_state(item["seg"])
+                offset = int(item.get("offset", 0))
+                chunk_index = int(item.get("chunk_index", 0))
+                if offset < 0 or offset > len(seg.tokens):
+                    raise ValueError(
+                        f"Invalid continue-lane offset {offset} for segment length {len(seg.tokens)}."
+                    )
+                if chunk_index < 0 or (chunk_index > 0 and offset == 0):
+                    raise ValueError(
+                        f"Invalid continue-lane state: chunk_index={chunk_index}, offset={offset}."
+                    )
+                lanes[idx] = _ContinueLane(seg=seg, offset=offset, chunk_index=chunk_index)
         self._lanes = lanes
 
 

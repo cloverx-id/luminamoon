@@ -8,3 +8,7 @@ __all__ = [
     "compress_bf16_lossless",
     "decompress_bf16_lossless",
 ]
+
+
+def __dir__() -> list[str]:
+    return sorted(__all__)

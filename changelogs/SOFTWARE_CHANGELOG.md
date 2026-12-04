@@ -12,6 +12,40 @@ For the mathematical and kernel evolution of the **LuminaV Optimizer** specifica
 
 ---
 
+## [2.0.0] - 2026-12-04
+
+General Availability release of **Loomy (`luminamoon` `v2.0.0`)**, stabilizing the public `2.0` API surface across `LuminaV`, `AutoTune`, `luminamoon.nn` (Ra-Family), `luminamoon.data` (`DataPipeline`), and `luminamoon.cli`.
+
+### Added
+- **PyPI & Hugging Face Distribution Link Rewriting (`tools/build_universal_wheel.py`, `tools/build_wheel.py`, `tools/sync_huggingface.py`, `.github/workflows/ci.yml`)**: Automatically rewrites relative Markdown and HTML `<a href>` links in PyPI wheel/sdist `METADATA`/`PKG-INFO` to absolute GitHub `blob/main` / `tree/main` URLs (stripping unrendered Mermaid blocks) and rewrites relative Markdown and HTML links across staged Hugging Face Markdown files to absolute Hugging Face `blob/main` / `tree/main` URLs.
+- **DeepSpeed ZeRO Guidance (`docs/en/02_user_guide.md`, `docs/faq/technical/README.md`)**: Documented `zero_allow_untested_optimizer` and `zero_force_ds_cpu_optimizer` configuration flags for running `LuminaV` under DeepSpeed ZeRO.
+
+### Fixed
+- **Zero-Collective FSDP2 `DTensor` Shard Offsets & `in_backward` Deadlock Fix (`python/luminamoon/optimizer/backends/{fsdp,gpu}.py`, `python/luminamoon/optimizer/in_backward.py`)**: Replaced `torch.distributed.all_gather` in `DTensor` shard element offset calculation with a local analytic formula (exact across 1D/2D/uneven/HSDP meshes with zero NCCL collectives) and prevented per-parameter backward hooks from invoking collectives during FSDP2 `foreach_reduce`.
+- **FFI, Memory Safety & Security Fixes (`optimizer/src/python_ffi/{extract,cubecl_ffi}.rs`, `data/src/py_bridge/text.rs`, `optimizer/crates/luminav-triton-aot/src/lib.rs`, `tools/security_audit.py`, `tools/build_universal_wheel.py`, `.github/workflows/`)**:
+  * Enforced concrete `torch.Tensor` / `numpy.ndarray` verification, Linux `/proc/self/maps` and macOS `mach_vm_region` writable-page checks, Arrow `RawArrowSchema` null-pointer checks, finite/positive CubeCL scalar validation, and AOT artifact root/prefix rejection.
+  * Chunked OSV `querybatch` requests in `tools/security_audit.py` with fail-closed batch length checks, added `os.fsync()` before `os.replace()` in `pin_hash.py`, excluded key/secret artifacts from universal wheels, and added `release/*` workflow triggers and multithreaded `abi3t` smoke checks.
+- **Numerical, Optimizer, NN, & `AutoTune` Edge Cases (`python/luminamoon/{optimizer,nn,data,experimental}/`, `eval/modules/v_eval_stats.py`)**:
+  * Guarded `ra_softmax` inactive-slot `Inf`/`NaN` backward gradients, `RaNorm` `1e38` BF16 overflow, `pos_ra_gate` / `ra_swiglu` `±Inf` saturation, and NaN-preserving Triton FP16 clamps.
+  * Fixed `LuminaV` empty-group torch-mode detection, step-counter rollback on failed dispatch, gradient `numel` mismatch validation, non-contiguous CPU `execution="eager"` routing, duplicate NumPy param-group rejection, and NumPy `load_state_dict` dtype reconciliation.
+  * Fixed `AutoTune` `grad` dtype preservation, stateful dataset/sampler restoration, `functools.partial(LuminaV)` unwrapping, `variance_type` preservation in `search_space`, and empty-dataset contract errors.
+  * Added `threading.Lock` pickle/`deepcopy` support across `QRoPE`, `LatentKVAttention`, `SlotCrossAttention`, `OrthogonalHub`, and `TwoTierMemory`, `ReversibleDKDBlock` + `RaMoE(loss_free_balance=True)` bias sync, zero-numel guards in `hadamard.py`/`_t2_l1_step.py`, FP32 state preservation in `Spectral`, and finite-metric gating in `v_eval_stats.py`.
+- **Lazy Namespace, CLI & Docs UX (`python/luminamoon/{__init__,_migration_hints,cli,_cli_sections,_cli_backends}.py`, `docs/`)**: Eliminated eager `torch`/`numpy` imports on unknown top-level attribute lookups, aligned CLI help/docs with all `AutoTune` Mode 2 parameters and `DataPipeline` signatures, fixed `--version --output` and conflicting flag handling, and added responsive wrapping and `:focus-visible` styles in MkDocs CSS.
+
+### Internal Verification Note
+- **NVIDIA L4 (`sm_89`, CUDA 13.0, PyTorch 2.14.1, Triton 3.8.0)**:
+  * Default Linux wheel (`default = []`) built without errors (`manylinux_2_35_x86_64`), `cargo test -p luminav-triton-aot --release` passed (`13/13`, including live `sm_89` `.cubin` parity against the scalar oracle and 182 ELF64 SHA-256 checks), and the Linux `/proc/self/maps` read-only `mmap` guard passed.
+  * Native BF16 Tensor Core checks passed across all 12 `LuminaV` Triton-vs-eager combinations (`2`/`1`/`t1`/`t2` x `fp32`/`bf16`/`fp16`, within 1 ULP IEEE-754), BF16 stochastic rounding, `RaNorm`/`RaGELU`/`RaAttention`/`QRoPE`/`RaMoE`/`LinearCrossEntropy`, CUDA Graph replay, and `torch.compile(fullgraph=True)`.
+  * Live `--features cubecl-cuda` wheel verified `cubecl_backend="cuda"` on `NVIDIA L4` with `max_diff = 1e-7` across `2`/`1`/`t1`/`t2` vs scalar.
+  * Single-run `Qwen/Qwen3-0.6B` (`596.05M` params, BF16, `batch_size=2`, `seq_len=256`, 512 tokens/step) head-to-head on L4: `AdamW(fused=True) + AMP` (`234.03 ms/step`, `73.93 ms` opt, `10,017.2 MB`) vs `LuminaV(t1, none)` (`178.21 ms/step`, `36.51 ms` opt, `4,193.0 MB`), `LuminaV(t2, none)` (`193.86 ms/step`, `48.59 ms` opt, `5,325.9 MB`), `LuminaV(t2, semi)` (`210.10 ms/step`, `65.31 ms` opt, `7,602.1 MB`), and `LuminaV(t1, full)` (`206.70 ms/step`, `64.13 ms` opt, `7,594.7 MB`).
+- **2x NVIDIA Tesla T4 (`sm_75`, CUDA 13.0, PyTorch 2.11.0, DeepSpeed 0.20.2)**:
+  * All NCCL distributed stages passed: DDP FP16 SR (`0` bit mismatches across ranks for `2`/`1`/`t1`/`t2`), DDP `fsdp_sync=True` warning and `attach_in_backward`, FSDP1 (`FULL_SHARD` and `SHARD_GRAD_OP` + `state_dict` reload), FSDP2 (`fully_shard`/`DTensor` vs 1-GPU parity, `attach_in_backward`), HSDP 2D mesh, GPU `AutoTune` (`restore_diff = 0.0`), `644/644` existing GPU `pytest` tests + `11/11` v2.0 regression checks, and `python -m eval` / `v_eval_suite.py --verify-architecture`.
+  * DeepSpeed ZeRO Stage 1, 2, and 3 passed on `Qwen/Qwen3-0.6B` (`596.05M` params, FP16, `batch_size=2`/GPU, global batch `4`, `seq_len=256`, 1,024 tokens/step): ZeRO-2 `ds_step` `276.83 ms` (`AdamW`, `7,267.7 MB`) vs `258.16 ms` (`LuminaV t1`, `6,121.6 MB`) and `268.69 ms` (`LuminaV 2`, `7,258.5 MB`); ZeRO-3 `ds_step` `130.59 ms` (`AdamW`, `9,068.3 MB`) vs `112.09 ms` (`LuminaV t1`, `7,921.3 MB`) and `122.41 ms` (`LuminaV 2`, `9,058.2 MB`). ZeRO-2 CPU Offload hit the 180s container timeout and is not recommended over GPU ZeRO 1–3 or FSDP2.
+  * Single-run `Qwen/Qwen3-0.6B` (`596.05M` params, DDP FP16, `batch_size=2`/GPU, global batch `4`, `seq_len=256`, 1,024 tokens/step) head-to-head on 2x T4: `AdamW(fused=True) + AMP` (`836.66 ms/step`, `109.19 ms` opt, `12,730.1 MB`) vs `LuminaV(t1, none)` (`468.25 ms/step`, `45.89 ms` opt, `5,768.9 MB`), `LuminaV(t2, none)` (`482.80 ms/step`, `61.56 ms` opt, `6,911.7 MB`), `LuminaV(t2, semi)` (`485.51 ms/step`, `65.54 ms` opt, `9,188.0 MB`), and `LuminaV(t2, full)` (`505.96 ms/step`, `87.70 ms` opt, `11,473.6 MB`).
+- Hardware scope note: physically verified on `sm_75` (2x T4) and `sm_89` (L4); `sm_80` (A100) and `sm_100` (Blackwell) artifacts are verified by ELF64/SHA-256 manifest and unit tests only. These internal checks are single-run verifications rather than full multi-seed LSE-Methodology benchmarks.
+
+---
+
 ## [2.0.0rc3] - 2026-12-03
 
 ### Added

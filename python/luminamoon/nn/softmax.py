@@ -61,7 +61,7 @@ def _ra_softmax_chunk_bwd(s_chunk: Any, p_chunk: Any, g_chunk: Any, dim: int, sc
     q7 = q_rat * q2 * q4
     l_val = (q4 * q4).sum(dim=dim, keepdim=True).clamp(min=1e-38)
 
-    sum_gp = (g_f32 * p_f32).sum(dim=dim, keepdim=True)
+    sum_gp = torch.where(active & (p_f32 != 0.0), g_f32 * p_f32, torch.zeros_like(p_f32)).sum(dim=dim, keepdim=True)
     # Factored form avoids dividing by (1 - u^2) near the u -> 1^- boundary.
     pw = ((16.0 * scale) / l_val) * q7 / (one_plus_u * one_plus_u)
     ds_direct = torch.where(active, pw * (g_f32 - sum_gp), torch.zeros_like(p_f32))

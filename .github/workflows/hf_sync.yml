@@ -3,16 +3,15 @@ name: Hugging Face Hub Auto-Sync
 on:
   push:
     branches: [ "main" ]
-    tags: [ "v*" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "release/*" ]
   release:
     types: [published]
   workflow_dispatch:
 
 concurrency:
   group: "hf-sync-${{ github.ref }}"
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -41,7 +40,7 @@ jobs:
         run: python tools/sync_huggingface.py
 
       - name: Stage, Verify & Push to Hugging Face Hub (main / release)
-        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'release' || github.event_name == 'workflow_dispatch')
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'release')
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_ORG: ${{ secrets.HF_ORG }}

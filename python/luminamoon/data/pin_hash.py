@@ -322,7 +322,10 @@ class HashPinFilter:
                 f"{target.name}.tmp.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex[:8]}"
             )
             try:
-                tmp_path.write_bytes(buf)
+                with open(tmp_path, "wb") as f:
+                    f.write(buf)
+                    f.flush()
+                    os.fsync(f.fileno())
                 for attempt in range(5):
                     try:
                         os.replace(tmp_path, target)

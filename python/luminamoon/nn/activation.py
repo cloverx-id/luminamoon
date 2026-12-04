@@ -62,9 +62,11 @@ def _ra_gelu_torch_stable(x: Any) -> Any:
 
 
 def _pos_ra_gate_torch(z: Any, b: float) -> Any:
-    ub, ua, _, inv_dn = _ra_norm_terms_torch(z, b)
+    is_sat = torch.isinf(z) | ((z.abs() > 1e18) & (b < z.abs() * 1e-9))
+    z_safe = torch.where(is_sat, torch.zeros_like(z), z)
+    ub, _, _, inv_dn = _ra_norm_terms_torch(z_safe, b)
     q = 0.5 * (ub * ub) * inv_dn
-    return torch.where(z >= 0.0, 1.0 - q, q)
+    return torch.where(is_sat, (z > 0.0).to(z.dtype), torch.where(z_safe >= 0.0, 1.0 - q, q))
 
 
 if _HAS_TORCH and torch is not None:
@@ -380,7 +382,11 @@ def _dispatch_ra_gated(gate: Any, up: Any, b_val: float, *, is_swiglu: bool) -> 
             return out_np
 
     if is_swiglu:
-        return (gate * pos_ra_gate(gate, b=b_val)) * up
+        if _HAS_NUMPY and np is not None and (isinstance(gate, np.ndarray) or isinstance(up, np.ndarray)):
+            g_arr = np.asarray(gate); neg_inf = np.isinf(g_arr) & (g_arr < 0.0)
+            g_safe = np.where(neg_inf, np.zeros_like(g_arr), g_arr)
+            return np.where(neg_inf, np.zeros_like(g_arr), g_safe * pos_ra_gate(g_safe, b=b_val)) * up
+        return (0.0 if (isinstance(gate, (int, float)) and gate == float("-inf")) else gate * pos_ra_gate(gate, b=b_val)) * up
     return ra_tanh(gate, b=b_val) * up
 
 
@@ -388,11 +394,9 @@ def ra_swiglu(gate: Any, up: Any, b: float = 1.0) -> Any:
     """Rational SwiGLU functional: (gate * sigma_Rat(gate; b)) * up."""
     return _dispatch_ra_gated(gate, up, _validate_positive_b(b), is_swiglu=True)
 
-
 def ra_glu(gate: Any, up: Any, b: float = 1.0) -> Any:
     """Hard-bounded Rational GLU functional: RaTanh(gate; b) * up."""
     return _dispatch_ra_gated(gate, up, _validate_positive_b(b), is_swiglu=False)
-
 
 class _RaGatedFFN(BaseModule):
     w_gate: Any

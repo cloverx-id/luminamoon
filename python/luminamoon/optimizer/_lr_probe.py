@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+import functools
 import math
 import statistics
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
@@ -26,6 +27,7 @@ from ._probe_runtime import (
     validate_probe_args,
 )
 from ._probe_search import (
+    _DataContractError,
     PruningMode,
     ScheduleSpec,
     SearchStrategy,
@@ -134,7 +136,7 @@ def _run_probe_trial(
                 l_val = float(loss.detach().item())
                 bad = is_loss_diverged(l_val, losses, loose=use_loose_div) if step_idx > 0 else not math.isfinite(l_val)
                 losses.append(l_val)
-            except _LossContractError:
+            except (_LossContractError, _DataContractError):
                 raise
             except Exception as exc:
                 err, bad = exc, True
@@ -177,7 +179,7 @@ def _run_probe_trial(
                 try:
                     eval_end = invoke_eval_fn(eval_fn, model_or_params, eval_arity)
                     bad = not math.isfinite(eval_end)
-                except _LossContractError:
+                except (_LossContractError, _DataContractError):
                     raise
                 except Exception as exc:
                     err, bad = exc, True
@@ -205,7 +207,7 @@ def _run_probe_trial(
                             ).detach().item()
                         )
                     bad = is_loss_diverged(l_final, losses, loose=use_loose_div)
-                except _LossContractError:
+                except (_LossContractError, _DataContractError):
                     raise
                 except StopIteration:
                     # Finite external iterators reset via reset_data_fn may yield exactly lr_steps batches.
@@ -222,7 +224,7 @@ def _run_probe_trial(
                 elif not skip_final:
                     losses.append(l_final)
         rel_disp = snapshot.weight_displacement_ratio(trainable) if status == "ok" else float("inf")
-    except _LossContractError:
+    except (_LossContractError, _DataContractError):
         raise
     except Exception as exc:
         status, rel_disp = format_probe_exc(exc), float("inf")
@@ -281,7 +283,8 @@ def probe_hyperparameters_empirical(
     from . import luminav as lum_mod
 
     target_opt_cls = lum_mod.LuminaV if optimizer_cls is None else optimizer_cls
-    is_luminav = target_opt_cls is lum_mod.LuminaV
+    base_opt_cls = target_opt_cls.func if isinstance(target_opt_cls, functools.partial) else target_opt_cls
+    is_luminav = base_opt_cls is lum_mod.LuminaV
     accepts_lr = is_luminav or optimizer_accepts_kwarg(target_opt_cls, "lr")
     warmup_steps = resolve_warmup_steps(lr_warmup_steps, lr_steps)
     validate_schedule_spec(lr_schedule)
@@ -412,7 +415,11 @@ def probe_hyperparameters_empirical(
         (max(observed_gnorms) / max(statistics.median(observed_gnorms), 1e-12)) if len(observed_gnorms) >= 2 else 1.0
     )
     spike_detected = bool(max_spike >= 25.0 or norm_jump >= 5.0)
-    selected_vt = "rtv" if (base_config["buffer"] in (2, "t2", "T2") and spike_detected) else str(base_config["variance_type"])
+    eff_buf = selected_params.get("buffer", base_config["buffer"])
+    if "variance_type" in selected_params:
+        selected_vt = str(selected_params["variance_type"]) if eff_buf in (2, "t2", "T2") else "standard"
+    else:
+        selected_vt = "rtv" if (eff_buf in (2, "t2", "T2") and spike_detected) else str(base_config["variance_type"])
     result: Dict[str, Any] = {
         "status": probe_status, "selected_lr": float(chosen_lr), "selected_params": selected_params,
         "selected_variance_type": selected_vt, "spike_detected": spike_detected,

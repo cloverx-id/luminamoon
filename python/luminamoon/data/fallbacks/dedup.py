@@ -170,6 +170,15 @@ class StreamDeduplicator:
         parsed = [int.from_bytes(body[i * _HASH_WIDTH : (i + 1) * _HASH_WIDTH], "little") for i in range(n)]
         had_preexisting = len(self._seen) > 0
         self._seen.update(parsed)
+        if self._staged_lookup:
+            imported = set(parsed)
+            self._staged_lookup.difference_update(imported)
+            for bid in list(self._staged.keys()):
+                remaining = [h for h in self._staged[bid] if h not in imported]
+                if remaining:
+                    self._staged[bid] = remaining
+                else:
+                    del self._staged[bid]
         self._pending_wal.clear()
         # Force a full rewrite on the next save_wal(p) if RAM already held hashes not in p.
         self._wal_target = None if had_preexisting else p

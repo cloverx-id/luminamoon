@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import logging
 from typing import Any, Dict, List, Optional, Set
 
@@ -100,10 +101,13 @@ def step_gpu_group(
         else None
     )
     v_list: List[Optional[Tensor]] = exp_avg_sqs if opts.is_dual else []
+    allow_collectives = not bool(getattr(opt, "_in_backward_no_collectives", False))
     params_l, grads_l, exp_avgs_l, v_list_l, m_list_l, shard_groups, shard_offsets = prepare_fsdp_local_views(
         params_with_grad, grads, exp_avgs, v_list, m_list,
-        fsdp_sync=opts.fsdp_sync, use_sr=opts.use_sr,
+        fsdp_sync=opts.fsdp_sync, use_sr=opts.use_sr, allow_collectives=allow_collectives,
     )
+    if not allow_collectives and opts.fsdp_sync:
+        opts = replace(opts, fsdp_sync=False)
 
     if exec_mode == "triton" and HAS_TRITON and all_accelerator:
         completed_indices: Set[int] = set()

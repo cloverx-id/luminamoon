@@ -29,24 +29,51 @@ fn check_cpu_device(tensor: &Bound<'_, PyAny>, name: &str) -> PyResult<()> {
     Ok(())
 }
 
+enum VerifiedTensor<'py> {
+    Torch(Bound<'py, PyAny>),
+    NumPy(Bound<'py, PyAny>),
+}
+
+fn verify_concrete_tensor<'py>(
+    tensor: &Bound<'py, PyAny>,
+    name: &str,
+) -> PyResult<VerifiedTensor<'py>> {
+    let py = tensor.py();
+    let modules = py.import("sys")?.getattr("modules")?;
+    if let Ok(torch_mod) = modules.get_item("torch")
+        && !torch_mod.is_none()
+        && let Ok(tensor_cls) = torch_mod.getattr("Tensor")
+        && tensor.is_instance(&tensor_cls)?
+    {
+        return Ok(VerifiedTensor::Torch(tensor_cls));
+    }
+    if let Ok(np_mod) = modules.get_item("numpy")
+        && !np_mod.is_none()
+        && let Ok(ndarray_cls) = np_mod.getattr("ndarray")
+        && tensor.is_instance(&ndarray_cls)?
+    {
+        return Ok(VerifiedTensor::NumPy(ndarray_cls));
+    }
+    Err(PyValueError::new_err(format!(
+        "Object '{}' must be a concrete torch.Tensor or numpy.ndarray.",
+        name
+    )))
+}
+
 fn check_contiguous_and_writable(
     tensor: &Bound<'_, PyAny>,
+    kind: &VerifiedTensor<'_>,
     name: &str,
     require_writeable: bool,
 ) -> PyResult<()> {
-    let is_contiguous = if let Ok(is_contig_method) = tensor.getattr("is_contiguous")
-        && is_contig_method.is_callable()
-    {
-        is_contig_method.call0()?.extract::<bool>()?
-    } else if let Ok(flags) = tensor.getattr("flags")
-        && let Ok(c_contig) = flags.getattr("c_contiguous")
-    {
-        c_contig.extract::<bool>()?
-    } else {
-        return Err(PyValueError::new_err(format!(
-            "Unable to verify memory contiguity for '{}'. Expected a PyTorch tensor or NumPy ndarray.",
-            name
-        )));
+    let is_contiguous = match kind {
+        VerifiedTensor::Torch(tensor_cls) => tensor_cls
+            .call_method1("is_contiguous", (tensor,))?
+            .extract::<bool>()?,
+        VerifiedTensor::NumPy(_) => tensor
+            .getattr("flags")?
+            .getattr("c_contiguous")?
+            .extract::<bool>()?,
     };
 
     if !is_contiguous {
@@ -57,81 +84,89 @@ fn check_contiguous_and_writable(
     }
 
     if require_writeable {
-        if let Ok(is_inf_method) = tensor.getattr("is_inference")
-            && is_inf_method.is_callable()
-            && is_inf_method.call0()?.extract::<bool>().unwrap_or(false)
-        {
-            let in_inference_mode = tensor
-                .py()
-                .import("torch")
-                .and_then(|torch_mod| torch_mod.call_method0("is_inference_mode_enabled"))
-                .and_then(|val| val.extract::<bool>())
-                .unwrap_or(false);
-            if !in_inference_mode {
-                return Err(PyValueError::new_err(format!(
-                    "Mutable buffer '{}' is an inference tensor and cannot be updated in place outside torch.inference_mode().",
-                    name
-                )));
+        match kind {
+            VerifiedTensor::Torch(tensor_cls) => {
+                if let Ok(is_inf_fn) = tensor_cls.getattr("is_inference")
+                    && is_inf_fn
+                        .call1((tensor,))
+                        .and_then(|v| v.extract::<bool>())
+                        .unwrap_or(false)
+                {
+                    let in_inference_mode = tensor
+                        .py()
+                        .import("torch")
+                        .and_then(|torch_mod| torch_mod.call_method0("is_inference_mode_enabled"))
+                        .and_then(|val| val.extract::<bool>())
+                        .unwrap_or(false);
+                    if !in_inference_mode {
+                        return Err(PyValueError::new_err(format!(
+                            "Mutable buffer '{}' is an inference tensor and cannot be updated in place outside torch.inference_mode().",
+                            name
+                        )));
+                    }
+                }
             }
-        }
-        if let Ok(flags) = tensor.getattr("flags")
-            && let Ok(writeable) = flags.getattr("writeable")
-            && !writeable.extract::<bool>()?
-        {
-            return Err(PyValueError::new_err(format!(
-                "Mutable buffer '{}' is read-only (flags.writeable == False).",
-                name
-            )));
-        }
-        if let Ok(array_iface) = tensor.getattr("__array_interface__")
-            && let Ok(data_tuple) = array_iface.get_item("data")
-            && let Ok(ro_flag) = data_tuple.get_item(1)
-            && ro_flag.extract::<bool>().unwrap_or(false)
-        {
-            return Err(PyValueError::new_err(format!(
-                "Mutable buffer '{}' is read-only (__array_interface__['data'][1] == True).",
-                name
-            )));
+            VerifiedTensor::NumPy(ndarray_cls) => {
+                if !tensor
+                    .getattr("flags")?
+                    .getattr("writeable")?
+                    .extract::<bool>()?
+                {
+                    return Err(PyValueError::new_err(format!(
+                        "Mutable buffer '{}' is read-only (flags.writeable == False).",
+                        name
+                    )));
+                }
+                if let Ok(desc) = ndarray_cls.getattr("__array_interface__")
+                    && let Ok(array_iface) = desc.call_method1("__get__", (tensor, ndarray_cls))
+                    && let Ok(data_tuple) = array_iface.get_item("data")
+                    && let Ok(ro_flag) = data_tuple.get_item(1)
+                    && ro_flag.extract::<bool>().unwrap_or(false)
+                {
+                    return Err(PyValueError::new_err(format!(
+                        "Mutable buffer '{}' is read-only (__array_interface__['data'][1] == True).",
+                        name
+                    )));
+                }
+            }
         }
     }
 
     Ok(())
 }
 
-fn extract_raw_ptr(tensor: &Bound<'_, PyAny>, name: &str) -> PyResult<usize> {
-    if let Ok(method) = tensor.getattr("data_ptr")
-        && method.is_callable()
-    {
-        return method.call0()?.extract();
+fn extract_raw_ptr(
+    tensor: &Bound<'_, PyAny>,
+    kind: &VerifiedTensor<'_>,
+    name: &str,
+) -> PyResult<usize> {
+    match kind {
+        VerifiedTensor::Torch(tensor_cls) => {
+            tensor_cls.call_method1("data_ptr", (tensor,))?.extract()
+        }
+        VerifiedTensor::NumPy(ndarray_cls) => {
+            let desc = ndarray_cls.getattr("__array_interface__")?;
+            let array_iface = desc.call_method1("__get__", (tensor, ndarray_cls))?;
+            let data_tuple = array_iface.get_item("data")?;
+            data_tuple.get_item(0)?.extract().map_err(|_| {
+                PyValueError::new_err(format!(
+                    "Unable to extract raw memory pointer from numpy.ndarray '{}'.",
+                    name
+                ))
+            })
+        }
     }
-    if let Ok(array_iface) = tensor.getattr("__array_interface__") {
-        let data_tuple = array_iface.get_item("data")?;
-        return data_tuple.get_item(0)?.extract();
-    }
-    if let Ok(ctypes) = tensor.getattr("ctypes") {
-        return ctypes.getattr("data")?.extract();
-    }
-    Err(PyValueError::new_err(format!(
-        "Unable to extract raw memory pointer from object '{}'. Expected an object supporting data_ptr(), __array_interface__, or ctypes.data.",
-        name
-    )))
 }
 
-fn extract_numel(tensor: &Bound<'_, PyAny>, name: &str) -> PyResult<usize> {
-    if let Ok(method) = tensor.getattr("numel")
-        && method.is_callable()
-    {
-        return method.call0()?.extract();
+fn extract_numel(
+    tensor: &Bound<'_, PyAny>,
+    kind: &VerifiedTensor<'_>,
+    _name: &str,
+) -> PyResult<usize> {
+    match kind {
+        VerifiedTensor::Torch(tensor_cls) => tensor_cls.call_method1("numel", (tensor,))?.extract(),
+        VerifiedTensor::NumPy(_) => tensor.getattr("size")?.extract(),
     }
-    if let Ok(size) = tensor.getattr("size")
-        && !size.is_callable()
-    {
-        return size.extract();
-    }
-    Err(PyValueError::new_err(format!(
-        "Unable to determine element count for object '{}'.",
-        name
-    )))
 }
 
 fn validate_scalar_dtype_layout(
@@ -273,7 +308,139 @@ fn check_os_pages_writable(ptr: usize, total_bytes: usize, name: &str) -> PyResu
     Ok(())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn check_os_pages_writable(ptr: usize, total_bytes: usize, name: &str) -> PyResult<()> {
+    let end = ptr.checked_add(total_bytes).ok_or_else(|| {
+        PyValueError::new_err(format!("Tensor '{}' address range overflows usize.", name))
+    })?;
+    let maps = std::fs::read_to_string("/proc/self/maps").map_err(|_| {
+        PyValueError::new_err(format!(
+            "Mutable buffer '{}' could not verify OS memory permissions via /proc/self/maps.",
+            name
+        ))
+    })?;
+    let mut cur = ptr;
+    for line in maps.lines() {
+        let mut parts = line.split_whitespace();
+        let (Some(range), Some(perms)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        let Some((start_hex, end_hex)) = range.split_once('-') else {
+            continue;
+        };
+        let (Ok(m_start), Ok(m_end)) = (
+            usize::from_str_radix(start_hex, 16),
+            usize::from_str_radix(end_hex, 16),
+        ) else {
+            continue;
+        };
+        if m_end <= cur {
+            continue;
+        }
+        if m_start > cur {
+            return Err(PyValueError::new_err(format!(
+                "Mutable buffer '{}' points to unmapped OS memory pages.",
+                name
+            )));
+        }
+        if !perms.as_bytes().get(1).is_some_and(|&b| b == b'w') {
+            return Err(PyValueError::new_err(format!(
+                "Mutable buffer '{}' points to read-only or non-writable OS memory pages.",
+                name
+            )));
+        }
+        cur = m_end;
+        if cur >= end {
+            return Ok(());
+        }
+    }
+    Err(PyValueError::new_err(format!(
+        "Mutable buffer '{}' points past mapped writable OS memory pages.",
+        name
+    )))
+}
+
+#[cfg(target_os = "macos")]
+#[repr(C)]
+struct VmRegionBasicInfo64 {
+    protection: i32,
+    max_protection: i32,
+    inheritance: u32,
+    shared: u32,
+    reserved: u32,
+    offset: u64,
+    behavior: i32,
+    user_wired_count: u16,
+}
+
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    static mach_task_self_: u32;
+    fn mach_vm_region(
+        target_task: u32,
+        address: *mut u64,
+        size: *mut u64,
+        flavor: i32,
+        info: *mut i32,
+        info_cnt: *mut u32,
+        object_name: *mut u32,
+    ) -> i32;
+}
+
+#[cfg(target_os = "macos")]
+fn check_os_pages_writable(ptr: usize, total_bytes: usize, name: &str) -> PyResult<()> {
+    const VM_REGION_BASIC_INFO_64: i32 = 9;
+    const VM_PROT_WRITE: i32 = 0x02;
+    const KERN_SUCCESS: i32 = 0;
+
+    let end = ptr.checked_add(total_bytes).ok_or_else(|| {
+        PyValueError::new_err(format!("Tensor '{}' address range overflows usize.", name))
+    })?;
+    let mut cur = ptr as u64;
+    let end_u64 = end as u64;
+    while cur < end_u64 {
+        let mut addr = cur;
+        let mut size: u64 = 0;
+        let mut info = std::mem::MaybeUninit::<VmRegionBasicInfo64>::zeroed();
+        let mut info_cnt = (std::mem::size_of::<VmRegionBasicInfo64>() / 4) as u32;
+        let mut obj_name: u32 = 0;
+        let kr = unsafe {
+            mach_vm_region(
+                mach_task_self_,
+                &mut addr,
+                &mut size,
+                VM_REGION_BASIC_INFO_64,
+                info.as_mut_ptr().cast::<i32>(),
+                &mut info_cnt,
+                &mut obj_name,
+            )
+        };
+        if kr != KERN_SUCCESS || addr > cur || size == 0 {
+            return Err(PyValueError::new_err(format!(
+                "Mutable buffer '{}' points to inaccessible OS memory pages.",
+                name
+            )));
+        }
+        let info = unsafe { info.assume_init() };
+        if (info.protection & VM_PROT_WRITE) == 0 {
+            return Err(PyValueError::new_err(format!(
+                "Mutable buffer '{}' points to read-only or non-writable OS memory pages.",
+                name
+            )));
+        }
+        let region_end = addr.saturating_add(size);
+        if region_end <= cur {
+            return Err(PyValueError::new_err(format!(
+                "Mutable buffer '{}' failed OS page range verification.",
+                name
+            )));
+        }
+        cur = region_end;
+    }
+    Ok(())
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn check_os_pages_writable(_ptr: usize, _total_bytes: usize, _name: &str) -> PyResult<()> {
     Ok(())
 }
@@ -352,8 +519,9 @@ fn extract_tensor_info_impl(
     name: &str,
     require_writeable: bool,
 ) -> PyResult<(usize, usize, DTypeMode)> {
+    let kind = verify_concrete_tensor(tensor, name)?;
     check_cpu_device(tensor, name)?;
-    check_contiguous_and_writable(tensor, name, require_writeable)?;
+    check_contiguous_and_writable(tensor, &kind, name, require_writeable)?;
 
     let dtype_obj = tensor.getattr("dtype")?;
     let dtype_str = dtype_obj.str()?.to_string().to_lowercase();
@@ -365,8 +533,8 @@ fn extract_tensor_info_impl(
     })?;
     validate_scalar_dtype_layout(tensor, &dtype_obj, elem_bytes, name)?;
 
-    let data_ptr = extract_raw_ptr(tensor, name)?;
-    let numel = extract_numel(tensor, name)?;
+    let data_ptr = extract_raw_ptr(tensor, &kind, name)?;
+    let numel = extract_numel(tensor, &kind, name)?;
     validate_ptr_bounds(data_ptr, numel, elem_bytes, name, require_writeable)?;
     Ok((data_ptr, numel, dtype_mode))
 }
@@ -407,8 +575,9 @@ fn extract_i64_tensor_info_impl(
     name: &str,
     require_writeable: bool,
 ) -> PyResult<(usize, usize)> {
+    let kind = verify_concrete_tensor(tensor, name)?;
     check_cpu_device(tensor, name)?;
-    check_contiguous_and_writable(tensor, name, require_writeable)?;
+    check_contiguous_and_writable(tensor, &kind, name, require_writeable)?;
 
     let dtype_obj = tensor.getattr("dtype")?;
     let dtype_str = dtype_obj.str()?.to_string().to_lowercase();
@@ -430,8 +599,8 @@ fn extract_i64_tensor_info_impl(
     }
     validate_scalar_dtype_layout(tensor, &dtype_obj, 8, name)?;
 
-    let data_ptr = extract_raw_ptr(tensor, name)?;
-    let numel = extract_numel(tensor, name)?;
+    let data_ptr = extract_raw_ptr(tensor, &kind, name)?;
+    let numel = extract_numel(tensor, &kind, name)?;
     validate_ptr_bounds(data_ptr, numel, 8, name, require_writeable)?;
     Ok((data_ptr, numel))
 }

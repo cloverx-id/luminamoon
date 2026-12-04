@@ -135,7 +135,7 @@ No need to guess in the dark, you can inspect everything from Python or your ter
 
 - **In Python:** Read `opt.last_backend`, `opt.resolved_execution`, `opt.tuning_info`, and `opt.benchmark_results`, or call `LuminaV.detect_hardware()` and `LuminaV.probe_backends()`.
 - **From your terminal:** Run `luminamoon doctor` (or `luminamoon doctor --benchmark`) to probe PyTorch, Triton JIT (running a live 16-element kernel), Rust SIMD ISA, Triton AOT, CubeCL, NumPy, and Data Engine SIMD in one pass.
-- **Installing Triton:** Run `luminamoon setup triton` (supports `--dry-run` / `--yes`) or `pip install --pre "luminamoon[gpu]"`. On Windows, upstream `triton` doesn't ship official wheels, so `luminamoon` recommends `triton-windows` paired with Visual Studio C++ Build Tools (`cl.exe`).
+- **Installing Triton:** Run `luminamoon setup triton` (supports `--dry-run` / `--yes`) or `pip install "luminamoon[gpu]"`. On Windows, upstream `triton` doesn't ship official wheels, so `luminamoon` recommends `triton-windows` paired with Visual Studio C++ Build Tools (`cl.exe`).
 
 ---
 
@@ -200,7 +200,21 @@ Yes across the board, with the usual sharp edges already guarded:
 
 - **`torch.compile` & CUDA Graphs:** Supported across `LuminaV` and `luminamoon.nn` (including `ReversibleDKDStack` and `fullgraph=True` on core NN modules), and `LuminaV` guards multi-tensor host-pointer packing during CUDA Graph capture.
 - **Checkpoints (`state_dict()`):** `weights_only=True`-safe, strips transient hardware staging buffers automatically, preserves FP16 Bitwise-BF16 state tags, resets single-pass scratchpad accumulators, converts state containers when you update `buffer` or `master_weights` in `param_groups` (inside `state_dict` before load, or on `opt.param_groups` after load), and resumes bit-for-bit optimizer trajectories on the same hardware and backend across FP32, BF16, and FP16.
-- **Ecosystem harnesses (`Accelerate`, HF `Trainer`, `PEFT`/LoRA):** Because `LuminaV` subclasses `torch.optim.Optimizer`, you can pass it directly to Hugging Face `Accelerate` (tested internally on 2x T4) or `Trainer(..., optimizers=(opt, scheduler))`. For `PEFT`/LoRA adapters with zero-initialized weights, remember the `bound_floor` tip above. DeepSpeed ZeRO has not been tested internally; stick to DDP, FSDP1/FSDP2, or `Accelerate` for distributed runs.
+- **Ecosystem harnesses (`Accelerate`, HF `Trainer`, `PEFT`/LoRA, DeepSpeed ZeRO):** Because `LuminaV` subclasses `torch.optim.Optimizer`, you can pass it directly to Hugging Face `Accelerate`, `Trainer(..., optimizers=(opt, scheduler))`, or DeepSpeed ZeRO Stage 1, 2, and 3 (verified on 2x T4 with DeepSpeed 0.20.2). For `PEFT`/LoRA adapters with zero-initialized weights, remember the `bound_floor` tip above.
+
+### Why does DeepSpeed ZeRO reject `LuminaV` by default?
+
+DeepSpeed restricts ZeRO to its built-in optimizer whitelist (`Adam`, `AdamW`, `SGD`, etc.) unless you explicitly allow custom `torch.optim.Optimizer` subclasses in your DeepSpeed config:
+
+```json
+{
+  "zero_optimization": { "stage": 2 },
+  "zero_allow_untested_optimizer": true
+}
+```
+
+- **ZeRO Stage 1, 2, and 3 (GPU):** Set `"zero_allow_untested_optimizer": true` and leave `fsdp_sync=False` on `LuminaV`.
+- **ZeRO-Offload (CPU):** DeepSpeed also requires `"zero_force_ds_cpu_optimizer": false` for custom CPU optimizers and warns about slower offload performance compared to `DeepSpeedCPUAdam`; prefer GPU ZeRO Stage 1–3 or PyTorch FSDP2 for `LuminaV`.
 
 ---
 
@@ -292,7 +306,7 @@ And the honest catch:
 
 Most setups work straight from a prebuilt wheel; building from source is only needed for optional Cargo features:
 
-- **Linux CUDA (`sm_75+`):** Prebuilt `manylinux` wheels (Python `3.10` to `3.15+`, with Linux CI also testing free-threaded `3.14t`/`3.15t`) + Triton JIT (`pip install --pre "luminamoon[gpu]"`). On **Colab / Kaggle T4 (`sm_75`)**, use `torch.float16` + `torch.amp.GradScaler("cuda")` + `master_weights="none"`.
+- **Linux CUDA (`sm_75+`):** Prebuilt `manylinux` wheels (Python `3.10` to `3.15+`, with Linux CI also testing free-threaded `3.14t`/`3.15t`) + Triton JIT (`pip install "luminamoon[gpu]"`). On **Colab / Kaggle T4 (`sm_75`)**, use `torch.float16` + `master_weights="none"` (or `"semi"`) for pure FP16, or `torch.amp.autocast("cuda", dtype=torch.float16)` + `torch.amp.GradScaler("cuda")` for AMP FP32 weights.
 - **Windows (`win_amd64`):** Prebuilt wheel runs out of the box on CPU (Rust SIMD) and CUDA (PyTorch `eager`) even without Visual Studio C++ Build Tools; install `triton-windows` + MSVC `cl.exe` when you want fused Triton GPU kernels.
 - **macOS Apple Silicon (`macosx_11_0_arm64`):** Prebuilt wheel runs CPU tensors via Rust ARM64 `NEON`, and PyTorch `MPS` tensors via PyTorch `eager` on Metal (Triton JIT targets CUDA/XPU).
 - **AMD `ROCm`:** PyTorch ROCm GPU tensors route through Triton JIT (when available) or PyTorch `eager`, while host-backed Rust Triton AOT includes 5 ROCm targets (`gfx908..gfx1103`).
@@ -302,12 +316,12 @@ Most setups work straight from a prebuilt wheel; building from source is only ne
     - `--features cubecl` (`cubecl-wgpu`, `cubecl-cuda`, `cubecl-hip`, `cubecl-metal`, `cubecl-vulkan`, `cubecl-cpu`): Kept opt-in so the default wheel doesn't triple in size.
     - `--features experimental`: Enables experimental Rust kernels alongside `luminamoon.experimental.*` (which emits a one-time `LuminaExperimentalWarning`, silenceable via `warn=False`, `LUMINAMOON_SUPPRESS_EXPERIMENTAL_WARNINGS=1`, or `LUMINAMOON_SUPPRESS_WARNINGS=1`).
 
-### Any known caveats in `2.0.0rc3` I should know before jumping in?
+### Any known caveats in `2.0.0` I should know before jumping in?
 
 Always better to hear the rough edges up front:
 
-- **Pre-release status:** `2.0.0rc3` is still a release candidate; public APIs, defaults, and `luminamoon.experimental.*` can still move around before `2.0.0` GA.
-- **GPU test coverage:** Internal `2.0.0rc*` GPU testing so far has run on NVIDIA **L4 (`sm_89`)** and **2x T4 (`sm_75`)** (alongside Linux, Windows, and macOS CPU CI). Large multi-node clusters and non-NVIDIA datacenter GPUs haven't been benchmarked at scale internally.
+- **Experimental modules:** `luminamoon.experimental.*` remains opt-in research code and may change across minor releases without a deprecation window.
+- **GPU test coverage:** Internal `2.0.0` GPU testing has run on NVIDIA **L4 (`sm_89`)** and **2x T4 (`sm_75`)** (alongside Linux, Windows, and macOS CPU CI). Large multi-node clusters and non-NVIDIA datacenter GPUs haven't been benchmarked at scale internally.
 - **Python 3.10 deprecation notice:** Importing `luminamoon` on Python 3.10 emits a `DeprecationWarning`. Python 3.10 remains supported through `2.0.x` and `2.1.x` (with a 6-month security-only bridge on `2.1.x`) and is scheduled to be dropped in `2.2.0`.
 - **Internal checks vs published papers:** Numbers listed in changelogs come from single-run or small-scale internal integration checks, not peer-reviewed multi-seed benchmarks.
 

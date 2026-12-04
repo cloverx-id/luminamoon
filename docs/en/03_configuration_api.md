@@ -11,11 +11,9 @@ Class and function signatures, parameter tables, public methods, and validation 
 
 ## API 2.0 Stability and Deprecation Policy
 
-> **Pre-Release Notice (`v2.0.0rc3`)**: This release is a **Release Candidate (`rc3`)** prior to `2.0.0` GA. While the core structure is nearing completion, **public APIs, argument names, and defaults may still change across `2.0.0rc*` builds** without a deprecation window. The full `5–8` minor-release stability contract below takes effect starting from **`2.0.0` GA**.
+The **Lumina Moon 2.0** public API is stable across the `2.x.y` release line starting with `2.0.0`. Breaking changes to documented public signatures, default behaviors, or return contracts are avoided across minor and patch updates.
 
-The **Lumina Moon 2.0** public API aims to remain stable across the `2.x.y` release line once `2.0.0` GA ships. Breaking changes to documented public signatures, default behaviors, or return contracts are avoided across minor and patch updates.
-
-### Deprecation Window (`5–8` Minor Releases, Effective at `2.0.0` GA)
+### Deprecation Window (`5–8` Minor Releases)
 
 Whenever a documented public class, function, keyword argument, or option value needs to be retired or replaced during the stable `2.x` series:
 
@@ -27,7 +25,7 @@ Whenever a documented public class, function, keyword argument, or option value 
 
 | Surface Tier | Scope | Compatibility Commitment (`2.0.0+` GA) |
 | :--- | :--- | :--- |
-| **Stable Public API (`2.0.0+` GA)** | Top-level exports in `luminamoon`, `luminamoon.optimizer` (`LuminaV`, `AutoTune`, `ModelProfile`, `InBackwardController`, `attach_in_backward`), `luminamoon.nn` (`RaNorm`, `RaBatchNorm2d`, `DynamicRaTanh`, `RaTanh`, `RaGELU`, `RaSwiGLU`, `RaGLU`, `ra_softmax`, `RaAttention`, `LinearCrossEntropy`, `RaMoE`, functional counterparts, and PyTorch position/latent-attention/reversible-block/memory modules such as `QRoPE`, `LatentKVAttention`, `SlotCrossAttention`, `ReversibleDKDBlock`, `ReversibleDKDStack`, `OrthogonalHub`, `DirectiveGate`, `TwoTierMemory`, `CausalMemoryTap`, `use_attention_backend`), `luminamoon.data` (`DataPipeline`, `TokenBatch`, `SequencePacker`, `HashPinFilter`, `verify_causal_label_alignment`, `FusedPipeline`, `StringTensor`, `StateTracker`, `StreamCoordinate`, `ResumablePipeline`, `TokenRingBuffer`, filters, deduplicators), and `luminamoon.cli`. | Backward compatibility across `2.x.y`; any removal requires a `DeprecationWarning` kept active for **5–8 minor releases (`2.<minor>.x`)**. *(May still change during `2.0.0rc*` pre-releases.)* |
+| **Stable Public API (`2.0.0+`)** | Top-level exports in `luminamoon`, `luminamoon.optimizer` (`LuminaV`, `AutoTune`, `ModelProfile`, `InBackwardController`, `attach_in_backward`), `luminamoon.nn` (`RaNorm`, `RaBatchNorm2d`, `DynamicRaTanh`, `RaTanh`, `RaGELU`, `RaSwiGLU`, `RaGLU`, `ra_softmax`, `RaAttention`, `LinearCrossEntropy`, `RaMoE`, functional counterparts, and PyTorch position/latent-attention/reversible-block/memory modules such as `QRoPE`, `LatentKVAttention`, `SlotCrossAttention`, `ReversibleDKDBlock`, `ReversibleDKDStack`, `OrthogonalHub`, `DirectiveGate`, `TwoTierMemory`, `CausalMemoryTap`, `use_attention_backend`), `luminamoon.data` (`DataPipeline`, `TokenBatch`, `SequencePacker`, `HashPinFilter`, `verify_causal_label_alignment`, `FusedPipeline`, `StringTensor`, `StateTracker`, `StreamCoordinate`, `ResumablePipeline`, `TokenRingBuffer`, filters, deduplicators), and `luminamoon.cli`. | Backward compatibility across `2.x.y`; any removal requires a `DeprecationWarning` kept active for **5–8 minor releases (`2.<minor>.x`)**. |
 | **Opt-in & Hardware-Gated Backends** | Feature-gated crates (`cubecl`), pre-compiled AOT GPU targets, and upstream runtime hooks (such as `torch._grouped_mm` on `sm_90+`). | Public selection flags (`execution="auto"`, etc.) remain stable; internal dispatch automatically falls back to standard kernels if an optional runtime or driver is unavailable. |
 | **Experimental Modules (`luminamoon.experimental`)** | Opt-in research modules under `luminamoon.experimental` (`nn`, `optimizer`, `data`), such as `PrecisionWrapper`, `LuminaVL1Experimental`, `HadamardRaNorm`, and low-bit / compressed helpers. | Requires PyTorch when accessing `experimental.{nn, optimizer, data}`; emits `LuminaExperimentalWarning` on use (`warn=False`, `LUMINAMOON_SUPPRESS_EXPERIMENTAL_WARNINGS=1`, or `LUMINAMOON_SUPPRESS_WARNINGS=1` to silence) and may change or be removed across minor releases without a deprecation window. |
 | **Private Internals (`_*`)** | Underscore-prefixed modules, helpers, and raw FFI bindings (`_luminamoon_*`, `_compat`, `_sources`, `_loader_ops`, `_ring_codec`, `_attention_ops`, `_attention_bias_ops`, `_attention_dispatch`, `_reversible_ops`, `_custom_ops*`, `_loss_ops`, `_cli_sections`). | Internal implementation details; may change between minor releases without deprecation warnings. |
@@ -106,7 +104,7 @@ optimizer = LuminaV(
 | `ema_decay` | `float \| str \| None` | `"auto"` | `"auto"`, `None`, or float $(0.0, 1.0)$ | EMA tracking coefficient for mask and bounding. `"auto"` or `None` sets `0.95` (`buffer=1`, `"T1"`) or `0.80` (`buffer=2`, `"T2"`). |
 | `fsdp_sync` | `bool` | `False` | `True`, `False` | Synchronizes reduction statistics and global stochastic-rounding shard offsets across sharded parameter ranks (FSDP1, FSDP2/`DTensor`, HSDP). Leave `False` for replicated DDP models, where each rank already holds full parameters and stateless stochastic rounding stays identical across ranks without extra collectives. |
 | `seed` | `int` | `1337` | $0 \le \text{seed} \le 4294967295$ | Base seed for deterministic MurmurHash3 + 3D Weyl-Kronecker stochastic rounding. |
-| `tuning` | `AutoTune \| dict \| None` | `None` | `AutoTune(model[, loss_fn=...])`, dict, `None` | Overrides default hyperparameters (`lr`, `betas`, `weight_decay`, `cautious_weight_decay`, `variance_type`, `buffer`, `stochastic_rounding`, `bound_type`, `bound_ratio`, `bound_floor`, `master_weights`, `execution`, `fuse_tensors`, `fused_single_pass`, `prewarm_jit`) without overriding explicit user arguments, and saves resolved settings under `state_dict()["luminav_tuning"]`. |
+| `tuning` | `AutoTune \| dict \| None` | `None` | `AutoTune(model[, loss_fn=...])`, dict, `None` | Overrides any omitted tunable hyperparameter in `LuminaV.defaults` (all 25 keys in `_TUNABLE_DEFAULT_MAP`) without overriding explicit user arguments, and saves resolved settings under `state_dict()["luminav_tuning"]`. |
 
 ### 3. `LuminaV` Public Attributes & Methods
 
@@ -149,7 +147,7 @@ optimizer = LuminaV(
 `AutoTune` (`from luminamoon.optimizer import AutoTune`) is a two-mode hyperparameter and runtime tuner:
 
 - **Mode 1 (`AutoTune(model)`)**: Profiles model geometry, precision (`fp32`/`bf16`/`fp16`), and free VRAM to select starting hyperparameters (`[prior]`), then benchmarks candidate backends over `steps` iterations while timing only the last `measure_last` steps.
-- **Mode 2 (`AutoTune(model, loss_fn=...)`)**: Adds a short empirical LR and gradient-spike probe (`[empirical]`), restoring parameters, module buffers (`BatchNorm` running stats), gradients, training mode, and RNG states unchanged before returning.
+- **Mode 2 (`AutoTune(model, loss_fn=...)`)**: Adds a full-model empirical hyperparameter and gradient-spike probe (`[empirical]`) supporting multi-parameter `search_space`, batch replay (`data`/`reset_data_fn`), optional `eval_fn`, warmup/LR schedules, and `pruning="halving"`, restoring parameters, module buffers (`BatchNorm` running stats), gradients, training mode, and RNG states unchanged before returning.
 
 #### `AutoTune` Constructor Parameters
 
@@ -163,9 +161,22 @@ optimizer = LuminaV(
 | `tune_hardware` | `bool \| None` | `None` | `None`, `True`, `False` | Runs the steady-state backend benchmark (`None` enables it for `LuminaV` and skips it for external optimizers). |
 | `steps` | `int` | `7` | $\ge 3$ | Total iterations executed per candidate backend during benchmarking. |
 | `measure_last` | `int` | `2` | $1 \le x < \text{steps}$ | Number of trailing steady-state steps timed after warmup. |
-| `lr_steps` | `int` | `5` | $2 \le x \le 20$ | Number of steps per candidate learning rate during Mode 2 empirical probing. |
+| `lr_steps` | `int` | `5` | $\ge 2$ | Number of steps per candidate trial during Mode 2 empirical probing. |
 | `lr_multipliers` | `tuple[float, ...]` | `(0.25, 0.5, 1.0, 2.0, 4.0)` | Positive floats | Multipliers applied around the prior learning rate during Mode 2 empirical probing. |
 | `safety_factor` | `float` | `0.65` | $(0.1, 1.0]$ | Conservative scaling factor applied to the winning Mode 2 learning rate. |
+| `data` | `Iterable[Any] \| None` | `None` | `None` or batch iterable | Optional batch iterable replayed identically across Mode 2 trials (caches one-shot iterators and stateful pipelines). |
+| `reset_data_fn` | `Callable[[], Any] \| None` | `None` | `None` or zero-arg callable | Optional callback invoked before each trial to reset external data loader state. |
+| `eval_fn` | `Callable[..., Any] \| None` | `None` | `None` or callable returning scalar | Optional validation loss callable evaluated under `torch.no_grad()` to score Mode 2 trials. |
+| `lr_warmup_steps` | `int \| float` | `0` | $0 \le x < \text{lr steps}$ or $(0, 1)$ | Linear LR warmup steps (integer count or fractional ratio of `lr_steps`). |
+| `lr_schedule` | `ScheduleSpec` | `"constant"` | `"constant"`, `"cosine"`, `"linear"`, or callable | Built-in LR schedule or callable `(step_idx, total_steps, peak_lr) -> float` for Mode 2 trials. |
+| `lr_scheduler_fn` | `Callable[..., Any] \| None` | `None` | `None` or factory callable | Optional PyTorch LR scheduler factory `(optimizer, total_steps)` or `(optimizer,)`. |
+| `search_space` | `Mapping[str, Sequence[Any]] \| None` | `None` | `None` or non-empty mapping | Candidate parameter grid for multi-parameter Mode 2 search (e.g., `lr`, `weight_decay`, `buffer`). |
+| `search_strategy` | `SearchStrategy` | `"grid"` | `"grid"`, `"random"`, `"coarse_to_fine"` | Candidate exploration strategy over `search_space` or `lr_multipliers`. |
+| `max_trials` | `int \| None` | `None` | `None` or $\ge 1$ | Optional trial budget cap (`"random"` defaults to `min(12, total)` when `None`). |
+| `pruning` | `PruningMode` | `"none"` | `"none"`, `"halving"` | Trial pruning mode (`"halving"` runs successive halving when `lr_steps >= 8` and candidates `> 2`). |
+| `max_rel_displacement` | `float \| None` | `None` | `None` or finite $> 0.0$ | Optional upper bound on relative parameter displacement per Mode 2 trial. |
+| `param_groups_fn` | `Callable[..., Any] \| None` | `None` | `None` or callable `(model) -> param_groups` | Optional builder for custom per-layer `param_groups` (also applied by `tune.build()` on `nn.Module` inputs). |
+| `search_seed` | `int` | `0` | Any `int` | Deterministic RNG seed for `"random"` candidate shuffling. |
 | `strategy` | `TuneStrategy` | `"auto"` | `"auto"`, `"full"`, `"budgeted"` | Parameter sampling strategy for hardware benchmarking (`"auto"` chooses `"full"` when estimated state fits within 60% of free CUDA VRAM, or $\le 128$ MiB if CUDA VRAM cannot be queried, or $\le 256$ MiB on CPU; otherwise `"budgeted"`). |
 | `max_memory_mb` | `float` | `128.0` | $> 0.0$ | Memory cap in MB applied to cloned sample buffers when running in `"budgeted"` mode. |
 | `tune_fuse_tensors` | `bool` | `True` | `True`, `False` | Also benchmarks `fuse_tensors=True` vs `False` when evaluating backends. |
@@ -196,7 +207,7 @@ optimizer = LuminaV(
 | `sampled_params` / `sampled_bytes` | `int` | Number of parameter tensors and total bytes included in the benchmark. |
 | `optimizer_name` | `str` | Resolved target optimizer class name. |
 | `for_optimizer(optimizer_cls, **overrides)` | `dict[str, Any]` | Filters `config` to kwargs accepted by `optimizer_cls` (e.g., `AdamW`, `SGD`) with optional overrides. |
-| `build(optimizer_cls, params, **overrides)` | `Any` | Instantiates `LuminaV(params, tuning=self, **overrides)` or `optimizer_cls(params, **for_optimizer(...))`. |
+| `build(optimizer_cls, params, **overrides)` | `Any` | Instantiates `LuminaV(params, tuning=self, **overrides)` or `optimizer_cls(params, **for_optimizer(...))`; applies `param_groups_fn(params)` automatically when `params` is a `torch.nn.Module`. |
 | `with_overrides(**overrides)` | `dict[str, Any]` | Returns a shallow copy of `config` merged with explicit overrides. |
 | `to_metadata()` | `dict[str, Any]` | Serializes profile, `tuned_config`, sources, probe results, and timings into JSON/`weights_only`-safe primitives. |
 | `summary()` | `str` | Formats a human-readable summary separating measured results and priors. |
@@ -504,7 +515,7 @@ offsets_cpu, payload_cpu = tensor.to_numpy_gpu()
 | `from_list(strings)` / `from_numpy(array)` / `from_arrow(array)` | `StringTensor` | Class methods constructing a `StringTensor` from Python lists, NumPy string arrays, or Arrow arrays. |
 | `from_gpu_buffers(offsets, payload)` | `StringTensor` | Class method reconstructing a `StringTensor` from contiguous offset and UTF-8 byte buffers. |
 | `__arrow_c_array__(requested_schema=None)` | `tuple[PyCapsule, PyCapsule]` | Arrow C-Data Interface export (`Utf8View`) consumed directly by PyArrow and Polars. |
-| `to_polars()` | `polars.Series` | Exports to a Polars Series via Arrow PyCapsule (`pip install --pre "luminamoon[data]"`). |
+| `to_polars()` | `polars.Series` | Exports to a Polars Series via Arrow PyCapsule (`pip install "luminamoon[data]"`). |
 | `to_arrow(zero_copy=True)` | `pyarrow.Array` | Exports to a PyArrow array via Arrow PyCapsule with offset/payload buffer fallback (`zero_copy=True`), or copies from Python strings (`zero_copy=False`). |
 | `to_numpy_gpu()` | `tuple[np.ndarray, np.ndarray]` | Exports flat `uint32` offset array and contiguous `uint8` UTF-8 byte buffer. |
 | `to_torch_gpu(device="cpu")` | `tuple[torch.Tensor, torch.Tensor]` | Converts contiguous offsets (`torch.int32`) and UTF-8 payload (`torch.uint8`) into PyTorch tensors on the requested `device`. |

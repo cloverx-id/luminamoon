@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, Mapping, Optional
 
+from .._migration_hints import REMOVED_TOP_LEVEL_EXPORTS
+
 REMOVED_KWARGS: Dict[str, str] = {
     "version": (
         "Parameter 'version' was removed in LuminaV v2.0.0. LuminaV now always uses math v2.0.0; "
@@ -82,17 +84,6 @@ REMOVED_OPTIMIZER_SUBMODULES: Dict[str, str] = {
     "fsdp_sync": "'luminamoon.optimizer.fsdp_sync' was moved in v2.0.0. Use 'luminamoon.optimizer.backends.fsdp' instead.",
     "numpy_backend": "'luminamoon.optimizer.numpy_backend' was moved in v2.0.0. Use 'luminamoon.optimizer.backends.numpy_backend' instead.",
     "triton_kernels": "'luminamoon.optimizer.triton_kernels' was moved in v2.0.0. Use 'luminamoon.optimizer.backends.triton' instead.",
-}
-
-REMOVED_TOP_LEVEL_EXPORTS: Dict[str, str] = {
-    "list_versions": (
-        "'luminamoon.list_versions' was removed in v2.0.0. Multi-version switching was removed; "
-        "use 'luminamoon.get_version()' for the package version or 'LuminaV.get_math_version()' for optimizer math."
-    ),
-    "set_version": (
-        "'luminamoon.set_version' was removed in v2.0.0. Multi-version switching was removed; "
-        "LuminaV always uses math v2.0.0 ('LuminaV.MATH_VERSION')."
-    ),
 }
 
 _LEGACY_BUFFER_STR_MAP: Dict[str, str] = {

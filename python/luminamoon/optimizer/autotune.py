@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 import copy
+import functools
 import logging
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 
@@ -84,7 +85,9 @@ class AutoTune:
         from .luminav import LuminaV as _LuminaV
 
         target_cls = _LuminaV if optimizer_cls is None else optimizer_cls
-        is_luminav_target = target_cls is _LuminaV
+        base_target_cls = target_cls.func if isinstance(target_cls, functools.partial) else target_cls
+        is_luminav_target = base_target_cls is _LuminaV
+        bound_partial_kw = dict(target_cls.keywords) if isinstance(target_cls, functools.partial) and target_cls.keywords else {}
         known_lum = set(_TUNABLE_DEFAULT_MAP.keys()) | {"fsdp_sync", "seed"}
         if is_luminav_target:
             extra_unknown = {k: v for k, v in optimizer_kwargs.items() if k not in known_lum}
@@ -142,7 +145,7 @@ class AutoTune:
                     hp_cfg["lr"] = float(probe_res["selected_lr"])
                     self.sources["lr"] = "empirical"
                     self._extra_allowed_keys.add("lr")
-                if is_luminav_target and "variance_type" not in optimizer_kwargs:
+                if is_luminav_target and "variance_type" not in optimizer_kwargs and "variance_type" not in bound_partial_kw:
                     hp_cfg["variance_type"] = str(probe_res["selected_variance_type"])
                     self.sources["variance_type"] = "empirical"
                     if probe_res.get("spike_detected"):
@@ -434,7 +437,7 @@ def restore_tuning_state_metadata(opt: Any, state_dict: Mapping[str, Any]) -> No
 
 
 __all__ = [
-    "AutoTune", "MemoryPriority", "ModelProfile", "TuneStrategy",
+    "AutoTune", "MemoryPriority", "ModelProfile", "PruningMode", "ScheduleSpec", "SearchStrategy", "TuneStrategy",
     "apply_tuning_to_defaults", "build_tuning_state_metadata",
     "filter_kwargs_for_optimizer", "restore_tuning_state_metadata",
 ]

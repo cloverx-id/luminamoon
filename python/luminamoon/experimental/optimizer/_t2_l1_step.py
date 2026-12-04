@@ -344,7 +344,7 @@ def _persist_quantized_state(
     if mode == "factored2d":
         st["m"] = m_new.to(torch.bfloat16)
         m_eff = st["m"].to(torch.float32)
-        if g.ndim >= 2:
+        if g.ndim >= 2 and g.numel() > 0:
             s2d = s_new.reshape(g.shape[0], -1)
             r, c = s2d.mean(dim=1), s2d.mean(dim=0)
             st["s_row"], st["s_col"] = r, c

@@ -102,10 +102,10 @@ if HAS_TRITON:
                 tl.store(p_ptr + offsets, p_val, mask=mask)
         else:
             if dtype_mode == 1:
-                p_clamped = tl.maximum(tl.minimum(p_val, 3.3895313892515355e38), -3.3895313892515355e38)
+                p_clamped = tl.where(p_val == p_val, tl.maximum(tl.minimum(p_val, 3.3895313892515355e38), -3.3895313892515355e38), p_val)
                 tl.store(p_ptr + offsets, p_clamped.to(tl.bfloat16), mask=mask)
             elif dtype_mode == 2:
-                p_clamped = tl.maximum(tl.minimum(p_val, 65504.0), -65504.0)
+                p_clamped = tl.where(p_val == p_val, tl.maximum(tl.minimum(p_val, 65504.0), -65504.0), p_val)
                 tl.store(p_ptr + offsets, p_clamped.to(tl.float16), mask=mask)
             else:
                 tl.store(p_ptr + offsets, p_val, mask=mask)
@@ -157,7 +157,7 @@ if HAS_TRITON:
                 tl.store(ptr + offsets, val, mask=mask)
         else:
             if state_dtype_mode == 1:
-                val_clamped = tl.maximum(tl.minimum(val, 3.3895313892515355e38), -3.3895313892515355e38)
+                val_clamped = tl.where(val == val, tl.maximum(tl.minimum(val, 3.3895313892515355e38), -3.3895313892515355e38), val)
                 tl.store(ptr + offsets, val_clamped.to(tl.bfloat16), mask=mask)
             elif state_dtype_mode == 2:
                 tl.store(ptr + offsets, _rne_bf16_in_fp16_container(val), mask=mask)
@@ -166,7 +166,7 @@ if HAS_TRITON:
 
     @triton.jit
     def _triton_tanh_fast(x):
-        x_c = tl.maximum(tl.minimum(x, 7.9988117), -7.9988117)
+        x_c = tl.where(x == x, tl.maximum(tl.minimum(x, 7.9988117), -7.9988117), x)
         x2 = x_c * x_c
         p = -2.7607684e-16 * x2 + 2.000188e-13
         q = 1.1982584e-6 * x2 + 1.1853471e-4

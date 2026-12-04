@@ -74,19 +74,6 @@ class StateTracker:
                 os.fsync(f.fileno())
             return
 
-        size = self._meta_path.stat().st_size
-        if size < _TOTAL_META_SIZE:
-            if size >= _SLOT_SIZE:
-                slot_a = _decode_slot(self._meta_path.read_bytes()[:_SLOT_SIZE])
-                if slot_a is not None:
-                    self._epoch, self._last_batch_id, self._last_coord, self._dedup_count, self._consumed_tokens = slot_a
-                    return
-            raise RuntimeError("Corrupted metadata checkpoint in both slots")
-
-        raw = self._meta_path.read_bytes()[:_TOTAL_META_SIZE]
-        slot_a = _decode_slot(raw[0:_SLOT_SIZE])
-        slot_b = _decode_slot(raw[_SLOT_SIZE:_TOTAL_META_SIZE])
-
         def _wal_consistent(slot: Optional[tuple[int, int, StreamCoordinate, int, int]]) -> bool:
             if slot is None:
                 return False
@@ -97,6 +84,19 @@ class StateTracker:
                 return False
             required = 8 + dedup_cnt * _HASH_WIDTH
             return self._dedup_path.stat().st_size >= required
+
+        size = self._meta_path.stat().st_size
+        if size < _TOTAL_META_SIZE:
+            if size >= _SLOT_SIZE:
+                slot_a = _decode_slot(self._meta_path.read_bytes()[:_SLOT_SIZE])
+                if slot_a is not None and _wal_consistent(slot_a):
+                    self._epoch, self._last_batch_id, self._last_coord, self._dedup_count, self._consumed_tokens = slot_a
+                    return
+            raise RuntimeError("Corrupted metadata checkpoint in both slots")
+
+        raw = self._meta_path.read_bytes()[:_TOTAL_META_SIZE]
+        slot_a = _decode_slot(raw[0:_SLOT_SIZE])
+        slot_b = _decode_slot(raw[_SLOT_SIZE:_TOTAL_META_SIZE])
 
         candidates = [s for s in (slot_a, slot_b) if s is not None]
         if not candidates:

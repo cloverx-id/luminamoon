@@ -254,6 +254,24 @@ When `fsdp_sync=True`:
 
 For standard **replicated DDP** (`DistributedDataParallel`), leave `fsdp_sync=False` (the default): every rank already holds full parameters and averaged gradients, so local statistics are already global and stateless stochastic rounding stays identical across ranks without extra collectives. Enabling `fsdp_sync=True` on plain tensors across multiple ranks emits a one-time `UserWarning` (silence with `LUMINAMOON_SUPPRESS_WARNINGS=1` when intentionally using FSDP1 `use_orig_params=True`).
 
+### DeepSpeed ZeRO (`Stage 1`, `Stage 2`, `Stage 3`, and `ZeRO-Offload`)
+
+`LuminaV` subclasses `torch.optim.Optimizer`, so it can be passed directly to `deepspeed.initialize(model=model, optimizer=optimizer, config=ds_config)`. Because DeepSpeed blocks custom optimizers outside its built-in whitelist by default, include these two configuration flags in `ds_config`:
+
+```json
+{
+  "zero_optimization": {
+    "stage": 2
+  },
+  "zero_allow_untested_optimizer": true,
+  "zero_force_ds_cpu_optimizer": false
+}
+```
+
+- Set `"zero_allow_untested_optimizer": true` for ZeRO Stage 1, 2, or 3 with `LuminaV`.
+- Set `"zero_force_ds_cpu_optimizer": false` only when enabling `offload_optimizer` to CPU without `DeepSpeedCPUAdam`.
+- Keep `fsdp_sync=False` unless you intentionally want cross-rank EMA synchronization on sharded parameters.
+
 ---
 
 ## 9. `DataPipeline` & Packed `TokenBatch`
@@ -328,7 +346,7 @@ pipeline = FusedPipeline(
 raw_texts = ["  Sample training text line\r\n", "Repeated text block..."]
 tensor = pipeline(raw_texts)
 arrow_array = tensor.to_arrow()    # Arrow C-Data Interface (__arrow_c_array__)
-polars_series = tensor.to_polars() # Requires pip install --pre "luminamoon[data]"
+polars_series = tensor.to_polars() # Requires pip install "luminamoon[data]"
 ```
 
 ---
