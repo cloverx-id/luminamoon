@@ -319,7 +319,12 @@ def split_vision_parameter_groups(
 split_parameter_groups = split_vision_parameter_groups
 
 
-def _bf16_stochastic_round(x_f32: Tensor, seed: int, step: int) -> Tensor:
+def _bf16_stochastic_round(
+    x_f32: Tensor,
+    seed: int,
+    step: int,
+    weyl_mult: int = 0x9E3779B9,
+) -> Tensor:
     """
     Deterministic counter-based IEEE-754 float32 -> bfloat16 stochastic rounding.
     Avoids mutating the global PyTorch RNG so paired-seed data/augmentation order
@@ -334,7 +339,7 @@ def _bf16_stochastic_round(x_f32: Tensor, seed: int, step: int) -> Tensor:
     z = (((z ^ ((z >> 16) & 0xFFFF)).to(torch.int64) * 0x85EB5A6B) & 0xFFFFFFFF).to(torch.int32)
     z = (((z ^ ((z >> 13) & 0x7FFFF)).to(torch.int64) * 0xC2B2AE35) & 0xFFFFFFFF).to(torch.int32)
     h = (z ^ ((z >> 16) & 0xFFFF)).to(torch.int64)
-    step_mix = (int(step) * 0x9E3779B9) & 0xFFFFFFFF
+    step_mix = (int(step) * int(weyl_mult)) & 0xFFFFFFFF
     noise = (((h + step_mix) & 0xFFFFFFFF) >> 16).to(torch.int32) & 0xFFFF
 
     bits = flat.view(torch.int32)
@@ -346,9 +351,28 @@ def _bf16_stochastic_round(x_f32: Tensor, seed: int, step: int) -> Tensor:
     return out_bits.view(torch.float32).to(dtype=torch.bfloat16).view_as(x_f32)
 
 
-def _write_back_param(dst: Tensor, src_f32: Tensor, use_sr: bool, seed: int, step: int) -> None:
+def _tensor_sr_seed(base_seed: int, g_idx: int, p_idx: int) -> int:
+    # Mix group and parameter indices via Murmur-style avalanche to avoid index shift collisions.
+    mixed = (
+        int(base_seed)
+        ^ ((int(g_idx) + 1) * 0x45D9F3B)
+        ^ ((int(p_idx) + 1) * 0x27D4EB2D)
+    ) & 0xFFFFFFFF
+    mixed = ((mixed ^ (mixed >> 16)) * 0x85EB5A6B) & 0xFFFFFFFF
+    mixed = ((mixed ^ (mixed >> 13)) * 0xC2B2AE35) & 0xFFFFFFFF
+    return (mixed ^ (mixed >> 16)) & 0x7FFFFFFF
+
+
+def _write_back_param(
+    dst: Tensor,
+    src_f32: Tensor,
+    use_sr: bool,
+    seed: int,
+    step: int,
+    weyl_mult: int = 0x9E3779B9,
+) -> None:
     if use_sr and dst.dtype == torch.bfloat16:
-        dst.copy_(_bf16_stochastic_round(src_f32, seed=seed, step=step))
+        dst.copy_(_bf16_stochastic_round(src_f32, seed=seed, step=step, weyl_mult=weyl_mult))
     else:
         dst.copy_(src_f32.to(dtype=dst.dtype))
 
@@ -416,7 +440,7 @@ class AdamWBF16SR(torch.optim.Optimizer):
 
                 state["step"] += 1
                 step_num = int(state["step"])
-                tensor_seed = base_seed + g_idx * 100003 + p_idx * 1009
+                tensor_seed = _tensor_sr_seed(base_seed, g_idx, p_idx)
 
                 g_f32 = grad.detach().float()
                 m_f32 = state["exp_avg"].float().mul_(beta1).add_(g_f32, alpha=1.0 - beta1)
@@ -432,9 +456,9 @@ class AdamWBF16SR(torch.optim.Optimizer):
                     p_f32.mul_(1.0 - lr * wd)
                 p_f32.addcdiv_(m_f32, denom, value=-step_size)
 
-                _write_back_param(state["exp_avg"], m_f32, True, tensor_seed + 1, step_num)
-                _write_back_param(state["exp_avg_sq"], v_f32, True, tensor_seed + 2, step_num)
-                _write_back_param(p, p_f32, True, tensor_seed + 3, step_num)
+                _write_back_param(state["exp_avg"], m_f32, True, (tensor_seed + 0x2A6D365B) & 0x7FFFFFFF, step_num, 0x6A09E667)
+                _write_back_param(state["exp_avg_sq"], v_f32, True, (tensor_seed + 0x55555555) & 0x7FFFFFFF, step_num, 0xBB67AE85)
+                _write_back_param(p, p_f32, True, tensor_seed, step_num, 0x9E3779B9)
 
         return loss
 
@@ -512,7 +536,7 @@ class CautiousAdamW(torch.optim.Optimizer):
 
                 state["step"] += 1
                 step_num = int(state["step"])
-                tensor_seed = base_seed + g_idx * 100003 + p_idx * 1009
+                tensor_seed = _tensor_sr_seed(base_seed, g_idx, p_idx)
 
                 g_f32 = grad.detach().float()
                 m_f32 = state["exp_avg"].float().mul_(beta1).add_(g_f32, alpha=1.0 - beta1)
@@ -533,9 +557,9 @@ class CautiousAdamW(torch.optim.Optimizer):
                     p_f32.mul_(1.0 - lr * wd)
                 p_f32.add_(cautious_update, alpha=-lr)
 
-                _write_back_param(state["exp_avg"], m_f32, use_sr, tensor_seed + 1, step_num)
-                _write_back_param(state["exp_avg_sq"], v_f32, use_sr, tensor_seed + 2, step_num)
-                _write_back_param(p, p_f32, use_sr, tensor_seed + 3, step_num)
+                _write_back_param(state["exp_avg"], m_f32, use_sr, (tensor_seed + 0x2A6D365B) & 0x7FFFFFFF, step_num, 0x6A09E667)
+                _write_back_param(state["exp_avg_sq"], v_f32, use_sr, (tensor_seed + 0x55555555) & 0x7FFFFFFF, step_num, 0xBB67AE85)
+                _write_back_param(p, p_f32, use_sr, tensor_seed, step_num, 0x9E3779B9)
 
         return loss
 
@@ -571,8 +595,21 @@ class FP32MasterOptimizerWrapper:
             self.model_groups.append(grp)
 
         self.base_optimizer = base_optimizer_cls(master_groups, **optim_kwargs)
-        self.param_groups = self.base_optimizer.param_groups
-        self.state = self.base_optimizer.state
+        self._synced_grad_tokens: Optional[List[Optional[Tuple[int, int]]]] = None
+
+    @property
+    def param_groups(self) -> List[Dict[str, Any]]:
+        return self.base_optimizer.param_groups
+
+    @property
+    def state(self) -> Dict[Any, Any]:
+        return self.base_optimizer.state
+
+    def _current_grad_tokens(self) -> List[Optional[Tuple[int, int]]]:
+        return [
+            (id(p.grad), int(p.grad._version)) if p.grad is not None else None
+            for p, _ in self._model_to_master
+        ]
 
     @torch.no_grad()
     def sync_grads_to_master(self) -> None:
@@ -583,6 +620,7 @@ class FP32MasterOptimizerWrapper:
             else:
                 p_master.grad = None
         self._grads_synced = True
+        self._synced_grad_tokens = self._current_grad_tokens()
 
     def zero_grad(self, set_to_none: bool = True) -> None:
         for p, p_master in self._model_to_master:
@@ -595,14 +633,16 @@ class FP32MasterOptimizerWrapper:
                 if p_master.grad is not None:
                     p_master.grad.zero_()
         self._grads_synced = False
+        self._synced_grad_tokens = None
 
     @torch.no_grad()
     def step(self, closure: Optional[Callable[[], float]] = None) -> Optional[float]:
-        if not self._grads_synced:
+        if (not self._grads_synced) or (self._synced_grad_tokens != self._current_grad_tokens()):
             self.sync_grads_to_master()
 
         loss = self.base_optimizer.step(closure)
         self._grads_synced = False
+        self._synced_grad_tokens = None
 
         for p, p_master in self._model_to_master:
             p.copy_(p_master.to(dtype=p.dtype))
@@ -632,6 +672,7 @@ class FP32MasterOptimizerWrapper:
         else:
             self.base_optimizer.load_state_dict(state_dict)
         self._grads_synced = False
+        self._synced_grad_tokens = None
 
 
 VEVAL_CONTENDER_NAMES: Tuple[str, ...] = (

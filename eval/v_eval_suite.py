@@ -255,6 +255,11 @@ def verify_veval_architecture(seed: int = 42) -> bool:
             p.zero_()
     rebuilt_opt = build_veval_optimizer("AdamW_FP32_Master", fp16_probe, lr=1e-3, track="V-A")
     rebuilt_opt.load_state_dict(saved_state)
+    assert rebuilt_opt.param_groups is rebuilt_opt.base_optimizer.param_groups
+    assert rebuilt_opt.state is rebuilt_opt.base_optimizer.state
+    for grp in rebuilt_opt.param_groups:
+        grp["lr"] = 0.0
+    assert rebuilt_opt.base_optimizer.param_groups[0]["lr"] == 0.0
     assert torch.equal(rebuilt_opt._model_to_master[0][1].cpu(), saved_master_0)
     assert torch.equal(
         next(fp16_probe.parameters()).cpu(), saved_master_0.to(dtype=torch.float16)
@@ -355,11 +360,14 @@ def verify_veval_architecture(seed: int = 42) -> bool:
     )
     assert not evaluate_veval_pareto_verdict(bad_c2, baseline_bf16, ref_fp32).passed
 
-    # Verify multi-seed verdict (single_seed_ref, CI_{90%}, and Class II 2x worst-seed guard).
+    # Verify multi-seed verdict (single_seed_ref, K=2 gate, NaN/partial guards, CI_{90%}, Class II 2x).
     single_ref = evaluate_veval_multiseed_verdict([cand_c1], [baseline_bf16], [ref_fp32])
     assert single_ref.protocol_status == "single_seed_ref"
     assert single_ref.point_checks_passed is True
     assert single_ref.passed is False
+
+    two_seed_ref = evaluate_veval_multiseed_verdict([cand_c1, cand_c1], [baseline_bf16, baseline_bf16])
+    assert two_seed_ref.protocol_status == "insufficient_seeds" and two_seed_ref.passed is False
 
     c1_seeds = [
         VEvalRunMetrics("LuminaV_Buffer2_Dual", "V-A1", True, 0.10, 4.10, 0.90, 77.60),
@@ -374,6 +382,25 @@ def verify_veval_architecture(seed: int = 42) -> bool:
     fp32_seeds = [ref_fp32, ref_fp32, ref_fp32]
     ms_c1 = evaluate_veval_multiseed_verdict(c1_seeds, bf16_seeds, fp32_seeds)
     assert ms_c1.protocol_status == "evaluated" and ms_c1.passed is True
+
+    nan_seeds = [
+        VEvalRunMetrics("LuminaV_Buffer2_Dual", "V-A1", True, 0.10, 4.10, float("nan"), 77.60),
+        c1_seeds[1],
+        c1_seeds[2],
+    ]
+    assert not evaluate_veval_multiseed_verdict(nan_seeds, bf16_seeds, fp32_seeds).passed
+
+    partial_seeds = [
+        c1_seeds[0],
+        c1_seeds[1],
+        VEvalRunMetrics("LuminaV_Buffer2_Dual", "V-A1", True, 0.10, 4.08, 0.91, None),
+    ]
+    partial_rejected = False
+    try:
+        evaluate_veval_multiseed_verdict(partial_seeds, bf16_seeds, fp32_seeds)
+    except ValueError:
+        partial_rejected = True
+    assert partial_rejected, "Partially missing paired metric must raise ValueError"
 
     # Class II 2x worst-seed guard: mean delta Top-1 = -0.33 pp, but seed 2 = -3.2 pp (< -3.0 pp).
     c2_bad_seed = [
