@@ -115,13 +115,13 @@ def _dtensor_shard_element_offset(p: Any) -> Optional[int]:
         return None
     mesh = p.device_mesh
     placements = p.placements
-    shard_dims: List[Tuple[int, int]] = []
-    for mesh_dim, pl in enumerate(placements):
-        if type(pl).__name__ == "Shard" or hasattr(pl, "dim"):
-            shard_dims.append((mesh_dim, int(pl.dim)))
+    cur_shape = [int(d) for d in p.shape]
+    shard_dims: List[Tuple[int, int]] = [
+        (m, int(pl.dim) + len(cur_shape) if int(pl.dim) < 0 else int(pl.dim))
+        for m, pl in enumerate(placements) if type(pl).__name__ == "Shard" or hasattr(pl, "dim")
+    ]
     if not shard_dims:
         return 0
-    cur_shape = [int(d) for d in p.shape]
     dim_infos: List[Tuple[int, int, int, int]] = []
     for mesh_dim, t_dim in shard_dims:
         ws = int(mesh.size(mesh_dim))

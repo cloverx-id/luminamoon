@@ -368,7 +368,9 @@ struct VmRegionBasicInfo64 {
     inheritance: u32,
     shared: u32,
     reserved: u32,
-    offset: u64,
+    // Split 64-bit offset into two u32 halves to match XNU #pragma pack(4) (36 bytes / 9 words).
+    offset_lo: u32,
+    offset_hi: u32,
     behavior: i32,
     user_wired_count: u16,
 }

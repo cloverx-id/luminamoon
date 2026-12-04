@@ -111,9 +111,9 @@ if _HAS_TORCH and torch is not None:
             c = (dy_w * x_hat).mean(dim=-1, keepdim=True)
             dx = _safe_cast(inv_denom * (dy_w - torch.sign(x_f32) * c), x.dtype)
             reduce_dims = tuple(range(x.ndim - 1))
-            dw = _safe_cast((gy_f32 * x_hat).sum(dim=reduce_dims), weight.dtype) if (weight is not None and need_w) else None
+            dw = _safe_cast((gy_f32 * x_hat).sum(dim=reduce_dims) if reduce_dims else (gy_f32 * x_hat), weight.dtype) if (weight is not None and need_w) else None
             db_dtype = getattr(ctx, "bias_dtype", None) or (weight.dtype if weight is not None else x.dtype)
-            db = _safe_cast(gy_f32.sum(dim=reduce_dims), db_dtype) if need_b else None
+            db = _safe_cast(gy_f32.sum(dim=reduce_dims) if reduce_dims else gy_f32, db_dtype) if need_b else None
             return dx, dw, db, None
 
     _RaNormFunction = _RaNormFunctionImpl

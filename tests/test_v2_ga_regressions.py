@@ -428,6 +428,14 @@ def test_fsdp2_analytic_dtensor_offset_and_in_backward_zero_collectives(monkeypa
     h1 = _FakeDTensor((7, 6), (2, 2), (1, 1), (_FakeReplicate(), _FakeShard(0)), torch.zeros(3, 6))
     assert _dtensor_shard_element_offset(h1) == 24
 
+    # Negative shard dim normalization: Shard(-1) must match Shard(ndim - 1)
+    n2_pos = _FakeDTensor((4, 6), (2,), (1,), (_FakeShard(1),), torch.zeros(4, 3))
+    n2_neg = _FakeDTensor((4, 6), (2,), (1,), (_FakeShard(-1),), torch.zeros(4, 3))
+    assert _dtensor_shard_element_offset(n2_neg) == _dtensor_shard_element_offset(n2_pos) == 12
+    n3_pos = _FakeDTensor((2, 3, 8), (2,), (1,), (_FakeShard(2),), torch.zeros(2, 3, 4))
+    n3_neg = _FakeDTensor((2, 3, 8), (2,), (1,), (_FakeShard(-1),), torch.zeros(2, 3, 4))
+    assert _dtensor_shard_element_offset(n3_neg) == _dtensor_shard_element_offset(n3_pos) == 24
+
     # Fail loudly if any collective is called during prepare_fsdp_local_views on DTensor or in_backward
     def _forbid(*_args, **_kwargs):
         raise AssertionError("Unexpected torch.distributed collective invoked!")
@@ -454,3 +462,17 @@ def test_fsdp2_analytic_dtensor_offset_and_in_backward_zero_collectives(monkeypa
     finally:
         ctrl.detach()
     assert torch.isfinite(w).all()
+
+
+def test_ranorm_1d_eager_backward_all_dtypes() -> None:
+    """1D RaNorm backward on eager fallback must preserve (D,) weight/bias gradient shapes."""
+    for dtype in (torch.bfloat16, torch.float16, torch.float64):
+        for use_bias in (False, True):
+            layer = RaNorm(8, bias=use_bias).to(dtype)
+            x = torch.randn(8, dtype=dtype, requires_grad=True)
+            y = layer(x)
+            y.sum().backward()
+            assert x.grad is not None and x.grad.shape == (8,) and torch.isfinite(x.grad).all()
+            assert layer.weight is not None and layer.weight.grad is not None and layer.weight.grad.shape == (8,)
+            if use_bias:
+                assert layer.bias is not None and layer.bias.grad is not None and layer.bias.grad.shape == (8,)
