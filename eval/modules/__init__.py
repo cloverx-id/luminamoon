@@ -8,11 +8,17 @@ from .ablation_sweep import run_ablation_sweep
 from .parity_check import run_parity_checks
 from .checkpoint_test import run_checkpoint_checks, test_checkpoint_roundtrip_and_parity
 from .v_eval import (
+    AdamWBF16SR,
+    CautiousAdamW,
+    FP32MasterOptimizerWrapper,
     SimpleLion,
-    split_vision_parameter_groups,
+    VEvalMultiSeedVerdict,
     build_veval_optimizer,
-    load_official_veval_model,
+    evaluate_veval_multiseed_verdict,
     evaluate_veval_pareto_verdict,
+    load_official_veval_model,
+    split_parameter_groups,
+    split_vision_parameter_groups,
 )
 
 __all__ = [
@@ -26,9 +32,15 @@ __all__ = [
     "run_parity_checks",
     "run_checkpoint_checks",
     "test_checkpoint_roundtrip_and_parity",
+    "AdamWBF16SR",
+    "CautiousAdamW",
+    "FP32MasterOptimizerWrapper",
     "SimpleLion",
+    "VEvalMultiSeedVerdict",
+    "split_parameter_groups",
     "split_vision_parameter_groups",
     "build_veval_optimizer",
     "load_official_veval_model",
     "evaluate_veval_pareto_verdict",
+    "evaluate_veval_multiseed_verdict",
 ]
