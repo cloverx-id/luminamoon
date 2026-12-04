@@ -929,7 +929,9 @@
 .lm-copy-btn:focus-visible,
 .lm-code-tab:focus-visible,
 .lm-pillar-card:focus-visible,
-.lm-dir-col a:focus-visible {
+.lm-dir-col a:focus-visible,
+.lm-inline-link:focus-visible,
+.lm-card-links a:focus-visible {
   outline: 2px solid var(--md-primary-fg-color);
   outline-offset: 2px;
 }

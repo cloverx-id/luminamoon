@@ -91,7 +91,8 @@
 .nn-arch-tab:focus-visible,
 .nn-seg-btn:focus-visible,
 .nn-icon-btn:focus-visible,
-.nn-copy-btn:focus-visible {
+.nn-copy-btn:focus-visible,
+.nn-recipe-copy:focus-visible {
   outline: 2px solid var(--nn-accent);
   outline-offset: 2px;
   border-radius: 4px;
@@ -99,6 +100,8 @@
 
 .nn-segmented {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
   padding: 2px;
   border-radius: 7px;

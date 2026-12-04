@@ -55,7 +55,7 @@ def triton_install_spec(
         note = (
             f"Windows detected (PyTorch {tv or 'not installed'}): upstream 'triton' does not ship "
             f"official Windows wheels; use the community 'triton-windows' package ({pkg}) or "
-            'pip install --pre "luminamoon[gpu]". Ensure a C compiler (MSVC Build Tools) is '
+            'pip install "luminamoon[gpu]". Ensure a C compiler (MSVC Build Tools) is '
             "available for JIT compilation."
         )
         return pkg, note
@@ -63,7 +63,7 @@ def triton_install_spec(
     pkg = "triton>=3.0.0"
     note = (
         f"Platform '{plat}' (PyTorch {tv or 'not installed'}): install Triton via "
-        f'`pip install "{pkg}"` or `pip install --pre "luminamoon[gpu]"`.'
+        f'`pip install "{pkg}"` or `pip install "luminamoon[gpu]"`.'
     )
     return pkg, note
 

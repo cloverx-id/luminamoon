@@ -194,18 +194,23 @@ if _HAS_TORCH:
         ) -> Tuple[Any, Any]:
             device = q.device
             ctx.autocast_state = _capture_autocast_state(device.type)
+            eb_mods = [m for m in block.drift_ffn.modules() if getattr(m, "expert_bias", None) is not None]
             with torch.no_grad():
                 half_dt = 0.5 * block.dt
+                eb_f1 = [m.expert_bias.detach().clone() for m in eb_mods]
                 rng_f1 = _capture_rng_state(device)
                 q_half = q + half_dt * block._run_drift_ffn(block.norm_p(p))
                 rng_a = _capture_rng_state(device)
                 attn_out, _ = block._run_kick_attn(block.norm_q(q_half), None, is_dense_with_hub)
                 p_next = p + block.dt * attn_out
+                eb_f2 = [m.expert_bias.detach().clone() for m in eb_mods]
                 rng_f2 = _capture_rng_state(device)
                 q_next = q_half + half_dt * block._run_drift_ffn(block.norm_p(p_next))
+                eb_after = [m.expert_bias.detach().clone() for m in eb_mods]
             ctx.block = block
             ctx.is_dense_with_hub = is_dense_with_hub
             ctx.rng_states = (rng_f1, rng_a, rng_f2)
+            ctx.eb_state = (eb_mods, eb_f1, eb_f2, eb_after)
             ctx.save_for_backward(q_next.detach(), p_next.detach())
             return q_next, p_next
 
@@ -231,8 +236,12 @@ if _HAS_TORCH:
             # Populate grad_map on demand to skip per-layer zeros_like allocations.
             grad_map: dict[int, Any] = {}
 
+            eb_mods, eb_f1, eb_f2, eb_after = ctx.eb_state
             try:
                 # Reverse step 3: q_next = q_half + 0.5 * dt * F(p_next)
+                with torch.no_grad():
+                    for m, snap in zip(eb_mods, eb_f2):
+                        m.expert_bias.copy_(snap)
                 p_next_req = p_next.detach().requires_grad_(True)
                 _restore_rng_state(device, rng_f2)
                 with torch.enable_grad(), _autocast_ctx(ctx.autocast_state):
@@ -271,6 +280,9 @@ if _HAS_TORCH:
                 del a_out, a_scaled, q_half_req, q_half
 
                 # Reverse step 1: q_half = q_in + 0.5 * dt * F(p_in)
+                with torch.no_grad():
+                    for m, snap in zip(eb_mods, eb_f1):
+                        m.expert_bias.copy_(snap)
                 p_in_req = p_in.detach().requires_grad_(True)
                 _restore_rng_state(device, rng_f1)
                 with torch.enable_grad(), _autocast_ctx(ctx.autocast_state):
@@ -286,6 +298,9 @@ if _HAS_TORCH:
                     dp_in = dp_next_total
                 del f1, p_in_req, p_in
             finally:
+                with torch.no_grad():
+                    for m, snap in zip(eb_mods, eb_after):
+                        m.expert_bias.copy_(snap)
                 _restore_rng_state(device, saved_rng)
 
             param_grads = tuple(grad_map.get(id(pr)) for pr in all_params)

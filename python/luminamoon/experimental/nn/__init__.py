@@ -39,3 +39,7 @@ __all__ = [
     "unwrap_scale_resilient",
     "wrap_scale_resilient",
 ]
+
+
+def __dir__() -> list[str]:
+    return sorted(__all__)

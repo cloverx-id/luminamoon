@@ -109,18 +109,62 @@ def sync_fsdp_grad_presence(
     return [int(row[0]) != 0 for row in meta_list], [max(int(row[1]), 1) for row in meta_list]
 
 
+def _dtensor_shard_element_offset(p: Any) -> Optional[int]:
+    """Compute global flat-element start offset for a DTensor locally without collectives."""
+    if not is_dtensor(p):
+        return None
+    mesh = p.device_mesh
+    placements = p.placements
+    cur_shape = [int(d) for d in p.shape]
+    shard_dims: List[Tuple[int, int]] = [
+        (m, int(pl.dim) + len(cur_shape) if int(pl.dim) < 0 else int(pl.dim))
+        for m, pl in enumerate(placements) if type(pl).__name__ == "Shard" or hasattr(pl, "dim")
+    ]
+    if not shard_dims:
+        return 0
+    dim_infos: List[Tuple[int, int, int, int]] = []
+    for mesh_dim, t_dim in shard_dims:
+        ws = int(mesh.size(mesh_dim))
+        rank = int(mesh.get_local_rank(mesh_dim))
+        full_d = cur_shape[t_dim]
+        if ws <= 1 or full_d == 0:
+            dim_infos.append((t_dim, full_d, 0, full_d))
+        else:
+            chunk = (full_d + ws - 1) // ws
+            start = min(rank * chunk, full_d)
+            loc = max(min(full_d - start, chunk), 0)
+            dim_infos.append((t_dim, full_d, start, loc))
+            cur_shape[t_dim] = loc
+    acc_offset = 0
+    for t_dim, pre_size, start, _loc in reversed(dim_infos):
+        other = 1
+        for d_i, d_sz in enumerate(cur_shape):
+            if d_i != t_dim:
+                other *= d_sz
+        acc_offset += start * other
+        cur_shape[t_dim] = pre_size
+    return int(acc_offset)
+
+
 def extract_shard_element_offsets(
     local_params: List[Tensor],
     shard_groups: List[ProcessGroupTuple],
     *,
     fsdp_sync: bool,
     use_sr: bool,
+    allow_collectives: bool = True,
 ) -> List[int]:
     """Compute global flat-element start offsets for each local shard so SR PRNG stays world-size invariant."""
     n_params = len(local_params)
     if n_params == 0:
         return []
-    if not (fsdp_sync and use_sr and torch.distributed.is_available() and torch.distributed.is_initialized()):
+    if not (
+        fsdp_sync
+        and use_sr
+        and allow_collectives
+        and torch.distributed.is_available()
+        and torch.distributed.is_initialized()
+    ):
         return [0] * n_params
 
     buckets: Dict[Tuple[int, ...], Tuple[ProcessGroupTuple, List[int]]] = {}
@@ -168,6 +212,7 @@ def prepare_fsdp_local_views(
     *,
     fsdp_sync: bool = False,
     use_sr: bool = False,
+    allow_collectives: bool = True,
 ) -> Tuple[
     List[Tensor],
     List[Optional[Tensor]],
@@ -180,7 +225,9 @@ def prepare_fsdp_local_views(
     """Unwrap FSDP2 DTensor shards to local Tensor views while extracting per-param shard groups and element offsets."""
     shard_groups = [extract_shard_process_groups(p) for p in params]
     if not any(is_dtensor(p) for p in params):
-        shard_offsets = extract_shard_element_offsets(params, shard_groups, fsdp_sync=fsdp_sync, use_sr=use_sr)
+        shard_offsets = extract_shard_element_offsets(
+            params, shard_groups, fsdp_sync=fsdp_sync, use_sr=use_sr, allow_collectives=allow_collectives
+        )
         return params, grads, exp_avgs, exp_avg_sqs, master_params, shard_groups, shard_offsets
 
     loc_p: List[Tensor] = [_to_local_tensor(p) for p in params]
@@ -199,7 +246,26 @@ def prepare_fsdp_local_views(
             loc_p[i] if (mp is params[i]) else _to_local_tensor(mp)
             for i, mp in enumerate(master_params)
         ]
-    shard_offsets = extract_shard_element_offsets(loc_p, shard_groups, fsdp_sync=fsdp_sync, use_sr=use_sr)
+    # Compute DTensor offsets locally (zero collectives) to avoid NCCL deadlocks in FSDP2 backward hooks.
+    shard_offsets = [0] * len(params)
+    if fsdp_sync and use_sr:
+        non_dt_idxs: List[int] = []
+        for idx, p in enumerate(params):
+            dt_off = _dtensor_shard_element_offset(p)
+            if dt_off is not None:
+                shard_offsets[idx] = dt_off
+            else:
+                non_dt_idxs.append(idx)
+        if non_dt_idxs:
+            sub_offs = extract_shard_element_offsets(
+                [loc_p[i] for i in non_dt_idxs],
+                [shard_groups[i] for i in non_dt_idxs],
+                fsdp_sync=fsdp_sync,
+                use_sr=use_sr,
+                allow_collectives=allow_collectives,
+            )
+            for pos, idx in enumerate(non_dt_idxs):
+                shard_offsets[idx] = sub_offs[pos]
     return loc_p, loc_g, loc_m, loc_v, loc_mp, shard_groups, shard_offsets
 
 

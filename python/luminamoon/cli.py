@@ -24,7 +24,7 @@ def _get_math_version() -> str:
 VALID_TOPICS = ("all", "optimizer", "luminav", "nn", "data", "migration", "hardware")
 
 _CLI_HEADER = """\
-LUMINAMOON v{version} — API, PARAMETER & CLI REFERENCE (LuminaV MATH_VERSION {math_version})
+LUMINAMOON v{version} - API, PARAMETER & CLI REFERENCE (LuminaV MATH_VERSION {math_version})
 ___
 
 CLI Usage (Terminal; prefix with `!` in Jupyter / Google Colab):
@@ -65,6 +65,7 @@ Import:
       AutoTune, LuminaV, InBackwardController, attach_in_backward,
       BufferMode, BoundType, MomentumType, VarianceType,
       MasterWeights, ExecutionMode, MemoryPriority, ModelProfile, TuneStrategy,
+      ScheduleSpec, SearchStrategy, PruningMode,
       MATH_VERSION, get_math_version,
   )
 
@@ -147,7 +148,10 @@ LuminaV Methods & Attributes:
   - opt.last_backend / opt.resolved_execution / opt.tuning_info / opt.benchmark_results / opt.tuning
   - AutoTune(model_or_params, *, loss_fn=None, optimizer_cls=None, tune_params=None, memory_priority="balanced",
              tune_hardware=None, steps=7, measure_last=2, lr_steps=5, lr_multipliers=(0.25, 0.5, 1.0, 2.0, 4.0),
-             safety_factor=0.65, strategy="auto", max_memory_mb=128.0, tune_fuse_tensors=True, use_cache=True,
+             safety_factor=0.65, data=None, reset_data_fn=None, eval_fn=None, lr_warmup_steps=0,
+             lr_schedule="constant", lr_scheduler_fn=None, search_space=None, search_strategy="grid",
+             max_trials=None, pruning="none", max_rel_displacement=None, param_groups_fn=None, search_seed=0,
+             strategy="auto", max_memory_mb=128.0, tune_fuse_tensors=True, use_cache=True,
              candidates=None, verbose=True, **optimizer_kwargs) -> tune.for_optimizer(cls) / tune.build(cls, params)
   - Experimental namespace (PyTorch required, unstable API): `luminamoon.experimental` (`nn`, `optimizer`, `data`)
   - LuminaV.detect_hardware() -> dict / LuminaV.probe_backends(*, force=False) -> dict
@@ -296,9 +300,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = _build_arg_parser()
     args = parser.parse_args(raw)
 
-    if args.version and not args.help and args.output is None:
-        print(f"luminamoon {__version__} (LuminaV MATH_VERSION {_get_math_version()})")
+    if args.version and not args.help:
+        ver_line = f"luminamoon {__version__} (LuminaV MATH_VERSION {_get_math_version()})"
+        if args.output is not None:
+            out_path = Path(args.output)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(ver_line + "\n", encoding="utf-8")
+        if not (args.quiet and args.output is not None):
+            print(ver_line)
         return 0
+
+    if args.topic == "hardware" and args.no_hardware:
+        parser.error("--topic=hardware cannot be combined with --no-hardware.")
 
     should_print = not (args.quiet and args.output is not None)
     help(

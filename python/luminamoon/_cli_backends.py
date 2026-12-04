@@ -166,6 +166,14 @@ def run_setup(
             print("  Warning: upstream 'triton' metadata detected on Windows; consider `pip uninstall triton` first.")
         if shutil.which("cl") is None and shutil.which("gcc") is None:
             print("  Note: No C compiler (`cl.exe` or `gcc`) found on PATH; Triton JIT requires MSVC Build Tools on Windows.")
+    if torch_version_override is None:
+        try:
+            import torch as _th
+
+            if "+cpu" in str(getattr(_th, "__version__", "")):
+                print("  Note: Detected CPU-only PyTorch build (+cpu); install a CUDA/XPU PyTorch wheel to run Triton JIT on GPU.")
+        except Exception:
+            pass
     print(f"  Command: {_quote_cmd(cmd, platform=plat)}")
 
     if dry_run:

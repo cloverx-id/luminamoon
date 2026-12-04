@@ -38,7 +38,12 @@ def _eff_eps(eps: float, dt: Any) -> float:
 
 def _ra_norm_eager_torch(x: Any, weight: Optional[Any], bias: Optional[Any], eps: float, dims: Any) -> Any:
     x_f32 = x.to(torch.float32) if x.dtype in (torch.float16, torch.bfloat16) else x
-    normed = x_f32 * (1.0 / (x_f32.abs().mean(dim=dims, keepdim=True) + _eff_eps(eps, x.dtype)))
+    dim_t = (dims,) if isinstance(dims, int) else tuple(dims)
+    n_el = 1
+    for d in dim_t:
+        n_el *= x_f32.shape[d]
+    mad = (x_f32.abs() * (1.0 / max(n_el, 1))).sum(dim=dim_t, keepdim=True)
+    normed = x_f32 * (1.0 / (mad + _eff_eps(eps, x.dtype)))
     if weight is not None:
         normed = normed * (weight.to(x_f32.dtype) if weight.dtype != x_f32.dtype else weight)
     if bias is not None:
@@ -100,15 +105,15 @@ if _HAS_TORCH and torch is not None:
 
             x_f32 = x.to(torch.float32) if x.dtype in (torch.float16, torch.bfloat16) else x
             gy_f32 = grad_y.to(torch.float32) if grad_y.dtype in (torch.float16, torch.bfloat16) else grad_y
-            inv_denom = 1.0 / (x_f32.abs().mean(dim=-1, keepdim=True) + ctx.eps)
+            inv_denom = 1.0 / ((x_f32.abs() * (1.0 / max(x_f32.shape[-1], 1))).sum(dim=-1, keepdim=True) + ctx.eps)
             x_hat = x_f32 * inv_denom
             dy_w = gy_f32 * weight.to(x_f32.dtype) if weight is not None else gy_f32
             c = (dy_w * x_hat).mean(dim=-1, keepdim=True)
             dx = _safe_cast(inv_denom * (dy_w - torch.sign(x_f32) * c), x.dtype)
             reduce_dims = tuple(range(x.ndim - 1))
-            dw = _safe_cast((gy_f32 * x_hat).sum(dim=reduce_dims), weight.dtype) if (weight is not None and need_w) else None
+            dw = _safe_cast((gy_f32 * x_hat).sum(dim=reduce_dims) if reduce_dims else (gy_f32 * x_hat), weight.dtype) if (weight is not None and need_w) else None
             db_dtype = getattr(ctx, "bias_dtype", None) or (weight.dtype if weight is not None else x.dtype)
-            db = _safe_cast(gy_f32.sum(dim=reduce_dims), db_dtype) if need_b else None
+            db = _safe_cast(gy_f32.sum(dim=reduce_dims) if reduce_dims else gy_f32, db_dtype) if need_b else None
             return dx, dw, db, None
 
     _RaNormFunction = _RaNormFunctionImpl
@@ -228,9 +233,9 @@ class RaNorm(BaseModule):
                 or (self.weight is not None and self.weight.requires_grad)
                 or (self.bias is not None and self.bias.requires_grad)
             )
+            if n_dims == 1 and needs_grad and not _is_torch_compiling() and _RaNormFunction is not None:
+                return _RaNormFunction.apply(x, self.weight, self.bias, self.eps)
             if _HAS_TRITON and not _is_torch_compiling() and x.is_cuda and n_dims == 1 and 0 < x.shape[-1] <= 8192:
-                if needs_grad and _RaNormFunction is not None:
-                    return _RaNormFunction.apply(x, self.weight, self.bias, self.eps)
                 triton_out = triton_ra_norm(x, self.weight, self.bias, eps=_eff_eps(self.eps, x.dtype))
                 if triton_out is not None:
                     return triton_out
@@ -239,14 +244,14 @@ class RaNorm(BaseModule):
                 and x.dtype == torch.float32 and n_dims == 1 and x.ndim >= 1
                 and (self.weight is None or (self.weight.dtype == torch.float32 and self.weight.device.type == "cpu"))
                 and (self.bias is None or (self.bias.dtype == torch.float32 and self.bias.device.type == "cpu"))
+                and not needs_grad and x.is_contiguous()
+                and (self.weight is None or self.weight.is_contiguous())
+                and (self.bias is None or self.bias.is_contiguous())
             ):
-                if needs_grad and _RaNormFunction is not None and hasattr(_rs_engine, "ra_norm_bwd_f32_pyo3"):
-                    return _RaNormFunction.apply(x, self.weight, self.bias, self.eps)
-                if not needs_grad and x.is_contiguous() and (self.weight is None or self.weight.is_contiguous()) and (self.bias is None or self.bias.is_contiguous()):
-                    out = torch.empty_like(x)
-                    fn = _rs_engine.ra_norm_cubecl_f32_pyo3 if _can_use_cubecl_nn(x.numel(), "ra_norm_cubecl_f32_pyo3") else _rs_engine.ra_norm_f32_pyo3
-                    fn(x, out, self.weight, self.bias, self.eps, x.shape[-1])
-                    return out
+                out = torch.empty_like(x)
+                fn = _rs_engine.ra_norm_cubecl_f32_pyo3 if _can_use_cubecl_nn(x.numel(), "ra_norm_cubecl_f32_pyo3") else _rs_engine.ra_norm_f32_pyo3
+                fn(x, out, self.weight, self.bias, self.eps, x.shape[-1])
+                return out
             return _ra_norm_eager_torch(x, self.weight, self.bias, self.eps, tuple(range(-n_dims, 0)))
 
         # 2. NumPy Array execution path (zero PyTorch dependency)
@@ -265,7 +270,8 @@ class RaNorm(BaseModule):
                 fn(x, out, w_np, b_np, self.eps, x.shape[-1])
                 return out
             axis = tuple(range(-n_dims, 0))
-            normed = x / (np.mean(np.abs(x), axis=axis, keepdims=True) + self.eps)
+            n_el = int(np.prod([x.shape[a] for a in axis])) if axis else 1
+            normed = x / (np.sum(np.abs(x) * (1.0 / max(n_el, 1)), axis=axis, keepdims=True) + self.eps)
             if w_np is not None:
                 normed = normed * w_np
             if b_np is not None:

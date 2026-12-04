@@ -35,7 +35,7 @@ def tiled_newton_schulz(
         transposed = block.shape[0] > block.shape[1]
         b = block.T if transposed else block
         max_abs = b.abs().max()
-        if not torch.isfinite(max_abs) or float(max_abs.item()) <= eps:
+        if not torch.isfinite(max_abs) or float(max_abs.item()) <= 1e-30:
             return torch.zeros_like(block)
         b_scaled = b / max_abs
         norm = b_scaled.norm()
@@ -132,6 +132,18 @@ class LuminaVHybridSpectralExperimental(Optimizer):
             l1_sphere_radius=l1_sphere_radius,
         )
         super().__init__(params, defaults)
+
+    def load_state_dict(self, state_dict: dict[str, Any]) -> None:
+        super().load_state_dict(state_dict)
+        for group in self.param_groups:
+            for p in group["params"]:
+                st = self.state.get(p)
+                if not st:
+                    continue
+                for k in ("m", "s"):
+                    buf = st.get(k)
+                    if isinstance(buf, torch.Tensor) and buf.dtype != torch.float32:
+                        st[k] = buf.to(device=p.device, dtype=torch.float32)
 
     @torch.no_grad()
     def step(self, closure: Optional[Callable[[], float]] = None) -> Optional[float]:  # type: ignore[override]

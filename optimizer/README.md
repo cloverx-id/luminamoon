@@ -1,4 +1,4 @@
-# LuminaV Optimizer v2.0.0 (luminamoon v2.0.0rc3)
+# LuminaV Optimizer v2.0.0 (luminamoon v2.0.0)
 
 LuminaV is a numerical optimization library for low-precision training (BF16/FP16) without requiring FP32 master weights. Using MurmurHash3 + 3D Weyl-Kronecker bitwise stochastic rounding, it supports hardware execution across CPU SIMD (AVX-512, AVX2, ARM64 NEON), CubeCL portable GPU compute (`wgpu`, Vulkan, Metal, CUDA, HIP), and Triton AOT/JIT GPU kernels, with buffer interoperability for NumPy and PyTorch.
 
@@ -59,7 +59,7 @@ optimizer/
 ### From Wheel (PyPI)
 
 ```bash
-pip install --pre luminamoon
+pip install luminamoon
 ```
 
 ### From Source (Maturin)
@@ -75,13 +75,13 @@ maturin develop --release
 
 ```bash
 # PyTorch integration
-pip install --pre "luminamoon[torch]"
+pip install "luminamoon[torch]"
 
 # Triton GPU acceleration (CUDA / ROCm)
-pip install --pre "luminamoon[gpu]"
+pip install "luminamoon[gpu]"
 
 # All optional extras (NumPy + PyTorch + Triton GPU + Apache Arrow & Polars)
-pip install --pre "luminamoon[all]"
+pip install "luminamoon[all]"
 ```
 
 ## Quickstart

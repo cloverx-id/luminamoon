@@ -382,6 +382,7 @@ def step_fused_buckets(
         active_p, active_g, active_m, active_v, active_mp, active_sc = [], [], [], [], [], []
         active_steps: List[int] = []
         active_idx: List[int] = []
+        active_st: List[Dict[str, Any]] = []
         compiling_sync_pairs: List[Tuple[Any, Any]] = []
         bucket_dt = bucket["dtype"]
 
@@ -418,11 +419,10 @@ def step_fused_buckets(
 
             curr_step = st.get("step", 0)
             step_val = (curr_step + 1) if type(curr_step) is int else int(curr_step.item() if hasattr(curr_step, "item") else curr_step) + 1
-            st["step"] = step_val
 
             active_p.append(p_slice); active_g.append(g); active_m.append(m_slice)
             active_v.append(v_slice if dual else None); active_mp.append(mp_slice); active_sc.append(sc_slice)
-            active_steps.append(step_val); active_idx.append(global_grad_idx)
+            active_steps.append(step_val); active_idx.append(global_grad_idx); active_st.append(st)
 
         if not active_p:
             continue
@@ -438,6 +438,8 @@ def step_fused_buckets(
                 active_sc, active_steps, orig_indices=active_idx,
             )
 
+        for st_d, st_v in zip(active_st, active_steps):
+            st_d["step"] = st_v
         for p_comp, p_sl_comp in compiling_sync_pairs:
             p_comp.copy_(p_sl_comp)
 

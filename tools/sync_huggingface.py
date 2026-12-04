@@ -37,7 +37,7 @@ def build_standalone_luminav_py(math_version: str) -> str:
 # Licensed under the Apache License, Version 2.0 (see LICENSE for details).
 
 """
-LuminaV v{math_version} (Loomy / luminamoon):
+LuminaV v{math_version} (Loomy 2 / luminamoon):
 Low-Precision BF16/FP16 Deep Learning Optimizer with Dual-Buffer Convex Lookahead
 Momentum (CLM), Single-Buffer Triangle-Defect Convex Lookahead Momentum (TD-CLM),
 Rational Pade [13/6] Hyperbolic Bounding, and 3D Weyl-Kronecker Stochastic Rounding.
@@ -231,6 +231,36 @@ def build_config_json(package_version: str, math_version: str) -> dict:
     }
 
 
+HTML_HREF_RE = re.compile(r'(<a\b[^>]*?\bhref=)(["\'])([^"\']+)\2', re.IGNORECASE)
+
+
+def _resolve_repo_target(
+    raw_target: str,
+    origin_file: Path,
+    repo_root: Path,
+    blob_base: str,
+    tree_base: str,
+    custom_map: dict[str, str] | None = None,
+) -> str | None:
+    if raw_target.startswith(("http://", "https://", "mailto:", "#")):
+        return None
+    parts = raw_target.split("#", 1)
+    target_path_str = parts[0]
+    anchor = f"#{parts[1]}" if len(parts) > 1 else ""
+    if not target_path_str:
+        return None
+    resolved = (origin_file.parent / target_path_str).resolve()
+    try:
+        rel_to_repo = resolved.relative_to(repo_root).as_posix()
+    except ValueError:
+        return None
+    if custom_map and rel_to_repo in custom_map:
+        return f"{custom_map[rel_to_repo]}{anchor}"
+    if resolved.is_dir():
+        return f"{tree_base}{rel_to_repo}{anchor}"
+    return f"{blob_base}{rel_to_repo}{anchor}"
+
+
 def rewrite_hf_relative_links(
     content: str,
     origin_file: Path,
@@ -245,32 +275,18 @@ def rewrite_hf_relative_links(
         "docs/README.md": "https://cloverx-id.github.io/luminamoon/",
     }
 
-    def _replace_link(match: re.Match[str]) -> str:
+    def _replace_md(match: re.Match[str]) -> str:
         label = match.group(1)
-        raw_target = match.group(2)
-        if raw_target.startswith(("http://", "https://", "mailto:", "#")):
-            return match.group(0)
+        rewritten = _resolve_repo_target(match.group(2), origin_file, repo_root, hf_blob_base, hf_tree_base, hf_map)
+        return f"[{label}]({rewritten})" if rewritten is not None else match.group(0)
 
-        parts = raw_target.split("#", 1)
-        target_path_str = parts[0]
-        anchor = f"#{parts[1]}" if len(parts) > 1 else ""
-        if not target_path_str:
-            return match.group(0)
+    def _replace_html(match: re.Match[str]) -> str:
+        prefix, quote, raw_target = match.group(1), match.group(2), match.group(3)
+        rewritten = _resolve_repo_target(raw_target, origin_file, repo_root, hf_blob_base, hf_tree_base, hf_map)
+        return f"{prefix}{quote}{rewritten}{quote}" if rewritten is not None else match.group(0)
 
-        resolved = (origin_file.parent / target_path_str).resolve()
-        try:
-            rel_to_repo = resolved.relative_to(repo_root).as_posix()
-        except ValueError:
-            return match.group(0)
-
-        if rel_to_repo in hf_map:
-            return f"[{label}]({hf_map[rel_to_repo]}{anchor})"
-
-        if resolved.is_dir():
-            return f"[{label}]({hf_tree_base}{rel_to_repo}{anchor})"
-        return f"[{label}]({hf_blob_base}{rel_to_repo}{anchor})"
-
-    return MARKDOWN_LINK_RE.sub(_replace_link, content)
+    out = MARKDOWN_LINK_RE.sub(_replace_md, content)
+    return HTML_HREF_RE.sub(_replace_html, out)
 
 
 def strip_unrendered_mermaid(content: str) -> str:
@@ -297,7 +313,7 @@ tags:
 - luminav
 - clm
 - td-clm
-- lso-eval
+- lse-methodology
 - rust
 - simd
 - avx512
@@ -345,7 +361,10 @@ def stage_hf_repo(repo_root: Path, stage_dir: Path, repo_name: str) -> int:
         dst_file.parent.mkdir(parents=True, exist_ok=True)
         if src_file.suffix.lower() == ".md":
             raw_md = src_file.read_text(encoding="utf-8")
-            dst_file.write_text(normalize_gfm_math(raw_md), encoding="utf-8")
+            rewritten_md = rewrite_hf_relative_links(
+                normalize_gfm_math(raw_md), src_file.resolve(), repo_root, repo_name
+            )
+            dst_file.write_text(rewritten_md, encoding="utf-8")
         else:
             shutil.copyfile(src_file, dst_file)
         copied_count += 1
@@ -411,6 +430,11 @@ def verify_staged_luminav(repo_root: Path, stage_dir: Path) -> None:
             target = m.group(2)
             assert target.startswith(("http://", "https://", "mailto:", "#")), (
                 f"Unresolved relative link in {md_name}: [{m.group(1)}]({target})"
+            )
+        for hm in HTML_HREF_RE.finditer(md_text):
+            target = hm.group(3)
+            assert target.startswith(("http://", "https://", "mailto:", "#")), (
+                f"Unresolved relative HTML href in {md_name}: href=\"{target}\""
             )
 
     lum_path = stage_dir / "luminav.py"

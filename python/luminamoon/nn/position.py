@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections import OrderedDict
-import math
 import threading
 from typing import Any, Literal, Optional
 
@@ -121,6 +120,12 @@ class QRoPE(BaseModule):
         for name in ("cos_l", "sin_l", "cos_r", "sin_r"):
             self.register_buffer(name, torch.empty(0), persistent=False)
         self._build_cache(max_seq_len, device=theta_l.device)
+
+    def __getstate__(self) -> dict[str, Any]:
+        st = self.__dict__.copy(); st.pop("_cache_lock", None); return st
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.__dict__.update(state); self._cache_lock = threading.Lock()
 
     def _build_cache_unlocked(self, seq_len: int, device: Any) -> None:
         req = int(seq_len)
@@ -293,6 +298,16 @@ class DistanceDecayBias(BaseModule):
         self._cache_lock = threading.Lock()
         self._bias_cache: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
         self._dist_cache: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
+
+    def __getstate__(self) -> dict[str, Any]:
+        st = self.__dict__.copy()
+        for k in ("_cache_lock", "_bias_cache", "_dist_cache"): st.pop(k, None)
+        return st
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.__dict__.update(state)
+        self._cache_lock = threading.Lock()
+        self._bias_cache, self._dist_cache = OrderedDict(), OrderedDict()
 
     @staticmethod
     def _lru_put(cache: OrderedDict[tuple[Any, ...], Any], key: tuple[Any, ...], val: Any, max_bytes: int = 32 * 1024 * 1024) -> None:

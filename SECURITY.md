@@ -8,7 +8,7 @@ All versions below `2.0.0` (the `1.x.x` series) have reached End of Life (EOL) a
 
 | Component / Package | Version Line | Support Tier | Policy Notes |
 | :--- | :--- | :--- | :--- |
-| **`luminamoon`** (Rust + Python Package) | Latest active `2.x` minor (currently `>= 2.0.0rc3`) | Full Support (Bug Fixes + Security) | Active release line. Because `2.x` minors stay backward-compatible, bug fixes and security updates ship on the latest `2.x` minor as patch releases (`2.x.1`, `2.x.2`, ...). |
+| **`luminamoon`** (Rust + Python Package) | Latest active `2.x` minor (currently `>= 2.0.0`) | Full Support (Bug Fixes + Security) | Active release line. Because `2.x` minors stay backward-compatible, bug fixes and security updates ship on the latest `2.x` minor as patch releases (`2.x.1`, `2.x.2`, ...). |
 | **`luminamoon`** (Python 3.10 bridge) | `2.1.x` (once `2.2.0` drops Python 3.10) | Security-Only (6 months after `2.2.0`) | Receives Critical and High severity security backports only during the 6-month transition window after `2.2.0` ships, then reaches EOL. |
 | **`luminamoon`** (Older `2.x` minors) | Superseded `2.x` minors (other than an active transition bridge) | Unsupported | Upgrade to the latest `2.x` minor release. |
 | **`luminamoon`** (Future major transition) | Final `2.x` minor (if `3.0.0` is released) | Security-Only (6–12 months after `3.0.0`) | Receives Critical and High severity security backports during the migration window, then reaches EOL. |
@@ -40,7 +40,7 @@ Please do not open public GitHub issues for undisclosed security vulnerabilities
 
 ## Automated Security Checks
 
-Security workflows (`.github/workflows/security.yml`) run on pushes to `main`, pull requests targeting `main` or `development`, weekly scheduled runs, and manual dispatches:
+Security workflows (`.github/workflows/security.yml`) run on pushes to `main` and `release/*`, pull requests targeting `main`, `development`, `dev/*`, or `release/*`, weekly scheduled runs, and manual dispatches:
 
 1. **Static Analysis (GitHub CodeQL)**:
    Automated dataflow analysis (`github/codeql-action@v4`) across Python modules and GitHub Actions workflows to catch injection, traversal, and unsafe deserialization issues.

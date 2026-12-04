@@ -16,14 +16,20 @@ CARGO_PKG_RE = re.compile(
     re.MULTILINE,
 )
 DISALLOWED_PATH_RULES = (
-    re.compile(r"(^|/)\.env$"),
+    re.compile(r"(^|/)\.env(\.(?!example$|template$|sample$).+)?$", re.IGNORECASE),
     re.compile(r"\.(pem|pfx|p12)$", re.IGNORECASE),
 )
 DISALLOWED_CONTENT_RULES = (
-    ("GitHub API Prefix (ghp_/github_pat_)", re.compile(r"\b(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82})\b")),
+    (
+        "GitHub API Prefix (ghp_/gho_/ghu_/ghs_/ghr_/github_pat_)",
+        re.compile(r"\b(gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82})\b"),
+    ),
     ("Hugging Face Hub Prefix (hf_)", re.compile(r"\bhf_[A-Za-z0-9]{34,}\b")),
     ("PyPI Upload Prefix (pypi-)", re.compile(r"\bpypi-[A-Za-z0-9_-]{50,}\b")),
+    ("AWS Access Key Prefix (AKIA)", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("PEM Private Key Block", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----")),
 )
+OSV_BATCH_SIZE = 500
 
 
 def _fetch_osv_advisory(vuln_id: str) -> dict | None:
@@ -88,38 +94,49 @@ def audit_cargo_lock_osv(
     if not packages:
         raise RuntimeError("No registry packages parsed from Cargo.lock")
 
-    queries = [{"package": {"name": name, "ecosystem": "crates.io"}, "version": ver} for name, ver in packages]
-    req = urllib.request.Request(
-        OSV_BATCH_URL,
-        data=json.dumps({"queries": queries}).encode("utf-8"),
-        headers={"Content-Type": "application/json", "User-Agent": "Luminamoon-Security-Audit/2.0.0"},
-    )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        payload = json.loads(resp.read().decode("utf-8"))
-
-    results = payload.get("results", [])
     advisory_cache: dict[str, dict | None] = {}
     blocking_findings: list[tuple[str, str, list[str]]] = []
     warnings: list[tuple[str, str, list[str]]] = []
-    for (name, ver), res in zip(packages, results):
-        vulns = res.get("vulns") or []
-        if not vulns:
-            continue
-        blocking_ids: list[str] = []
-        warning_ids: list[str] = []
-        for v in vulns:
-            vid = str(v.get("id", "UNKNOWN"))
-            if vid not in advisory_cache:
-                advisory_cache[vid] = _fetch_osv_advisory(vid)
-            info_kind = classify_osv_advisory(advisory_cache[vid], name)
-            if info_kind is not None:
-                warning_ids.append(f"{vid} ({info_kind})")
-            else:
-                blocking_ids.append(vid)
-        if blocking_ids:
-            blocking_findings.append((name, ver, blocking_ids))
-        if warning_ids:
-            warnings.append((name, ver, warning_ids))
+    for start in range(0, len(packages), OSV_BATCH_SIZE):
+        batch = packages[start : start + OSV_BATCH_SIZE]
+        queries = [
+            {"package": {"name": name, "ecosystem": "crates.io"}, "version": ver}
+            for name, ver in batch
+        ]
+        req = urllib.request.Request(
+            OSV_BATCH_URL,
+            data=json.dumps({"queries": queries}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "User-Agent": "Luminamoon-Security-Audit/2.0.0"},
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+
+        results = payload.get("results") if isinstance(payload, dict) else None
+        if not isinstance(results, list) or len(results) != len(batch):
+            got = len(results) if isinstance(results, list) else type(results).__name__
+            raise RuntimeError(
+                f"OSV querybatch response length mismatch: expected {len(batch)}, got {got}"
+            )
+
+        for (name, ver), res in zip(batch, results, strict=True):
+            vulns = (res.get("vulns") if isinstance(res, dict) else None) or []
+            if not vulns:
+                continue
+            blocking_ids: list[str] = []
+            warning_ids: list[str] = []
+            for v in vulns:
+                vid = str(v.get("id", "UNKNOWN"))
+                if vid not in advisory_cache:
+                    advisory_cache[vid] = _fetch_osv_advisory(vid)
+                info_kind = classify_osv_advisory(advisory_cache[vid], name)
+                if info_kind is not None:
+                    warning_ids.append(f"{vid} ({info_kind})")
+                else:
+                    blocking_ids.append(vid)
+            if blocking_ids:
+                blocking_findings.append((name, ver, blocking_ids))
+            if warning_ids:
+                warnings.append((name, ver, warning_ids))
 
     return len(packages), blocking_findings, warnings
 

@@ -2,10 +2,10 @@ name: CI/CD Pipeline
 
 on:
   push:
-    branches: [ "main", "master" ]
+    branches: [ "main", "master", "release/*" ]
     tags: [ "v*" ]
   pull_request:
-    branches: [ "main", "master", "development", "dev/*" ]
+    branches: [ "main", "master", "development", "dev/*", "release/*" ]
   release:
     types: [published]
   workflow_dispatch:
@@ -13,7 +13,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.base_ref == 'main') && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
+        os: ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.base_ref == 'main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.base_ref, 'release/')) && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -100,7 +100,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') || ((github.ref == 'refs/heads/main' || github.base_ref == 'main') && fromJSON('["ubuntu-latest", "windows-latest"]') || fromJSON('["ubuntu-latest"]')) }}
+        os: ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') || ((github.ref == 'refs/heads/main' || github.base_ref == 'main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.base_ref, 'release/')) && fromJSON('["ubuntu-latest", "windows-latest"]') || fromJSON('["ubuntu-latest"]')) }}
         python-version: ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && fromJSON('["3.10", "3.11", "3.12", "3.13", "3.14"]') || fromJSON('["3.14"]') }}
     steps:
       - name: Checkout repository
@@ -155,7 +155,7 @@ jobs:
         if: steps.install-torch.outputs.installed == 'true'
         run: python -m pip install "scipy>=1.15.0" "z3-solver>=5.3.0"
 
-      - name: Run LSO-Eval Vision (V-Eval) Protocol Verification
+      - name: Run LSE-Methodology Vision (V-Eval) Protocol Verification
         if: steps.install-torch.outputs.installed == 'true'
         run: python eval/v_eval_suite.py --verify-architecture
 
@@ -198,11 +198,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install maturin
 
-      - name: Verify abi3t Wheel Compilation & Import
+      - name: Verify abi3t Wheel Compilation & Concurrent Import
         run: |
           maturin build --release -i python --out dist
           pip install dist/*.whl
-          python -c "import luminamoon.optimizer._luminamoon_optimizer_rs, sys; assert not sys._is_gil_enabled(), 'GIL must remain disabled'; print('Free-threaded abi3t extension verified successfully')"
+          python -c "import concurrent.futures, sys; import luminamoon.optimizer._luminamoon_optimizer_rs as rs; from luminamoon.data import StreamDeduplicator; assert not sys._is_gil_enabled(), 'GIL must remain disabled'; d = StreamDeduplicator(); futs = [concurrent.futures.ThreadPoolExecutor(max_workers=4).submit(lambda i=i: [d.is_unique(f'doc-{i}-{j}') for j in range(50)]) for i in range(4)]; assert sum(sum(f.result()) for f in futs) == 200; print('Free-threaded abi3t extension and concurrent data path verified successfully')"
 
   release-build:
     name: Distribution Wheel Build (${{ matrix.os }})
@@ -284,6 +284,7 @@ jobs:
           path: dist
 
       - name: Extract Structured Release Notes from Software Changelog
+        id: release-meta
         env:
           RELEASE_TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
@@ -294,18 +295,21 @@ jobs:
           release_tag = os.environ["RELEASE_TAG"]
           repo = os.environ["REPO"]
           tag = release_tag.lstrip("v")
-          is_pre = any(tok in release_tag for tok in ("a", "b", "rc"))
+          is_pre = bool(re.search(r"(?:-?(?:a|b|rc)\d+)$", tag))
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"is_prerelease={str(is_pre).lower()}\n")
+              out.write(f"make_latest={str(not is_pre).lower()}\n")
           if is_pre:
               intro = (
-                  f"Pre-release `{release_tag}` for Loomy (`luminamoon`), built for testing "
+                  f"Pre-release `{release_tag}` for Loomy 2 (`luminamoon`), built for testing "
                   "ahead of the next stable release. Feedback and bug reports are welcome."
               )
           else:
-              intro = f"Release `{release_tag}` of Loomy (`luminamoon`)."
+              intro = f"Release `{release_tag}` of Loomy 2 (`luminamoon`)."
           text = pathlib.Path("changelogs/SOFTWARE_CHANGELOG.md").read_text(encoding="utf-8")
           pattern = rf"^## \[{re.escape(tag)}\].*?(?=^## \[|\Z)"
           match = re.search(pattern, text, flags=re.MULTILINE | re.DOTALL)
-          body = re.sub(r"\n+---\s*$", "", match.group(0).strip()) if match else f"## [{tag}]\n\nRelease of Loomy (`luminamoon`) v{tag}."
+          body = re.sub(r"\n+---\s*$", "", match.group(0).strip()) if match else f"## [{tag}]\n\nRelease of Loomy 2 (`luminamoon`) v{tag}."
           parts = [
               intro,
               body,
@@ -335,8 +339,8 @@ jobs:
           body_path: RELEASE_NOTES.md
           files: dist/*
           draft: true
-          prerelease: ${{ contains(github.ref_name, 'a') || contains(github.ref_name, 'b') || contains(github.ref_name, 'rc') }}
-          make_latest: ${{ !contains(github.ref_name, 'a') && !contains(github.ref_name, 'b') && !contains(github.ref_name, 'rc') }}
+          prerelease: ${{ steps.release-meta.outputs.is_prerelease == 'true' }}
+          make_latest: ${{ steps.release-meta.outputs.make_latest == 'true' }}
           generate_release_notes: false
 
       - name: Sync Draft Release Body on Re-Tag
@@ -346,7 +350,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python3 -c '
-          import json, os, pathlib, subprocess, tempfile
+          import json, os, pathlib, re, subprocess, tempfile
           release_tag = os.environ["RELEASE_TAG"]
           repo = os.environ["REPO"]
           res = subprocess.run(
@@ -363,7 +367,8 @@ jobs:
           if drafts:
               rel_id = drafts[0]["id"]
               body = pathlib.Path("RELEASE_NOTES.md").read_text(encoding="utf-8")
-              is_pre = any(tok in release_tag for tok in ("a", "b", "rc"))
+              tag = release_tag.lstrip("v")
+              is_pre = bool(re.search(r"(?:-?(?:a|b|rc)\d+)$", tag))
               payload = {
                   "tag_name": release_tag,
                   "name": release_tag,
@@ -402,6 +407,9 @@ jobs:
           mkdir -p dist
           gh release download "$RELEASE_TAG" --dir dist --pattern "*.whl" --pattern "*.tar.gz"
           ls -la dist
+
+      - name: Rewrite relative README links to GitHub URLs for PyPI
+        run: python tools/build_wheel.py --rewrite-pypi-metadata dist
 
       - name: Publish Distribution to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1

@@ -109,6 +109,15 @@ class LatentKVAttention(BaseModule):
         self._mask_cache_lock = threading.Lock()
         self._mask_cache: dict[tuple[Any, ...], Any] = {}
 
+    def __getstate__(self) -> dict[str, Any]:
+        st = self.__dict__.copy()
+        st.pop("_mask_cache_lock", None); st.pop("_mask_cache", None)
+        return st
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.__dict__.update(state)
+        self._mask_cache_lock = threading.Lock(); self._mask_cache = {}
+
     def _build_causal_mask(
         self,
         seq_len: int,
@@ -397,7 +406,10 @@ class SlotCrossAttention(BaseModule):
                 f"got {tuple(terminal_base.shape)}."
             )
         if ctx_len == 0:
-            return torch.zeros((batch, self.total_slots, self.dim), device=context_states.device, dtype=context_states.dtype)
+            out = torch.zeros((batch, self.total_slots, self.dim), device=context_states.device, dtype=context_states.dtype)
+            if torch.is_grad_enabled() and (terminal_base.requires_grad or context_states.requires_grad or self.slot_queries.requires_grad):
+                out = out + (terminal_base.sum() + context_states.sum() + self.slot_queries.sum()) * 0.0
+            return out
 
         film = self.slot_film(terminal_base).view(batch, self.num_terminals, self.slots_per_terminal, 2, self.dim)
         gamma, beta = film[..., 0, :], film[..., 1, :]

@@ -40,3 +40,7 @@ __all__ = [
     "tiled_newton_schulz",
     "unpack_int16_to_2x8",
 ]
+
+
+def __dir__() -> list[str]:
+    return sorted(__all__)

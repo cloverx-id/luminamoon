@@ -4,7 +4,7 @@ use pyo3::prelude::*;
 use luminav_core::DTypeMode;
 
 use super::extract::{extract_tensor_info, extract_tensor_info_mut};
-use super::ra_ffi::{check_disjoint_bytes, check_non_null};
+use super::ra_ffi::{check_disjoint_bytes, check_non_null, check_positive_finite};
 
 #[pyfunction]
 pub fn is_cubecl_available_pyo3() -> bool {
@@ -39,6 +39,7 @@ pub fn ra_norm_cubecl_f32_pyo3<'py>(
     eps: f32,
     cols: Option<usize>,
 ) -> PyResult<()> {
+    check_positive_finite(eps, "eps")?;
     let (in_ptr, in_len, in_dtype) = extract_tensor_info(&input, "input")?;
     let (out_ptr, out_len, out_dtype) = extract_tensor_info_mut(&output, "output")?;
     if in_dtype != DTypeMode::Float32 || out_dtype != DTypeMode::Float32 {
@@ -154,6 +155,7 @@ pub fn ra_tanh_cubecl_f32_pyo3<'py>(
     output: Bound<'py, PyAny>,
     b: f32,
 ) -> PyResult<()> {
+    check_positive_finite(b, "b")?;
     let (in_ptr, in_len, in_dtype) = extract_tensor_info(&input, "input")?;
     let (out_ptr, out_len, out_dtype) = extract_tensor_info_mut(&output, "output")?;
     if in_dtype != DTypeMode::Float32 || out_dtype != DTypeMode::Float32 {
@@ -203,6 +205,7 @@ fn run_ra_gated_cubecl_f32_pyo3<'py>(
     fn_name: &str,
     is_swiglu: bool,
 ) -> PyResult<()> {
+    check_positive_finite(b, "b")?;
     let (g_ptr, g_len, g_dtype) = extract_tensor_info(&gate, "gate")?;
     let (u_ptr, u_len, u_dtype) = extract_tensor_info(&up, "up")?;
     let (out_ptr, out_len, out_dtype) = extract_tensor_info_mut(&output, "output")?;
@@ -286,6 +289,7 @@ pub fn ra_softmax_cubecl_f32_pyo3<'py>(
     cols: usize,
     scale: f32,
 ) -> PyResult<()> {
+    check_positive_finite(scale, "scale")?;
     let (s_ptr, s_len, s_dtype) = extract_tensor_info(&scores, "scores")?;
     let (out_ptr, out_len, out_dtype) = extract_tensor_info_mut(&output, "output")?;
     if s_dtype != DTypeMode::Float32 || out_dtype != DTypeMode::Float32 {

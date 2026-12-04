@@ -56,10 +56,11 @@ Modules & Functional APIs:
                        logit_scale=1.0, chunk_size=None, save_logits=False)
   RaMoE(in_features, hidden_features=None, out_features=None, num_experts=8, Rational Mixture-of-Experts with packed 3D weights, grouped GEMM, optional
         top_k=2, *, num_shared_experts=0,                                    `router_logit_bound` (ra_tanh), and ALF-LB (`loss_free_balance=True`,
-        shared_expert_hidden_features=None, expert_type="ra_swiglu", b=1.0,  `update_expert_bias(counts)`). `aux_loss_coef=None` resolves to `0.0`
-        ra_scale=0.0625, router_gate="ra_softmax", router_logit_bound=None,  when `loss_free_balance=True` else `0.01`. Also exposes `eval_expert()`.
-        bias=False, loss_free_balance=False, bias_update_speed=0.001,
-        aux_loss_coef=None, return_aux_loss=False, device=None, dtype=None)
+        shared_expert_hidden_features=None, expert_type="ra_swiglu",         `update_expert_bias(counts)`). `aux_loss_coef=None` resolves to `0.0`
+        router_gate="ra_softmax", b=1.0, ra_scale=0.0625,                    when `loss_free_balance=True` else `0.01`. Also exposes `eval_expert()`.
+        router_logit_bound=None, loss_free_balance=False,
+        bias_update_speed=0.001, bias=False, aux_loss_coef=None,
+        return_aux_loss=False, device=None, dtype=None)
   permute_tokens_by_expert(x_2d, top_indices, top_weights, num_experts)      Permute tokens into an expert-grouped buffer with on-device int64 counts.
   BaseModule / is_{torch,numpy,triton,rust_simd,cubecl}_available()          Optional-PyTorch module base class and runtime backend capability probes.
 
@@ -101,12 +102,12 @@ Import:
       DataPipeline, TokenBatch, SequencePacker,
       FusedPipeline, ResumablePipeline, TokenRingBuffer, create_resumable_collate,
       TextCleaner, QualityFilter, PIIMasker,
-      StreamDeduplicator, MinHashDeduplicator, StringTensor,
+      StreamDeduplicator, MinHashDeduplicator, StringTensor, HashPinFilter,
       StateTracker, StreamCoordinate,
       clean_text, clean_batch, filter_quality, is_high_quality, mask_pii,
       hash_record, jaccard_similarity, fused_process_batch,
       serialize_to_arrow, serialize_to_parquet, serialize_to_jsonl,
-      data_cpu_isa, suggest_closest_matches,
+      data_cpu_isa, suggest_closest_matches, verify_causal_label_alignment,
   )
 
 Core Classes & Functions:
@@ -119,14 +120,21 @@ Core Classes & Functions:
                seed=None, shuffle_buffer=0, checkpoint=None, device=None,
                non_blocking=True, return_string_tensor=False,
                prefetch_batches=0, overlap=0, position_mode="global",
-               cont_token_id=None, carry_boundary_label=None)
+               cont_token_id=None, carry_boundary_label=None,
+               shift_labels=True)
   TokenBatch(input_ids, labels, doc_ids, position_ids, cu_seqlens,           Packed LM batch (`doc_ids` for `RaAttention`, `causal_doc_mask()`,
-             attention_mask, source_refs, is_continuation=None)              `is_continuation` for `mode="continue"`, `as_xy()`, `.to(device)`).
+             attention_mask, source_refs, is_continuation=None,              `as_hf_inputs()`, `is_continuation` for `mode="continue"`, `as_xy()`).
+             labels_shifted=True, ignore_index=-100)
   SequencePacker(*, batch_size=4, seq_len=2048, mode="best_fit",             Low-level document packer (`"best_fit"`, `"concat"`, `"pad"`, `"continue"`).
                  pack_window=64, pad_token_id=0, ignore_index=-100,          `add_document(..., loss_mask=None)` supports token-level SFT masking.
                  drop_last=False, device=None, non_blocking=True,
                  overlap=0, position_mode="global", cont_token_id=None,
-                 carry_boundary_label=None)
+                 carry_boundary_label=None, shift_labels=True)
+  HashPinFilter(*, mode="record", max_docs=None, pinned_hashes=None,         128-bit hash-pinned streaming split recorder/replayer (`LMPN` format)
+                exclude_hashes=None, exclude_path=None, deduplicate=True,    with `HashPinFilter.load(...)`, `save()`, and `missing_count`.
+                path=None)
+  verify_causal_label_alignment(input_ids, labels, *, ignore_index=-100,     Step-0 check returning `"shifted"`, `"unshifted"`, `"double_shifted"`,
+                                min_match_ratio=0.95)                        `"ambiguous"`, `"empty"`, or `"unknown"`.
   FusedPipeline(*, trim_whitespace=True, normalize_newlines=True,            Single-pass Rust Rayon text cleaning, quality filtering, and
                 min_byte_len=None, max_byte_len=None,                        128-bit exact deduplication returning `StringTensor`.
                 truncate_over_max=False, json_extract_key=None,

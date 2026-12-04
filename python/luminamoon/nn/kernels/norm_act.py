@@ -83,7 +83,7 @@ elif HAS_TRITON:
                 # Contiguous constexpr stride D enables 128-bit vectorized loads/stores on aligned hidden dims.
                 row_off = row_idx.to(tl.int64) * D
                 x = tl.load(x_ptr + row_off + cols).to(tl.float32) if EVEN_D else tl.load(x_ptr + row_off + cols, mask=mask_c, other=0.0).to(tl.float32)
-                inv_denom = 1.0 / (tl.sum(tl.abs(x), axis=0) * inv_d_const + eps)
+                inv_denom = 1.0 / (tl.sum(tl.abs(x) * inv_d_const, axis=0) + eps)
                 if STORE_INV_DENOM:
                     tl.store(inv_denom_ptr + row_idx, inv_denom)
                 normed = x * inv_denom
@@ -92,7 +92,7 @@ elif HAS_TRITON:
                 if HAS_BIAS:
                     normed = normed + b
                 if IS_FP16:
-                    normed = tl.maximum(tl.minimum(normed, 65504.0), -65504.0)
+                    normed = tl.where(normed == normed, tl.maximum(tl.minimum(normed, 65504.0), -65504.0), normed)
                 if EVEN_D:
                     tl.store(y_ptr + row_off + cols, normed)
                 else:
@@ -151,7 +151,7 @@ elif HAS_TRITON:
             if HAS_INV_DENOM:
                 inv_denom = tl.load(inv_denom_ptr + row_idx).to(tl.float32)
             else:
-                inv_denom = 1.0 / (tl.sum(tl.abs(x), axis=0) * inv_d_const + eps)
+                inv_denom = 1.0 / (tl.sum(tl.abs(x) * inv_d_const, axis=0) + eps)
             x_hat = x * inv_denom
 
             if HAS_WEIGHT:
@@ -167,7 +167,7 @@ elif HAS_TRITON:
             sgn_x = (x > 0.0).to(tl.float32) - (x < 0.0).to(tl.float32)
             dx = inv_denom * (dy_w - sgn_x * c)
             if IS_FP16:
-                dx = tl.maximum(tl.minimum(dx, 65504.0), -65504.0)
+                dx = tl.where(dx == dx, tl.maximum(tl.minimum(dx, 65504.0), -65504.0), dx)
             if EVEN_D:
                 tl.store(dx_ptr + offset + cols, dx)
             else:
@@ -206,7 +206,7 @@ elif HAS_TRITON:
                 tile = tl.load(partial_dw_ptr + p_idx[:, None].to(tl.int64) * D + cols[None, :], mask=mask_2d, other=0.0)
                 dw_acc += tl.sum(tile, axis=0)
             if DW_IS_FP16:
-                dw_acc = tl.maximum(tl.minimum(dw_acc, 65504.0), -65504.0)
+                dw_acc = tl.where(dw_acc == dw_acc, tl.maximum(tl.minimum(dw_acc, 65504.0), -65504.0), dw_acc)
             tl.store(dw_ptr + cols, dw_acc, mask=mask_c)
         if HAS_BIAS:
             db_acc = tl.zeros([BLOCK_D], dtype=tl.float32)
@@ -216,7 +216,7 @@ elif HAS_TRITON:
                 tile = tl.load(partial_db_ptr + p_idx[:, None].to(tl.int64) * D + cols[None, :], mask=mask_2d, other=0.0)
                 db_acc += tl.sum(tile, axis=0)
             if DB_IS_FP16:
-                db_acc = tl.maximum(tl.minimum(db_acc, 65504.0), -65504.0)
+                db_acc = tl.where(db_acc == db_acc, tl.maximum(tl.minimum(db_acc, 65504.0), -65504.0), db_acc)
             tl.store(db_ptr + cols, db_acc, mask=mask_c)
 
     @triton.jit

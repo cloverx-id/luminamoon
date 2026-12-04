@@ -2,9 +2,9 @@ name: Security & Vulnerability Audit (CVE / CWE / SAST)
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "release/*" ]
   pull_request:
-    branches: [ "main", "development", "dev/*" ]
+    branches: [ "main", "development", "dev/*", "release/*" ]
   schedule:
     - cron: "0 3 * * 1"
   workflow_dispatch:
@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: "security-${{ github.ref }}"
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   codeql-cwe-sast:

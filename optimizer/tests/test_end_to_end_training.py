@@ -396,7 +396,7 @@ def run_contiguous_fusion_and_prewarm_tests() -> None:
                     f"Mismatch between fused and unfused for buffer={buf_mode}, dtype={dt}"
                 )
 
-            # Verify LSO-Eval Stage II state_dict cleanliness & load_state_dict round-trip
+            # Verify LSE-Methodology P3.2 state_dict cleanliness & load_state_dict round-trip
             sd_fused = opt_fused.state_dict()
             for p_state in sd_fused["state"].values():
                 for k in p_state:

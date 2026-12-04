@@ -11,7 +11,20 @@ from .config import (
 )
 from .constants import TEMP_STATE_DICT_KEYS
 from .standalone import ParamStateDict
-from .validation import HAS_NUMPY, HAS_TORCH, _numel, np, torch
+from .validation import HAS_NUMPY, HAS_TORCH, _decode_state_numpy, _numel, _quantize_state_numpy, np, torch
+
+
+def _convert_numpy_state_buffer(src_buf: Any, target_dtype: Any) -> Any:
+    if not (HAS_NUMPY and np is not None and isinstance(src_buf, np.ndarray)):
+        return src_buf
+    if src_buf.dtype == target_dtype:
+        return np.ascontiguousarray(src_buf.copy())
+    val_f32 = _decode_state_numpy(src_buf)
+    if target_dtype == np.float32:
+        return np.ascontiguousarray(val_f32)
+    out = np.empty(src_buf.shape, dtype=target_dtype)
+    _quantize_state_numpy(out, val_f32, False, 0)
+    return out
 
 
 def convert_torch_state_buffer(
@@ -55,11 +68,27 @@ def _clean_torch_scratch(sv: Any) -> Any:
     return sv_clean
 
 
-def _clean_numpy_scratch(sv: Any) -> Any:
-    sv_clean = sv.copy()
-    sv_clean[:3] = 0.0
-    sv_clean[5] = 0.0
-    return sv_clean
+def _reconcile_numpy_state(
+    st: Dict[str, Any], p: Any, buf_g: Any, dual_g: bool, master_g: int, st_dt: Any
+) -> None:
+    if not (HAS_NUMPY and np is not None):
+        return
+    if isinstance(st.get("exp_avg"), np.ndarray) and st["exp_avg"].dtype != st_dt:
+        st["exp_avg"] = _convert_numpy_state_buffer(st["exp_avg"], st_dt)
+    if dual_g:
+        if not isinstance(st.get("exp_avg_sq"), np.ndarray):
+            st["exp_avg_sq"] = np.zeros_like(p, dtype=st_dt)
+        elif st["exp_avg_sq"].dtype != st_dt:
+            st["exp_avg_sq"] = _convert_numpy_state_buffer(st["exp_avg_sq"], st_dt)
+    else:
+        st.pop("exp_avg_sq", None)
+    if master_g == 0 or getattr(p, "dtype", None) == np.float32:
+        st.pop("master_param", None)
+    elif "master_param" not in st:
+        st["master_param"] = np.array(p, dtype=np.float32, copy=True)
+    else:
+        st["master_param"] = np.ascontiguousarray(np.array(st["master_param"], dtype=np.float32, copy=True))
+    st["buf_count"] = buf_g
 
 
 def export_state_dict(opt: Any, super_state_dict_fn: Callable[[], Dict[str, Any]]) -> Dict[str, Any]:
@@ -90,7 +119,8 @@ def export_state_dict(opt: Any, super_state_dict_fn: Callable[[], Dict[str, Any]
                     if sk in TEMP_STATE_DICT_KEYS or (sk == "master_param" and id(sv) in param_ids):
                         continue
                     if sk == "scratch" and HAS_NUMPY and np is not None and isinstance(sv, np.ndarray) and sv.size >= 6:
-                        s_dict[sk] = _clean_numpy_scratch(sv)
+                        sc_c = sv.copy(); sc_c[:3] = 0.0; sc_c[5] = 0.0
+                        s_dict[sk] = sc_c
                     elif HAS_NUMPY and np is not None and isinstance(sv, np.ndarray):
                         s_dict[sk] = sv.copy()
                     else:
@@ -164,6 +194,9 @@ def import_state_dict(
             validate_and_normalize_group(group)
             cautious_g = bool(group["cautious"])
             radial_g = bound_mode_code(bool(group["bound"]), group["bound_type"], float(group["bound_ratio"])) == 1
+            buf_g = group["buffer"]
+            dual_g = is_dual_buffer(buf_g)
+            master_g = master_weight_code(group["master_weights"])
             for p, saved_id in zip(group.get("params", []), saved_group.get("params", [])):
                 p_key = new_state._key(p)
                 s_key = new_state._key(saved_id)
@@ -181,6 +214,8 @@ def import_state_dict(
                         )
                         for sk, sv in st_entry.items()
                     }
+                    if HAS_NUMPY and np is not None and isinstance(p, np.ndarray):
+                        _reconcile_numpy_state(p_st, p, buf_g, dual_g, master_g, np.float32 if master_g == 2 else p.dtype)
                     if HAS_NUMPY and np is not None:
                         sc = p_st.get("scratch")
                         if isinstance(sc, np.ndarray) and sc.size >= 6:
@@ -409,13 +444,6 @@ def ensure_param_state(
             state["scratch"][3] = 1.0
         if not radial_active and hasattr(state.get("scratch"), "__setitem__"):
             state["scratch"][4] = 1.0
-        if dual_state and "exp_avg_sq" not in state and HAS_NUMPY and np is not None:
-            state["exp_avg_sq"] = np.zeros_like(p_for_step, dtype=state_dtype)
-        elif not dual_state:
-            state.pop("exp_avg_sq", None)
-        if master_mode == 0 or (HAS_NUMPY and np is not None and getattr(p, "dtype", None) == np.float32):
-            state.pop("master_param", None)
-        elif master_mode > 0 and "master_param" not in state and HAS_NUMPY and np is not None:
-            state["master_param"] = np.array(p_for_step, dtype=np.float32, copy=True)
+        _reconcile_numpy_state(state, p_for_step, buf_count, dual_state, master_mode, state_dtype)
 
     return state

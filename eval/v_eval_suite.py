@@ -5,7 +5,7 @@ import math
 import os
 import sys
 from pathlib import Path
-from typing import Dict
+from typing import Any, Dict, cast
 
 import torch
 import torch.nn as nn
@@ -21,6 +21,7 @@ for _p in [str(_root), str(_base), str(_root / "optimizer" / "reference"), str(_
 
 try:
     from eval.modules.v_eval import (
+        FP32MasterOptimizerWrapper,
         SimpleLion,
         TRACK_VA_TASKS,
         TRACK_VB_TASKS,
@@ -31,12 +32,14 @@ try:
         build_veval_optimizer,
         compute_cosine_lr_with_warmup,
         compute_matrix_update_ratios,
+        evaluate_veval_multiseed_verdict,
         evaluate_veval_pareto_verdict,
         load_official_veval_model,
         split_vision_parameter_groups,
     )
 except ImportError:
     from modules.v_eval import (
+        FP32MasterOptimizerWrapper,
         SimpleLion,
         TRACK_VA_TASKS,
         TRACK_VB_TASKS,
@@ -47,6 +50,7 @@ except ImportError:
         build_veval_optimizer,
         compute_cosine_lr_with_warmup,
         compute_matrix_update_ratios,
+        evaluate_veval_multiseed_verdict,
         evaluate_veval_pareto_verdict,
         load_official_veval_model,
         split_vision_parameter_groups,
@@ -57,7 +61,7 @@ def _build_ci_vision_probe() -> nn.Module:
     """
     Minimal standard PyTorch vision probe containing standard nn.Conv2d, nn.BatchNorm2d,
     nn.GroupNorm, nn.LayerNorm, and nn.Linear layers to verify V-Eval parameter grouping
-    and all 6 symmetric optimizer contenders in CI without external model downloads.
+    and all symmetric optimizer contenders in CI without external model downloads.
     """
     return nn.Sequential(
         nn.Conv2d(3, 16, kernel_size=3, stride=1, padding=1, bias=False),
@@ -75,14 +79,16 @@ def _build_ci_vision_probe() -> nn.Module:
 def verify_veval_architecture(seed: int = 42) -> bool:
     """
     Executes a deterministic CI verification of the LSE-Methodology v2.0.0 Vision (V-Eval) protocol:
-    1. Track V-A & Track V-B specification & epoch-range validation.
+    1. Track V-A & Track V-B specification, LR grid alignment, & epoch-range validation.
     2. Decoupled Weight Decay Vision Parameter Grouping (split_vision_parameter_groups).
-    3. 6-Contender Symmetric Matrix execution in torch.bfloat16 (including SimpleLion
-       and FP32MasterOptimizerWrapper).
-    4. Two-Class Acceptance criteria (Class I & Class II, including Lion 1-buffer comparison).
+    3. 10-Contender Symmetric Matrix execution in torch.bfloat16 (including AdamW_BF16_SR,
+       Cautious_AdamW_BF16, SimpleLion, and FP32MasterOptimizerWrapper checkpoint/GradScaler).
+    4. Single-run and multi-seed Two-Class Acceptance criteria (Class I & Class II, CI_{90%},
+       single_seed_ref guard, and Class II 2x worst-seed guard).
     """
     torch.manual_seed(seed)
-    print("LSE-Methodology v2.0.0 Vision (V-Eval) Protocol & 6-Contender CI Verification")
+    n_contenders = len(VEVAL_CONTENDER_NAMES)
+    print(f"LSE-Methodology v2.0.0 Vision (V-Eval) Protocol & {n_contenders}-Contender CI Verification")
     print("-" * 76)
 
     all_tasks: Dict[str, VEvalTaskSpec] = {**TRACK_VA_TASKS, **TRACK_VB_TASKS}
@@ -93,11 +99,17 @@ def verify_veval_architecture(seed: int = 42) -> bool:
         spec.validate_epochs(hi)
         warmup_lo = spec.scaled_warmup_epochs(lo)
         assert warmup_lo >= 1, f"Warmup epochs must be >= 1 for {code}"
+        for contender in VEVAL_CONTENDER_NAMES:
+            assert contender in spec.learning_rates, f"Missing LR grid for {contender} in {code}"
         res_str = f"{spec.resolution[0]}x{spec.resolution[1]}"
         print(
             f"[{spec.track}] {code:<5} | {spec.backbone:<38} | {spec.dataset:<38} ({res_str}) | "
             f"Epochs: {lo}-{hi} (Default: {spec.default_epochs})"
         )
+
+    assert TRACK_VA_TASKS["V-A3"].learning_rates["Lion_Native_BF16"] == (8e-5, 3e-5)
+    assert TRACK_VA_TASKS["V-A4"].learning_rates["Lion_Native_BF16"] == (8e-5, 3e-5)
+    assert TRACK_VA_TASKS["V-A5"].learning_rates["Lion_Native_BF16"] == (5e-5, 3e-5)
 
     probe = _build_ci_vision_probe().to(dtype=torch.bfloat16)
     groups = split_vision_parameter_groups(probe, weight_decay=0.08)
@@ -189,7 +201,8 @@ def verify_veval_architecture(seed: int = 42) -> bool:
     pm_groups = split_vision_parameter_groups(pm_probe, weight_decay=0.08)
     pm_decayed = {id(p) for p in pm_groups[0]["params"]}
     assert id(pm_probe.mha.in_proj_weight) in pm_decayed
-    assert id(pm_probe.wn_proj.parametrizations.weight.original1) in pm_decayed
+    wn_params: Any = pm_probe.wn_proj.parametrizations
+    assert id(wn_params["weight"].original1) in pm_decayed
 
     sorted_labels = torch.arange(32, dtype=torch.long)
     dummy_ds = torch.utils.data.TensorDataset(sorted_labels)
@@ -202,6 +215,55 @@ def verify_veval_architecture(seed: int = 42) -> bool:
     assert torch.equal(seq_ep0_a, seq_ep0_b), "Identical epoch+seed must yield identical batch order"
     assert not torch.equal(seq_ep0_a, sorted_labels), "Training loader must shuffle sequential blocks"
     assert not torch.equal(seq_ep0_a, seq_ep1), "Subsequent epochs must permute batch order"
+
+    ddp_r0 = build_veval_dataloader(dummy_ds, batch_size=8, epoch=0, seed=seed, is_train=True, rank=0, world_size=2)
+    ddp_r1 = build_veval_dataloader(dummy_ds, batch_size=8, epoch=0, seed=seed, is_train=True, rank=1, world_size=2)
+    ids_r0 = set(torch.cat([b[0] for b in ddp_r0]).tolist())
+    ids_r1 = set(torch.cat([b[0] for b in ddp_r1]).tolist())
+    assert len(ids_r0) == 16 and len(ids_r1) == 16 and ids_r0.isdisjoint(ids_r1)
+    assert ids_r0 | ids_r1 == set(range(32))
+
+    # Verify V-A5 (SiT-S/2) defaults weight_decay to 0.0 across optimizer families.
+    for sit_contender in ("LuminaV_Buffer2_Dual", "AdamW_Native_BF16", "AdamW_BF16_SR", "Lion_Native_BF16"):
+        sit_probe = _build_ci_vision_probe().to(dtype=torch.bfloat16)
+        sit_opt = build_veval_optimizer(sit_contender, sit_probe, lr=5e-4, track="V-A", task_code="V-A5")
+        assert all(grp["weight_decay"] == 0.0 for grp in sit_opt.param_groups), (
+            f"V-A5 must default to weight_decay=0.0 for {sit_contender}"
+        )
+
+    # Verify FP32MasterOptimizerWrapper state_dict master-weight persistence & GradScaler support.
+    torch.manual_seed(seed)
+    fp16_probe = _build_ci_vision_probe().to(dtype=torch.float16)
+    master_opt = build_veval_optimizer("AdamW_FP32_Master", fp16_probe, lr=1e-3, track="V-A")
+    assert isinstance(master_opt, FP32MasterOptimizerWrapper)
+    scaler = torch.amp.GradScaler("cpu", enabled=True)
+    x_fp16 = torch.randn(4, 3, 16, 16, dtype=torch.float16) * 0.05
+    y_fp16 = torch.tensor([1, 5, 12, 99], dtype=torch.long)
+    loss_s = F.cross_entropy(fp16_probe(x_fp16).float(), y_fp16)
+    master_opt.zero_grad()
+    scaler.scale(loss_s).backward()
+    master_opt.sync_grads_to_master()
+    scaler.unscale_(cast(Any, master_opt))
+    scaler.step(cast(Any, master_opt))
+    scaler.update()
+
+    saved_state = master_opt.state_dict()
+    assert "master_params" in saved_state and len(saved_state["master_params"]) > 0
+    saved_master_0 = saved_state["master_params"][0].clone()
+    with torch.no_grad():
+        for p in fp16_probe.parameters():
+            p.zero_()
+    rebuilt_opt = build_veval_optimizer("AdamW_FP32_Master", fp16_probe, lr=1e-3, track="V-A")
+    rebuilt_opt.load_state_dict(saved_state)
+    assert rebuilt_opt.param_groups is rebuilt_opt.base_optimizer.param_groups
+    assert rebuilt_opt.state is rebuilt_opt.base_optimizer.state
+    for grp in rebuilt_opt.param_groups:
+        grp["lr"] = 0.0
+    assert rebuilt_opt.base_optimizer.param_groups[0]["lr"] == 0.0
+    assert torch.equal(rebuilt_opt._model_to_master[0][1].cpu(), saved_master_0)
+    assert torch.equal(
+        next(fp16_probe.parameters()).cpu(), saved_master_0.to(dtype=torch.float16)
+    )
 
     x_batch = torch.randn(4, 3, 16, 16, dtype=torch.bfloat16)
     y_batch = torch.tensor([1, 5, 12, 99], dtype=torch.long)
@@ -297,6 +359,79 @@ def verify_veval_architecture(seed: int = 42) -> bool:
         top1_acc=None,
     )
     assert not evaluate_veval_pareto_verdict(bad_c2, baseline_bf16, ref_fp32).passed
+
+    # Verify multi-seed verdict (single_seed_ref, K>=5 Class I / K>=3 Class II, NaN/partial guards, FID, Class II mean + 2x).
+    single_ref = evaluate_veval_multiseed_verdict([cand_c1], [baseline_bf16], [ref_fp32])
+    assert single_ref.protocol_status == "single_seed_ref"
+    assert single_ref.point_checks_passed is True
+    assert single_ref.passed is False
+
+    c1_seeds_5 = [
+        VEvalRunMetrics("LuminaV_Buffer2_Dual", "V-A1", True, 0.10, 4.10, 0.90, 77.60, fid=5.2),
+        VEvalRunMetrics("LuminaV_Buffer2_Dual", "V-A1", True, 0.10, 4.12, 0.89, 77.80, fid=5.1),
+        VEvalRunMetrics("LuminaV_Buffer2_Dual", "V-A1", True, 0.10, 4.08, 0.91, 77.70, fid=5.3),
+        VEvalRunMetrics("LuminaV_Buffer2_Dual", "V-A1", True, 0.10, 4.11, 0.90, 77.65, fid=5.2),
+        VEvalRunMetrics("LuminaV_Buffer2_Dual", "V-A1", True, 0.10, 4.09, 0.90, 77.75, fid=5.1),
+    ]
+    bf16_seeds_5 = [
+        VEvalRunMetrics("AdamW_Native_BF16", "V-A1", True, 0.10, 4.20, 0.95, 76.50, fid=5.4),
+        VEvalRunMetrics("AdamW_Native_BF16", "V-A1", True, 0.10, 4.22, 0.94, 76.60, fid=5.3),
+        VEvalRunMetrics("AdamW_Native_BF16", "V-A1", True, 0.10, 4.18, 0.96, 76.40, fid=5.5),
+        VEvalRunMetrics("AdamW_Native_BF16", "V-A1", True, 0.10, 4.21, 0.95, 76.55, fid=5.4),
+        VEvalRunMetrics("AdamW_Native_BF16", "V-A1", True, 0.10, 4.19, 0.95, 76.45, fid=5.3),
+    ]
+    fp32_seeds_5 = [ref_fp32] * 5
+
+    # Class I formal non-inferiority requires K >= 5 (K = 3 is insufficient_seeds).
+    underseeded_c1 = evaluate_veval_multiseed_verdict(c1_seeds_5[:3], bf16_seeds_5[:3], fp32_seeds_5[:3])
+    assert underseeded_c1.protocol_status == "insufficient_seeds" and underseeded_c1.passed is False
+
+    ms_c1 = evaluate_veval_multiseed_verdict(c1_seeds_5, bf16_seeds_5, fp32_seeds_5)
+    assert ms_c1.protocol_status == "evaluated" and ms_c1.passed is True
+
+    nan_seeds = [
+        VEvalRunMetrics("LuminaV_Buffer2_Dual", "V-A1", True, 0.10, 4.10, float("nan"), 77.60, fid=5.2),
+        *c1_seeds_5[1:],
+    ]
+    assert not evaluate_veval_multiseed_verdict(nan_seeds, bf16_seeds_5, fp32_seeds_5).passed
+
+    partial_seeds = [
+        *c1_seeds_5[:4],
+        VEvalRunMetrics("LuminaV_Buffer2_Dual", "V-A1", True, 0.10, 4.09, 0.90, None, fid=5.1),
+    ]
+    partial_rejected = False
+    try:
+        evaluate_veval_multiseed_verdict(partial_seeds, bf16_seeds_5, fp32_seeds_5)
+    except ValueError:
+        partial_rejected = True
+    assert partial_rejected, "Partially missing paired metric must raise ValueError"
+
+    # Class II requires K >= 3 and checks conjunctive cross-seed mean + 2x worst-seed guard.
+    bf16_nofid_3 = [
+        VEvalRunMetrics("AdamW_Native_BF16", "V-A1", True, 0.10, 4.20, 0.95, 76.50),
+        VEvalRunMetrics("AdamW_Native_BF16", "V-A1", True, 0.10, 4.22, 0.94, 76.60),
+        VEvalRunMetrics("AdamW_Native_BF16", "V-A1", True, 0.10, 4.18, 0.96, 76.40),
+    ]
+    c2_two = evaluate_veval_multiseed_verdict([cand_c2, cand_c2], bf16_nofid_3[:2], fp32_seeds_5[:2])
+    assert c2_two.protocol_status == "insufficient_seeds" and c2_two.passed is False
+
+    c2_pass_3 = [
+        VEvalRunMetrics("LuminaV_Buffer1_TDCLM", "V-A1", True, 0.05, 3.40, 1.00, 76.00),
+        VEvalRunMetrics("LuminaV_Buffer1_TDCLM", "V-A1", True, 0.05, 3.40, 1.00, 75.60),
+        VEvalRunMetrics("LuminaV_Buffer1_TDCLM", "V-A1", True, 0.05, 3.40, 1.00, 74.90),
+    ]
+    ms_c2_pass = evaluate_veval_multiseed_verdict(c2_pass_3, bf16_nofid_3, fp32_seeds_5[:3])
+    assert ms_c2_pass.protocol_status == "evaluated" and ms_c2_pass.passed is True
+
+    # Class II 2x worst-seed guard: mean delta Top-1 = -0.33 pp, but seed 2 = -3.2 pp (< -3.0 pp).
+    c2_bad_seed = [
+        VEvalRunMetrics("LuminaV_Buffer1_TDCLM", "V-A1", True, 0.05, 3.40, 0.96, 77.50),
+        VEvalRunMetrics("LuminaV_Buffer1_TDCLM", "V-A1", True, 0.05, 3.40, 0.96, 77.80),
+        VEvalRunMetrics("LuminaV_Buffer1_TDCLM", "V-A1", True, 0.05, 3.40, 1.05, 73.20),
+    ]
+    ms_c2_fail = evaluate_veval_multiseed_verdict(c2_bad_seed, bf16_nofid_3, fp32_seeds_5[:3])
+    assert ms_c2_fail.worst_seed_guard_passed is False and ms_c2_fail.passed is False
+
     print("-" * 76)
     print(f"Acceptance Check -> {verdict_c1.contender}: {verdict_c1.summary}")
     print(
@@ -305,6 +440,7 @@ def verify_veval_architecture(seed: int = 42) -> bool:
         f"vs FP32 Master: {verdict_c2.delta_vram_opt_pct_vs_fp32:.1f}%, "
         f"Top-1 vs Lion BF16: +{verdict_c2.delta_top1_acc_vs_lion_bf16:.2f}%)"
     )
+    print(f"Multi-Seed Check -> {ms_c1.contender}: {ms_c1.summary}")
     print("LSE-Methodology v2.0.0 Vision (V-Eval) CI Verification : PASSED")
     return True
 
@@ -338,7 +474,7 @@ def main() -> None:
     parser.add_argument(
         "--verify-architecture",
         action="store_true",
-        help="Run deterministic CI verification of all 6 contenders, parameter grouping, and acceptance rules.",
+        help="Run deterministic CI verification of all 10 contenders, parameter grouping, and acceptance rules.",
     )
     args = parser.parse_args()
 

@@ -44,6 +44,18 @@ class OrthogonalHub(BaseModule):
         self._cached_q_entry: Optional[Tuple[Any, int, int]] = None
         self._cached_basis_entry: Optional[Tuple[Any, Tuple[Any, ...]]] = None
 
+    def __getstate__(self) -> dict[str, Any]:
+        st = self.__dict__.copy()
+        for k in ("_cache_lock", "_cached_q_entry", "_cached_basis_entry"):
+            st.pop(k, None)
+        return st
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.__dict__.update(state)
+        self._cache_lock = threading.Lock()
+        self._cached_q_entry = None
+        self._cached_basis_entry = None
+
     def _invalidate_cache(self) -> None:
         with self._cache_lock:
             self._cached_q_entry = None

@@ -25,6 +25,45 @@ except ImportError:
         tomllib = None  # type: ignore
 
 
+_GITHUB_BLOB_BASE = "https://github.com/cloverx-id/luminamoon/blob/main/"
+_GITHUB_TREE_BASE = "https://github.com/cloverx-id/luminamoon/tree/main/"
+_MD_LINK_RE = re.compile(r"(?<!!)\[([^\]]+)\]\(([^)\s]+)\)")
+_HTML_HREF_RE = re.compile(r'(<a\b[^>]*?\bhref=)(["\'])([^"\']+)\2', re.IGNORECASE)
+
+
+def rewrite_pypi_readme(content: str, root_dir: Path) -> str:
+    """Rewrite relative README links to GitHub URLs and strip unrendered Mermaid blocks for PyPI."""
+    repo_root = root_dir.resolve()
+    cleaned = re.sub(r"```mermaid\s*\n[\s\S]*?```\r?\n?", "", content)
+
+    def _resolve(raw_target: str) -> str | None:
+        if raw_target.startswith(("http://", "https://", "mailto:", "#")):
+            return None
+        parts = raw_target.split("#", 1)
+        target_path_str = parts[0]
+        anchor = f"#{parts[1]}" if len(parts) > 1 else ""
+        if not target_path_str:
+            return None
+        resolved = (repo_root / target_path_str).resolve()
+        try:
+            rel_to_repo = resolved.relative_to(repo_root).as_posix()
+        except ValueError:
+            return None
+        base = _GITHUB_TREE_BASE if resolved.is_dir() else _GITHUB_BLOB_BASE
+        return f"{base}{rel_to_repo}{anchor}"
+
+    def _sub_md(match: re.Match[str]) -> str:
+        rewritten = _resolve(match.group(2))
+        return f"[{match.group(1)}]({rewritten})" if rewritten is not None else match.group(0)
+
+    def _sub_html(match: re.Match[str]) -> str:
+        rewritten = _resolve(match.group(3))
+        return f"{match.group(1)}{match.group(2)}{rewritten}{match.group(2)}" if rewritten is not None else match.group(0)
+
+    cleaned = _MD_LINK_RE.sub(_sub_md, cleaned)
+    return _HTML_HREF_RE.sub(_sub_html, cleaned)
+
+
 def _sha256_b64(data: bytes) -> str:
     digest = hashlib.sha256(data).digest()
     return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
@@ -191,7 +230,7 @@ def build_universal_wheel(root_dir: Path, out_dir: Path) -> Path:
     version = str(meta["version"])
 
     readme_path = root_dir / "README.md"
-    readme_text = readme_path.read_text(encoding="utf-8") if readme_path.exists() else ""
+    readme_text = rewrite_pypi_readme(readme_path.read_text(encoding="utf-8"), root_dir) if readme_path.exists() else ""
 
     license_path = root_dir / "LICENSE"
     license_bytes = license_path.read_bytes() if license_path.exists() else b""
@@ -210,14 +249,14 @@ def build_universal_wheel(root_dir: Path, out_dir: Path) -> Path:
     # Temporary file storage in memory / zip writer
     skip_dirs = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
     skip_names = {".DS_Store", "Thumbs.db"}
-    skip_exts = (".pyc", ".pyo", ".pyd", ".so", ".dylib", ".dll", ".pdb", ".bak", ".tmp")
+    skip_exts = (".pyc", ".pyo", ".pyd", ".so", ".dylib", ".dll", ".pdb", ".bak", ".tmp", ".pem", ".key", ".pfx", ".p12")
     with zipfile.ZipFile(wheel_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        # 1. Package Python files (pure-python only, skip binaries and caches)
+        # 1. Package Python files (pure-python only, skip binaries, secrets, and caches)
         for dirpath, dirnames, filenames in os.walk(python_source_dir):
             dirnames[:] = [d for d in dirnames if d not in skip_dirs]
             for fname in sorted(filenames):
-                # Skip compiled native binaries, debug symbols, and cache files
-                if fname in skip_names or fname.endswith(skip_exts):
+                # Skip compiled native binaries, local secrets, debug symbols, and cache files
+                if fname in skip_names or fname == ".env" or fname.startswith(".env.") or fname.lower().endswith(skip_exts):
                     continue
                 file_full = Path(dirpath) / fname
                 rel_to_py = file_full.relative_to(python_source_dir.parent)
@@ -291,7 +330,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Build Lumina Moon Universal Pure-Python Wheel")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent, help="Repository root path")
     parser.add_argument("--out", "-o", type=Path, default=Path("dist"), help="Output directory for wheel")
-    parser.add_argument("--verify", action="store_true", default=True, help="Verify wheel structure after build")
+    parser.add_argument(
+        "--verify", action=argparse.BooleanOptionalAction, default=True, help="Verify wheel structure after build"
+    )
 
     args = parser.parse_args()
     wheel_path = build_universal_wheel(args.root, args.out)
