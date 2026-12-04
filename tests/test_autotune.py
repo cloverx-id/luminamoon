@@ -408,10 +408,447 @@ def test_autotune_edge_cases_generators_neg_loss_var_kw_and_mismatched_preseed()
         assert opt_safe.last_backend is not None and opt_safe.resolved_execution != "cubecl"
 
 
+def test_autotune_data_reset_dataloader_and_one_shot_generator() -> None:
+    torch.manual_seed(31)
+    model = _TinyCNNWithBNAndDropout()
+    ds = torch.utils.data.TensorDataset(torch.randn(12, 3, 8, 8), torch.randint(0, 4, (12,)))
+    loader = torch.utils.data.DataLoader(ds, batch_size=4, shuffle=True)
+    criterion = nn.CrossEntropyLoss()
+
+    orig_params = [p.detach().clone() for p in model.parameters()]
+    orig_buffers = [b.detach().clone() for b in model.buffers()]
+    orig_rng = torch.random.get_rng_state().clone()
+
+    # Track per-trial batch signatures for shuffled DataLoader across 3 trials
+    seen_batches: list[list[float]] = []
+    cur_trial_batches: list[float] = []
+
+    def _on_reset() -> None:
+        if cur_trial_batches:
+            seen_batches.append(list(cur_trial_batches))
+            cur_trial_batches.clear()
+
+    def _loss_with_batch(m: nn.Module, batch: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:
+        xb, yb = batch
+        cur_trial_batches.append(float(xb[0, 0, 0, 0].item()))
+        return criterion(m(xb), yb)
+
+    tune_dl = AutoTune(
+        model,
+        loss_fn=_loss_with_batch,
+        data=loader,
+        reset_data_fn=_on_reset,
+        lr_steps=4,
+        lr_multipliers=(0.5, 1.0, 2.0),
+        tune_hardware=False,
+        verbose=False,
+    )
+    if cur_trial_batches:
+        seen_batches.append(list(cur_trial_batches))
+    assert tune_dl.lr_probe_results is not None
+    assert tune_dl.lr_probe_results["has_data_reset"] is True
+    assert "data_reset=on" in tune_dl.summary()
+    # Every trial starts on identical shuffled batches (4 train steps + 1 post-update batch-0 eval -> same prefix)
+    train_seqs = [seq[:4] for seq in seen_batches if len(seq) >= 4]
+    assert len(train_seqs) >= 3
+    for seq in train_seqs[1:]:
+        assert seq == train_seqs[0]
+    assert torch.equal(torch.random.get_rng_state(), orig_rng)
+
+    # One-shot generator must never exhaust across trials and must wrap cleanly when shorter than lr_steps
+    raw_batches = [(torch.randn(4, 3, 8, 8), torch.randint(0, 4, (4,))) for _ in range(2)]
+    orig_rng_gen = torch.random.get_rng_state().clone()
+    gen = (b for b in raw_batches)
+    gen_seen: list[list[float]] = []
+    cur_gen: list[float] = []
+
+    def _gen_loss(m: nn.Module, batch: tuple[torch.Tensor, torch.Tensor], step: int) -> torch.Tensor:
+        xb, yb = batch
+        if step == 0 and cur_gen:
+            gen_seen.append(list(cur_gen))
+            cur_gen.clear()
+        cur_gen.append(float(xb[0, 0, 0, 0].item()))
+        return criterion(m(xb), yb)
+
+    tune_gen = AutoTune(
+        model,
+        loss_fn=_gen_loss,
+        data=gen,
+        lr_steps=4,
+        lr_multipliers=(0.5, 1.0, 2.0),
+        tune_hardware=False,
+        verbose=False,
+    )
+    if cur_gen:
+        gen_seen.append(list(cur_gen))
+    assert tune_gen.lr_probe_results is not None and tune_gen.lr_probe_results["status"] in ("ok", "conservative_fallback")
+    gen_train_seqs = [seq[:4] for seq in gen_seen if len(seq) >= 4]
+    assert len(gen_train_seqs) >= 3
+    for seq in gen_train_seqs[1:]:
+        assert seq == gen_train_seqs[0]
+
+    for p, w0 in zip(model.parameters(), orig_params):
+        assert torch.equal(p.detach(), w0)
+    for b, b0 in zip(model.buffers(), orig_buffers):
+        assert torch.equal(b.detach(), b0)
+    assert torch.equal(torch.random.get_rng_state(), orig_rng_gen)
+
+
+def test_autotune_long_horizon_warmup_schedules_and_pytorch_scheduler() -> None:
+    from luminamoon.optimizer._probe_search import compute_probe_lr, resolve_warmup_steps, score_trial_trajectory
+
+    # 1. Verify 10,000-step scale math directly: warmup + cosine decay + non-blocking displacement
+    wu_10k = resolve_warmup_steps(0.1, 10_000)
+    assert wu_10k == 1_000
+    assert compute_probe_lr(0, 10_000, 1e-3, wu_10k, "cosine") == pytest.approx(1e-6)
+    assert compute_probe_lr(999, 10_000, 1e-3, wu_10k, "cosine") == pytest.approx(1e-3)
+    assert compute_probe_lr(9_999, 10_000, 1e-3, wu_10k, "cosine") == pytest.approx(5e-5)
+    l0, lend, rdrop, osc, sc = score_trial_trajectory(
+        [2.0 - 1.5 * (i / 100.0) for i in range(101)],
+        "ok",
+        rel_disp=1.8,  # > 0.75 must NOT be rejected on long-horizon (>20 steps) when max_rel_displacement=None
+        lr_steps=10_000,
+        max_rel_displacement=None,
+    )
+    assert sc > 0.0 and rdrop > 0.5 and osc == 0 and lend < l0
+
+    # 2. Live long-horizon (>20 steps) AutoTune with fractional warmup + cosine schedule
+    torch.manual_seed(55)
+    w = nn.Parameter(torch.full((16,), 2.0))
+    tune_cos = AutoTune(
+        [w],
+        loss_fn=lambda: ((w - 0.5) ** 2).mean(),
+        lr_steps=30,
+        lr_warmup_steps=0.1,
+        lr_schedule="cosine",
+        lr_multipliers=(0.5, 1.0, 2.0),
+        tune_hardware=False,
+        verbose=False,
+    )
+    pr = tune_cos.lr_probe_results
+    assert pr is not None
+    assert pr["status"] == "ok"
+    assert pr["lr_steps"] == 30
+    assert pr["lr_warmup_steps"] == 3
+    assert pr["lr_schedule"] == "cosine"
+    assert "warmup=3" in tune_cos.summary() and "sched=cosine" in tune_cos.summary()
+    assert torch.equal(w.detach(), torch.full((16,), 2.0))
+
+    # 3. Standard PyTorch LRScheduler + warmup + custom callable schedule
+    seen_sched_steps: list[int] = []
+
+    def _sched_factory(opt: torch.optim.Optimizer, decay_steps: int) -> torch.optim.lr_scheduler.LRScheduler:
+        seen_sched_steps.append(decay_steps)
+        return torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=decay_steps, eta_min=1e-6)
+
+    tune_pt = AutoTune(
+        [w],
+        loss_fn=lambda: ((w - 0.5) ** 2).mean(),
+        optimizer_cls=torch.optim.AdamW,
+        lr_steps=24,
+        lr_warmup_steps=4,
+        lr_scheduler_fn=_sched_factory,
+        lr_multipliers=(0.5, 1.0),
+        verbose=False,
+    )
+    assert tune_pt.lr_probe_results is not None
+    assert tune_pt.lr_probe_results["has_lr_scheduler"] is True
+    assert seen_sched_steps == [20, 20]
+    assert "sched=custom_pt" in tune_pt.summary()
+
+    # Custom callable lr_schedule
+    tune_custom_sched = AutoTune(
+        [w],
+        loss_fn=lambda: ((w - 0.5) ** 2).mean(),
+        lr_steps=6,
+        lr_schedule=lambda step, total, peak: peak * (0.5 + 0.5 * (step + 1) / total),
+        lr_multipliers=(0.5, 1.0),
+        tune_hardware=False,
+        verbose=False,
+    )
+    assert tune_custom_sched.lr_probe_results is not None
+    assert tune_custom_sched.lr_probe_results["lr_schedule"] == "custom"
+
+
+def test_autotune_search_strategies_halving_custom_optimizer_and_eval_fn() -> None:
+    import functools
+
+    torch.manual_seed(101)
+    model = _TinyCNNWithBNAndDropout()
+    x_tr = torch.randn(8, 3, 8, 8)
+    y_tr = torch.randint(0, 4, (8,))
+    x_val = torch.randn(8, 3, 8, 8)
+    y_val = torch.randint(0, 4, (8,))
+    criterion = nn.CrossEntropyLoss()
+
+    # 1. Multi-parameter grid search + eval_fn + param_groups_fn on LuminaV
+    orig_params = [p.detach().clone() for p in model.parameters()]
+    orig_buffers = [b.detach().clone() for b in model.buffers()]
+    model.train(True)
+
+    def _split_groups(m: nn.Module) -> list[dict[str, Any]]:
+        decay = [p for n, p in m.named_parameters() if p.ndim >= 2]
+        no_decay = [p for n, p in m.named_parameters() if p.ndim < 2]
+        return [{"params": decay}, {"params": no_decay, "weight_decay": 0.0}]
+
+    tune_grid = AutoTune(
+        model,
+        loss_fn=lambda m: criterion(m(x_tr), y_tr),
+        eval_fn=lambda m: criterion(m(x_val), y_val),
+        search_space={"lr": [5e-4, 2e-3], "weight_decay": [0.0, 0.05]},
+        search_strategy="grid",
+        param_groups_fn=_split_groups,
+        lr_steps=4,
+        tune_hardware=False,
+        verbose=False,
+    )
+    assert tune_grid.lr_probe_results is not None
+    assert tune_grid.lr_probe_results["has_eval_fn"] is True
+    assert len(tune_grid.lr_probe_results["trials"]) == 4
+    assert tune_grid.sources["weight_decay"] == "empirical"
+    assert model.training is True
+    for p, w0 in zip(model.parameters(), orig_params):
+        assert torch.equal(p.detach(), w0)
+    for b, b0 in zip(model.buffers(), orig_buffers):
+        assert torch.equal(b.detach(), b0)
+
+    # 2. Random search (deterministic) + Coarse-to-Fine + Successive Halving
+    w = nn.Parameter(torch.full((16,), 3.0))
+    tune_rand = AutoTune(
+        [w],
+        loss_fn=lambda: ((w - 0.5) ** 2).mean(),
+        search_space={"lr": [1e-4, 5e-4, 1e-3, 5e-3, 1e-2, 5e-2], "weight_decay": [0.0, 0.01]},
+        search_strategy="random",
+        max_trials=4,
+        search_seed=7,
+        lr_steps=4,
+        tune_hardware=False,
+        verbose=False,
+    )
+    assert tune_rand.lr_probe_results is not None
+    assert len(tune_rand.lr_probe_results["trials"]) == 4
+
+    tune_c2f = AutoTune(
+        [w],
+        loss_fn=lambda: ((w - 0.5) ** 2).mean(),
+        lr_multipliers=(0.25, 1.0, 4.0),
+        search_strategy="coarse_to_fine",
+        lr_steps=4,
+        tune_hardware=False,
+        verbose=False,
+    )
+    assert tune_c2f.lr_probe_results is not None
+    stages = {tr["stage"] for tr in tune_c2f.lr_probe_results["trials"]}
+    assert "coarse" in stages and "fine" in stages
+
+    tune_halv = AutoTune(
+        [w],
+        loss_fn=lambda: ((w - 0.5) ** 2).mean(),
+        search_space={"lr": [1e-5, 1e-4, 1e-3, 5e-3, 2e-2, 1e-1]},
+        lr_steps=24,
+        lr_warmup_steps=0.25,
+        pruning="halving",
+        tune_hardware=False,
+        verbose=False,
+    )
+    pr_h = tune_halv.lr_probe_results
+    assert pr_h is not None
+    assert pr_h["pruning"] == "halving"
+    assert pr_h["total_steps_executed"] < 6 * 24
+    pruned_trials = [tr for tr in pr_h["trials"] if tr["pruned_at_step"] is not None]
+    full_trials = [tr for tr in pr_h["trials"] if tr["steps_run"] == 24]
+    assert len(pruned_trials) >= 2 and len(full_trials) >= 2
+    # Warmup=6 -> rung 1 must be >= 6 + 2 = 8 (never prunes mid-warmup)
+    assert all(int(tr["pruned_at_step"]) >= 8 for tr in pruned_trials)
+
+    # 3. Custom PyTorch Optimizer with custom tunable hyperparameter + factory callable (functools.partial)
+    class _CustomDampedOpt(torch.optim.Optimizer):
+        def __init__(self, params: Any, lr: float = 1e-3, damping_scale: float = 1.0) -> None:
+            super().__init__(params, {"lr": float(lr), "damping_scale": float(damping_scale)})
+
+        @torch.no_grad()
+        def step(self, closure: Any = None) -> Any:
+            for grp in self.param_groups:
+                eff = grp["lr"] * grp["damping_scale"]
+                for p in grp["params"]:
+                    if p.grad is not None:
+                        p.add_(p.grad, alpha=-eff)
+            return None
+
+    tune_custom = AutoTune(
+        [w],
+        loss_fn=lambda: ((w - 0.5) ** 2).mean(),
+        optimizer_cls=_CustomDampedOpt,
+        search_space={"lr": [1e-2, 5e-2], "damping_scale": [0.5, 2.0]},
+        lr_steps=4,
+        verbose=False,
+    )
+    assert tune_custom.sources["damping_scale"] == "empirical"
+    assert "damping_scale" in tune_custom.config
+    built_custom = tune_custom.build(_CustomDampedOpt, [w])
+    assert isinstance(built_custom, _CustomDampedOpt)
+    assert built_custom.param_groups[0]["damping_scale"] == pytest.approx(tune_custom.config["damping_scale"])
+
+    sgd_factory = functools.partial(torch.optim.SGD, nesterov=True)
+    tune_factory = AutoTune(
+        [w],
+        loss_fn=lambda: ((w - 0.5) ** 2).mean(),
+        optimizer_cls=sgd_factory,
+        lr_steps=3,
+        verbose=False,
+    )
+    assert tune_factory.optimizer_name == "SGD"
+    built_sgd = tune_factory.build(sgd_factory, [w])
+    assert isinstance(built_sgd, torch.optim.SGD) and built_sgd.param_groups[0]["nesterov"] is True
+
+    # 4. Input validation checks
+    with pytest.raises(ValueError, match="lr_steps"):
+        AutoTune([w], loss_fn=lambda: (w ** 2).sum(), lr_steps=1, tune_hardware=False, verbose=False)
+    with pytest.raises(ValueError, match="lr_warmup_steps"):
+        AutoTune([w], loss_fn=lambda: (w ** 2).sum(), lr_steps=4, lr_warmup_steps=4, tune_hardware=False, verbose=False)
+    with pytest.raises(ValueError, match="lr_schedule"):
+        AutoTune([w], loss_fn=lambda: (w ** 2).sum(), lr_steps=4, lr_schedule="bad", tune_hardware=False, verbose=False)
+    with pytest.raises(ValueError, match="search_strategy"):
+        AutoTune([w], loss_fn=lambda: (w ** 2).sum(), lr_steps=4, search_strategy="bad", tune_hardware=False, verbose=False)
+    with pytest.raises(ValueError, match="pruning"):
+        AutoTune([w], loss_fn=lambda: (w ** 2).sum(), lr_steps=4, pruning="bad", tune_hardware=False, verbose=False)
+    with pytest.raises(TypeError, match="unexpected keyword argument"):
+        AutoTune([w], loss_fn=lambda: (w ** 2).sum(), search_space={"not_a_param": [1, 2]}, tune_hardware=False, verbose=False)
+
+
+def test_autotune_edge_case_regressions_partial_vkw_schedulers_generators_and_halving() -> None:
+    import functools
+    from luminamoon.optimizer._probe_search import build_search_candidates, compute_halving_rungs
+
+    torch.manual_seed(202)
+    w = nn.Parameter(torch.full((16,), 2.0))
+
+    # 1. functools.partial pre-bound kwargs must be preserved (not clobbered by prior defaults)
+    sgd_partial = functools.partial(torch.optim.SGD, momentum=0.95, nesterov=True)
+    t_part = AutoTune([w], optimizer_cls=sgd_partial, verbose=False)
+    opt_part = t_part.build(sgd_partial, [w])
+    assert isinstance(opt_part, torch.optim.SGD)
+    assert opt_part.param_groups[0]["momentum"] == pytest.approx(0.95)
+    assert opt_part.param_groups[0]["nesterov"] is True
+
+    # 2. **kwargs-accepting custom optimizer must receive user optimizer_kwargs during probing
+    seen_alphas: list[Any] = []
+
+    class _VarKwProbeOpt(torch.optim.Optimizer):
+        def __init__(self, params: Any, **kwargs: Any) -> None:
+            seen_alphas.append(kwargs.get("my_alpha"))
+            super().__init__(params, {"lr": float(kwargs.get("lr", 1e-3)), "my_alpha": kwargs.get("my_alpha")})
+
+        @torch.no_grad()
+        def step(self, closure: Any = None) -> Any:
+            for grp in self.param_groups:
+                for p in grp["params"]:
+                    if p.grad is not None:
+                        p.add_(p.grad, alpha=-grp["lr"])
+            return None
+
+    t_vkw = AutoTune(
+        [w], loss_fn=lambda: ((w - 0.5) ** 2).mean(), optimizer_cls=_VarKwProbeOpt,
+        lr_steps=3, lr_multipliers=(0.5, 1.0), my_alpha=0.42, verbose=False,
+    )
+    assert seen_alphas and all(a == pytest.approx(0.42) for a in seen_alphas)
+    assert t_vkw.config["my_alpha"] == pytest.approx(0.42)
+
+    # 3. LinearLR + warmup must not corrupt/overshoot peak LR, and ReduceLROnPlateau must step cleanly
+    observed_lrs: list[float] = []
+
+    def _linear_sched(opt: torch.optim.Optimizer, decay_steps: int) -> torch.optim.lr_scheduler.LRScheduler:
+        return torch.optim.lr_scheduler.LinearLR(opt, start_factor=0.2, end_factor=1.0, total_iters=decay_steps)
+
+    class _TrackOpt(torch.optim.SGD):
+        def step(self, closure: Any = None) -> Any:
+            observed_lrs.append(float(self.param_groups[0]["lr"]))
+            return super().step(closure=closure)
+
+    AutoTune(
+        [w], loss_fn=lambda: ((w - 0.5) ** 2).mean(), optimizer_cls=_TrackOpt,
+        search_space={"lr": [1e-2]}, lr_steps=8, lr_warmup_steps=2,
+        lr_scheduler_fn=_linear_sched, verbose=False,
+    )
+    assert len(observed_lrs) == 8
+    assert max(observed_lrs) <= 1e-2 + 1e-9
+
+    t_plat = AutoTune(
+        [w], loss_fn=lambda: ((w - 0.5) ** 2).mean(), optimizer_cls=torch.optim.AdamW,
+        lr_steps=4, lr_multipliers=(0.5, 1.0),
+        lr_scheduler_fn=lambda opt: torch.optim.lr_scheduler.ReduceLROnPlateau(opt, patience=1),
+        verbose=False,
+    )
+    assert t_plat.lr_probe_results is not None and t_plat.lr_probe_results["status"] == "ok"
+
+    # 4. data=None with reset_data_fn and finite 4-batch iterator must not raise StopIteration on post-update eval
+    batches_4 = [torch.full((16,), float(i) * 0.1) for i in range(4)]
+    it_box: list[Any] = [iter(batches_4)]
+
+    def _reset_box() -> None:
+        it_box[0] = iter(batches_4)
+
+    t_reset_only = AutoTune(
+        [w], loss_fn=lambda: ((w - next(it_box[0])) ** 2).mean(),
+        reset_data_fn=_reset_box, lr_steps=4, lr_multipliers=(0.5, 1.0),
+        tune_hardware=False, verbose=False,
+    )
+    assert t_reset_only.lr_probe_results is not None
+    assert all(tr["status"] == "ok" for tr in t_reset_only.lr_probe_results["trials"])
+
+    # 5. DataLoader with explicit generator replays identical batches and restores generator state afterward
+    dl_gen = torch.Generator().manual_seed(99)
+    gen_state_before = dl_gen.get_state().clone()
+    ds = torch.utils.data.TensorDataset(torch.arange(12, dtype=torch.float32).unsqueeze(1) * 0.05)
+    dl = torch.utils.data.DataLoader(ds, batch_size=3, shuffle=True, generator=dl_gen)
+    dl_seqs: list[list[float]] = []
+    cur_seq: list[float] = []
+
+    def _dl_loss(params: Any, batch: list[torch.Tensor], step: int) -> torch.Tensor:
+        if step == 0 and cur_seq:
+            dl_seqs.append(list(cur_seq))
+            cur_seq.clear()
+        cur_seq.append(float(batch[0][0, 0].item()))
+        return ((w - batch[0].mean()) ** 2).mean()
+
+    AutoTune([w], loss_fn=_dl_loss, data=dl, lr_steps=3, lr_multipliers=(0.5, 1.0, 2.0), tune_hardware=False, verbose=False)
+    if cur_seq:
+        dl_seqs.append(list(cur_seq))
+    valid_seqs = [s[:3] for s in dl_seqs if len(s) >= 3]
+    assert len(valid_seqs) >= 3 and all(s == valid_seqs[0] for s in valid_seqs[1:])
+    assert torch.equal(dl_gen.get_state(), gen_state_before)
+
+    # 6. coarse_to_fine without 'lr' in search_space must not mutate lr; with max_trials=5 reserves fine slots;
+    #    random without search_space respects search_seed; halving never exceeds full-budget steps under long warmup
+    t_no_lr = AutoTune(
+        [w], loss_fn=lambda: ((w - 0.5) ** 2).mean(),
+        search_space={"weight_decay": [0.0, 0.05]}, search_strategy="coarse_to_fine",
+        lr=1e-2, lr_steps=4, tune_hardware=False, verbose=False,
+    )
+    assert t_no_lr.lr_probe_results is not None
+    assert all(tr["stage"] == "coarse" for tr in t_no_lr.lr_probe_results["trials"])
+    assert t_no_lr.config["lr"] == pytest.approx(1e-2)
+
+    t_c2f_cap = AutoTune(
+        [w], loss_fn=lambda: ((w - 0.5) ** 2).mean(),
+        lr_multipliers=(0.25, 0.5, 1.0, 2.0, 4.0), search_strategy="coarse_to_fine",
+        max_trials=5, lr_steps=4, tune_hardware=False, verbose=False,
+    )
+    assert t_c2f_cap.lr_probe_results is not None
+    assert any(tr["stage"] == "fine" for tr in t_c2f_cap.lr_probe_results["trials"])
+
+    c_r1 = [c["lr"] for c in build_search_candidates(1e-3, (0.25, 0.5, 1.0, 2.0, 4.0), None, "random", 3, 11)]
+    c_r2 = [c["lr"] for c in build_search_candidates(1e-3, (0.25, 0.5, 1.0, 2.0, 4.0), None, "random", 3, 29)]
+    assert c_r1 != c_r2
+    assert compute_halving_rungs(24, "halving", warmup_steps=10, num_candidates=6) == [24]
+
+
 def test_autotune_new_modules_respect_line_budget() -> None:
     for rel, lim in (
         ("luminamoon/optimizer/_model_profile.py", 450),
         ("luminamoon/optimizer/_lr_probe.py", 450),
+        ("luminamoon/optimizer/_probe_runtime.py", 450),
+        ("luminamoon/optimizer/_probe_search.py", 450),
         ("luminamoon/optimizer/autotune.py", 450),
         ("luminamoon/optimizer/luminav.py", 450),
         ("luminamoon/optimizer/state.py", 450),
