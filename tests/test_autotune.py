@@ -946,6 +946,17 @@ def test_autotune_edge_case_regressions_partial_vkw_schedulers_generators_and_ha
     div_trials = [tr for tr in t_div_halv.lr_probe_results["trials"] if tr["status"] != "ok"]
     assert div_trials and all(tr["pruned_at_step"] is None for tr in div_trials)
 
+    # 13. Single-element 'lr' in search_space must stay in selected_params and config['lr']
+    t_single_lr = AutoTune(
+        [w], loss_fn=lambda: ((w - 0.5) ** 2).mean(),
+        search_space={"lr": [1e-2], "weight_decay": [0.0, 0.05]},
+        lr_steps=4, tune_hardware=False, verbose=False,
+    )
+    assert t_single_lr.lr_probe_results is not None
+    assert t_single_lr.lr_probe_results["selected_params"]["lr"] == pytest.approx(1e-2)
+    assert t_single_lr.config["lr"] == pytest.approx(1e-2)
+    assert t_single_lr.sources["lr"] == "empirical"
+
 
 def test_autotune_new_modules_respect_line_budget() -> None:
     for rel, lim in (

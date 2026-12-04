@@ -367,10 +367,12 @@ def select_probe_winner(
     base_lr: float,
     safety_factor: float,
     lr_tuned: bool,
+    include_lr: Optional[bool] = None,
 ) -> Tuple[str, float, float, Dict[str, Any]]:
     """Select winning trial with cliff-edge safety margin, returning (status, chosen_lr, spike_cap, params)."""
     from ._model_profile import round_sig
 
+    keep_lr = lr_tuned if include_lr is None else bool(include_lr)
     full_valid = [
         t for t in trials if t["status"] == "ok" and int(t["steps_run"]) == lr_steps and (t["score"] or -1.0) > 0.0
     ]
@@ -390,7 +392,7 @@ def select_probe_winner(
             if lr_tuned else best_lr
         )
         selected = dict(best_params)
-        if lr_tuned:
+        if keep_lr:
             selected["lr"] = float(chosen_lr)
         else:
             selected.pop("lr", None)
@@ -402,12 +404,12 @@ def select_probe_winner(
         spike_cap = float(best_fin["lr"])
         chosen_lr = round_sig(spike_cap * 0.5, sig=2) if lr_tuned else spike_cap
         selected = dict(best_fin.get("params", {}))
-        if lr_tuned:
+        if keep_lr:
             selected["lr"] = float(chosen_lr)
         else:
             selected.pop("lr", None)
         return "conservative_fallback", float(chosen_lr), spike_cap, selected
-    return "fallback_prior", base_lr, base_lr, ({"lr": base_lr} if lr_tuned else {})
+    return "fallback_prior", base_lr, base_lr, ({"lr": base_lr} if keep_lr else {})
 
 
 def format_probe_summary_line(pr: Dict[str, Any], cfg: Dict[str, Any], full_cfg: Dict[str, Any]) -> str:

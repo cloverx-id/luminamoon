@@ -393,8 +393,10 @@ def probe_hyperparameters_empirical(
         snapshot.restore(restore_grads=True)
         empty_device_cache(device)
 
+    include_lr = (search_space is None) or ("lr" in search_space)
     probe_status, chosen_lr, spike_lr_cap, selected_params = select_probe_winner(
-        trials, lr_steps=lr_steps, base_lr=base_lr, safety_factor=safety_factor, lr_tuned=lr_tuned
+        trials, lr_steps=lr_steps, base_lr=base_lr, safety_factor=safety_factor,
+        lr_tuned=lr_tuned, include_lr=include_lr,
     )
 
     observed_spikes: List[float] = []
