@@ -22,6 +22,19 @@ def resolve_optimizer_name(optimizer_cls: Any) -> str:
     return str(optimizer_cls)
 
 
+def optimizer_accepts_kwarg(optimizer_cls: Any, kwarg_name: str) -> bool:
+    """Return True if `optimizer_cls` accepts `kwarg_name` explicitly or via `**kwargs`."""
+    sig_target = optimizer_cls.__init__ if isinstance(optimizer_cls, type) else optimizer_cls
+    try:
+        params = inspect.signature(sig_target).parameters
+    except (TypeError, ValueError):
+        return True
+    if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return True
+    p = params.get(kwarg_name)
+    return p is not None and p.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+
+
 def filter_kwargs_for_optimizer(
     optimizer_cls: Any,
     config: Dict[str, Any],
@@ -60,13 +73,7 @@ def filter_kwargs_for_optimizer(
         k: v for k, v in config.items() if k in accepted and (k not in bound_kw or k in extra_set)
     }
     # Map beta1 -> momentum for SGD-family optimizers when betas is not accepted.
-    if (
-        "momentum" in accepted
-        and "momentum" not in filtered
-        and "momentum" not in bound_kw
-        and "betas" not in accepted
-        and "betas" in config
-    ):
+    if "momentum" in accepted and "momentum" not in filtered and "momentum" not in bound_kw and "betas" not in accepted and "betas" in config:
         betas_val = config["betas"]
         if isinstance(betas_val, (tuple, list)) and len(betas_val) >= 1:
             filtered["momentum"] = float(betas_val[0])
@@ -339,10 +346,7 @@ def validate_probe_args(
         raise ValueError(f"lr_steps must be an int >= 2, got {lr_steps!r}.")
     if not (0.1 < float(safety_factor) <= 1.0):
         raise ValueError(f"safety_factor must be in (0.1, 1.0], got {safety_factor!r}.")
-    for label, fn in (
-        ("lr_scheduler_fn", lr_scheduler_fn), ("eval_fn", eval_fn),
-        ("reset_data_fn", reset_data_fn), ("param_groups_fn", param_groups_fn),
-    ):
+    for label, fn in (("lr_scheduler_fn", lr_scheduler_fn), ("eval_fn", eval_fn), ("reset_data_fn", reset_data_fn), ("param_groups_fn", param_groups_fn)):
         if fn is not None and not callable(fn):
             raise TypeError(f"{label} must be callable when provided to AutoTune.")
     if max_rel_displacement is not None:
@@ -386,7 +390,10 @@ def select_probe_winner(
             if lr_tuned else best_lr
         )
         selected = dict(best_params)
-        selected["lr"] = float(chosen_lr)
+        if lr_tuned:
+            selected["lr"] = float(chosen_lr)
+        else:
+            selected.pop("lr", None)
         return "ok", float(chosen_lr), best_lr, selected
 
     finite = [t for t in trials if t["status"] == "ok"]
@@ -394,10 +401,13 @@ def select_probe_winner(
         best_fin = min(finite, key=lambda t: float(t["lr"]))
         spike_cap = float(best_fin["lr"])
         chosen_lr = round_sig(spike_cap * 0.5, sig=2) if lr_tuned else spike_cap
-        selected = dict(best_fin.get("params", {"lr": chosen_lr}))
-        selected["lr"] = float(chosen_lr)
+        selected = dict(best_fin.get("params", {}))
+        if lr_tuned:
+            selected["lr"] = float(chosen_lr)
+        else:
+            selected.pop("lr", None)
         return "conservative_fallback", float(chosen_lr), spike_cap, selected
-    return "fallback_prior", base_lr, base_lr, {"lr": base_lr}
+    return "fallback_prior", base_lr, base_lr, ({"lr": base_lr} if lr_tuned else {})
 
 
 def format_probe_summary_line(pr: Dict[str, Any], cfg: Dict[str, Any], full_cfg: Dict[str, Any]) -> str:
@@ -424,22 +434,9 @@ def format_probe_summary_line(pr: Dict[str, Any], cfg: Dict[str, Any], full_cfg:
 
 
 __all__ = [
-    "_FullModelSnapshot",
-    "_LossContractError",
-    "any_rank_diverged",
-    "build_probe_optimizer",
-    "build_probe_scheduler",
-    "filter_kwargs_for_optimizer",
-    "format_probe_exc",
-    "format_probe_summary_line",
-    "has_vram_for_probe",
-    "invoke_eval_fn",
-    "invoke_probe_loss",
-    "is_loss_diverged",
-    "measure_grad_stats",
-    "resolve_optimizer_name",
-    "select_probe_winner",
-    "step_probe_scheduler",
-    "sync_rank0_object",
-    "validate_probe_args",
+    "_FullModelSnapshot", "_LossContractError", "any_rank_diverged", "build_probe_optimizer",
+    "build_probe_scheduler", "filter_kwargs_for_optimizer", "format_probe_exc", "format_probe_summary_line",
+    "has_vram_for_probe", "invoke_eval_fn", "invoke_probe_loss", "is_loss_diverged", "measure_grad_stats",
+    "optimizer_accepts_kwarg", "resolve_optimizer_name", "select_probe_winner", "step_probe_scheduler",
+    "sync_rank0_object", "validate_probe_args",
 ]

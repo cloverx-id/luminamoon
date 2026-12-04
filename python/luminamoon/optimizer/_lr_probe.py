@@ -19,6 +19,7 @@ from ._probe_runtime import (
     invoke_probe_loss,
     is_loss_diverged,
     measure_grad_stats,
+    optimizer_accepts_kwarg,
     select_probe_winner,
     step_probe_scheduler,
     sync_rank0_object,
@@ -58,6 +59,7 @@ def _sync_trial_abort(local_bad: bool, local_err: Optional[Exception], device: A
 def _run_probe_trial(
     *,
     cand: Dict[str, Any],
+    base_lr: float,
     rung_steps: int,
     total_steps: int,
     warmup_steps: int,
@@ -82,7 +84,7 @@ def _run_probe_trial(
     """Execute one isolated trial for `rung_steps` steps and return `(trial_record, steps_run)`."""
     assert torch is not None
     cand_params = _cand_public_params(cand)
-    cand_lr = float(cand_params["lr"])
+    cand_lr = float(cand_params.get("lr", base_lr))
     trial_kwargs = dict(trial_base)
     trial_kwargs.update(cand_params)
 
@@ -182,7 +184,7 @@ def _run_probe_trial(
                 if (abort := _sync_trial_abort(bad, err, device)) is not None:
                     status = abort
             else:
-                err, l_final, bad = None, float("nan"), False
+                err, l_final, bad, skip_final = None, float("nan"), False, False
                 try:
                     if not cursor.has_reset:
                         snapshot.restore_rng()
@@ -205,13 +207,19 @@ def _run_probe_trial(
                     bad = is_loss_diverged(l_final, losses, loose=use_loose_div)
                 except _LossContractError:
                     raise
+                except StopIteration:
+                    # Finite external iterators reset via reset_data_fn may yield exactly lr_steps batches.
+                    if total_steps > 20 and not cursor.has_data and cursor.has_reset and losses:
+                        skip_final = True
+                    else:
+                        err, bad = StopIteration(), True
                 except Exception as exc:
                     err, bad = exc, True
                 if (abort := _sync_trial_abort(bad, err, device)) is not None:
                     status = abort
-                    if err is None:
+                    if err is None and not skip_final:
                         losses.append(l_final)
-                else:
+                elif not skip_final:
                     losses.append(l_final)
         rel_disp = snapshot.weight_displacement_ratio(trainable) if status == "ok" else float("inf")
     except _LossContractError:
@@ -270,11 +278,16 @@ def probe_hyperparameters_empirical(
     validate_probe_args(
         loss_fn, lr_steps, safety_factor, lr_scheduler_fn, eval_fn, reset_data_fn, param_groups_fn, max_rel_displacement
     )
+    from . import luminav as lum_mod
+
+    target_opt_cls = lum_mod.LuminaV if optimizer_cls is None else optimizer_cls
+    is_luminav = target_opt_cls is lum_mod.LuminaV
+    accepts_lr = is_luminav or optimizer_accepts_kwarg(target_opt_cls, "lr")
     warmup_steps = resolve_warmup_steps(lr_warmup_steps, lr_steps)
     validate_schedule_spec(lr_schedule)
     base_lr = float(base_config["lr"])
     candidates = build_search_candidates(
-        base_lr, lr_multipliers, search_space, search_strategy, max_trials, search_seed
+        base_lr, lr_multipliers, search_space, search_strategy, max_trials, search_seed, inject_lr=accepts_lr
     )
     rungs = compute_halving_rungs(lr_steps, pruning, warmup_steps=warmup_steps, num_candidates=len(candidates))
 
@@ -288,17 +301,13 @@ def probe_hyperparameters_empirical(
         return {
             "status": "skipped_low_vram",
             "reason": "Insufficient free CUDA VRAM for safe full-model empirical probe; keeping architecture prior.",
-            "selected_lr": base_lr, "selected_params": {"lr": base_lr},
+            "selected_lr": base_lr, "selected_params": ({"lr": base_lr} if accepts_lr else {}),
             "selected_variance_type": str(base_config["variance_type"]),
             "lr_steps": int(lr_steps), "lr_warmup_steps": int(warmup_steps),
             "lr_schedule": lr_schedule if isinstance(lr_schedule, str) else "custom",
             "search_strategy": search_strategy, "pruning": pruning, "total_steps_executed": 0, "trials": [],
         }
 
-    from . import luminav as lum_mod
-
-    target_opt_cls = lum_mod.LuminaV if optimizer_cls is None else optimizer_cls
-    is_luminav = target_opt_cls is lum_mod.LuminaV
     loss_arity = inspect_callable_arity(loss_fn)
     eval_arity = inspect_callable_arity(eval_fn) if eval_fn is not None else None
     cursor = TrialDataCursor(data=data, reset_data_fn=reset_data_fn)
@@ -330,11 +339,11 @@ def probe_hyperparameters_empirical(
             eval_start = invoke_eval_fn(eval_fn, model_or_params, eval_arity)
 
         common = dict(
-            total_steps=lr_steps, warmup_steps=warmup_steps, lr_schedule=lr_schedule, lr_scheduler_fn=lr_scheduler_fn,
-            model_or_params=model_or_params, trainable=trainable, device=device, target_opt_cls=target_opt_cls,
-            trial_base=trial_base, param_groups_fn=param_groups_fn, loss_fn=loss_fn, loss_arity=loss_arity,
-            cursor=cursor, eval_fn=eval_fn, eval_arity=eval_arity, eval_start=eval_start, snapshot=snapshot,
-            max_rel_displacement=max_rel_displacement,
+            base_lr=base_lr, total_steps=lr_steps, warmup_steps=warmup_steps, lr_schedule=lr_schedule,
+            lr_scheduler_fn=lr_scheduler_fn, model_or_params=model_or_params, trainable=trainable, device=device,
+            target_opt_cls=target_opt_cls, trial_base=trial_base, param_groups_fn=param_groups_fn,
+            loss_fn=loss_fn, loss_arity=loss_arity, cursor=cursor, eval_fn=eval_fn, eval_arity=eval_arity,
+            eval_start=eval_start, snapshot=snapshot, max_rel_displacement=max_rel_displacement,
         )
         active_cands: List[Dict[str, Any]] = list(candidates)
         for rung_idx, rung_steps in enumerate(rungs):
@@ -361,7 +370,8 @@ def probe_hyperparameters_empirical(
                 survivor_set = set(sync_rank0_object(survivors_local))
                 for idx, rec in enumerate(rung_records):
                     if idx not in survivor_set:
-                        rec["pruned_at_step"] = int(rung_steps)
+                        if rec["status"] == "ok":
+                            rec["pruned_at_step"] = int(rung_steps)
                         trials.append(rec)
                 active_cands = [active_cands[idx] for idx in range(len(active_cands)) if idx in survivor_set]
                 if not active_cands:

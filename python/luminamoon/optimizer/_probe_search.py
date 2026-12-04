@@ -24,21 +24,16 @@ def resolve_warmup_steps(lr_warmup_steps: Union[int, float], total_steps: int) -
         if lr_warmup_steps == 0.0:
             return 0
         if lr_warmup_steps < 1.0:
-            wu = max(1, int(round(lr_warmup_steps * float(total_steps))))
-            return min(wu, max(0, total_steps - 1))
+            return min(max(1, int(round(lr_warmup_steps * float(total_steps)))), max(0, total_steps - 1))
         if not lr_warmup_steps.is_integer():
-            raise ValueError(
-                f"lr_warmup_steps >= 1.0 must be an integer step count, got {lr_warmup_steps!r}."
-            )
+            raise ValueError(f"lr_warmup_steps >= 1.0 must be an integer step count, got {lr_warmup_steps!r}.")
         wu = int(lr_warmup_steps)
     elif isinstance(lr_warmup_steps, int):
         wu = int(lr_warmup_steps)
     else:
         raise ValueError(f"lr_warmup_steps must be an int or float, got {lr_warmup_steps!r}.")
     if wu < 0 or wu >= total_steps:
-        raise ValueError(
-            f"lr_warmup_steps must satisfy 0 <= lr_warmup_steps < lr_steps ({total_steps}), got {wu}."
-        )
+        raise ValueError(f"lr_warmup_steps must satisfy 0 <= lr_warmup_steps < lr_steps ({total_steps}), got {wu}.")
     return wu
 
 
@@ -117,12 +112,21 @@ class TrialDataCursor:
         self._cache_pos = 0
         self._epoch = 0
         self._gen_snaps: List[Tuple[Any, Any]] = []
+        self._samplers: List[Any] = []
         if data is not None:
-            seen_ids: set[int] = set()
-            for obj in (data, getattr(data, "sampler", None)):
+            bs = getattr(data, "batch_sampler", None)
+            sources = (data, getattr(data, "sampler", None), bs, getattr(bs, "sampler", None))
+            seen_gen: set[int] = set()
+            seen_samp: set[int] = set()
+            for obj in sources:
+                if obj is None:
+                    continue
+                if id(obj) not in seen_samp and callable(getattr(obj, "set_epoch", None)):
+                    seen_samp.add(id(obj))
+                    self._samplers.append(obj)
                 gen = getattr(obj, "generator", None)
-                if gen is not None and id(gen) not in seen_ids and callable(getattr(gen, "get_state", None)):
-                    seen_ids.add(id(gen))
+                if gen is not None and id(gen) not in seen_gen and callable(getattr(gen, "get_state", None)):
+                    seen_gen.add(id(gen))
                     self._gen_snaps.append((gen, gen.get_state().clone()))
 
     @property
@@ -137,6 +141,13 @@ class TrialDataCursor:
         for gen, state in self._gen_snaps:
             gen.set_state(state.clone())
 
+    def _set_samplers_epoch(self, epoch: int) -> None:
+        for sampler in self._samplers:
+            try:
+                sampler.set_epoch(epoch)
+            except Exception:
+                pass
+
     def reset_trial(self) -> None:
         self.restore_generators()
         if self._reset_data_fn is not None:
@@ -147,12 +158,7 @@ class TrialDataCursor:
         if self._is_one_shot_iter:
             self._cache_pos = 0
             return
-        sampler = getattr(self._data, "sampler", None)
-        if sampler is not None and callable(getattr(sampler, "set_epoch", None)):
-            try:
-                sampler.set_epoch(0)
-            except Exception:
-                pass
+        self._set_samplers_epoch(0)
         self._cur_iter = iter(self._data)
 
     def next_batch(self) -> Any:
@@ -184,12 +190,7 @@ class TrialDataCursor:
             return next(self._cur_iter)
         except StopIteration:
             self._epoch += 1
-            sampler = getattr(self._data, "sampler", None)
-            if sampler is not None and callable(getattr(sampler, "set_epoch", None)):
-                try:
-                    sampler.set_epoch(self._epoch)
-                except Exception:
-                    pass
+            self._set_samplers_epoch(self._epoch)
             self._cur_iter = iter(self._data)
             try:
                 return next(self._cur_iter)
@@ -208,10 +209,7 @@ def inspect_callable_arity(fn: Callable[..., Any]) -> Tuple[int, bool]:
     for param in sig.parameters.values():
         if param.kind == inspect.Parameter.VAR_POSITIONAL:
             has_varargs = True
-        elif param.kind in (
-            inspect.Parameter.POSITIONAL_ONLY,
-            inspect.Parameter.POSITIONAL_OR_KEYWORD,
-        ):
+        elif param.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD):
             pos_count += 1
     return pos_count, has_varargs
 
@@ -247,6 +245,8 @@ def build_search_candidates(
     search_strategy: SearchStrategy,
     max_trials: Optional[int],
     search_seed: int,
+    *,
+    inject_lr: bool = True,
 ) -> List[Dict[str, Any]]:
     """Build deterministic trial candidate dicts for grid, random, or coarse_to_fine search."""
     if search_strategy not in ("grid", "random", "coarse_to_fine"):
@@ -300,9 +300,9 @@ def build_search_candidates(
         dict(zip(keys, prod)) for prod in itertools.product(*values_list)
     ]
     for c in all_combos:
-        if "lr" not in c:
-            c["lr"] = round_sig(base_lr, sig=3)
-        c["_multiplier"] = round(float(c["lr"]) / max(base_lr, 1e-12), 4)
+        if "lr" not in c and inject_lr:
+            c["lr"] = float(base_lr)
+        c["_multiplier"] = round(float(c.get("lr", base_lr)) / max(base_lr, 1e-12), 4)
 
     if search_strategy == "random":
         rng = random.Random(int(search_seed))

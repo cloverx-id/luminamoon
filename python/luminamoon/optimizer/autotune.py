@@ -137,9 +137,11 @@ class AutoTune:
                         if pk not in optimizer_kwargs:
                             hp_cfg[pk] = pv
                             self.sources[pk] = "empirical"
+                            self._extra_allowed_keys.add(str(pk))
                 elif "lr" not in optimizer_kwargs:
                     hp_cfg["lr"] = float(probe_res["selected_lr"])
                     self.sources["lr"] = "empirical"
+                    self._extra_allowed_keys.add("lr")
                 if is_luminav_target and "variance_type" not in optimizer_kwargs:
                     hp_cfg["variance_type"] = str(probe_res["selected_variance_type"])
                     self.sources["variance_type"] = "empirical"

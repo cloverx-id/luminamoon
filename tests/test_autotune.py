@@ -842,6 +842,110 @@ def test_autotune_edge_case_regressions_partial_vkw_schedulers_generators_and_ha
     assert c_r1 != c_r2
     assert compute_halving_rungs(24, "halving", warmup_steps=10, num_candidates=6) == [24]
 
+    # 7. functools.partial with pre-bound lr must still apply empirically tuned lr in config and build()
+    sgd_bound_lr = functools.partial(torch.optim.SGD, lr=0.05, momentum=0.9)
+    t_bound_lr = AutoTune(
+        [w], loss_fn=lambda: ((w - 0.5) ** 2).mean(), optimizer_cls=sgd_bound_lr,
+        lr_steps=4, lr_multipliers=(0.5, 1.0, 2.0), verbose=False,
+    )
+    assert t_bound_lr.lr_probe_results is not None and t_bound_lr.lr_probe_results["status"] == "ok"
+    assert "lr" in t_bound_lr.config
+    built_bound_lr = t_bound_lr.build(sgd_bound_lr, [w])
+    assert built_bound_lr.param_groups[0]["lr"] == pytest.approx(t_bound_lr.config["lr"])
+
+    # 8. data=None + reset_data_fn with finite 25-batch iterator (>20 steps) must not fail with StopIteration
+    batches_25 = [torch.full((16,), float(i) * 0.01) for i in range(25)]
+    it25_box: list[Any] = [iter(batches_25)]
+
+    def _reset_25() -> None:
+        it25_box[0] = iter(batches_25)
+
+    t_long_reset = AutoTune(
+        [w], loss_fn=lambda: ((w - next(it25_box[0])) ** 2).mean(),
+        reset_data_fn=_reset_25, lr_steps=25, lr_multipliers=(0.5, 1.0),
+        tune_hardware=False, verbose=False,
+    )
+    assert t_long_reset.lr_probe_results is not None
+    assert all(tr["status"] == "ok" for tr in t_long_reset.lr_probe_results["trials"])
+
+    # 9. DataLoader with custom batch_sampler + RandomSampler(generator=g) replays identical batches & restores g
+    bs_gen = torch.Generator().manual_seed(77)
+    bs_state_before = bs_gen.get_state().clone()
+    bs_ds = torch.utils.data.TensorDataset(torch.arange(12, dtype=torch.float32).unsqueeze(1) * 0.05)
+    bs_sampler = torch.utils.data.BatchSampler(
+        torch.utils.data.RandomSampler(bs_ds, generator=bs_gen), batch_size=3, drop_last=False
+    )
+    bs_dl = torch.utils.data.DataLoader(bs_ds, batch_sampler=bs_sampler)
+    bs_seqs: list[list[float]] = []
+    cur_bs: list[float] = []
+
+    def _bs_loss(params: Any, batch: list[torch.Tensor], step: int) -> torch.Tensor:
+        if step == 0 and cur_bs:
+            bs_seqs.append(list(cur_bs))
+            cur_bs.clear()
+        cur_bs.append(float(batch[0][0, 0].item()))
+        return ((w - batch[0].mean()) ** 2).mean()
+
+    AutoTune([w], loss_fn=_bs_loss, data=bs_dl, lr_steps=3, lr_multipliers=(0.5, 1.0, 2.0), tune_hardware=False, verbose=False)
+    if cur_bs:
+        bs_seqs.append(list(cur_bs))
+    valid_bs = [s[:3] for s in bs_seqs if len(s) >= 3]
+    assert len(valid_bs) >= 3 and all(s == valid_bs[0] for s in valid_bs[1:])
+    assert torch.equal(bs_gen.get_state(), bs_state_before)
+
+    # 10. Non-lr search_space preserves sources["lr"] as prior/user and keeps exact explicit lr unrounded
+    seen_exact_lrs: list[float] = []
+
+    class _ExactLROpt(torch.optim.SGD):
+        def __init__(self, params: Any, lr: float = 1e-3, weight_decay: float = 0.0) -> None:
+            seen_exact_lrs.append(float(lr))
+            super().__init__(params, lr=lr, weight_decay=weight_decay)
+
+    t_non_lr_prior = AutoTune(
+        [w], loss_fn=lambda: ((w - 0.5) ** 2).mean(),
+        search_space={"weight_decay": [0.0, 0.05]}, lr_steps=3, tune_hardware=False, verbose=False,
+    )
+    assert t_non_lr_prior.sources["lr"] == "prior"
+    assert t_non_lr_prior.sources["weight_decay"] == "empirical"
+
+    AutoTune(
+        [w], loss_fn=lambda: ((w - 0.5) ** 2).mean(), optimizer_cls=_ExactLROpt,
+        search_space={"weight_decay": [0.0, 0.05]}, lr=0.00123456, lr_steps=3, verbose=False,
+    )
+    assert seen_exact_lrs and all(val == pytest.approx(0.00123456) for val in seen_exact_lrs)
+
+    # 11. Custom optimizer without an `lr` parameter works cleanly with search_space
+    class _StepSizeOpt(torch.optim.Optimizer):
+        def __init__(self, params: Any, step_size: float = 1e-2) -> None:
+            super().__init__(params, {"step_size": float(step_size)})
+
+        @torch.no_grad()
+        def step(self, closure: Any = None) -> Any:
+            for grp in self.param_groups:
+                for p in grp["params"]:
+                    if p.grad is not None:
+                        p.add_(p.grad, alpha=-grp["step_size"])
+            return None
+
+    t_no_lr_opt = AutoTune(
+        [w], loss_fn=lambda: ((w - 0.5) ** 2).mean(), optimizer_cls=_StepSizeOpt,
+        search_space={"step_size": [1e-2, 5e-2]}, lr_steps=4, verbose=False,
+    )
+    assert t_no_lr_opt.lr_probe_results is not None and t_no_lr_opt.lr_probe_results["status"] == "ok"
+    assert t_no_lr_opt.sources["step_size"] == "empirical"
+    built_step = t_no_lr_opt.build(_StepSizeOpt, [w])
+    assert isinstance(built_step, _StepSizeOpt)
+
+    # 12. Diverged trials in successive halving must leave pruned_at_step=None
+    t_div_halv = AutoTune(
+        [w], loss_fn=lambda: ((w - 0.5) ** 2).mean(),
+        search_space={"lr": [1e-4, 1e-3, 1e-2, 1000.0]},
+        lr_steps=16, pruning="halving", tune_hardware=False, verbose=False,
+    )
+    assert t_div_halv.lr_probe_results is not None
+    div_trials = [tr for tr in t_div_halv.lr_probe_results["trials"] if tr["status"] != "ok"]
+    assert div_trials and all(tr["pruned_at_step"] is None for tr in div_trials)
+
 
 def test_autotune_new_modules_respect_line_budget() -> None:
     for rel, lim in (
