@@ -30,7 +30,25 @@ A common question when backporting a security fix to `2.0.0` after `2.1.0` alrea
 
 ---
 
-## 2. Release Support & End-of-Life (EOL) Policy
+## 2. Branching, Release Candidate (`rc`) Promotion & Versioned Docs
+
+### Branch & Promotion Flow
+
+1. **Feature-branch-first**: Start all changes on a dedicated topic branch (`feat/*`, `fix/*`, `docs/*`) cut from `development` and merge into `development` through a Pull Request so CI checks and reviews run on every change.
+2. **Promote to `main` before tagging `rc` or stable releases**: Because `development` receives ongoing work, every release candidate (`v2.1.0rc1`, `v2.1.0rc2`, ...) and stable release (`v2.1.0`) is first promoted from `development` into `main` through a Pull Request that passes the full multi-OS CI matrix, security workflows, and independent review before squash-merging. Push the annotated release tag on the verified `main` commit.
+3. **Staging new research in `luminamoon.experimental`**: Candidate features for an upcoming minor release land in `luminamoon.experimental` by `rc1` so stable `2.x` APIs stay unaffected. Modules that pass hardware and extended stability testing can then be promoted out of `experimental` in `rc2`/`rc3` or the final stable release.
+
+### Multi-Version Documentation Portal
+
+Starting with `v2.0.0`, the GitHub Pages documentation site publishes versioned snapshots indexed by `versions.json` (accessible from the header version selector):
+
+- **Stable minors (`2.0`, `2.1`, ...)**: Each minor release keeps its own documentation directory (`2.0/`, `2.1/`, ...). Patch releases (`2.0.1`, `2.0.2`) refresh their minor directory without creating cluttered per-patch entries.
+- **`latest` alias**: Always points to the highest published stable minor. Backporting a patch to an older bridge minor (`2.1.1` after `2.2.0` ships) updates `2.1/` without moving `latest` backward.
+- **Release candidates (`2.1-rc`)**: Published alongside the current stable minor so testers can read pre-release documentation while `latest` remains on the current stable minor; removed once the matching stable minor (`2.1`) ships.
+
+---
+
+## 3. Release Support & End-of-Life (EOL) Policy
 
 | Version Line | Bug Fixes | Security Updates | Lifecycle Window |
 | :--- | :--- | :--- | :--- |
@@ -48,7 +66,7 @@ A common question when backporting a security fix to `2.0.0` after `2.1.0` alrea
 
 ---
 
-## 3. Maintainer Patch & Backport Workflow
+## 4. Maintainer Patch & Backport Workflow
 
 When a bug fix or security patch is needed on an active or Security-Only `2.x` branch (for example, releasing `2.1.1` while `development` is already on `2.2.x`), maintainers follow a `development`-first backport workflow so fixes are never lost on newer releases:
 

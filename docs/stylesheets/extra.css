@@ -355,6 +355,81 @@ body {
   display: none !important;
 }
 
+/* Version selector dropdown (populated from ../versions.json) */
+.md-version {
+  display: inline-flex;
+  align-items: center;
+  height: auto;
+  margin-left: 0.45rem;
+}
+
+.md-version__current {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 !important;
+  padding: 0.16rem 0.48rem;
+  border-radius: 6px;
+  border: 1px solid var(--l-border-color);
+  background-color: var(--l-surface-secondary);
+  font-family: var(--md-code-font);
+  font-size: 0.7rem;
+  font-weight: 550;
+  color: var(--md-default-fg-color--light) !important;
+  top: 0;
+  transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease;
+}
+
+.md-version:hover .md-version__current,
+.md-version:focus-within .md-version__current {
+  border-color: var(--l-border-strong);
+  background-color: var(--l-surface-elevated);
+  color: var(--md-default-fg-color) !important;
+}
+
+.md-version__list {
+  top: calc(100% + 0.35rem);
+  margin: 0 !important;
+  min-width: 7.5rem;
+  padding: 0.25rem;
+  background-color: var(--l-surface-elevated);
+  border: 1px solid var(--l-border-color);
+  border-radius: 10px;
+  box-shadow: var(--l-card-hover-shadow);
+}
+
+.md-version__item {
+  line-height: 1.5;
+}
+
+.md-version__link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.32rem 0.55rem !important;
+  border-radius: 6px;
+  font-family: var(--md-code-font);
+  font-size: 0.72rem;
+  color: var(--md-default-fg-color--light) !important;
+}
+
+.md-version__link:hover,
+.md-version__link:focus-visible {
+  background-color: var(--l-surface-hover);
+  color: var(--md-default-fg-color) !important;
+}
+
+.md-version__alias {
+  margin-left: 0.25rem;
+  padding: 0.04rem 0.32rem;
+  border-radius: 4px;
+  background-color: var(--l-active-pill-bg);
+  color: var(--l-active-pill-fg);
+  font-size: 0.62rem;
+  font-weight: 600;
+  opacity: 1;
+}
+
 /* Search bar, overlay, and results panel */
 .md-search__form {
   background-color: var(--l-glass-bg) !important;
@@ -1449,6 +1524,8 @@ html.lm-loading .md-content__inner:not(:has(.lm-home)) {
   .md-tabs__item,
   .md-tabs__link,
   .md-nav__link,
+  .md-version__current,
+  .md-version__list,
   .md-search__form,
   .md-top,
   .md-typeset table:not([class]) tbody tr,
