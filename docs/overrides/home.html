@@ -127,6 +127,17 @@
           </div>
         </a>
       </div>
+
+      <a class="lm-exp-strip lm-reveal" style="--lm-delay: 260ms" href="en/06_experimental/">
+        <span class="lm-exp-badge">
+          <span class="lm-exp-dot" aria-hidden="true"></span>
+          Experimental
+        </span>
+        <span class="lm-exp-text">
+          Looking for opt-in research modules (FP4, Hadamard, 2-bit LUT, spectral optimizers)?
+        </span>
+        <span class="lm-arrow lm-exp-cta">Explore <code>luminamoon.experimental</code> &rarr;</span>
+      </a>
     </div>
   </section>
 
@@ -206,9 +217,10 @@ trainer <span class="tok-op">=</span> <span class="tok-cls">Trainer</span>(
 <span class="tok-kw">from</span> luminamoon.nn <span class="tok-kw">import</span> <span class="tok-cls">LinearCrossEntropy</span>
 
 <span class="tok-cm"># Run under torchrun (with torch.distributed initialized)</span>
-<span class="tok-fn">fully_shard</span>(model)                     <span class="tok-cm"># PyTorch FSDP2 (DTensor dim-0)</span>
-model <span class="tok-op">=</span> torch.<span class="tok-fn">compile</span>(model)
 loss_fn <span class="tok-op">=</span> <span class="tok-cls">LinearCrossEntropy</span>(in_features<span class="tok-op">=</span><span class="tok-num">512</span>, vocab_size<span class="tok-op">=</span><span class="tok-num">50304</span>)
+<span class="tok-fn">fully_shard</span>(model)                     <span class="tok-cm"># PyTorch FSDP2 (DTensor dim-0)</span>
+<span class="tok-fn">fully_shard</span>(loss_fn)
+model <span class="tok-op">=</span> torch.<span class="tok-fn">compile</span>(model)
 params <span class="tok-op">=</span> [<span class="tok-op">*</span>model.<span class="tok-fn">parameters</span>(), <span class="tok-op">*</span>loss_fn.<span class="tok-fn">parameters</span>()]
 opt <span class="tok-op">=</span> <span class="tok-cls">LuminaV</span>(params, lr<span class="tok-op">=</span><span class="tok-num">3e-4</span>, buffer<span class="tok-op">=</span><span class="tok-str">"T1"</span>, fsdp_sync<span class="tok-op">=</span><span class="tok-kw">True</span>)</code></pre>
           </div>

@@ -528,8 +528,67 @@
   transition: transform 0.14s ease;
 }
 
-.lm-pillar-card:hover .lm-arrow {
+.lm-pillar-card:hover .lm-arrow,
+.lm-exp-strip:hover .lm-arrow {
   transform: translateX(2px);
+}
+
+.lm-exp-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.65rem 1.2rem;
+  margin-top: 1.1rem;
+  padding: 0.88rem 1.35rem;
+  border-radius: 12px;
+  border: 1px solid var(--l-border-color);
+  background-color: var(--l-surface-secondary);
+  text-decoration: none !important;
+  transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lm-exp-strip:hover {
+  border-color: var(--md-primary-fg-color);
+  background-color: var(--l-surface-elevated);
+  transform: translateY(-1px);
+}
+
+.lm-exp-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: var(--md-code-font);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--md-default-fg-color);
+  white-space: nowrap;
+}
+
+.lm-exp-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--l-status-dot);
+  flex-shrink: 0;
+}
+
+.lm-exp-text {
+  flex: 1 1 20rem;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--md-default-fg-color--light);
+}
+
+.lm-exp-cta code {
+  font-family: var(--md-code-font);
+  font-size: 0.76rem;
+  font-weight: 600;
+  background: none;
+  color: inherit;
+  padding: 0;
 }
 
 /* 4. Ecosystem showcase */
@@ -967,6 +1026,7 @@
 .lm-copy-btn:focus-visible,
 .lm-code-tab:focus-visible,
 .lm-pillar-card:focus-visible,
+.lm-exp-strip:focus-visible,
 .lm-dir-col a:focus-visible,
 .lm-inline-link:focus-visible,
 .lm-card-links a:focus-visible {
@@ -1005,6 +1065,7 @@
   .lm-stack-row,
   .lm-pillar-card,
   .lm-pillar-icon,
+  .lm-exp-strip,
   .lm-editorial-card,
   .lm-arrow,
   .lm-dir-col a {
