@@ -45,6 +45,7 @@ optimizer/tools/aot_compiler/glslang/
 x.py
 logs/
 site/
+.cache/
 docs/overview.md
 docs/security.md
 docs/lso_eval.md
@@ -59,6 +60,6 @@ implementation_ledger.md
 rc_verification_tracker.md
 *.tex
 eval/*.html
-
+publication/
 uv.lock
 notebooks/

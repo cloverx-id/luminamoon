@@ -309,8 +309,83 @@
     window.addEventListener("scroll", activeScrollHandler, { passive: true });
   }
 
+  function initPageLoader() {
+    var loader = document.getElementById("lm-page-loader");
+    if (!loader) {
+      document.documentElement.classList.remove("lm-loading");
+      return;
+    }
+
+    var params = new URLSearchParams(window.location.search);
+    var previewMode = params.get("loader") === "preview";
+
+    if (window.__lmLoaderDone && !previewMode) {
+      document.documentElement.classList.remove("lm-loading");
+      loader.classList.add("is-hidden");
+      return;
+    }
+
+    var dismissed = false;
+    function dismissLoader() {
+      if (dismissed) return;
+      dismissed = true;
+      window.__lmLoaderDone = true;
+      loader.classList.add("is-hidden");
+      document.documentElement.classList.remove("lm-loading");
+      window.dispatchEvent(new Event("resize"));
+    }
+
+    if (previewMode) {
+      document.documentElement.classList.add("lm-loading");
+      loader.classList.remove("is-hidden");
+      document.documentElement.classList.remove("lm-loader-skipped");
+      loader.addEventListener("click", dismissLoader, { once: true });
+      document.addEventListener("keydown", function onEsc(e) {
+        if (e.key === "Escape") {
+          document.removeEventListener("keydown", onEsc);
+          dismissLoader();
+        }
+      });
+      return;
+    }
+
+    var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var minShowMs = reduceMotion ? 160 : 3350;
+    var startTs = performance.now();
+
+    function scheduleDismiss() {
+      var elapsed = performance.now() - startTs;
+      var remaining = Math.max(0, minShowMs - elapsed);
+      setTimeout(dismissLoader, remaining);
+    }
+
+    if (document.readyState === "complete") {
+      scheduleDismiss();
+    } else {
+      window.addEventListener("load", scheduleDismiss, { once: true });
+      setTimeout(dismissLoader, minShowMs + 600);
+    }
+  }
+
+  window.lmReplayLoader = function () {
+    var loader = document.getElementById("lm-page-loader");
+    if (!loader) return;
+    window.__lmLoaderDone = false;
+    document.documentElement.classList.remove("lm-loader-skipped");
+    document.documentElement.classList.add("lm-loading");
+    loader.classList.remove("is-hidden");
+    setTimeout(function () {
+      window.__lmLoaderDone = true;
+      loader.classList.add("is-hidden");
+      document.documentElement.classList.remove("lm-loading");
+      window.dispatchEvent(new Event("resize"));
+    }, 3450);
+  };
+
   if (window.__lmHomeInitialized) return;
   window.__lmHomeInitialized = true;
+
+  initPageLoader();
 
   if (typeof document$ !== "undefined" && document$.subscribe) {
     document$.subscribe(initLmHome);

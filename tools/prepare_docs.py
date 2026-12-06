@@ -108,16 +108,16 @@ def rewrite_links(
             return f"[{label}]({GITHUB_TREE_BASE}{rel_to_repo}{anchor})"
         return f"[{label}]({GITHUB_BLOB_BASE}{rel_to_repo}{anchor})"
 
-    def _mkdocs_page_dir(doc_path: Path) -> Path:
+    def _docs_page_dir(doc_path: Path) -> Path:
         rel = doc_path.relative_to(docs_root)
         if rel.name in ("README.md", "index.md"):
             return rel.parent
         return rel.with_suffix("")
 
     def _html_doc_href(target_doc: Path, is_dir_target: bool = False) -> str:
-        # Raw HTML <a href> is not rewritten by MkDocs under use_directory_urls=true.
-        src_dir = _mkdocs_page_dir(current_doc_path)
-        dst_path = _mkdocs_page_dir(target_doc) if target_doc.suffix.lower() == ".md" else target_doc.relative_to(docs_root)
+        # Raw HTML <a href> is not rewritten under directory URLs.
+        src_dir = _docs_page_dir(current_doc_path)
+        dst_path = _docs_page_dir(target_doc) if target_doc.suffix.lower() == ".md" else target_doc.relative_to(docs_root)
         rel_link = os.path.relpath(dst_path, src_dir).replace("\\", "/")
         if target_doc.suffix.lower() == ".md" or is_dir_target:
             if rel_link == ".":
@@ -236,7 +236,7 @@ def prepare_docs(repo_root: Path, docs_root: Path) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Prepare Markdown files in docs/ for MkDocs Material build.")
+    parser = argparse.ArgumentParser(description="Prepare Markdown files in docs/ for Zensical build.")
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--docs-dir", type=Path, default=None)
     args = parser.parse_args()
@@ -244,7 +244,7 @@ def main() -> None:
     repo_root = args.repo_root.resolve()
     docs_root = (args.docs_dir if args.docs_dir is not None else (repo_root / "docs")).resolve()
     prepare_docs(repo_root, docs_root)
-    print(f"Prepared MkDocs directory: {docs_root}")
+    print(f"Prepared docs directory: {docs_root}")
 
 
 if __name__ == "__main__":

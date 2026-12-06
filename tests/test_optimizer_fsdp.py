@@ -617,11 +617,11 @@ def test_warn_plain_tensor_fsdp_sync_behavior(monkeypatch: pytest.MonkeyPatch) -
     assert len(caught_sup) == 0
 
 
-def test_prepare_mkdocs_overview_preserves_navigation_sidebar() -> None:
+def test_prepare_docs_overview_preserves_navigation_sidebar() -> None:
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(
-        "prepare_mkdocs", Path(__file__).resolve().parents[1] / "tools" / "prepare_mkdocs.py"
+        "prepare_docs", Path(__file__).resolve().parents[1] / "tools" / "prepare_docs.py"
     )
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)

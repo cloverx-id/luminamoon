@@ -82,10 +82,13 @@
   font-size: 0.74rem;
   font-weight: 500;
   color: var(--md-default-fg-color--light) !important;
-  background-color: var(--l-surface-secondary);
+  background-color: var(--l-glass-bg);
   border: 1px solid var(--l-border-color);
+  box-shadow: inset 0 1px 0 var(--l-glass-highlight), var(--l-card-shadow);
+  backdrop-filter: blur(14px) saturate(165%);
+  -webkit-backdrop-filter: blur(14px) saturate(165%);
   text-decoration: none !important;
-  transition: border-color 0.12s ease, color 0.12s ease;
+  transition: border-color 0.12s ease, color 0.12s ease, box-shadow 0.2s ease;
 }
 
 .lm-status-pill:hover {
@@ -212,9 +215,12 @@
   padding: 0.3rem 0.34rem 0.3rem 0.9rem;
   margin-bottom: 1.35rem;
   max-width: 100%;
-  border-radius: 10px;
-  background-color: var(--l-surface-secondary);
+  border-radius: 12px;
+  background-color: var(--l-glass-bg);
   border: 1px solid var(--l-border-color);
+  box-shadow: inset 0 1px 0 var(--l-glass-highlight), var(--l-card-shadow);
+  backdrop-filter: blur(16px) saturate(170%);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
 }
 
 .lm-install-cmd {
@@ -305,9 +311,11 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   border: 1px solid var(--l-border-color);
-  border-radius: 12px;
-  background-color: var(--md-card-bg-color);
-  box-shadow: var(--l-card-shadow);
+  border-radius: 14px;
+  background-color: var(--l-glass-bg);
+  box-shadow: var(--l-card-shadow), inset 0 1px 0 var(--l-glass-highlight);
+  backdrop-filter: blur(16px) saturate(170%);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
   overflow: hidden;
 }
 
@@ -425,10 +433,12 @@
   display: flex;
   flex-direction: column;
   padding: 1.6rem;
-  border-radius: 12px;
+  border-radius: 14px;
   border: 1px solid var(--l-border-color);
-  background-color: var(--md-card-bg-color);
-  box-shadow: var(--l-card-shadow);
+  background-color: var(--l-glass-bg-strong);
+  box-shadow: var(--l-card-shadow), inset 0 1px 0 var(--l-glass-highlight);
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
   text-decoration: none !important;
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.24s ease, box-shadow 0.28s ease;
 }
