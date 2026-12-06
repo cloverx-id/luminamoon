@@ -173,6 +173,11 @@ pymdownx.tilde = {}
 [project.extra]
 generator = false
 
+[project.extra.version]
+provider = "mike"
+default = "latest"
+alias = true
+
 [project.extra.analytics]
 provider = "google"
 property = "G-QLVX6R3S88"
