@@ -1,0 +1,3709 @@
+
+
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Triangle Family), Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
+      
+      
+        <meta name="author" content="Silver Moon (@cloverxion) & Lumina Moon (@cloverx-id)">
+      
+      
+        <link rel="canonical" href="https://cloverx-id.github.io/luminamoon/nn/">
+      
+      
+      
+      
+        <link rel="prev" href="../optimize/python_runtime/">
+      
+      
+        <link rel="next" href="./architecture/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/favicon.svg">
+      <meta name="generator" content="zensical-0.1.5">
+    
+    
+      
+        <title>Architecture Overview - Loomy 2 (luminamoon)</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../assets/stylesheets/modern/main.5cb9f1ba.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,500,500i,700,700i%7CJetBrains+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/extra.css">
+    
+      <link rel="stylesheet" href="../stylesheets/home.css">
+    
+      <link rel="stylesheet" href="../stylesheets/nn_arch.css">
+    
+    <script>__md_scope=new URL("..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce(((e,t)=>(e<<5)-e+t.charCodeAt(0)),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+  
+
+
+  
+  
+
+<script id="__analytics">function __md_analytics(){function e(){dataLayer.push(arguments)}window.dataLayer=window.dataLayer||[],e("js",new Date),e("config","G-QLVX6R3S88"),document.addEventListener("DOMContentLoaded",(function(){document.forms.search&&document.forms.search.query.addEventListener("blur",(function(){this.value&&e("event","search",{search_term:this.value})}));document$.subscribe((function(){var t=document.forms.feedback;if(void 0!==t)for(var a of t.querySelectorAll("[type=submit]"))a.addEventListener("click",(function(a){a.preventDefault();var n=document.location.pathname,d=this.getAttribute("data-md-value");e("event","feedback",{page:n,data:d}),t.firstElementChild.disabled=!0;var r=t.querySelector(".md-feedback__note [data-md-value='"+d+"']");r&&(r.hidden=!1)})),t.hidden=!1})),location$.subscribe((function(t){e("config","G-QLVX6R3S88",{page_path:t.pathname})}))}));var t=document.createElement("script");t.async=!0,t.src="https://www.googletagmanager.com/gtag/js?id=G-QLVX6R3S88",document.getElementById("__analytics").insertAdjacentElement("afterEnd",t)}</script>
+  
+    <script>"undefined"!=typeof __md_analytics&&__md_analytics()</script>
+  
+
+    
+    
+
+<script>
+(function () {
+  var params = new URLSearchParams(window.location.search);
+  var isPreview = params.get("loader") === "preview";
+  if (window.__lmLoaderDone && !isPreview) {
+    document.documentElement.classList.add("lm-loader-skipped");
+  } else {
+    document.documentElement.classList.add("lm-loading");
+    // Inline failsafe: never trap visitors if external JS fails to load or throws.
+    window.__lmLoaderFailsafe = setTimeout(function () {
+      if (!window.__lmLoaderReady && !isPreview) {
+        document.documentElement.classList.remove("lm-loading");
+        document.documentElement.classList.add("lm-loader-skipped");
+      }
+    }, 5500);
+  }
+})();
+</script>
+<style>
+/* Inline SVG mask refs resolve cleanly against this document in WebKit/Safari */
+.lm-emblem-masked .lm-logo-petal-tl { mask: url(#lm-mask-tl); }
+.lm-emblem-masked .lm-logo-petal-tr { mask: url(#lm-mask-tr); }
+.lm-emblem-masked .lm-logo-petal-bl { mask: url(#lm-mask-bl); }
+.lm-emblem-masked .lm-logo-moon { mask: url(#lm-mask-br); }
+.lm-emblem-masked .lm-logo-star { mask: url(#lm-mask-x); }
+</style>
+<noscript><style>.lm-loader{display:none!important}</style></noscript>
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+<div class="lm-loader" id="lm-page-loader" role="status" aria-live="polite" aria-label="Loading Loomy 2 documentation">
+  <div class="lm-loader-backdrop" aria-hidden="true"></div>
+  <div class="lm-loader-stage" aria-hidden="true">
+
+    <!-- Act 1: Crescent Moon (brush-stroke reveal) + 4 constellation dots -->
+    <div class="lm-loader-act lm-loader-act--moon">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" shape-rendering="geometricPrecision">
+        <defs>
+          <mask id="lm-moon-brush-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--moon-main"
+              d="M 241.81 118.73 A 138.0 138.0 0 1 0 387.10 299.09"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="160"
+              stroke-linecap="butt"
+              pathLength="100"
+            />
+          </mask>
+        </defs>
+        <path
+          d="M 217.64 74.00 A 186.0 186.0 0 1 0 425.66 332.23 A 166.0 166.0 0 0 1 217.64 74.00 Z"
+          fill="currentColor"
+          mask="url(#lm-moon-brush-mask)"
+        />
+        <circle class="lm-dot lm-dot--m1" cx="352" cy="134" r="12"/>
+        <circle class="lm-dot lm-dot--m2" cx="408" cy="202" r="8"/>
+        <circle class="lm-dot lm-dot--m3" cx="366" cy="262" r="9"/>
+        <circle class="lm-dot lm-dot--m4" cx="304" cy="180" r="7"/>
+      </svg>
+    </div>
+
+    <!-- Act 2: Clover-Moon-X Emblem (5 Isolated Per-Part Brush Masks) + 4 Quadrant Dots -->
+    <div class="lm-loader-act lm-loader-act--emblem">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" shape-rendering="geometricPrecision">
+        <defs>
+          <mask id="lm-mask-tl" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--tl"
+              d="M 236 210 L 236 108 C 236 58, 178 36, 134 66 C 118 78, 112 96, 108 114 C 70 118, 42 156, 54 198 C 66 232, 106 238, 218 238"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="68"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              pathLength="100"
+            />
+          </mask>
+          <mask id="lm-mask-tr" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--tr"
+              d="M 276 210 L 276 108 C 276 58, 334 36, 378 66 C 394 78, 400 96, 404 114 C 442 118, 470 156, 458 198 C 446 232, 406 238, 294 238"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="68"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              pathLength="100"
+            />
+          </mask>
+          <mask id="lm-mask-bl" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--bl"
+              d="M 218 274 L 138 274 C 82 274, 42 308, 54 352 C 62 380, 82 394, 108 398 C 114 438, 152 470, 196 458 C 228 448, 236 410, 236 302"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="68"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              pathLength="100"
+            />
+          </mask>
+          <mask id="lm-mask-br" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--br"
+              d="M 338 274 C 414 282, 458 340, 444 406 C 428 456, 356 472, 304 432 C 282 414, 272 380, 274 342"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="102"
+              stroke-linecap="round"
+              pathLength="100"
+            />
+          </mask>
+          <mask id="lm-mask-x" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--x1"
+              d="M 146 146 L 366 366"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="76"
+              stroke-linecap="round"
+              pathLength="100"
+            />
+            <path
+              class="lm-brush lm-brush--x2"
+              d="M 366 146 L 146 366"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="76"
+              stroke-linecap="round"
+              pathLength="100"
+            />
+          </mask>
+        </defs>
+        <g class="lm-emblem-masked">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="currentColor" aria-hidden="true">
+  <path class="lm-logo-petal-tl" d="M216.74,48.3c3.67,3,6.97,6.29,10.26,9.7c.74,.71,1.47,1.41,2.23,2.14c14.94,15.17,18.96,37.09,18.88,57.54c0,1.02,0,2.03,0,3.08c0,3.32,0,6.64-.01,9.97c0,2.31-.01,4.63-.01,6.95c0,6.07-.01,12.14-.02,18.22c-.01,6.2-.02,12.41-.02,18.62c-.01,12.16-.03,24.32-.05,36.48c-3.63-1.73-6.46-3.87-9.56-6.44c-.95-.78-1.9-1.56-2.88-2.37c-.85-.72-1.69-1.44-2.56-2.19c-.54-.46-1.08-.92-1.64-1.4c-2.45-2.88-1.76-6.8-1.73-10.42c0-.45,0-.45-.01-2.74c-.01-1.96-.01-3.93,0-5.89c.01-3.12,0-6.24-.02-9.37c-.04-8.87-.04-17.75-.04-26.62c0-5.44-.02-10.87-.05-16.3c-.01-3.05,.01-6.1,.02-9.15c-.03-18.76-3.3-35.06-16.6-49.31c-11.75-10.98-26.59-16.36-42.54-16.05C154.62,53.9,141.64,60.34,131,72c-2.38,3.19-4.26,6.43-6,10c-.39,.76-.78,1.51-1.18,2.29c-5.09,11.07-5.49,23.82-3.82,35.71c-.93-.1-1.86-.19-2.82-.29C99.44,118.17,84.02,121.38,70,133c-10.59,9.52-15.9,23.9-17.28,37.8c-.51,14.24,4.34,27.89,13.72,38.58c1.5,1.55,3.02,3.1,4.56,4.62c.54,.56,1.08,1.13,1.64,1.71c10.29,9.85,24.18,13.67,38.05,13.45c.92-.01,1.85-.01,2.8-.02c1.99-.01,3.98-.03,5.97-.05c4.23-.04,8.47-.04,12.71-.04c7.88-.01,15.75-.03,23.63-.12c5.5-.06,10.99-.07,16.49-.05c2.08,0,4.17-.02,6.25-.06c16.29-.29,16.29-.29,21.68,3.36c2.28,2.5,4.03,4.94,5.78,7.82c1,1.18,2.02,2.35,3.06,3.5C211,246,211,246,211,248c-13.32,.05-26.64,.08-39.95,.1c-6.19,.01-12.37,.03-18.56,.05c-5.98,.02-11.96,.03-17.93,.04c-2.28,0-4.55,.01-6.82,.02c-26.68,.12-50.06-2.49-70.4-21.81c-14.47-14.83-22.61-32.3-22.78-53.09c.34-20.45,8.24-37.71,22.13-52.5C69.09,108.86,84.41,103.34,101,100c.16-.94,.32-1.89,.48-2.86c3.69-20.29,12.83-36.68,29.32-49.28c25.59-17.05,60.76-18.35,85.94,.44Z"/>
+  <path class="lm-logo-petal-tr" d="M381.75,48.31c3.66,3,6.97,6.29,10.25,9.69c.66,.63,1.33,1.27,2.01,1.92C404.33,70.42,409.07,85.8,411,100c1.02,.23,2.03,.46,3.08,.7c21.61,5.05,39.91,14.45,52.3,33.68c10.45,18.08,13.62,38.03,8.58,58.35c-5.95,20.14-18.96,35.96-37.17,46.32c-13.81,7.32-28.09,9.12-43.47,9.06c-.51,0-.51,0-3.08,0c-3.32,0-6.64,0-9.97-.01c-2.31,0-4.63-.01-6.95-.01c-6.07,0-12.14-.01-18.22-.02c-6.2-.01-12.41-.02-18.62-.02c-12.16-.01-24.32-.03-36.48-.05c3.49-7.15,8.32-16.01,16.27-18.8c6.44-1.21,12.96-.88,19.48-.68c2.11,.01,4.21,.02,6.32,.01c5.52,.02,11.04,.11,16.56,.22c7.76,.14,15.53,.18,23.3,.22c4.13,.03,8.25,.08,12.38,.16c18.21,.29,33.85-2.65,47.56-15.71c10.7-12.15,16.57-26.48,16.41-42.75c-1.16-15.31-7.71-29.5-19.28-39.67c-14.79-10.66-30.12-13.06-48-11c.11-1.05,.21-2.11,.32-3.19c1.5-16.88-.83-32.13-12.06-45.56c-10.02-11.3-22.55-16.9-37.54-18.63c-15-.57-29.3,4.16-40.69,13.93C291.59,76.24,285.21,87.87,283,102c-.11,3.04-.06,6.07-.01,9.11c.01,1.89,.03,3.77,.05,5.66c.01,.99,.02,1.99,.04,3.02c.06,6.4,.06,12.81,.07,19.21c.01,5.62,.05,11.24,.13,16.86c.07,5.44,.09,10.89,.07,16.33c0,2.07,.03,4.14,.07,6.21c.36,16.98,.36,16.98-4.04,22.28c-2.85,2.85-6,5.12-9.38,7.32c-1.34,.99-2.67,1.99-4,3c-.66-.33-1.32-.66-2-1c.04-14.34,.1-28.69,.18-43.03c.04-6.66,.08-13.33,.09-19.99c.02-6.44,.05-12.87,.1-19.31c.01-2.45,.02-4.9,.02-7.34C264.41,96.69,267.57,77.22,284,59c.59-.68,1.18-1.37,1.79-2.07C295.1,46.83,306.97,40.76,320,37c.81-.24,1.63-.49,2.47-.74c19.77-4.95,42.99-.15,59.28,12.05Z"/>
+  <path class="lm-logo-star" d="M154,154c3.63,2.04,6.58,4.29,9.63,7.13c3.51,3.22,7.09,6.31,10.81,9.31c4.77,3.86,9.29,7.93,13.81,12.09c2.69,2.41,5.44,4.7,8.25,6.97c4.76,3.84,9.26,7.89,13.75,12.03c2.69,2.41,5.44,4.7,8.25,6.97c3.78,3.05,7.42,6.21,11,9.5c4.48,4.12,9.1,7.99,13.84,11.82c3.99,3.27,7.83,6.71,11.66,10.18c2.73-1.27,4.92-2.62,7.18-4.62c.59-.52,1.18-1.03,1.79-1.57c.63-.55,1.26-1.11,1.91-1.68c1.35-1.19,2.7-2.38,4.05-3.56c.68-.6,1.36-1.2,2.07-1.82c2.98-2.6,5.99-5.18,9-7.75c4.85-4.15,9.68-8.32,14.5-12.5c5.39-4.68,10.8-9.34,16.23-13.98c4.27-3.66,8.52-7.33,12.77-11.02c10.72-9.3,21.46-18.58,32.5-27.5c0,4.3-2.6,6.08-5.44,9c-4.71,4.96-9.13,10.05-13.42,15.39C336,181,333.78,183.5,331.5,186c-3.11,3.42-6.09,6.91-9,10.5c-3.61,4.46-7.38,8.73-11.25,12.97c-2.33,2.62-4.55,5.31-6.75,8.03c-3.61,4.46-7.39,8.73-11.25,12.97c-2.31,2.6-4.51,5.26-6.69,7.97c-4.63,5.73-9.55,11.15-14.56,16.56c1.56,3.68,3.84,6.17,6.56,9.06c3.47,3.74,6.8,7.53,10,11.5c2.89,3.58,5.84,7.04,8.94,10.44c3.92,4.3,7.59,8.76,11.25,13.28c2.89,3.5,5.95,6.84,9,10.19c2.31,2.6,4.51,5.26,6.69,7.97c3.86,4.77,7.93,9.29,12.09,13.81c3.19,3.55,6.16,7.25,9.15,10.96c3.94,4.75,8.13,9.26,12.32,13.79c-.33,.66-.66,1.32-1,2c-5.65-4.52-11.18-9.1-16.5-14c-4.47-4.11-9.09-7.97-13.82-11.79c-3.49-2.87-6.81-5.92-10.15-8.96c-2.6-2.31-5.26-4.51-7.97-6.69c-4.77-3.86-9.29-7.93-13.81-12.09c-2.69-2.41-5.44-4.7-8.25-6.97c-3.78-3.05-7.42-6.21-11-9.5c-14.53-13.34-14.53-13.34-20.5-16c-.33,.31-.33,.31-2.02,1.87c-4.73,4.35-9.48,8.6-14.48,12.63c-3.78,3.05-7.42,6.21-11,9.5c-4.45,4.09-9.05,7.92-13.75,11.72c-2.83,2.35-5.54,4.79-8.25,7.28c-4.47,4.11-9.09,7.97-13.82,11.79c-3.49,2.88-6.81,5.92-10.16,8.97c-2.57,2.29-5.21,4.46-7.89,6.62C167.5,347.32,161.75,352.63,156,358c-.66-.33-1.32-.66-2-1c4.52-5.65,9.1-11.18,14-16.5c4.11-4.47,7.97-9.09,11.79-13.82c2.17-2.63,4.41-5.16,6.71-7.68c3.11-3.42,6.09-6.91,9-10.5c3.61-4.46,7.38-8.73,11.25-12.97c2.33-2.62,4.55-5.31,6.75-8.03c2.91-3.59,5.89-7.08,9-10.5c6.14-6.75,11.81-13.87,17.5-21c-4.38-5.45-8.79-10.83-13.5-16c-3.92-4.3-7.59-8.76-11.25-13.28c-2.19-2.64-4.44-5.19-6.75-7.72c-3.92-4.3-7.59-8.76-11.25-13.28c-2.19-2.64-4.44-5.19-6.75-7.72c-3.92-4.3-7.59-8.76-11.25-13.28c-2.89-3.49-5.93-6.82-8.98-10.17c-3.17-3.57-6.15-7.28-9.13-11.01C159,161,159,161,156.23,158.3C154,156,154,156,154,154Z"/>
+  <path class="lm-logo-petal-bl" d="M117.68,263.89c.51,0,.51,0,3.08,0c3.32,0,6.64,0,9.97,.01c2.31,0,4.63,.01,6.95,.01c6.07,0,12.14,.01,18.22,.02c6.2,.01,12.41,.02,18.62,.02c12.16,.01,24.32,.03,36.48,.05c-3.49,7.15-8.32,16.01-16.27,18.8c-6.44,1.21-12.96,.88-19.48,.68c-2.11-.01-4.21-.02-6.32-.01c-5.52-.02-11.04-.11-16.56-.22c-7.76-.14-15.53-.18-23.3-.22c-4.13-.03-8.25-.08-12.38-.16c-18.21-.29-33.85,2.65-47.56,15.71c-10.84,12.31-16.54,26.66-16.34,43.14C53.75,356.7,59.87,369.9,71,380c9.07,6.91,18.19,10.88,29.44,12.31c.68,.09,1.36,.18,2.06,.27c5.91,.63,11.61,.1,17.5-.58c-.02,.63-.04,1.26-.06,1.91c-.68,23.57-.68,23.57,4.06,34.09c.42,.96,.85,1.92,1.29,2.91c6.45,13.08,17.32,20.69,30.46,26.25c13.87,4.52,29.57,2.53,42.5-3.74C212.15,445.7,221.63,435.1,227,420c1.76-6.29,2.26-12.15,2.13-18.66c-.02-1.9-.04-3.81-.06-5.71c-.01-1-.03-2-.04-3.02c-.06-5.33-.07-10.66-.08-15.99c-.03-6.76-.07-13.51-.17-20.27c-.08-5.48-.11-10.96-.09-16.45c-.01-2.08-.03-4.16-.08-6.23c-.39-17.06-.39-17.06,4.01-22.36c2.85-2.85,6-5.11,9.38-7.31c.75-.58,1.49-1.17,2.26-1.77C246,301,246,301,248,301c.05,13.32,.08,26.64,.1,39.95c.01,6.19,.03,12.37,.05,18.56c.02,5.98,.03,11.96,.04,17.93c0,2.28,.01,4.55,.02,6.82c.13,28.23-3.46,51.16-23.58,72.43c-15.12,14.47-34.14,20.86-54.75,20.73c-20.14-.56-37.79-9.58-51.57-24.11C108.1,440.99,102.9,426.72,101,411c-.99-.15-1.99-.29-3.01-.45c-20.74-3.31-37.09-12.79-50.22-29.36C42.63,373.94,39.5,366.51,37,358c-.25-.82-.49-1.63-.75-2.48C31.26,335.46,36.66,315.31,47,298c2.13-3.23,4.41-6.14,7-9c.57-.66,1.14-1.32,1.72-2c16.16-17.56,38.93-23.2,61.96-23.11Z"/>
+  <path class="lm-logo-moon" d="M373.46,263.87c27.68-.71,54.08,9.6,74.27,28.34c18.32,17.78,29.07,43.11,29.56,68.57c.2,28.2-8.18,55.03-27.29,76.22c-.68,.83-1.37,1.65-2.07,2.5C430.08,460.58,402.39,474.52,375,477c-26.63,1.42-52.87-4.8-73.38-22.6c-.87-.79-1.73-1.58-2.62-2.4c-.46-.42-.46-.42-2.8-2.56C281.81,435.71,271.87,418.26,267,399c-.21-.78-.43-1.56-.64-2.36c-3.52-14.67-2.49-29.87-.36-44.64c2.73,2.73,2.92,5.19,3.81,8.94C274.87,380.9,286.42,398,304,409c18.51,10.76,38.94,14.48,59.94,9.5c12.3-3.89,23.51-9.78,33.06-18.5c.3-.26,.3-.26,1.84-1.57c14.61-13.24,22.09-33.7,23.09-52.93c.7-21.73-7.12-41.68-21.93-57.5c-11.78-11.54-26.12-17.53-42-21c.33-.66,.66-1.32,1-2c4.76-.83,9.64-.88,14.46-1.13Z"/>
+</svg>
+        </g>
+        <circle class="lm-dot lm-dot--e1" cx="42" cy="42" r="10"/>
+        <circle class="lm-dot lm-dot--e2" cx="470" cy="42" r="10"/>
+        <circle class="lm-dot lm-dot--e3" cx="42" cy="470" r="10"/>
+        <circle class="lm-dot lm-dot--e4" cx="470" cy="470" r="10"/>
+      </svg>
+    </div>
+
+  </div>
+  <div class="lm-loader-meta" aria-hidden="true">
+    <span class="lm-loader-welcome">Welcome</span>
+    <span class="lm-loader-title">Loomy 2 <span class="lm-loader-sub">luminamoon</span></span>
+    <span class="lm-loader-dots-bar">
+      <span></span><span></span><span></span><span></span>
+    </span>
+  </div>
+</div>
+
+      
+
+  
+
+<header class="md-header md-header--shadow md-header--lifted" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="./.." title="Loomy 2 (luminamoon)" class="md-header__button md-logo" aria-label="Loomy 2 (luminamoon)" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Loomy 2 (luminamoon)
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Architecture Overview
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+          <span class="md-visually-hidden">Search</span>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/cloverx-id/luminamoon" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    cloverx-id/luminamoon
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+    
+      
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="./.." class="md-tabs__link">
+        
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../en/" class="md-tabs__link">
+          
+  
+  User Guide
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../optimize/standalone_guide/" class="md-tabs__link">
+          
+  
+  Optimizer
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="././" class="md-tabs__link">
+          
+  
+  Ra-Family
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../dataloader/standalone_guide/" class="md-tabs__link">
+          
+  
+  Data Engine
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../datasets/" class="md-tabs__link">
+          
+  
+  Datasets
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../references/" class="md-tabs__link">
+          
+  
+  Resources
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../faq/" class="md-tabs__link">
+          
+  
+  Q&A
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+    
+  
+</header>
+    
+
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="./.." title="Loomy 2 (luminamoon)" class="md-nav__button md-logo" aria-label="Loomy 2 (luminamoon)" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Loomy 2 (luminamoon)
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/cloverx-id/luminamoon" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    cloverx-id/luminamoon
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Home
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  User Guide
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  User Guide
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Overview
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Monorepo Overview
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/01_getting_started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  01. Getting Started
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/02_user_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  02. User Guide
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/03_configuration_api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  03. Configuration & API
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/04_architecture_and_hardware/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  04. Architecture & Hardware
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/05_training_recipes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  05. Training & Data Recipes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/06_experimental/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  06. Experimental Modules
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/07_migration_and_cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  07. Migration & CLI Reference
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Optimizer
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Optimizer
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../optimize/standalone_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Standalone Guide
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../optimize/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Developer Architecture Index
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../optimize/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  01. Core & Math (CLM / TD-CLM)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../optimize/simd/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  02. SIMD Vectorization
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../optimize/cubecl/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  03. CubeCL Portable GPU
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../optimize/triton_aot/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  04. Triton AOT & GPU Drivers
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../optimize/dispatch/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  05. Dispatch & Routing
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../optimize/python_ffi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  06. Python FFI & PyO3 Bridge
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../optimize/python_runtime/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  07. Python Runtime & GPU Mixin
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Ra-Family
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Ra-Family
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Architecture Overview
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="././" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Architecture Overview
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#design-principles" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Design Principles
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#components" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Components
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Components">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1-normalization-layers" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        1. Normalization Layers
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Normalization Layers">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#ranorm" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>RaNorm</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#rabatchnorm2d" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>RaBatchNorm2d</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#dynamicratanh" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>DynamicRaTanh</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#2-rational-activation-gating" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        2. Rational Activation &amp; Gating
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. Rational Activation &amp; Gating">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#ratanh-ra_tanh-ragelu-ra_gelu" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>RaTanh</code>, <code>ra_tanh</code>, <code>RaGELU</code>, &amp; <code>ra_gelu</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#raswiglu-ra_swiglu-raglu-ra_glu" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>RaSwiGLU</code>, <code>ra_swiglu</code>, <code>RaGLU</code>, &amp; <code>ra_glu</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#3-rational-attention-softmax" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3. Rational Attention &amp; Softmax
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="3. Rational Attention &amp; Softmax">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#ra_softmax" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>ra_softmax</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ra_attention-raattention" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>ra_attention</code> &amp; <code>RaAttention</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#4-chunked-loss-mixture-of-experts" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        4. Chunked Loss &amp; Mixture-of-Experts
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4. Chunked Loss &amp; Mixture-of-Experts">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#linearcrossentropy-linear_cross_entropy" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>LinearCrossEntropy</code> &amp; <code>linear_cross_entropy</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ramoe-permute_tokens_by_expert" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>RaMoE</code> &amp; <code>permute_tokens_by_expert</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#5-position-latent-attention-reversible-blocks-and-memory-pytorch" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        5. Position, Latent Attention, Reversible Blocks, and Memory (PyTorch)
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="5. Position, Latent Attention, Reversible Blocks, and Memory (PyTorch)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#51-position-luminamoonnnposition" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        5.1 Position (<code>luminamoon.nn.position</code>)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#52-latent-slot-attention-luminamoonnnattention" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        5.2 Latent &amp; Slot Attention (<code>luminamoon.nn.attention</code>)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#53-reversible-blocks-luminamoonnnblocks" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        5.3 Reversible Blocks (<code>luminamoon.nn.blocks</code>)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#54-memory-hub-luminamoonnnmemory" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        5.4 Memory &amp; Hub (<code>luminamoon.nn.memory</code>)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#architecture-flow-example-pipeline" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Architecture Flow &amp; Example Pipeline
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#causal-model-placement-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Causal Model Placement Notes
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#standalone-numpy-execution-zero-pytorch-mode" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Standalone NumPy Execution (Zero-PyTorch Mode)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#hardware-acceleration" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Hardware Acceleration
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#theoretical-references" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Theoretical References
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Interactive Architecture
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./standalone_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Standalone Guide
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Data Engine
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_5">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Data Engine
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dataloader/standalone_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Standalone Guide
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dataloader/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Developer Architecture Index
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dataloader/coord_and_metadata/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  01. Stream Coordinates & Checkpoints
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dataloader/dedup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  02. Exact XXH3-128 Deduplication
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dataloader/simd_and_postprocess/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  03. SIMD Scanner & Post-Processing
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dataloader/sources_and_streaming/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  04. Quality Filtering & MinHash LSH
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dataloader/preram/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  05. StringTensor, Packing & Pipelines
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dataloader/multimodal_and_hf_hub/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  06. Columnar Serialization (Parquet / Arrow)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dataloader/python_ffi_and_runtime/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  07. Python FFI & Fused Pipelines
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Datasets
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_6">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Datasets
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../datasets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Overview & Hub Catalog
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../datasets/parallel_en_id_corpus/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Parallel EN-ID Corpus
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../datasets/indonesian_ktp_24k/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Indonesian KTP 24K (OCR)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../datasets/image_moderation_safety/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Visual Safety & Moderation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Resources
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_7">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Resources
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../references/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  References & Citations
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_7_2" id="__nav_7_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Verification & Security
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_7_2_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_7_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Verification & Security
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../lse_methodology/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Eval Methodology (v2.0.0)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Security Policy & Contacts
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../updates_and_security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Updates & Security Lifecycle
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dependencies/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Dependency Compatibility Index
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dependencies/01_rust_toolchain_and_simd/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  01. Rust Toolchain & SIMD
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dependencies/02_python_pyo3_and_maturin/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  02. Python PyO3 & Maturin
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dependencies/03_pytorch_and_triton_jit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  03. PyTorch & Triton JIT
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dependencies/04_cuda_and_rocm_hip_drivers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  04. CUDA & ROCm HIP Drivers
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dependencies/05_cubecl_portable_gpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  05. CubeCL Portable GPU
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dependencies/06_dataloader_crates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  06. Data Engine Crates
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_7_3" id="__nav_7_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Changelogs
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_7_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_7_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Changelogs
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../changelogs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Changelog Index
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../changelogs/LUMINAV_ALGORITHM_CHANGELOG/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  LuminaV Algorithm Changelog
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../changelogs/SOFTWARE_CHANGELOG/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Software Release Changelog
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Q&A
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_8">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Q&A
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../faq/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  General Q&A
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../faq/technical/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Technical Q&A
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#design-principles" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Design Principles
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#components" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Components
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Components">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1-normalization-layers" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        1. Normalization Layers
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Normalization Layers">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#ranorm" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>RaNorm</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#rabatchnorm2d" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>RaBatchNorm2d</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#dynamicratanh" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>DynamicRaTanh</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#2-rational-activation-gating" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        2. Rational Activation &amp; Gating
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. Rational Activation &amp; Gating">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#ratanh-ra_tanh-ragelu-ra_gelu" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>RaTanh</code>, <code>ra_tanh</code>, <code>RaGELU</code>, &amp; <code>ra_gelu</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#raswiglu-ra_swiglu-raglu-ra_glu" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>RaSwiGLU</code>, <code>ra_swiglu</code>, <code>RaGLU</code>, &amp; <code>ra_glu</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#3-rational-attention-softmax" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3. Rational Attention &amp; Softmax
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="3. Rational Attention &amp; Softmax">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#ra_softmax" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>ra_softmax</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ra_attention-raattention" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>ra_attention</code> &amp; <code>RaAttention</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#4-chunked-loss-mixture-of-experts" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        4. Chunked Loss &amp; Mixture-of-Experts
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4. Chunked Loss &amp; Mixture-of-Experts">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#linearcrossentropy-linear_cross_entropy" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>LinearCrossEntropy</code> &amp; <code>linear_cross_entropy</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ramoe-permute_tokens_by_expert" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>RaMoE</code> &amp; <code>permute_tokens_by_expert</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#5-position-latent-attention-reversible-blocks-and-memory-pytorch" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        5. Position, Latent Attention, Reversible Blocks, and Memory (PyTorch)
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="5. Position, Latent Attention, Reversible Blocks, and Memory (PyTorch)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#51-position-luminamoonnnposition" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        5.1 Position (<code>luminamoon.nn.position</code>)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#52-latent-slot-attention-luminamoonnnattention" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        5.2 Latent &amp; Slot Attention (<code>luminamoon.nn.attention</code>)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#53-reversible-blocks-luminamoonnnblocks" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        5.3 Reversible Blocks (<code>luminamoon.nn.blocks</code>)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#54-memory-hub-luminamoonnnmemory" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        5.4 Memory &amp; Hub (<code>luminamoon.nn.memory</code>)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#architecture-flow-example-pipeline" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Architecture Flow &amp; Example Pipeline
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#causal-model-placement-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Causal Model Placement Notes
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#standalone-numpy-execution-zero-pytorch-mode" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Standalone NumPy Execution (Zero-PyTorch Mode)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#hardware-acceleration" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Hardware Acceleration
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#theoretical-references" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Theoretical References
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+                
+
+
+
+  
+
+
+  <nav class="md-path" aria-label="Navigation" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href="./.." class="md-path__link">
+        
+  
+  <span class="md-ellipsis">
+    Home
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+    
+    
+    
+      <li class="md-path__item">
+        <a href="././" class="md-path__link">
+          
+  
+  <span class="md-ellipsis">
+    Ra-Family
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+  
+  
+
+
+<h1 id="ra-family-rational-neural-architecture">Ra-Family: Rational Neural Architecture<a class="headerlink" href="#ra-family-rational-neural-architecture" title="Permanent link">&para;</a></h1>
+<p>The <strong>Ra-Family (<code>luminamoon.nn</code>)</strong> provides neural network components built around rational arithmetic and bounded polynomial approximations.</p>
+<p>By avoiding per-element <span class="arithmatex">\(\tanh\)</span>, <span class="arithmatex">\(\exp\)</span>, and square-root operations in normalization, activation, and attention layers, these components simplify arithmetic evaluation while keeping gradient propagation stable within their documented operating regimes (dense activations for <code>RaNorm</code> and <code>qk_norm=True</code> for <code>RaAttention</code> when training from scratch).</p>
+<hr />
+<h2 id="design-principles">Design Principles<a class="headerlink" href="#design-principles" title="Permanent link">&para;</a></h2>
+<p>Standard transformer and convolutional architectures rely on non-linear operations that map to specialized hardware circuits:</p>
+<ol>
+<li><strong>Square-Root-Free Normalization</strong>: Standard <code>LayerNorm</code> computes root-mean-square variance (<span class="arithmatex">\(\sqrt{\sigma^2 + \epsilon}\)</span>), which translates to reciprocal square-root instructions (<code>rsqrt</code>) on CPUs and GPUs. <code>RaNorm</code> instead computes the mean-free <span class="arithmatex">\(L_1\)</span>-mean (<span class="arithmatex">\(\frac{1}{D}\sum |x_i|\)</span>), evaluating one scalar reciprocal per token vector (while <code>RaBatchNorm2d</code> uses centered mean absolute deviation).</li>
+<li><strong>Rational Gated FFNs</strong>: <code>RaSwiGLU</code> replaces <code>SiLU(x) = x / (1 + exp(-x))</code> with <code>x * pos_ra_gate(x)</code> (no per-element <code>exp()</code>), while <code>RaGLU</code> provides hard-bounded gating via <code>RaTanh(gate; b) * up</code> for tighter activation bounds under low-precision quantization (FP8 / INT4).</li>
+<li><strong>Rational Softmax &amp; Tiled Attention</strong>: Standard softmax computes <span class="arithmatex">\(\exp(x)\)</span>, which runs on GPU Special Function Units (SFU) at lower throughput than standard FMA pipelines. <code>ra_softmax</code> uses a Cayley-Padé rational approximation with compact support for large negative differences (<span class="arithmatex">\(\Delta \ge 16\)</span>), while <code>ra_attention</code> and <code>RaAttention</code> tile the computation so the full <span class="arithmatex">\([B, H, N, N]\)</span> matrix is not materialized in GPU memory.</li>
+<li><strong>Optional PyTorch Dependency</strong>: The core package declares <code>dependencies = []</code>. When PyTorch is installed, modules inherit from <code>torch.nn.Module</code>. When PyTorch is absent, components run on standalone NumPy arrays.</li>
+</ol>
+<hr />
+<h2 id="components">Components<a class="headerlink" href="#components" title="Permanent link">&para;</a></h2>
+<h3 id="1-normalization-layers">1. Normalization Layers<a class="headerlink" href="#1-normalization-layers" title="Permanent link">&para;</a></h3>
+<h4 id="ranorm"><code>RaNorm</code><a class="headerlink" href="#ranorm" title="Permanent link">&para;</a></h4>
+<p>Token-level normalization using square-root-free, mean-free <span class="arithmatex">\(L_1\)</span>-norm scaling:</p>
+<div class="arithmatex">\[\mu _ {|x|} = \frac{1}{D} \sum _ {i=1}^D |x _ i|, \qquad \mathrm{RaNorm}(x) = \frac{x}{\mu _ {|x|} + \epsilon} \odot \gamma + \beta\]</div>
+<ul>
+<li>Evaluates zero square roots and drops both mean subtraction and the Gaussian <span class="arithmatex">\(C _ {L_1} = \sqrt{\pi/2}\)</span> factor.</li>
+<li>Amortizes a single scalar reciprocal <span class="arithmatex">\((\mu _ {|x|} + \epsilon)^{-1}\)</span> across all <span class="arithmatex">\(D\)</span> features.</li>
+<li>Scale-homogeneous in the <span class="arithmatex">\(\epsilon \to 0\)</span> limit (approximately scale-invariant when <span class="arithmatex">\(\mu _ {|x|} \gg \epsilon\)</span>).</li>
+<li><strong>Input pairing note</strong>: Works well on dense Transformer activations (such as <code>RaGELU</code>, <code>RaSwiGLU</code>, <code>RaGLU</code>, and <code>RaTanh</code>). Because <span class="arithmatex">\(L_1\)</span> scaling can amplify a single isolated spike up to <span class="arithmatex">\(\mathcal{O}(D)\)</span> on highly sparse vectors (versus <span class="arithmatex">\(\mathcal{O}(\sqrt{D})\)</span> for <span class="arithmatex">\(L_2\)</span>-based <code>RMSNorm</code>), avoid placing <code>RaNorm</code> directly after highly sparse activations with isolated spikes.</li>
+</ul>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.nn</span><span class="w"> </span><span class="kn">import</span> <span class="n">RaNorm</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">norm</span> <span class="o">=</span> <span class="n">RaNorm</span><span class="p">(</span><span class="mi">768</span><span class="p">,</span> <span class="n">eps</span><span class="o">=</span><span class="mf">1e-5</span><span class="p">)</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">x</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">randn</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">128</span><span class="p">,</span> <span class="mi">768</span><span class="p">)</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">out</span> <span class="o">=</span> <span class="n">norm</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+</span></code></pre></div>
+<h4 id="rabatchnorm2d"><code>RaBatchNorm2d</code><a class="headerlink" href="#rabatchnorm2d" title="Permanent link">&para;</a></h4>
+<p>2D batch normalization using cross-batch mean absolute deviation (MAD). On CUDA with Triton, uses Triton forward (3-kernel training, 1-kernel eval) and 2-kernel backward kernels (<code>python/luminamoon/nn/kernels/vision_act.py</code>) without saving intermediate 4D autograd buffers. Includes inference weight folding (<code>fold_into_conv</code>) to compute folded <code>(w_conv, b_conv)</code> tensors for preceding <code>torch.nn.Conv2d</code> layers:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch.nn</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">nn</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.nn</span><span class="w"> </span><span class="kn">import</span> <span class="n">RaBatchNorm2d</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="n">conv</span> <span class="o">=</span> <span class="n">nn</span><span class="o">.</span><span class="n">Conv2d</span><span class="p">(</span><span class="mi">32</span><span class="p">,</span> <span class="mi">64</span><span class="p">,</span> <span class="n">kernel_size</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span> <span class="n">padding</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="n">bn</span> <span class="o">=</span> <span class="n">RaBatchNorm2d</span><span class="p">(</span><span class="n">num_features</span><span class="o">=</span><span class="mi">64</span><span class="p">)</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>
+</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="c1"># Before inference: compute folded (w_conv, b_conv) parameters</span>
+</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="n">bn</span><span class="o">.</span><span class="n">eval</span><span class="p">()</span>
+</span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="n">w_folded</span><span class="p">,</span> <span class="n">b_folded</span> <span class="o">=</span> <span class="n">bn</span><span class="o">.</span><span class="n">fold_into_conv</span><span class="p">(</span><span class="n">conv</span><span class="p">)</span>
+</span></code></pre></div>
+<h4 id="dynamicratanh"><code>DynamicRaTanh</code><a class="headerlink" href="#dynamicratanh" title="Permanent link">&para;</a></h4>
+<p>Normalization-free rational elementwise layer applying <code>weight * ra_tanh(alpha * x + shift; b) + bias</code> with learnable <code>alpha</code> and optional <code>shift</code> (default <code>alpha_init=0.5</code>, <code>shift_init=0.0</code>, <code>learnable_shift=True</code>, <code>b=1.0</code>), supporting both PyTorch tensors and standalone NumPy arrays without per-element <code>tanh()</code> or reductions:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.nn</span><span class="w"> </span><span class="kn">import</span> <span class="n">DynamicRaTanh</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">dyrt</span> <span class="o">=</span> <span class="n">DynamicRaTanh</span><span class="p">(</span><span class="mi">768</span><span class="p">,</span> <span class="n">alpha_init</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span> <span class="n">b</span><span class="o">=</span><span class="mf">1.0</span><span class="p">)</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">out</span> <span class="o">=</span> <span class="n">dyrt</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+</span></code></pre></div>
+<hr />
+<h3 id="2-rational-activation-gating">2. Rational Activation &amp; Gating<a class="headerlink" href="#2-rational-activation-gating" title="Permanent link">&para;</a></h3>
+<h4 id="ratanh-ra_tanh-ragelu-ra_gelu"><code>RaTanh</code>, <code>ra_tanh</code>, <code>RaGELU</code>, &amp; <code>ra_gelu</code><a class="headerlink" href="#ratanh-ra_tanh-ragelu-ra_gelu" title="Permanent link">&para;</a></h4>
+<p>Rational approximation of hyperbolic tangent and GELU with scale parameter <span class="arithmatex">\(b\)</span>, unit derivative at the origin, <span class="arithmatex">\(C^2\)</span> smoothness across <span class="arithmatex">\(x = 0\)</span>, and algebraic <span class="arithmatex">\(\mathcal{O}(1/|x|^3)\)</span> gradient tails:</p>
+<div class="arithmatex">\[\mathrm{RaTanh}(x; b) = \frac{b (b + |x|) x}{b (b + |x|) + x^2}, \qquad \mathrm{RaGELU}(x) = \frac{1}{2} x \left(1 + \mathrm{RaTanh}\left(\sqrt{\frac{2}{\pi}}\,x;\, 1\right)\right)\]</div>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.nn</span><span class="w"> </span><span class="kn">import</span> <span class="n">RaTanh</span><span class="p">,</span> <span class="n">RaGELU</span><span class="p">,</span> <span class="n">ra_tanh</span><span class="p">,</span> <span class="n">ra_gelu</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">act</span> <span class="o">=</span> <span class="n">RaTanh</span><span class="p">(</span><span class="n">b</span><span class="o">=</span><span class="mf">1.0</span><span class="p">)</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="n">gelu</span> <span class="o">=</span> <span class="n">RaGELU</span><span class="p">()</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="n">y</span> <span class="o">=</span> <span class="n">act</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+</span></code></pre></div>
+<h4 id="raswiglu-ra_swiglu-raglu-ra_glu"><code>RaSwiGLU</code>, <code>ra_swiglu</code>, <code>RaGLU</code>, &amp; <code>ra_glu</code><a class="headerlink" href="#raswiglu-ra_swiglu-raglu-ra_glu" title="Permanent link">&para;</a></h4>
+<p>Rational gated linear units built around the strictly positive rational gate <code>pos_ra_gate</code> and <code>RaTanh</code>:</p>
+<div class="arithmatex">\[\sigma _ {\text{Rat}}(z; b) = \frac{1}{2} \left( 1 + \frac{1}{b}\mathrm{RaTanh}(z; b) \right) \in (0, 1)\]</div>
+<div class="arithmatex">\[\mathrm{RaSwiGLU}(x) = W _ {\text{down}}\left(W _ {\text{up}}(x) \odot \left(W _ {\text{gate}}(x) \odot \sigma _ {\text{Rat}}(W _ {\text{gate}}(x); b)\right)\right)\]</div>
+<div class="arithmatex">\[\mathrm{RaGLU}(x) = W _ {\text{down}}\left(W _ {\text{up}}(x) \odot \mathrm{RaTanh}(W _ {\text{gate}}(x); b)\right)\]</div>
+<ul>
+<li><code>RaSwiGLU</code> uses the same three-projection gated FFN structure as SwiGLU without per-element <code>exp()</code> evaluations (default <code>hidden_features = int(in_features * 8 / 3)</code>).</li>
+<li><code>RaGLU</code> bounds the gate to <span class="arithmatex">\((-b, b)\)</span>, keeping hidden activations linear in <span class="arithmatex">\(\lVert W _ {\text{up}}(x)\rVert _ \infty\)</span> for tighter FP8/INT4 quantization range.</li>
+</ul>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.nn</span><span class="w"> </span><span class="kn">import</span> <span class="n">RaSwiGLU</span><span class="p">,</span> <span class="n">RaGLU</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="n">ffn</span> <span class="o">=</span> <span class="n">RaSwiGLU</span><span class="p">(</span><span class="mi">768</span><span class="p">)</span>                        <span class="c1"># defaults to hidden_features=2048</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="n">bounded_ffn</span> <span class="o">=</span> <span class="n">RaGLU</span><span class="p">(</span><span class="mi">768</span><span class="p">,</span> <span class="n">hidden_features</span><span class="o">=</span><span class="mi">2048</span><span class="p">)</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">out</span> <span class="o">=</span> <span class="n">ffn</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+</span></code></pre></div>
+<hr />
+<h3 id="3-rational-attention-softmax">3. Rational Attention &amp; Softmax<a class="headerlink" href="#3-rational-attention-softmax" title="Permanent link">&para;</a></h3>
+<h4 id="ra_softmax"><code>ra_softmax</code><a class="headerlink" href="#ra_softmax" title="Permanent link">&para;</a></h4>
+<p>Cayley-Padé rational soft-argmax with compact support and closed-form autograd:</p>
+<ul>
+<li>Computes shift <span class="arithmatex">\(\Delta _ i = x _ {\max} - x _ i \ge 0\)</span>.</li>
+<li>
+<p>For <span class="arithmatex">\(\Delta _ i &lt; 16\)</span>, evaluates the rational numerator:</p>
+<div class="arithmatex">\[u _ i = \frac{\Delta _ i}{16}, \qquad q _ i = \frac{1 - u _ i}{1 + u _ i}, \qquad \phi _ i = q _ i^8\]</div>
+</li>
+<li>
+<p>For <span class="arithmatex">\(\Delta _ i \ge 16\)</span> (<span class="arithmatex">\(u _ i \ge 1\)</span>), <span class="arithmatex">\(\phi _ i\)</span> is set to <span class="arithmatex">\(0.0\)</span>.</p>
+</li>
+<li>Because <span class="arithmatex">\(x _ {\max}\)</span> produces <span class="arithmatex">\(\Delta = 0\)</span> (<span class="arithmatex">\(\phi _ {\max} = 1.0\)</span>), the denominator satisfies <span class="arithmatex">\(\sum \phi _ i \ge 1.0\)</span>, avoiding an artificial epsilon floor.</li>
+<li>
+<p><strong>Closed-Form Backward Pass</strong>: Evaluates the analytical derivative directly from output probabilities <span class="arithmatex">\(p _ i\)</span> and scaled shift <span class="arithmatex">\(u _ i\)</span> without saving intermediate power buffers (<span class="arithmatex">\(q, q^2, q^4, \phi\)</span>):</p>
+<div class="arithmatex">\[\frac{\partial \phi _ i}{\partial u _ i} = -\frac{16}{1 - u _ i^2}\,\phi _ i \, \mathbb{I}(u _ i &lt; 1)\]</div>
+</li>
+</ul>
+<h4 id="ra_attention-raattention"><code>ra_attention</code> &amp; <code>RaAttention</code><a class="headerlink" href="#ra_attention-raattention" title="Permanent link">&para;</a></h4>
+<p>Fused tiled rational attention and multi-head / grouped-query attention module:</p>
+<ul>
+<li>Computes <span class="arithmatex">\((Q, K, V) \to O\)</span> without materializing the <span class="arithmatex">\([B, H, N _ Q, N _ K]\)</span> attention matrix in GPU memory.</li>
+<li>Supports Multi-Head Attention (MHA) and Grouped-Query Attention (GQA) via <code>num_kv_heads</code>, packed-sequence document isolation via <code>doc_ids: Optional[Tensor]</code> (<code>[B, N]</code>, <code>0</code> = padding, <code>&gt; 0</code> = active document ID), and external additive or boolean <code>attn_mask</code> (<code>True</code> = attend, <code>False</code> = mask).</li>
+<li>On CUDA with Triton, executes a 2-pass SRAM tiled kernel (<code>@triton.autotune</code> across <code>BLOCK_M</code> in <code>{64, 128}</code> and <code>BLOCK_N</code> in <code>{32, 64}</code>) with block-sparse tile skipping whenever a query/key block pair shares no active document IDs under <code>doc_ids</code>.</li>
+<li>When Triton is unavailable or an external <code>attn_mask</code> is passed, falls back to PyTorch query-chunked tiling (<code>q_chunk_size=None</code> by default—using <code>128</code> for CPU causal <span class="arithmatex">\(N _ Q \ge 384\)</span>, an adaptive element-budget chunk size otherwise, and an unchunked <code>cuda_fast</code> path for tiny unmasked CUDA decode sequences) and recomputes attention tiles in the backward pass so saved autograd state stays <span class="arithmatex">\(\mathcal{O}(B \cdot H \cdot N _ Q \cdot D)\)</span>.</li>
+<li><strong>Initialization recommendation (<code>qk_norm=True</code>)</strong>: Because <code>ra_softmax</code> sets <span class="arithmatex">\(\phi _ i = 0\)</span> for <span class="arithmatex">\(\Delta _ i \ge 16\)</span>, large initial query/key logits can push attention scores outside compact support on step 1 and zero out gradients. Enabling <code>qk_norm=True</code> on <code>RaAttention</code> is recommended when training from scratch.</li>
+</ul>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.nn</span><span class="w"> </span><span class="kn">import</span> <span class="n">RaAttention</span><span class="p">,</span> <span class="n">ra_attention</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="c1"># 1. Multi-Head / Grouped-Query Attention Module</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">attn</span> <span class="o">=</span> <span class="n">RaAttention</span><span class="p">(</span>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>    <span class="n">dim</span><span class="o">=</span><span class="mi">768</span><span class="p">,</span>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>    <span class="n">num_heads</span><span class="o">=</span><span class="mi">12</span><span class="p">,</span>
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>    <span class="n">num_kv_heads</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>
+</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>    <span class="n">qk_norm</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>    <span class="n">attn_drop</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span>
+</span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a>    <span class="n">proj_drop</span><span class="o">=</span><span class="mf">0.1</span><span class="p">,</span>
+</span><span id="__span-5-11"><a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>    <span class="n">is_causal</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="__span-5-12"><a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a><span class="p">)</span>
+</span><span id="__span-5-13"><a id="__codelineno-5-13" name="__codelineno-5-13" href="#__codelineno-5-13"></a><span class="n">x</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">randn</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">128</span><span class="p">,</span> <span class="mi">768</span><span class="p">)</span>
+</span><span id="__span-5-14"><a id="__codelineno-5-14" name="__codelineno-5-14" href="#__codelineno-5-14"></a><span class="n">out</span> <span class="o">=</span> <span class="n">attn</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+</span><span id="__span-5-15"><a id="__codelineno-5-15" name="__codelineno-5-15" href="#__codelineno-5-15"></a>
+</span><span id="__span-5-16"><a id="__codelineno-5-16" name="__codelineno-5-16" href="#__codelineno-5-16"></a><span class="c1"># 2. Functional Tiled Attention</span>
+</span><span id="__span-5-17"><a id="__codelineno-5-17" name="__codelineno-5-17" href="#__codelineno-5-17"></a><span class="n">q</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">randn</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">12</span><span class="p">,</span> <span class="mi">128</span><span class="p">,</span> <span class="mi">64</span><span class="p">)</span>
+</span><span id="__span-5-18"><a id="__codelineno-5-18" name="__codelineno-5-18" href="#__codelineno-5-18"></a><span class="n">k</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">randn</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">12</span><span class="p">,</span> <span class="mi">128</span><span class="p">,</span> <span class="mi">64</span><span class="p">)</span>
+</span><span id="__span-5-19"><a id="__codelineno-5-19" name="__codelineno-5-19" href="#__codelineno-5-19"></a><span class="n">v</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">randn</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">12</span><span class="p">,</span> <span class="mi">128</span><span class="p">,</span> <span class="mi">64</span><span class="p">)</span>
+</span><span id="__span-5-20"><a id="__codelineno-5-20" name="__codelineno-5-20" href="#__codelineno-5-20"></a><span class="n">out_fn</span> <span class="o">=</span> <span class="n">ra_attention</span><span class="p">(</span><span class="n">q</span><span class="p">,</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span><span class="p">,</span> <span class="n">is_causal</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span></code></pre></div>
+<hr />
+<h3 id="4-chunked-loss-mixture-of-experts">4. Chunked Loss &amp; Mixture-of-Experts<a class="headerlink" href="#4-chunked-loss-mixture-of-experts" title="Permanent link">&para;</a></h3>
+<h4 id="linearcrossentropy-linear_cross_entropy"><code>LinearCrossEntropy</code> &amp; <code>linear_cross_entropy</code><a class="headerlink" href="#linearcrossentropy-linear_cross_entropy" title="Permanent link">&para;</a></h4>
+<p>Chunked linear projection and cross-entropy loss that avoids materializing the full <code>[B * N, V]</code> vocabulary logit tensor in memory:</p>
+<ul>
+<li>Supports stateful LM-head mode (<code>LinearCrossEntropy(in_features=..., vocab_size=...)</code>) and stateless criterion mode (<code>LinearCrossEntropy()</code> or <code>linear_cross_entropy(x, weight, target)</code>).</li>
+<li>Supports <code>ignore_index</code>, <code>reduction</code> (<code>"mean"</code>, <code>"sum"</code>, <code>"none"</code>), <code>label_smoothing</code>, <code>logit_scale</code>, <code>chunk_size</code>, and <code>save_logits=False</code> (set <code>save_logits=True</code> to materialize logits in VRAM and avoid backward recomputation).</li>
+</ul>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.nn</span><span class="w"> </span><span class="kn">import</span> <span class="n">LinearCrossEntropy</span>
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="n">criterion</span> <span class="o">=</span> <span class="n">LinearCrossEntropy</span><span class="p">(</span><span class="n">in_features</span><span class="o">=</span><span class="mi">768</span><span class="p">,</span> <span class="n">vocab_size</span><span class="o">=</span><span class="mi">32000</span><span class="p">)</span>
+</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="n">hidden</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">randn</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">128</span><span class="p">,</span> <span class="mi">768</span><span class="p">)</span>
+</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="n">targets</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">randint</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">32000</span><span class="p">,</span> <span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">128</span><span class="p">))</span>
+</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="n">loss</span> <span class="o">=</span> <span class="n">criterion</span><span class="p">(</span><span class="n">hidden</span><span class="p">,</span> <span class="n">targets</span><span class="p">)</span>
+</span></code></pre></div>
+<h4 id="ramoe-permute_tokens_by_expert"><code>RaMoE</code> &amp; <code>permute_tokens_by_expert</code><a class="headerlink" href="#ramoe-permute_tokens_by_expert" title="Permanent link">&para;</a></h4>
+<p>Mixture-of-Experts block using <code>router_gate="ra_softmax"</code> (or <code>"ra_sigmoid"</code>), packed 3D expert weights with grouped GEMM (<code>expert_type="ra_swiglu"</code> or <code>"ra_glu"</code>), optional shared experts (<code>num_shared_experts</code>, <code>shared_expert_hidden_features</code>), optional <code>router_logit_bound</code> (bounding router logits via <code>ra_tanh</code> to avoid compact-support dead experts), optional Auxiliary-Loss-Free Load Balancing (<code>loss_free_balance=True</code>, <code>bias_update_speed=0.001</code>, updated via <code>update_expert_bias(counts)</code>), single-expert evaluation (<code>eval_expert(expert_idx, x_e)</code>), and contiguous token permutation (<code>permute_tokens_by_expert</code>). <code>aux_loss_coef=None</code> defaults to <code>0.0</code> when <code>loss_free_balance=True</code> and <code>0.01</code> otherwise:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.nn</span><span class="w"> </span><span class="kn">import</span> <span class="n">RaMoE</span>
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="n">moe</span> <span class="o">=</span> <span class="n">RaMoE</span><span class="p">(</span>
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>    <span class="n">in_features</span><span class="o">=</span><span class="mi">768</span><span class="p">,</span>
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>    <span class="n">hidden_features</span><span class="o">=</span><span class="mi">2048</span><span class="p">,</span>
+</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>    <span class="n">num_experts</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span>
+</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>    <span class="n">top_k</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a>    <span class="n">num_shared_experts</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
+</span><span id="__span-7-9"><a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a>    <span class="n">router_logit_bound</span><span class="o">=</span><span class="mf">8.0</span><span class="p">,</span>
+</span><span id="__span-7-10"><a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a>    <span class="n">loss_free_balance</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="__span-7-11"><a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a><span class="p">)</span>
+</span><span id="__span-7-12"><a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a><span class="n">x</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">randn</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">128</span><span class="p">,</span> <span class="mi">768</span><span class="p">)</span>
+</span><span id="__span-7-13"><a id="__codelineno-7-13" name="__codelineno-7-13" href="#__codelineno-7-13"></a><span class="n">out</span> <span class="o">=</span> <span class="n">moe</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+</span></code></pre></div>
+<hr />
+<h3 id="5-position-latent-attention-reversible-blocks-and-memory-pytorch">5. Position, Latent Attention, Reversible Blocks, and Memory (PyTorch)<a class="headerlink" href="#5-position-latent-attention-reversible-blocks-and-memory-pytorch" title="Permanent link">&para;</a></h3>
+<p>These PyTorch modules are exported from <code>luminamoon.nn</code> alongside the Ra-Family components. <code>LatentKVAttention</code>, <code>SlotCrossAttention</code>, <code>ReversibleDKDBlock</code>, and <code>ReversibleDKDStack</code> default to <code>attention_backend="auto"</code>, which inherits an active <code>use_attention_backend(...)</code> context or otherwise calls PyTorch Scaled Dot-Product Attention (SDPA) without overriding external <code>torch.nn.attention.sdpa_kernel(...)</code> settings. They also accept short backend presets (<code>"sdpa"</code>, <code>"ra"</code>, <code>"flash"</code>, <code>"cudnn"</code>, <code>"fa3"</code>, <code>"flex"</code>) or a custom <code>attention_fn</code> callable.</p>
+<h4 id="51-position-luminamoonnnposition">5.1 Position (<code>luminamoon.nn.position</code>)<a class="headerlink" href="#51-position-luminamoonnnposition" title="Permanent link">&para;</a></h4>
+<ul>
+<li><code>QRoPE(head_dim=32, max_seq_len=4096, base=10000.0, freq_ratio=0.6180339887498949)</code> and <code>qrope(...)</code>: Double-Quaternion Rotary Position Embedding (<span class="arithmatex">\(\mathrm{Spin}(4)\)</span> left-right rotation on 4-element blocks, <code>head_dim % 4 == 0</code>), preserving <span class="arithmatex">\(L _ 2\)</span> norm and relative-position inner products across sequence offsets. Accepts scalar, 1D <code>(S,)</code>, or per-batch 2D <code>(B, S)</code> position tensors via <code>offset</code>. Uses a fused Triton kernel (<code>python/luminamoon/nn/kernels/position.py</code>) with multi-row CTAs and a single-launch <code>apply_qk(q, k, offset=...)</code> path on CUDA, a Rayon-parallelized Rust path on float32 CPU, and eager PyTorch fallback otherwise. Tensor offsets auto-grow the trig cache up to the cache cap (falling back to direct float64-accumulated trig beyond the cap) and reject negative positions.</li>
+<li><code>DistanceDecayBias(num_heads=8, hub_size=0, ..., mode="linear" | "rational", learnable=False, ...)</code>: additive per-head distance decay (<span class="arithmatex">\(-s \cdot d\)</span> or <span class="arithmatex">\(-\log(1 + s \cdot d)\)</span>, clamped to <span class="arithmatex">\([-10.0, 0.0]\)</span>) with optional prefix hub-token damping and thread-safe, byte-bounded LRU geometry/bias caching.</li>
+<li><code>Sinusoidal3DEmbedding(dim, theta=10000.0)</code>: sinusoidal positional embedding for 3D coordinates <code>(z, y, x)</code> (even <code>dim &gt;= 6</code>, optional output <code>dtype</code>).</li>
+</ul>
+<h4 id="52-latent-slot-attention-luminamoonnnattention">5.2 Latent &amp; Slot Attention (<code>luminamoon.nn.attention</code>)<a class="headerlink" href="#52-latent-slot-attention-luminamoonnnattention" title="Permanent link">&para;</a></h4>
+<ul>
+<li><code>LatentKVAttention(dim, num_heads=8, head_dim=None, kv_latent_dim=None, hub_size=0, ..., bias_mode="linear", attention_backend="auto", attention_fn=None, cache_mode="latent", ...)</code>: low-rank Key-Value (KV) latent projection with pre-transpose <code>QK-RaNorm</code>, full <code>QRoPE</code> applied after up-projection (distinct from decoupled-RoPE matrix absorption), <code>DistanceDecayBias</code>, and incremental KV-cache decoding (<code>cache_mode="latent"</code> for smaller cache footprint or <code>"kv"</code> for lower decode latency). Keeps <code>attn_mask=None, is_causal=True</code> when <code>bias_mode="none"</code>, <code>hub_size=0</code>, and <code>past_kv is None</code> so FlashAttention/cuDNN remain eligible; computes non-learnable <code>DistanceDecayBias</code> and hub causal masking in GPU on-chip shared memory (SRAM) via Triton <code>Flash-RaAttention</code> (<code>attention_backend="ra"</code>, with <code>torch.library.custom_op</code> support for <code>torch.compile</code>) or via <code>flex_attention</code> <code>score_mod</code> (compiled on CUDA) when <code>attention_backend="flex"</code>.</li>
+<li><code>SlotCrossAttention(dim, num_heads=8, num_terminals=16, slots_per_terminal=4, attention_backend="auto", attention_fn=None, ...)</code>: multi-head cross-attention with orthogonally initialized per-slot queries and Feature-wise Linear Modulation (FiLM) from <code>terminal_base</code>. Returns zeros when <code>context_states</code> has zero length (<code>ctx_len == 0</code>). In causal language models, pass only past or prefix states.</li>
+<li><code>use_attention_backend(backend)</code> / <code>get_attention_backend()</code>: thread-safe <code>ContextVar</code> helpers to set or inspect the backend inherited by <code>"auto"</code> modules.</li>
+</ul>
+<h4 id="53-reversible-blocks-luminamoonnnblocks">5.3 Reversible Blocks (<code>luminamoon.nn.blocks</code>)<a class="headerlink" href="#53-reversible-blocks-luminamoonnnblocks" title="Permanent link">&para;</a></h4>
+<ul>
+<li><code>ReversibleDKDBlock(dim, num_heads=8, ..., dt=0.5, num_layers=None, reversible=False, layer_idx=None, selective_type="none", every=2, selective_indices=None, compile_block=False, compile_kwargs=None, ..., attention_backend="auto", ..., kick_attn=None, drift_ffn=None, norm_cls=None, ...)</code>: volume-preserving Drift-Kick-Drift (DKD) split block on <code>(q, p)</code> halves of width <code>dim // 2</code>, supporting selective reversibility (<code>"none"</code>, <code>"all"</code>, <code>"every"</code>, <code>"even"</code>, <code>"odd"</code>, <code>"first_half"</code>, <code>"second_half"</code>, <code>"indices"</code>), <code>torch.compile</code> (<code>compile_block=True</code>, preserving <code>state_dict</code> keys), and custom <code>kick_attn</code>, <code>drift_ffn</code>, and <code>norm_cls</code>.</li>
+<li><code>ReversibleDKDStack(num_layers, dim, ..., selective_type="none", every=2, ..., compile_blocks=False, ..., kick_attn_fn=None, drift_ffn_fn=None, ...)</code> and <code>resolve_selective_reversible(...)</code>: multi-layer DKD stack and selective-reversibility helper supporting whole-stack <code>torch.compile</code> when all layers are non-reversible (keeping <code>state_dict</code> keys unchanged, with CUDA Graph boundary guards for modes such as <code>compile_kwargs={"mode": "reduce-overhead"}</code>) and per-layer custom attention/FFN factories (such as inserting <code>RaMoE</code> every <span class="arithmatex">\(N\)</span> layers).</li>
+<li><code>ResidualRollout(dim, num_steps=2, activation="ra_tanh" | "tanh", ...)</code>: weight-tied residual recurrence using <code>ra_tanh</code> by default.</li>
+</ul>
+<h4 id="54-memory-hub-luminamoonnnmemory">5.4 Memory &amp; Hub (<code>luminamoon.nn.memory</code>)<a class="headerlink" href="#54-memory-hub-luminamoonnnmemory" title="Permanent link">&para;</a></h4>
+<ul>
+<li><code>OrthogonalHub(hub_size=128, dim=512, use_context_gate=False, ...)</code>: <span class="arithmatex">\(\mathrm{SO}(H)\)</span> prefix hub parameterized via a float32 Cayley transform with eval-mode caching. When <code>use_context_gate=True</code>, pass only past or prefix tokens as <code>context</code> in causal language models (empty <code>context</code> bypasses the context gate without producing <code>NaN</code>); otherwise keep <code>use_context_gate=False</code>.</li>
+<li><code>DirectiveGate(dim, init_logit_scale=4.0, ...)</code>: pre-norm cosine gating and FiLM modulation over chunk summaries. When <code>directive_tokens=None</code>, pools the trailing past chunks (<code>chunks[:, -2:]</code>); returns empty input unchanged. In causal language models, do not pass the target sequence as <code>directive_tokens</code>.</li>
+<li><code>TwoTierMemory(dim, max_l1=16, max_l2=32, num_heads=4, use_projections=True, use_topk=True, threshold=0.0, temperature=0.25, memory_dropout=0.0, ...)</code>: differentiable two-tier slot memory combining Tier-1 (<code>L1</code>, leading fixed slots) and Tier-2 (<code>L2</code>, query-gated selector using multi-head token-max LogSumExp scoring), with optional soft-only mode (<code>use_topk=False</code>) during warmup, <code>encode_keys(...)</code> / <code>cached_keys</code> reuse, <code>query=None</code> past-only default, <code>chunks=None</code> empty cold-start output, and optional <code>memory_dropout</code> during training.</li>
+<li><code>CausalMemoryTap(dim, num_heads=4, max_l1=2, max_l2=4, num_terminals=4, slots_per_terminal=2, memory_dropout=0.15, attention_backend="auto", ...)</code>: causal memory tap combining <code>TwoTierMemory</code>, <code>DirectiveGate</code>, and <code>SlotCrossAttention</code> over <code>past_chunks</code> with zero-initialized residual projection, cold-start bypass when <code>past_chunks is None</code>, <code>memory_dropout</code> during training, and an alias check rejecting <code>past_chunks</code> sharing storage with target <code>x</code>.</li>
+<li><code>assert_causal_no_leak(fn, sample_input, *, atol=0.0, token_dim=1, raise_on_leak=True)</code>: perturbs only the final position along <code>token_dim</code> under <code>torch.no_grad()</code> and checks that earlier positions <span class="arithmatex">\(0 \dots S - 2\)</span> do not change beyond <code>atol</code> (raising <code>RuntimeError</code> or emitting <code>RuntimeWarning</code>).</li>
+</ul>
+<h4 id="architecture-flow-example-pipeline">Architecture Flow &amp; Example Pipeline<a class="headerlink" href="#architecture-flow-example-pipeline" title="Permanent link">&para;</a></h4>
+<blockquote>
+<p><strong>Interactive Explorer</strong>: Open the <a href="architecture/">Interactive Architecture Explorer</a> on the documentation site to click through all 10 modules, inspect tensor shapes, compare Reversible DKD forward and analytic inverse mechanics, and view the acronym glossary.</p>
+</blockquote>
+<p><strong>Example Pipeline</strong></p>
+<pre class="mermaid"><code>flowchart TB
+    subgraph IN["1. Input and Prefix Hub"]
+        TOK["Token States [B, S, D]"]
+        HUB["OrthogonalHub [B, H, D]"]
+        CAT["Prefix Concat [B, H+S, D]"]
+        TOK --&gt; CAT
+        HUB --&gt; CAT
+    end
+
+    subgraph CORE["2. Reversible DKD Core"]
+        SPLIT["Split (q, p) [B, H+S, D/2]"]
+        STACK["ReversibleDKDStack (LatentKV + QRoPE + RaSwiGLU/RaMoE)"]
+        MERGE["Concat (q, p) and Slice Hub [:, H:] -&gt; [B, S, D]"]
+        SPLIT --&gt; STACK --&gt; MERGE
+    end
+
+    subgraph OUT["3. Readout and Next-Chunk Causal Memory"]
+        ROLL["ResidualRollout -&gt; RaNorm (Current Chunk)"]
+        SLOT["SlotCrossAttention (Past Chunk -&gt; Slots)"]
+        MEM["TwoTierMemory (L1 + Multi-Head L2)"]
+        GATE["DirectiveGate"]
+        NEXT["Next-Chunk Conditioning (CausalMemoryTap)"]
+        SLOT --&gt; MEM --&gt; GATE --&gt; NEXT
+    end
+
+    CAT --&gt; SPLIT
+    MERGE --&gt; ROLL
+    MERGE -. "past chunk only" .-&gt; SLOT</code></pre>
+<p><strong>Single <code>ReversibleDKDBlock</code> Step (Drift-Kick-Drift; total length <span class="arithmatex">\(L = H + S\)</span> when prefixed by <code>OrthogonalHub</code>)</strong></p>
+<pre class="mermaid"><code>flowchart TD
+    Q0["q [B, L, D/2]"]
+    P0["p [B, L, D/2]"]
+    D1["Drift 1: 0.5 * dt * drift_ffn(norm_p(p))"]
+    QH["q_half = q + D1"]
+    KICK["Kick: dt * LatentKVAttention(norm_q(q_half))"]
+    P1["p_next = p + KICK"]
+    D2["Drift 2: 0.5 * dt * drift_ffn(norm_p(p_next))"]
+    Q1["q_next = q_half + D2"]
+
+    P0 --&gt; D1 --&gt; QH
+    Q0 -. "+" .-&gt; QH
+    QH --&gt; KICK --&gt; P1
+    P0 -. "+" .-&gt; P1
+    P1 --&gt; D2 --&gt; Q1
+    QH -. "+" .-&gt; Q1</code></pre>
+<blockquote>
+<p><strong>Chunked Long-Context Sizing Note</strong>: When chaining <code>ReversibleDKDStack</code> with <code>SlotCrossAttention</code> and <code>TwoTierMemory</code> across chunks of length <span class="arithmatex">\(L _ {\text{chunk}}\)</span>, keep <code>hub_size</code> at or below <span class="arithmatex">\(15\%\)</span> of <span class="arithmatex">\(L _ {\text{chunk}}\)</span>, use <span class="arithmatex">\(T\)</span> terminals (<code>num_terminals</code>) and <span class="arithmatex">\(K = 4\)</span> slots per terminal (<code>slots_per_terminal</code>) with a compression ratio <span class="arithmatex">\(R = L _ {\text{chunk}} / (T \cdot K) \in [4, 16]\)</span>, and cache past slot keys via <code>TwoTierMemory.encode_keys(...)</code> during repeated retrieval.</p>
+</blockquote>
+<h4 id="causal-model-placement-notes">Causal Model Placement Notes<a class="headerlink" href="#causal-model-placement-notes" title="Permanent link">&para;</a></h4>
+<ul>
+<li>Keep the earliest layer dense (<code>RaSwiGLU</code>) and interleave <code>RaMoE</code> in middle or deeper layers with <code>num_shared_experts &gt;= 1</code> and <code>router_logit_bound</code> (such as <code>8.0</code> to <code>12.0</code>).</li>
+<li>Place <code>CausalMemoryTap</code> (or manual <code>TwoTierMemory</code> + <code>DirectiveGate</code> + <code>SlotCrossAttention</code>) at 1–2 middle/late points rather than every layer, keep <code>memory_dropout &gt; 0</code> during training so cold-start inference (<code>past_chunks=None</code>) stays in distribution, and run <code>assert_causal_no_leak(model, sample_input)</code> before training to catch accidental future-token leakage.</li>
+<li>Close the backbone with a final <code>RaNorm</code> followed by <code>LinearCrossEntropy</code> / <code>linear_cross_entropy</code> during training to avoid materializing full <code>[B, S, V]</code> logits.</li>
+</ul>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.nn</span><span class="w"> </span><span class="kn">import</span> <span class="n">OrthogonalHub</span><span class="p">,</span> <span class="n">RaMoE</span><span class="p">,</span> <span class="n">ReversibleDKDStack</span><span class="p">,</span> <span class="n">use_attention_backend</span>
+</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>
+</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="n">dim</span><span class="p">,</span> <span class="n">hub_size</span> <span class="o">=</span> <span class="mi">512</span><span class="p">,</span> <span class="mi">16</span>
+</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="n">half_dim</span> <span class="o">=</span> <span class="n">dim</span> <span class="o">//</span> <span class="mi">2</span>  <span class="c1"># drift_ffn operates on the split half-width dim // 2</span>
+</span><span id="__span-8-6"><a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>
+</span><span id="__span-8-7"><a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a><span class="n">hub</span> <span class="o">=</span> <span class="n">OrthogonalHub</span><span class="p">(</span><span class="n">hub_size</span><span class="o">=</span><span class="n">hub_size</span><span class="p">,</span> <span class="n">dim</span><span class="o">=</span><span class="n">dim</span><span class="p">,</span> <span class="n">use_context_gate</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</span><span id="__span-8-8"><a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a><span class="n">stack</span> <span class="o">=</span> <span class="n">ReversibleDKDStack</span><span class="p">(</span>
+</span><span id="__span-8-9"><a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a>    <span class="n">num_layers</span><span class="o">=</span><span class="mi">12</span><span class="p">,</span>
+</span><span id="__span-8-10"><a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a>    <span class="n">dim</span><span class="o">=</span><span class="n">dim</span><span class="p">,</span>
+</span><span id="__span-8-11"><a id="__codelineno-8-11" name="__codelineno-8-11" href="#__codelineno-8-11"></a>    <span class="n">num_heads</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span>
+</span><span id="__span-8-12"><a id="__codelineno-8-12" name="__codelineno-8-12" href="#__codelineno-8-12"></a>    <span class="n">kv_latent_dim</span><span class="o">=</span><span class="mi">64</span><span class="p">,</span>
+</span><span id="__span-8-13"><a id="__codelineno-8-13" name="__codelineno-8-13" href="#__codelineno-8-13"></a>    <span class="n">hub_size</span><span class="o">=</span><span class="n">hub_size</span><span class="p">,</span>
+</span><span id="__span-8-14"><a id="__codelineno-8-14" name="__codelineno-8-14" href="#__codelineno-8-14"></a>    <span class="n">selective_type</span><span class="o">=</span><span class="s2">"every"</span><span class="p">,</span>
+</span><span id="__span-8-15"><a id="__codelineno-8-15" name="__codelineno-8-15" href="#__codelineno-8-15"></a>    <span class="n">every</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>
+</span><span id="__span-8-16"><a id="__codelineno-8-16" name="__codelineno-8-16" href="#__codelineno-8-16"></a>    <span class="n">compile_blocks</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+</span><span id="__span-8-17"><a id="__codelineno-8-17" name="__codelineno-8-17" href="#__codelineno-8-17"></a>    <span class="n">bias_mode</span><span class="o">=</span><span class="s2">"linear"</span><span class="p">,</span>
+</span><span id="__span-8-18"><a id="__codelineno-8-18" name="__codelineno-8-18" href="#__codelineno-8-18"></a>    <span class="n">drift_ffn_fn</span><span class="o">=</span><span class="k">lambda</span> <span class="n">i</span><span class="p">:</span> <span class="p">(</span>
+</span><span id="__span-8-19"><a id="__codelineno-8-19" name="__codelineno-8-19" href="#__codelineno-8-19"></a>        <span class="n">RaMoE</span><span class="p">(</span><span class="n">half_dim</span><span class="p">,</span> <span class="mi">384</span><span class="p">,</span> <span class="n">half_dim</span><span class="p">,</span> <span class="n">num_experts</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">top_k</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">num_shared_experts</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">return_aux_loss</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</span><span id="__span-8-20"><a id="__codelineno-8-20" name="__codelineno-8-20" href="#__codelineno-8-20"></a>        <span class="k">if</span> <span class="p">(</span><span class="n">i</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">%</span> <span class="mi">4</span> <span class="o">==</span> <span class="mi">0</span>
+</span><span id="__span-8-21"><a id="__codelineno-8-21" name="__codelineno-8-21" href="#__codelineno-8-21"></a>        <span class="k">else</span> <span class="kc">None</span>
+</span><span id="__span-8-22"><a id="__codelineno-8-22" name="__codelineno-8-22" href="#__codelineno-8-22"></a>    <span class="p">),</span>
+</span><span id="__span-8-23"><a id="__codelineno-8-23" name="__codelineno-8-23" href="#__codelineno-8-23"></a><span class="p">)</span>
+</span><span id="__span-8-24"><a id="__codelineno-8-24" name="__codelineno-8-24" href="#__codelineno-8-24"></a><span class="n">tokens</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">randn</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">128</span><span class="p">,</span> <span class="n">dim</span><span class="p">)</span>
+</span><span id="__span-8-25"><a id="__codelineno-8-25" name="__codelineno-8-25" href="#__codelineno-8-25"></a><span class="n">seq</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">cat</span><span class="p">((</span><span class="n">hub</span><span class="p">(</span><span class="n">tokens</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]),</span> <span class="n">tokens</span><span class="p">),</span> <span class="n">dim</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>  <span class="c1"># [B, H + S, D]</span>
+</span><span id="__span-8-26"><a id="__codelineno-8-26" name="__codelineno-8-26" href="#__codelineno-8-26"></a><span class="n">q</span><span class="p">,</span> <span class="n">p</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">chunk</span><span class="p">(</span><span class="n">seq</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="n">dim</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span>
+</span><span id="__span-8-27"><a id="__codelineno-8-27" name="__codelineno-8-27" href="#__codelineno-8-27"></a><span class="c1"># Inherits outer PyTorch SDPA settings by default, or an explicit luminamoon context:</span>
+</span><span id="__span-8-28"><a id="__codelineno-8-28" name="__codelineno-8-28" href="#__codelineno-8-28"></a><span class="k">with</span> <span class="n">use_attention_backend</span><span class="p">(</span><span class="s2">"ra"</span><span class="p">):</span>
+</span><span id="__span-8-29"><a id="__codelineno-8-29" name="__codelineno-8-29" href="#__codelineno-8-29"></a>    <span class="n">q_next</span><span class="p">,</span> <span class="n">p_next</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">stack</span><span class="p">(</span><span class="n">q</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
+</span><span id="__span-8-30"><a id="__codelineno-8-30" name="__codelineno-8-30" href="#__codelineno-8-30"></a><span class="n">out_tokens</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">cat</span><span class="p">((</span><span class="n">q_next</span><span class="p">,</span> <span class="n">p_next</span><span class="p">),</span> <span class="n">dim</span><span class="o">=-</span><span class="mi">1</span><span class="p">)[:,</span> <span class="n">hub_size</span><span class="p">:,</span> <span class="p">:]</span>  <span class="c1"># [B, S, D]</span>
+</span></code></pre></div>
+<hr />
+<h2 id="standalone-numpy-execution-zero-pytorch-mode">Standalone NumPy Execution (Zero-PyTorch Mode)<a class="headerlink" href="#standalone-numpy-execution-zero-pytorch-mode" title="Permanent link">&para;</a></h2>
+<p>When PyTorch is not installed, <code>RaNorm</code>, <code>RaBatchNorm2d</code>, <code>DynamicRaTanh</code>, <code>RaTanh</code>, <code>RaGELU</code>, <code>ra_tanh</code>, <code>ra_gelu</code>, <code>pos_ra_gate</code>, <code>ra_swiglu</code>, <code>RaSwiGLU</code>, <code>ra_glu</code>, <code>RaGLU</code>, <code>ra_softmax</code>, <code>ra_attention</code>, <code>RaAttention</code>, <code>LinearCrossEntropy</code>, <code>linear_cross_entropy</code>, and <code>RaMoE</code> run on NumPy arrays:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.nn</span><span class="w"> </span><span class="kn">import</span> <span class="n">RaNorm</span><span class="p">,</span> <span class="n">ra_gelu</span><span class="p">,</span> <span class="n">ra_softmax</span>
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="n">norm</span> <span class="o">=</span> <span class="n">RaNorm</span><span class="p">(</span><span class="mi">64</span><span class="p">)</span>
+</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="n">x_np</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">randn</span><span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="mi">64</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
+</span><span id="__span-9-6"><a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="n">out_np</span> <span class="o">=</span> <span class="n">ra_gelu</span><span class="p">(</span><span class="n">norm</span><span class="p">(</span><span class="n">x_np</span><span class="p">))</span>
+</span><span id="__span-9-7"><a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a>
+</span><span id="__span-9-8"><a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a><span class="n">logits</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mf">2.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">],</span> <span class="p">[</span><span class="mf">5.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="o">-</span><span class="mf">10.0</span><span class="p">]],</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
+</span><span id="__span-9-9"><a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a><span class="n">probs</span> <span class="o">=</span> <span class="n">ra_softmax</span><span class="p">(</span><span class="n">logits</span><span class="p">,</span> <span class="n">dim</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span>
+</span></code></pre></div>
+<hr />
+<h2 id="hardware-acceleration">Hardware Acceleration<a class="headerlink" href="#hardware-acceleration" title="Permanent link">&para;</a></h2>
+<p>Ra-Family modules include built-in hardware paths:</p>
+<ol>
+<li><strong>GPU (Triton JIT)</strong>: On CUDA GPUs with Triton installed, <code>RaNorm</code>, <code>RaBatchNorm2d</code>, <code>RaTanh</code>, <code>RaGELU</code> (<code>ra_gelu</code>), <code>RaSwiGLU</code>, <code>RaGLU</code>, <code>QRoPE</code> (<code>qrope</code>), <code>ra_softmax</code>, <code>ra_attention</code> / <code>RaAttention</code> (including SRAM <code>doc_ids</code> with block-sparse tile skipping), <code>linear_cross_entropy</code> / <code>LinearCrossEntropy</code> (chunked LCE targeting a ~400 MiB VRAM budget), and <code>RaMoE</code> (<code>moe_grouped_gemm.py</code> + <code>triton_ra_gated_packed</code>, or <code>torch._grouped_mm</code> on <code>sm_90+</code>) dispatch to fused Triton kernels under <code>python/luminamoon/nn/kernels/</code>.</li>
+<li><strong>Optional GPU Backend (CubeCL)</strong>: When built with a CubeCL backend feature (e.g., <code>--features cubecl-wgpu</code>), <code>luminav-cubecl</code> runs five FP32 forward ops (<code>RaNorm</code>, <code>ra_tanh</code>, <code>ra_swiglu</code>, <code>ra_glu</code>, and <code>ra_softmax</code>) across <code>wgpu</code>, Vulkan, Metal, CUDA, and HIP (<code>is_cubecl_available()</code>), gated at <span class="arithmatex">\(\ge 65{,}536\)</span> elements with a <code>MAX_GRID_X = 65_535</code> launch guard.</li>
+<li><strong>CPU (Rust SIMD)</strong>: On x86_64 CPUs, FP32 passes dispatch through <code>luminav-simd</code> via PyO3 FFI with <code>py.detach()</code>—using <code>AVX2+FMA</code> kernels for <code>RaNorm</code>, <code>RaTanh</code>, <code>RaSwiGLU</code>, and <code>RaGLU</code>, and <code>AVX-512</code> / <code>AVX2+FMA</code> kernels for <code>ra_softmax</code> (fwd+bwd) and <code>ra_attention</code> (fwd+bwd)—falling back to portable scalar Rust on ARM64 / non-AVX2 hosts.</li>
+</ol>
+<blockquote>
+<p><strong>Internal Test Note</strong>: In internal development tests on an NVIDIA L4 GPU (no public benchmarks are published yet), passing <code>doc_ids=batch.doc_ids</code> directly to Triton <code>RaAttention</code> reduced packed-sequence memory overhead compared to dense <code>[B, 1, N, N]</code> masks while block-sparse tile skipping reduced packed attention latency by ~2.0x–2.3x, and fused Triton <code>RaBatchNorm2d</code> / <code>RaGELU</code> improved ResNet-34 128x128 training throughput from ~293 img/s (9.44 GiB) to ~2,020 img/s (1.22 GiB).</p>
+</blockquote>
+<hr />
+<h2 id="theoretical-references">Theoretical References<a class="headerlink" href="#theoretical-references" title="Permanent link">&para;</a></h2>
+<p>For mathematical derivations, literature comparisons, and BibTeX entries, see:</p>
+<ul>
+<li><a href="../references/">Theoretical References</a></li>
+<li>BibTeX database: <a href="https://github.com/cloverx-id/luminamoon/blob/main/references/bibliography.bib"><code>references/bibliography.bib</code></a></li>
+</ul>
+
+
+
+
+
+
+
+
+
+  
+  
+
+
+
+  
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-circle-arrow-up" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4M12 16V8"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../optimize/python_runtime/" class="md-footer__link md-footer__link--prev" aria-label="Previous: 07. Python Runtime &amp; GPU Mixin">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                07. Python Runtime & GPU Mixin
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="./architecture/" class="md-footer__link md-footer__link--next" aria-label="Next: Interactive Architecture">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Interactive Architecture
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      
+<div class="md-progress" data-md-component="progress" role="progressbar" aria-label="Loading"></div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"..","features":["navigation.instant","navigation.instant.progress","navigation.tabs","navigation.tabs.sticky","navigation.tracking","navigation.path","navigation.top","navigation.footer","toc.follow","search.highlight","content.code.copy","content.code.annotate","content.tabs.link","content.tooltips"],"redirect":null,"search":"../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":{"alias":true,"default":"latest","provider":"mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.ef37db6d.min.js"></script>
+      
+      
+        <script src="../javascripts/mathjax.js"></script>
+      
+        <script src="../javascripts/home.js"></script>
+      
+        <script src="../javascripts/nn_arch.js"></script>
+      
+        <script src="https://unpkg.com/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+      
+    
+  </body>
+</html>

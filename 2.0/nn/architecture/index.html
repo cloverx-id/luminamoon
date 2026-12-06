@@ -1,0 +1,3476 @@
+
+
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Triangle Family), Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
+      
+      
+        <meta name="author" content="Silver Moon (@cloverxion) & Lumina Moon (@cloverx-id)">
+      
+      
+        <link rel="canonical" href="https://cloverx-id.github.io/luminamoon/nn/architecture/">
+      
+      
+      
+      
+        <link rel="prev" href="../">
+      
+      
+        <link rel="next" href="../standalone_guide/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/favicon.svg">
+      <meta name="generator" content="zensical-0.1.5">
+    
+    
+      
+        <title>Interactive Architecture - Loomy 2 (luminamoon)</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.5cb9f1ba.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,500,500i,700,700i%7CJetBrains+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/home.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/nn_arch.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce(((e,t)=>(e<<5)-e+t.charCodeAt(0)),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+  
+
+
+  
+  
+
+<script id="__analytics">function __md_analytics(){function e(){dataLayer.push(arguments)}window.dataLayer=window.dataLayer||[],e("js",new Date),e("config","G-QLVX6R3S88"),document.addEventListener("DOMContentLoaded",(function(){document.forms.search&&document.forms.search.query.addEventListener("blur",(function(){this.value&&e("event","search",{search_term:this.value})}));document$.subscribe((function(){var t=document.forms.feedback;if(void 0!==t)for(var a of t.querySelectorAll("[type=submit]"))a.addEventListener("click",(function(a){a.preventDefault();var n=document.location.pathname,d=this.getAttribute("data-md-value");e("event","feedback",{page:n,data:d}),t.firstElementChild.disabled=!0;var r=t.querySelector(".md-feedback__note [data-md-value='"+d+"']");r&&(r.hidden=!1)})),t.hidden=!1})),location$.subscribe((function(t){e("config","G-QLVX6R3S88",{page_path:t.pathname})}))}));var t=document.createElement("script");t.async=!0,t.src="https://www.googletagmanager.com/gtag/js?id=G-QLVX6R3S88",document.getElementById("__analytics").insertAdjacentElement("afterEnd",t)}</script>
+  
+    <script>"undefined"!=typeof __md_analytics&&__md_analytics()</script>
+  
+
+    
+    
+
+<script>
+(function () {
+  var params = new URLSearchParams(window.location.search);
+  var isPreview = params.get("loader") === "preview";
+  if (window.__lmLoaderDone && !isPreview) {
+    document.documentElement.classList.add("lm-loader-skipped");
+  } else {
+    document.documentElement.classList.add("lm-loading");
+    // Inline failsafe: never trap visitors if external JS fails to load or throws.
+    window.__lmLoaderFailsafe = setTimeout(function () {
+      if (!window.__lmLoaderReady && !isPreview) {
+        document.documentElement.classList.remove("lm-loading");
+        document.documentElement.classList.add("lm-loader-skipped");
+      }
+    }, 5500);
+  }
+})();
+</script>
+<style>
+/* Inline SVG mask refs resolve cleanly against this document in WebKit/Safari */
+.lm-emblem-masked .lm-logo-petal-tl { mask: url(#lm-mask-tl); }
+.lm-emblem-masked .lm-logo-petal-tr { mask: url(#lm-mask-tr); }
+.lm-emblem-masked .lm-logo-petal-bl { mask: url(#lm-mask-bl); }
+.lm-emblem-masked .lm-logo-moon { mask: url(#lm-mask-br); }
+.lm-emblem-masked .lm-logo-star { mask: url(#lm-mask-x); }
+</style>
+<noscript><style>.lm-loader{display:none!important}</style></noscript>
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+<div class="lm-loader" id="lm-page-loader" role="status" aria-live="polite" aria-label="Loading Loomy 2 documentation">
+  <div class="lm-loader-backdrop" aria-hidden="true"></div>
+  <div class="lm-loader-stage" aria-hidden="true">
+
+    <!-- Act 1: Crescent Moon (brush-stroke reveal) + 4 constellation dots -->
+    <div class="lm-loader-act lm-loader-act--moon">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" shape-rendering="geometricPrecision">
+        <defs>
+          <mask id="lm-moon-brush-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--moon-main"
+              d="M 241.81 118.73 A 138.0 138.0 0 1 0 387.10 299.09"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="160"
+              stroke-linecap="butt"
+              pathLength="100"
+            />
+          </mask>
+        </defs>
+        <path
+          d="M 217.64 74.00 A 186.0 186.0 0 1 0 425.66 332.23 A 166.0 166.0 0 0 1 217.64 74.00 Z"
+          fill="currentColor"
+          mask="url(#lm-moon-brush-mask)"
+        />
+        <circle class="lm-dot lm-dot--m1" cx="352" cy="134" r="12"/>
+        <circle class="lm-dot lm-dot--m2" cx="408" cy="202" r="8"/>
+        <circle class="lm-dot lm-dot--m3" cx="366" cy="262" r="9"/>
+        <circle class="lm-dot lm-dot--m4" cx="304" cy="180" r="7"/>
+      </svg>
+    </div>
+
+    <!-- Act 2: Clover-Moon-X Emblem (5 Isolated Per-Part Brush Masks) + 4 Quadrant Dots -->
+    <div class="lm-loader-act lm-loader-act--emblem">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" shape-rendering="geometricPrecision">
+        <defs>
+          <mask id="lm-mask-tl" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--tl"
+              d="M 236 210 L 236 108 C 236 58, 178 36, 134 66 C 118 78, 112 96, 108 114 C 70 118, 42 156, 54 198 C 66 232, 106 238, 218 238"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="68"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              pathLength="100"
+            />
+          </mask>
+          <mask id="lm-mask-tr" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--tr"
+              d="M 276 210 L 276 108 C 276 58, 334 36, 378 66 C 394 78, 400 96, 404 114 C 442 118, 470 156, 458 198 C 446 232, 406 238, 294 238"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="68"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              pathLength="100"
+            />
+          </mask>
+          <mask id="lm-mask-bl" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--bl"
+              d="M 218 274 L 138 274 C 82 274, 42 308, 54 352 C 62 380, 82 394, 108 398 C 114 438, 152 470, 196 458 C 228 448, 236 410, 236 302"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="68"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              pathLength="100"
+            />
+          </mask>
+          <mask id="lm-mask-br" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--br"
+              d="M 338 274 C 414 282, 458 340, 444 406 C 428 456, 356 472, 304 432 C 282 414, 272 380, 274 342"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="102"
+              stroke-linecap="round"
+              pathLength="100"
+            />
+          </mask>
+          <mask id="lm-mask-x" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--x1"
+              d="M 146 146 L 366 366"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="76"
+              stroke-linecap="round"
+              pathLength="100"
+            />
+            <path
+              class="lm-brush lm-brush--x2"
+              d="M 366 146 L 146 366"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="76"
+              stroke-linecap="round"
+              pathLength="100"
+            />
+          </mask>
+        </defs>
+        <g class="lm-emblem-masked">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="currentColor" aria-hidden="true">
+  <path class="lm-logo-petal-tl" d="M216.74,48.3c3.67,3,6.97,6.29,10.26,9.7c.74,.71,1.47,1.41,2.23,2.14c14.94,15.17,18.96,37.09,18.88,57.54c0,1.02,0,2.03,0,3.08c0,3.32,0,6.64-.01,9.97c0,2.31-.01,4.63-.01,6.95c0,6.07-.01,12.14-.02,18.22c-.01,6.2-.02,12.41-.02,18.62c-.01,12.16-.03,24.32-.05,36.48c-3.63-1.73-6.46-3.87-9.56-6.44c-.95-.78-1.9-1.56-2.88-2.37c-.85-.72-1.69-1.44-2.56-2.19c-.54-.46-1.08-.92-1.64-1.4c-2.45-2.88-1.76-6.8-1.73-10.42c0-.45,0-.45-.01-2.74c-.01-1.96-.01-3.93,0-5.89c.01-3.12,0-6.24-.02-9.37c-.04-8.87-.04-17.75-.04-26.62c0-5.44-.02-10.87-.05-16.3c-.01-3.05,.01-6.1,.02-9.15c-.03-18.76-3.3-35.06-16.6-49.31c-11.75-10.98-26.59-16.36-42.54-16.05C154.62,53.9,141.64,60.34,131,72c-2.38,3.19-4.26,6.43-6,10c-.39,.76-.78,1.51-1.18,2.29c-5.09,11.07-5.49,23.82-3.82,35.71c-.93-.1-1.86-.19-2.82-.29C99.44,118.17,84.02,121.38,70,133c-10.59,9.52-15.9,23.9-17.28,37.8c-.51,14.24,4.34,27.89,13.72,38.58c1.5,1.55,3.02,3.1,4.56,4.62c.54,.56,1.08,1.13,1.64,1.71c10.29,9.85,24.18,13.67,38.05,13.45c.92-.01,1.85-.01,2.8-.02c1.99-.01,3.98-.03,5.97-.05c4.23-.04,8.47-.04,12.71-.04c7.88-.01,15.75-.03,23.63-.12c5.5-.06,10.99-.07,16.49-.05c2.08,0,4.17-.02,6.25-.06c16.29-.29,16.29-.29,21.68,3.36c2.28,2.5,4.03,4.94,5.78,7.82c1,1.18,2.02,2.35,3.06,3.5C211,246,211,246,211,248c-13.32,.05-26.64,.08-39.95,.1c-6.19,.01-12.37,.03-18.56,.05c-5.98,.02-11.96,.03-17.93,.04c-2.28,0-4.55,.01-6.82,.02c-26.68,.12-50.06-2.49-70.4-21.81c-14.47-14.83-22.61-32.3-22.78-53.09c.34-20.45,8.24-37.71,22.13-52.5C69.09,108.86,84.41,103.34,101,100c.16-.94,.32-1.89,.48-2.86c3.69-20.29,12.83-36.68,29.32-49.28c25.59-17.05,60.76-18.35,85.94,.44Z"/>
+  <path class="lm-logo-petal-tr" d="M381.75,48.31c3.66,3,6.97,6.29,10.25,9.69c.66,.63,1.33,1.27,2.01,1.92C404.33,70.42,409.07,85.8,411,100c1.02,.23,2.03,.46,3.08,.7c21.61,5.05,39.91,14.45,52.3,33.68c10.45,18.08,13.62,38.03,8.58,58.35c-5.95,20.14-18.96,35.96-37.17,46.32c-13.81,7.32-28.09,9.12-43.47,9.06c-.51,0-.51,0-3.08,0c-3.32,0-6.64,0-9.97-.01c-2.31,0-4.63-.01-6.95-.01c-6.07,0-12.14-.01-18.22-.02c-6.2-.01-12.41-.02-18.62-.02c-12.16-.01-24.32-.03-36.48-.05c3.49-7.15,8.32-16.01,16.27-18.8c6.44-1.21,12.96-.88,19.48-.68c2.11,.01,4.21,.02,6.32,.01c5.52,.02,11.04,.11,16.56,.22c7.76,.14,15.53,.18,23.3,.22c4.13,.03,8.25,.08,12.38,.16c18.21,.29,33.85-2.65,47.56-15.71c10.7-12.15,16.57-26.48,16.41-42.75c-1.16-15.31-7.71-29.5-19.28-39.67c-14.79-10.66-30.12-13.06-48-11c.11-1.05,.21-2.11,.32-3.19c1.5-16.88-.83-32.13-12.06-45.56c-10.02-11.3-22.55-16.9-37.54-18.63c-15-.57-29.3,4.16-40.69,13.93C291.59,76.24,285.21,87.87,283,102c-.11,3.04-.06,6.07-.01,9.11c.01,1.89,.03,3.77,.05,5.66c.01,.99,.02,1.99,.04,3.02c.06,6.4,.06,12.81,.07,19.21c.01,5.62,.05,11.24,.13,16.86c.07,5.44,.09,10.89,.07,16.33c0,2.07,.03,4.14,.07,6.21c.36,16.98,.36,16.98-4.04,22.28c-2.85,2.85-6,5.12-9.38,7.32c-1.34,.99-2.67,1.99-4,3c-.66-.33-1.32-.66-2-1c.04-14.34,.1-28.69,.18-43.03c.04-6.66,.08-13.33,.09-19.99c.02-6.44,.05-12.87,.1-19.31c.01-2.45,.02-4.9,.02-7.34C264.41,96.69,267.57,77.22,284,59c.59-.68,1.18-1.37,1.79-2.07C295.1,46.83,306.97,40.76,320,37c.81-.24,1.63-.49,2.47-.74c19.77-4.95,42.99-.15,59.28,12.05Z"/>
+  <path class="lm-logo-star" d="M154,154c3.63,2.04,6.58,4.29,9.63,7.13c3.51,3.22,7.09,6.31,10.81,9.31c4.77,3.86,9.29,7.93,13.81,12.09c2.69,2.41,5.44,4.7,8.25,6.97c4.76,3.84,9.26,7.89,13.75,12.03c2.69,2.41,5.44,4.7,8.25,6.97c3.78,3.05,7.42,6.21,11,9.5c4.48,4.12,9.1,7.99,13.84,11.82c3.99,3.27,7.83,6.71,11.66,10.18c2.73-1.27,4.92-2.62,7.18-4.62c.59-.52,1.18-1.03,1.79-1.57c.63-.55,1.26-1.11,1.91-1.68c1.35-1.19,2.7-2.38,4.05-3.56c.68-.6,1.36-1.2,2.07-1.82c2.98-2.6,5.99-5.18,9-7.75c4.85-4.15,9.68-8.32,14.5-12.5c5.39-4.68,10.8-9.34,16.23-13.98c4.27-3.66,8.52-7.33,12.77-11.02c10.72-9.3,21.46-18.58,32.5-27.5c0,4.3-2.6,6.08-5.44,9c-4.71,4.96-9.13,10.05-13.42,15.39C336,181,333.78,183.5,331.5,186c-3.11,3.42-6.09,6.91-9,10.5c-3.61,4.46-7.38,8.73-11.25,12.97c-2.33,2.62-4.55,5.31-6.75,8.03c-3.61,4.46-7.39,8.73-11.25,12.97c-2.31,2.6-4.51,5.26-6.69,7.97c-4.63,5.73-9.55,11.15-14.56,16.56c1.56,3.68,3.84,6.17,6.56,9.06c3.47,3.74,6.8,7.53,10,11.5c2.89,3.58,5.84,7.04,8.94,10.44c3.92,4.3,7.59,8.76,11.25,13.28c2.89,3.5,5.95,6.84,9,10.19c2.31,2.6,4.51,5.26,6.69,7.97c3.86,4.77,7.93,9.29,12.09,13.81c3.19,3.55,6.16,7.25,9.15,10.96c3.94,4.75,8.13,9.26,12.32,13.79c-.33,.66-.66,1.32-1,2c-5.65-4.52-11.18-9.1-16.5-14c-4.47-4.11-9.09-7.97-13.82-11.79c-3.49-2.87-6.81-5.92-10.15-8.96c-2.6-2.31-5.26-4.51-7.97-6.69c-4.77-3.86-9.29-7.93-13.81-12.09c-2.69-2.41-5.44-4.7-8.25-6.97c-3.78-3.05-7.42-6.21-11-9.5c-14.53-13.34-14.53-13.34-20.5-16c-.33,.31-.33,.31-2.02,1.87c-4.73,4.35-9.48,8.6-14.48,12.63c-3.78,3.05-7.42,6.21-11,9.5c-4.45,4.09-9.05,7.92-13.75,11.72c-2.83,2.35-5.54,4.79-8.25,7.28c-4.47,4.11-9.09,7.97-13.82,11.79c-3.49,2.88-6.81,5.92-10.16,8.97c-2.57,2.29-5.21,4.46-7.89,6.62C167.5,347.32,161.75,352.63,156,358c-.66-.33-1.32-.66-2-1c4.52-5.65,9.1-11.18,14-16.5c4.11-4.47,7.97-9.09,11.79-13.82c2.17-2.63,4.41-5.16,6.71-7.68c3.11-3.42,6.09-6.91,9-10.5c3.61-4.46,7.38-8.73,11.25-12.97c2.33-2.62,4.55-5.31,6.75-8.03c2.91-3.59,5.89-7.08,9-10.5c6.14-6.75,11.81-13.87,17.5-21c-4.38-5.45-8.79-10.83-13.5-16c-3.92-4.3-7.59-8.76-11.25-13.28c-2.19-2.64-4.44-5.19-6.75-7.72c-3.92-4.3-7.59-8.76-11.25-13.28c-2.19-2.64-4.44-5.19-6.75-7.72c-3.92-4.3-7.59-8.76-11.25-13.28c-2.89-3.49-5.93-6.82-8.98-10.17c-3.17-3.57-6.15-7.28-9.13-11.01C159,161,159,161,156.23,158.3C154,156,154,156,154,154Z"/>
+  <path class="lm-logo-petal-bl" d="M117.68,263.89c.51,0,.51,0,3.08,0c3.32,0,6.64,0,9.97,.01c2.31,0,4.63,.01,6.95,.01c6.07,0,12.14,.01,18.22,.02c6.2,.01,12.41,.02,18.62,.02c12.16,.01,24.32,.03,36.48,.05c-3.49,7.15-8.32,16.01-16.27,18.8c-6.44,1.21-12.96,.88-19.48,.68c-2.11-.01-4.21-.02-6.32-.01c-5.52-.02-11.04-.11-16.56-.22c-7.76-.14-15.53-.18-23.3-.22c-4.13-.03-8.25-.08-12.38-.16c-18.21-.29-33.85,2.65-47.56,15.71c-10.84,12.31-16.54,26.66-16.34,43.14C53.75,356.7,59.87,369.9,71,380c9.07,6.91,18.19,10.88,29.44,12.31c.68,.09,1.36,.18,2.06,.27c5.91,.63,11.61,.1,17.5-.58c-.02,.63-.04,1.26-.06,1.91c-.68,23.57-.68,23.57,4.06,34.09c.42,.96,.85,1.92,1.29,2.91c6.45,13.08,17.32,20.69,30.46,26.25c13.87,4.52,29.57,2.53,42.5-3.74C212.15,445.7,221.63,435.1,227,420c1.76-6.29,2.26-12.15,2.13-18.66c-.02-1.9-.04-3.81-.06-5.71c-.01-1-.03-2-.04-3.02c-.06-5.33-.07-10.66-.08-15.99c-.03-6.76-.07-13.51-.17-20.27c-.08-5.48-.11-10.96-.09-16.45c-.01-2.08-.03-4.16-.08-6.23c-.39-17.06-.39-17.06,4.01-22.36c2.85-2.85,6-5.11,9.38-7.31c.75-.58,1.49-1.17,2.26-1.77C246,301,246,301,248,301c.05,13.32,.08,26.64,.1,39.95c.01,6.19,.03,12.37,.05,18.56c.02,5.98,.03,11.96,.04,17.93c0,2.28,.01,4.55,.02,6.82c.13,28.23-3.46,51.16-23.58,72.43c-15.12,14.47-34.14,20.86-54.75,20.73c-20.14-.56-37.79-9.58-51.57-24.11C108.1,440.99,102.9,426.72,101,411c-.99-.15-1.99-.29-3.01-.45c-20.74-3.31-37.09-12.79-50.22-29.36C42.63,373.94,39.5,366.51,37,358c-.25-.82-.49-1.63-.75-2.48C31.26,335.46,36.66,315.31,47,298c2.13-3.23,4.41-6.14,7-9c.57-.66,1.14-1.32,1.72-2c16.16-17.56,38.93-23.2,61.96-23.11Z"/>
+  <path class="lm-logo-moon" d="M373.46,263.87c27.68-.71,54.08,9.6,74.27,28.34c18.32,17.78,29.07,43.11,29.56,68.57c.2,28.2-8.18,55.03-27.29,76.22c-.68,.83-1.37,1.65-2.07,2.5C430.08,460.58,402.39,474.52,375,477c-26.63,1.42-52.87-4.8-73.38-22.6c-.87-.79-1.73-1.58-2.62-2.4c-.46-.42-.46-.42-2.8-2.56C281.81,435.71,271.87,418.26,267,399c-.21-.78-.43-1.56-.64-2.36c-3.52-14.67-2.49-29.87-.36-44.64c2.73,2.73,2.92,5.19,3.81,8.94C274.87,380.9,286.42,398,304,409c18.51,10.76,38.94,14.48,59.94,9.5c12.3-3.89,23.51-9.78,33.06-18.5c.3-.26,.3-.26,1.84-1.57c14.61-13.24,22.09-33.7,23.09-52.93c.7-21.73-7.12-41.68-21.93-57.5c-11.78-11.54-26.12-17.53-42-21c.33-.66,.66-1.32,1-2c4.76-.83,9.64-.88,14.46-1.13Z"/>
+</svg>
+        </g>
+        <circle class="lm-dot lm-dot--e1" cx="42" cy="42" r="10"/>
+        <circle class="lm-dot lm-dot--e2" cx="470" cy="42" r="10"/>
+        <circle class="lm-dot lm-dot--e3" cx="42" cy="470" r="10"/>
+        <circle class="lm-dot lm-dot--e4" cx="470" cy="470" r="10"/>
+      </svg>
+    </div>
+
+  </div>
+  <div class="lm-loader-meta" aria-hidden="true">
+    <span class="lm-loader-welcome">Welcome</span>
+    <span class="lm-loader-title">Loomy 2 <span class="lm-loader-sub">luminamoon</span></span>
+    <span class="lm-loader-dots-bar">
+      <span></span><span></span><span></span><span></span>
+    </span>
+  </div>
+</div>
+
+      
+
+  
+
+<header class="md-header md-header--shadow md-header--lifted" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Loomy 2 (luminamoon)" class="md-header__button md-logo" aria-label="Loomy 2 (luminamoon)" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Loomy 2 (luminamoon)
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Interactive Architecture
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+          <span class="md-visually-hidden">Search</span>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/cloverx-id/luminamoon" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    cloverx-id/luminamoon
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+    
+      
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../en/" class="md-tabs__link">
+          
+  
+  User Guide
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../optimize/standalone_guide/" class="md-tabs__link">
+          
+  
+  Optimizer
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
+          
+  
+  Ra-Family
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../dataloader/standalone_guide/" class="md-tabs__link">
+          
+  
+  Data Engine
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../datasets/" class="md-tabs__link">
+          
+  
+  Datasets
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../references/" class="md-tabs__link">
+          
+  
+  Resources
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../faq/" class="md-tabs__link">
+          
+  
+  Q&A
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+    
+  
+</header>
+    
+
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+                
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Loomy 2 (luminamoon)" class="md-nav__button md-logo" aria-label="Loomy 2 (luminamoon)" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Loomy 2 (luminamoon)
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/cloverx-id/luminamoon" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    cloverx-id/luminamoon
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Home
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  User Guide
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  User Guide
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../en/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Overview
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Monorepo Overview
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../en/01_getting_started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  01. Getting Started
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../en/02_user_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  02. User Guide
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../en/03_configuration_api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  03. Configuration & API
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../en/04_architecture_and_hardware/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  04. Architecture & Hardware
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../en/05_training_recipes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  05. Training & Data Recipes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../en/06_experimental/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  06. Experimental Modules
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../en/07_migration_and_cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  07. Migration & CLI Reference
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Optimizer
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Optimizer
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../optimize/standalone_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Standalone Guide
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../optimize/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Developer Architecture Index
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../optimize/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  01. Core & Math (CLM / TD-CLM)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../optimize/simd/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  02. SIMD Vectorization
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../optimize/cubecl/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  03. CubeCL Portable GPU
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../optimize/triton_aot/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  04. Triton AOT & GPU Drivers
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../optimize/dispatch/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  05. Dispatch & Routing
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../optimize/python_ffi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  06. Python FFI & PyO3 Bridge
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../optimize/python_runtime/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  07. Python Runtime & GPU Mixin
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Ra-Family
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Ra-Family
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Architecture Overview
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+      <a href="././" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Interactive Architecture
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../standalone_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Standalone Guide
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Data Engine
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_5">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Data Engine
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dataloader/standalone_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Standalone Guide
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dataloader/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Developer Architecture Index
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dataloader/coord_and_metadata/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  01. Stream Coordinates & Checkpoints
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dataloader/dedup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  02. Exact XXH3-128 Deduplication
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dataloader/simd_and_postprocess/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  03. SIMD Scanner & Post-Processing
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dataloader/sources_and_streaming/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  04. Quality Filtering & MinHash LSH
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dataloader/preram/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  05. StringTensor, Packing & Pipelines
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dataloader/multimodal_and_hf_hub/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  06. Columnar Serialization (Parquet / Arrow)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dataloader/python_ffi_and_runtime/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  07. Python FFI & Fused Pipelines
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Datasets
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_6">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Datasets
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../datasets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Overview & Hub Catalog
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../datasets/parallel_en_id_corpus/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Parallel EN-ID Corpus
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../datasets/indonesian_ktp_24k/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Indonesian KTP 24K (OCR)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../datasets/image_moderation_safety/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Visual Safety & Moderation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Resources
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_7">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Resources
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  References & Citations
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_7_2" id="__nav_7_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Verification & Security
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_7_2_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_7_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Verification & Security
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../lse_methodology/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Eval Methodology (v2.0.0)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Security Policy & Contacts
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../updates_and_security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Updates & Security Lifecycle
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dependencies/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Dependency Compatibility Index
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dependencies/01_rust_toolchain_and_simd/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  01. Rust Toolchain & SIMD
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dependencies/02_python_pyo3_and_maturin/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  02. Python PyO3 & Maturin
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dependencies/03_pytorch_and_triton_jit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  03. PyTorch & Triton JIT
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dependencies/04_cuda_and_rocm_hip_drivers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  04. CUDA & ROCm HIP Drivers
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dependencies/05_cubecl_portable_gpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  05. CubeCL Portable GPU
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dependencies/06_dataloader_crates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  06. Data Engine Crates
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_7_3" id="__nav_7_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Changelogs
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_7_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_7_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Changelogs
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../changelogs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Changelog Index
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../changelogs/LUMINAV_ALGORITHM_CHANGELOG/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  LuminaV Algorithm Changelog
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../changelogs/SOFTWARE_CHANGELOG/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Software Release Changelog
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Q&A
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_8">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Q&A
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../faq/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  General Q&A
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../faq/technical/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Technical Q&A
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+                
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" hidden>
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+                
+
+  
+
+
+
+  
+
+
+  <nav class="md-path" aria-label="Navigation" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href="../.." class="md-path__link">
+        
+  
+  <span class="md-ellipsis">
+    Home
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+    
+    
+    
+      <li class="md-path__item">
+        <a href="../" class="md-path__link">
+          
+  
+  <span class="md-ellipsis">
+    Ra-Family
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+  
+  
+
+
+<h1 id="architecture-explorer-luminamoonnn">Architecture Explorer (<code>luminamoon.nn</code>)<a class="headerlink" href="#architecture-explorer-luminamoonnn" title="Permanent link">&para;</a></h1>
+<p>Interactive blueprints of the <code>luminamoon</code> v2.0 architecture, end-to-end training loop (<code>luminamoon.data</code> + <code>luminamoon.nn</code> + <code>luminamoon.optimizer</code>), and copy-ready PyTorch training recipes. Click any block to open its pinned explanation panel on the right.</p>
+<div class="nn-arch-shell" data-nn-arch>
+  <div class="nn-arch-nav">
+    <div class="nn-arch-tabs" role="tablist" aria-label="Architecture and training views">
+      <button type="button" class="nn-arch-tab is-active" role="tab" aria-selected="true" data-arch-tab="pipeline">
+        Architecture
+      </button>
+      <button type="button" class="nn-arch-tab" role="tab" aria-selected="false" data-arch-tab="training">
+        Training Pipeline
+      </button>
+      <button type="button" class="nn-arch-tab" role="tab" aria-selected="false" data-arch-tab="code">
+        Training Code
+      </button>
+      <button type="button" class="nn-arch-tab" role="tab" aria-selected="false" data-arch-tab="dkd">
+        Reversible DKD
+      </button>
+      <button type="button" class="nn-arch-tab" role="tab" aria-selected="false" data-arch-tab="glossary">
+        Reference
+      </button>
+    </div>
+
+    <div class="nn-segmented" data-preset-wrap role="group" aria-label="Highlight pipeline mode">
+      <button type="button" class="nn-seg-btn is-active" aria-pressed="true" data-preset="all">All</button>
+      <button type="button" class="nn-seg-btn" aria-pressed="false" data-preset="stage1">Standard</button>
+      <button type="button" class="nn-seg-btn" aria-pressed="false" data-preset="stage2">Cross-Chunk Memory</button>
+    </div>
+  </div>
+
+  <!-- VIEW 1: ARCHITECTURE SCHEMATIC + PINNED RIGHT PANEL -->
+  <div class="nn-arch-view is-active" role="tabpanel" data-arch-view="pipeline">
+    <div class="nn-stage-layout" data-stage-layout data-drawer-open="false">
+      <div class="nn-canvas-col">
+        <div class="nn-canvas-pane">
+          <div class="nn-svg-wrap">
+            <svg class="nn-svg-diagram" data-pipeline-svg viewBox="0 0 760 1156" role="img" aria-label="Input-to-output luminamoon v2.0 architecture schematic">
+              <defs>
+                <marker id="nn-arr-core" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1.4 L 9 5 L 0 8.6 z" class="nn-arrow-core"></path>
+                </marker>
+                <marker id="nn-arr-muted" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1.4 L 9 5 L 0 8.6 z" class="nn-arrow-muted"></path>
+                </marker>
+                <marker id="nn-arr-stage2" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1.4 L 9 5 L 0 8.6 z" class="nn-arrow-stage2"></path>
+                </marker>
+              </defs>
+
+              <!-- Left-Aligned Phase & Step Indices (x=22) + Dotted Leader Guides -->
+              <text x="22" y="37" class="nn-phase-label">01 &middot; INPUT</text>
+              <line x1="94" y1="33" x2="186" y2="33" class="nn-leader"></line>
+              <circle cx="186" cy="33" r="1.8" class="nn-leader-dot"></circle>
+
+              <text x="22" y="296" class="nn-phase-label">02 &middot; BACKBONE</text>
+              <line x1="112" y1="292" x2="126" y2="292" class="nn-leader"></line>
+              <circle cx="126" cy="292" r="1.8" class="nn-leader-dot"></circle>
+
+              <text x="22" y="351" class="nn-step-label">1 &middot; NORM</text>
+              <line x1="84" y1="347" x2="144" y2="347" class="nn-leader"></line>
+              <circle cx="144" cy="347" r="1.8" class="nn-leader-dot"></circle>
+
+              <text x="22" y="427" class="nn-step-label">2 &middot; DRIFT 1</text>
+              <line x1="100" y1="423" x2="144" y2="423" class="nn-leader"></line>
+              <circle cx="144" cy="423" r="1.8" class="nn-leader-dot"></circle>
+
+              <text x="22" y="505" class="nn-step-label">3 &middot; POS</text>
+              <line x1="78" y1="501" x2="206" y2="501" class="nn-leader"></line>
+              <circle cx="206" cy="501" r="1.8" class="nn-leader-dot"></circle>
+
+              <text x="22" y="655" class="nn-step-label">4 &middot; KICK</text>
+              <line x1="84" y1="651" x2="144" y2="651" class="nn-leader"></line>
+              <circle cx="144" cy="651" r="1.8" class="nn-leader-dot"></circle>
+
+              <text x="22" y="753" class="nn-step-label">5 &middot; DRIFT 2</text>
+              <line x1="100" y1="749" x2="174" y2="749" class="nn-leader"></line>
+              <circle cx="174" cy="749" r="1.8" class="nn-leader-dot"></circle>
+
+              <text x="22" y="1124" class="nn-phase-label">03 &middot; OUTPUT</text>
+              <line x1="102" y1="1120" x2="186" y2="1120" class="nn-leader"></line>
+              <circle cx="186" cy="1120" r="1.8" class="nn-leader-dot"></circle>
+
+              <!-- ===== CONNECTORS (drawn behind nodes) ===== -->
+              <path d="M 310 50 L 310 70" class="nn-edge nn-edge-core" marker-end="url(#nn-arr-core)"></path>
+
+              <path d="M 310 122 L 310 146" class="nn-edge nn-edge-core" marker-end="url(#nn-arr-core)"></path>
+              <text x="320" y="138" class="nn-edge-label">input_ids [B, S]</text>
+
+              <!-- Parallel Right Metadata Rails from SequencePacker -->
+              <path d="M 432 106 L 518 106 L 518 501 L 410 501" class="nn-edge nn-edge-meta" marker-end="url(#nn-arr-muted)"></path>
+              <text x="532" y="304" text-anchor="middle" class="nn-edge-label" transform="rotate(-90 532 304)">pos_ids (offset)</text>
+
+              <path d="M 518 501 L 518 651 L 474 651" class="nn-edge nn-edge-meta" marker-end="url(#nn-arr-muted)"></path>
+              <text x="532" y="566" text-anchor="middle" class="nn-edge-label" transform="rotate(-90 532 566)">doc_ids</text>
+
+              <g data-stage="stage2">
+                <path d="M 432 88 L 644 88 L 644 586" class="nn-edge nn-edge-stage2" marker-end="url(#nn-arr-stage2)"></path>
+                <text x="634" y="336" text-anchor="middle" class="nn-edge-label-stage2" transform="rotate(-90 634 336)">is_continuation [B]</text>
+              </g>
+
+              <g data-stage="optional">
+                <path d="M 154 169 L 212 169" class="nn-edge nn-edge-opt" marker-end="url(#nn-arr-muted)"></path>
+              </g>
+
+              <path d="M 310 190 L 310 210" class="nn-edge nn-edge-core" marker-end="url(#nn-arr-core)"></path>
+
+              <g data-stage="optional">
+                <path d="M 154 229 L 212 229" class="nn-edge nn-edge-opt" marker-end="url(#nn-arr-muted)"></path>
+              </g>
+
+              <path d="M 310 246 L 310 272" class="nn-edge nn-edge-core" marker-end="url(#nn-arr-core)"></path>
+              <text x="320" y="263" class="nn-edge-label">[B, L, D]</text>
+
+              <path d="M 310 806 L 310 832" class="nn-edge nn-edge-core" marker-end="url(#nn-arr-core)"></path>
+              <text x="320" y="823" class="nn-edge-label">(q_next, p_next)</text>
+
+              <g data-stage="stage2">
+                <path d="M 430 851 L 520 851 L 520 659 L 556 659" class="nn-edge nn-edge-stage2" marker-end="url(#nn-arr-stage2)"></path>
+                <text x="510" y="756" text-anchor="middle" class="nn-edge-label-stage2" transform="rotate(-90 510 756)">past chunk [B, N, D]</text>
+              </g>
+
+              <path d="M 310 868 L 310 899" class="nn-edge nn-edge-core" marker-end="url(#nn-arr-core)"></path>
+
+              <g data-stage="stage2">
+                <path d="M 644 864 L 644 914 L 325 914" class="nn-edge nn-edge-stage2" marker-end="url(#nn-arr-stage2)"></path>
+                <text x="486" y="905" text-anchor="middle" class="nn-edge-label-stage2">delta (if is_continuation)</text>
+              </g>
+
+              <path d="M 297 914 L 154 914 L 154 1048 L 184 1048" class="nn-edge nn-edge-core" marker-end="url(#nn-arr-core)"></path>
+              <text x="145" y="982" text-anchor="middle" class="nn-edge-label" transform="rotate(-90 145 982)">direct</text>
+
+              <g data-stage="optional">
+                <path d="M 310 927 L 310 948" class="nn-edge nn-edge-opt" marker-end="url(#nn-arr-muted)"></path>
+                <path d="M 310 994 L 310 1020" class="nn-edge nn-edge-opt" marker-end="url(#nn-arr-muted)"></path>
+              </g>
+
+              <path d="M 310 1074 L 310 1100" class="nn-edge nn-edge-core" marker-end="url(#nn-arr-core)"></path>
+
+              <!-- ===== 01. INPUT & PACKING ===== -->
+              <g class="nn-svg-static" data-stage="core">
+                <rect x="192" y="16" width="236" height="34" rx="17" class="nn-node-static"></rect>
+                <text x="310" y="37" text-anchor="middle" class="nn-svg-sub">Input &middot; Tokenized Docs</text>
+              </g>
+
+              <g class="nn-svg-node" data-mod="packer" data-tier="core" data-stage="core" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect SequencePacker">
+                <rect x="188" y="72" width="244" height="50" rx="6" class="nn-node-rect"></rect>
+                <text x="310" y="94" text-anchor="middle" class="nn-svg-title">SequencePacker</text>
+                <text x="310" y="112" text-anchor="middle" class="nn-svg-sub">best_fit | continue &middot; loss_mask</text>
+              </g>
+
+              <g class="nn-svg-node" data-mod="sin3d" data-tier="optional" data-stage="optional" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect Sinusoidal3DEmbedding">
+                <rect x="22" y="148" width="132" height="42" rx="6" class="nn-node-rect nn-node-opt"></rect>
+                <text x="88" y="167" text-anchor="middle" class="nn-svg-title-sm">Sinusoidal3D</text>
+                <text x="88" y="182" text-anchor="middle" class="nn-svg-sub">3D coords &middot; opt</text>
+              </g>
+
+              <g class="nn-svg-static" data-stage="core">
+                <rect x="214" y="148" width="192" height="42" rx="6" class="nn-node-static"></rect>
+                <text x="310" y="167" text-anchor="middle" class="nn-svg-title-sm">Token Embeddings</text>
+                <text x="310" y="182" text-anchor="middle" class="nn-svg-sub">[B, S, D]</text>
+              </g>
+
+              <g class="nn-svg-node" data-mod="hub" data-tier="optional" data-stage="optional" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect OrthogonalHub">
+                <rect x="22" y="208" width="132" height="42" rx="6" class="nn-node-rect nn-node-opt"></rect>
+                <text x="88" y="227" text-anchor="middle" class="nn-svg-title-sm">OrthogonalHub</text>
+                <text x="88" y="242" text-anchor="middle" class="nn-svg-sub">[B, H, D] &middot; opt</text>
+              </g>
+
+              <g class="nn-svg-static" data-stage="core">
+                <rect x="214" y="212" width="192" height="34" rx="5" class="nn-node-static"></rect>
+                <text x="310" y="233" text-anchor="middle" class="nn-svg-sub">cat(hub, tok) &rarr; [B, L, D]</text>
+              </g>
+
+              <!-- ===== 02. HYBRID REVERSIBLE DKD BACKBONE ===== -->
+              <g class="nn-svg-node" data-mod="dkd" data-tier="core" data-stage="core" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect ReversibleDKDStack">
+                <rect x="130" y="274" width="360" height="532" rx="8" class="nn-node-rect nn-node-container"></rect>
+                <text x="310" y="297" text-anchor="middle" class="nn-svg-title">ReversibleDKDStack (&times; N)</text>
+                <line x1="130" y1="310" x2="490" y2="310" class="nn-divider-line"></line>
+              </g>
+
+              <g class="nn-svg-node" data-mod="ranorm" data-tier="core" data-stage="core" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect RaNorm">
+                <rect x="148" y="324" width="152" height="46" rx="5" class="nn-node-rect nn-node-inner"></rect>
+                <text x="224" y="344" text-anchor="middle" class="nn-svg-title-sm">RaNorm</text>
+                <text x="224" y="361" text-anchor="middle" class="nn-svg-sub">L1 norm &middot; core</text>
+              </g>
+              <g class="nn-svg-node" data-mod="dyt" data-tier="optional" data-stage="optional" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect DynamicRaTanh">
+                <rect x="320" y="324" width="152" height="46" rx="5" class="nn-node-rect nn-node-opt"></rect>
+                <text x="396" y="344" text-anchor="middle" class="nn-svg-title-sm">DynamicRaTanh</text>
+                <text x="396" y="361" text-anchor="middle" class="nn-svg-sub">norm-free &middot; opt</text>
+              </g>
+
+              <path d="M 310 370 L 310 398" class="nn-edge nn-edge-core" marker-end="url(#nn-arr-core)"></path>
+
+              <g class="nn-svg-node" data-mod="swiglu" data-tier="core" data-stage="core" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect RaSwiGLU">
+                <rect x="148" y="400" width="152" height="46" rx="5" class="nn-node-rect nn-node-inner"></rect>
+                <text x="224" y="420" text-anchor="middle" class="nn-svg-title-sm">RaSwiGLU</text>
+                <text x="224" y="437" text-anchor="middle" class="nn-svg-sub">dense FFN &middot; core</text>
+              </g>
+              <g class="nn-svg-node" data-mod="moe" data-tier="optional" data-stage="optional" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect RaMoE">
+                <rect x="320" y="400" width="152" height="46" rx="5" class="nn-node-rect nn-node-opt"></rect>
+                <text x="396" y="420" text-anchor="middle" class="nn-svg-title-sm">RaMoE</text>
+                <text x="396" y="437" text-anchor="middle" class="nn-svg-sub">ALF-LB &middot; opt</text>
+              </g>
+
+              <path d="M 310 446 L 310 476" class="nn-edge nn-edge-core" marker-end="url(#nn-arr-core)"></path>
+              <text x="320" y="465" class="nn-edge-label">q_half</text>
+
+              <g class="nn-svg-node" data-mod="qrope" data-tier="core" data-stage="core" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect QRoPE">
+                <rect x="212" y="478" width="196" height="46" rx="5" class="nn-node-rect nn-node-inner"></rect>
+                <text x="310" y="498" text-anchor="middle" class="nn-svg-title-sm">QRoPE</text>
+                <text x="310" y="515" text-anchor="middle" class="nn-svg-sub">Spin(4) &middot; 2D pos_ids</text>
+              </g>
+
+              <path d="M 224 524 L 224 552" class="nn-edge nn-edge-core" marker-end="url(#nn-arr-core)"></path>
+              <path d="M 396 524 L 396 624" class="nn-edge nn-edge-core" marker-end="url(#nn-arr-core)"></path>
+              <text x="405" y="578" class="nn-edge-label">no decay</text>
+
+              <g class="nn-svg-node" data-mod="ddb" data-tier="core" data-stage="core" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect DistanceDecayBias">
+                <rect x="148" y="554" width="152" height="44" rx="5" class="nn-node-rect nn-node-inner"></rect>
+                <text x="224" y="573" text-anchor="middle" class="nn-svg-title-sm">DistanceDecay</text>
+                <text x="224" y="589" text-anchor="middle" class="nn-svg-sub">SRAM local bias</text>
+              </g>
+              <path d="M 224 598 L 224 624" class="nn-edge nn-edge-core" marker-end="url(#nn-arr-core)"></path>
+
+              <g class="nn-svg-node" data-mod="lkv" data-tier="core" data-stage="core" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect LatentKVAttention">
+                <rect x="148" y="626" width="152" height="50" rx="5" class="nn-node-rect nn-node-inner"></rect>
+                <text x="224" y="647" text-anchor="middle" class="nn-svg-title-sm">LatentKVAttn</text>
+                <text x="224" y="665" text-anchor="middle" class="nn-svg-sub">low-rank KV &middot; core</text>
+              </g>
+
+              <g class="nn-svg-node" data-mod="rafa" data-tier="core" data-stage="core" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect Global RaAttention">
+                <rect x="320" y="626" width="152" height="50" rx="5" class="nn-node-rect nn-node-inner"></rect>
+                <text x="396" y="647" text-anchor="middle" class="nn-svg-title-sm">RaAttention</text>
+                <text x="396" y="665" text-anchor="middle" class="nn-svg-sub">global &middot; hybrid</text>
+              </g>
+
+              <path d="M 224 676 L 224 694 L 396 694 L 396 676" class="nn-edge nn-edge-core"></path>
+              <path d="M 310 694 L 310 722" class="nn-edge nn-edge-core" marker-end="url(#nn-arr-core)"></path>
+              <text x="320" y="712" class="nn-edge-label">p_next</text>
+
+              <g class="nn-svg-node" data-mod="swiglu" data-tier="core" data-stage="core" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect Drift 2 FFN">
+                <rect x="178" y="724" width="264" height="50" rx="5" class="nn-node-rect nn-node-inner"></rect>
+                <text x="310" y="745" text-anchor="middle" class="nn-svg-title-sm">Drift 2 &middot; RaSwiGLU / RaMoE</text>
+                <text x="310" y="763" text-anchor="middle" class="nn-svg-sub">q_half + 0.5 &middot; dt &middot; FFN(norm(p_next))</text>
+              </g>
+
+              <g class="nn-svg-static" data-stage="core">
+                <rect x="190" y="834" width="240" height="34" rx="5" class="nn-node-static"></rect>
+                <text x="310" y="855" text-anchor="middle" class="nn-svg-sub">Concat (q, p) &amp; Slice &rarr; [B, S, D]</text>
+              </g>
+
+              <!-- ===== RIGHT DOCK: CROSS-CHUNK CAUSAL MEMORY TAP ===== -->
+              <g class="nn-svg-node" data-mod="tap" data-tier="stage2" data-stage="stage2" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect CausalMemoryTap">
+                <rect x="546" y="588" width="196" height="276" rx="8" class="nn-node-rect nn-node-stage2"></rect>
+                <text x="644" y="607" text-anchor="middle" class="nn-svg-tag-stage2">CROSS-CHUNK MEMORY</text>
+                <text x="644" y="625" text-anchor="middle" class="nn-svg-title">CausalMemoryTap</text>
+              </g>
+
+              <g class="nn-svg-node" data-mod="twotier" data-tier="stage2" data-stage="stage2" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect TwoTierMemory">
+                <rect x="558" y="638" width="172" height="42" rx="5" class="nn-node-rect nn-node-stage2-step"></rect>
+                <text x="644" y="656" text-anchor="middle" class="nn-svg-title-sm">1. TwoTierMemory</text>
+                <text x="644" y="671" text-anchor="middle" class="nn-svg-sub">past &rarr; L1 + L2</text>
+              </g>
+              <g data-stage="stage2">
+                <path d="M 644 680 L 644 692" class="nn-edge nn-edge-stage2-solid" marker-end="url(#nn-arr-stage2)"></path>
+              </g>
+
+              <g class="nn-svg-node" data-mod="dgate" data-tier="stage2" data-stage="stage2" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect DirectiveGate">
+                <rect x="558" y="694" width="172" height="42" rx="5" class="nn-node-rect nn-node-stage2-step"></rect>
+                <text x="644" y="712" text-anchor="middle" class="nn-svg-title-sm">2. DirectiveGate</text>
+                <text x="644" y="727" text-anchor="middle" class="nn-svg-sub">cosine + FiLM</text>
+              </g>
+              <g data-stage="stage2">
+                <path d="M 644 736 L 644 748" class="nn-edge nn-edge-stage2-solid" marker-end="url(#nn-arr-stage2)"></path>
+              </g>
+
+              <g class="nn-svg-node" data-mod="slot" data-tier="stage2" data-stage="stage2" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect SlotCrossAttention">
+                <rect x="558" y="750" width="172" height="42" rx="5" class="nn-node-rect nn-node-stage2-step"></rect>
+                <text x="644" y="768" text-anchor="middle" class="nn-svg-title-sm">3. SlotCrossAttn</text>
+                <text x="644" y="783" text-anchor="middle" class="nn-svg-sub">&rarr; slots [B, M, D]</text>
+              </g>
+              <g data-stage="stage2">
+                <path d="M 644 792 L 644 804" class="nn-edge nn-edge-stage2-solid" marker-end="url(#nn-arr-stage2)"></path>
+              </g>
+
+              <g class="nn-svg-static" data-stage="stage2">
+                <rect x="558" y="806" width="172" height="44" rx="5" class="nn-node-stage2-readout"></rect>
+                <text x="644" y="824" text-anchor="middle" class="nn-svg-sub">4. Token Cross-Attn</text>
+                <text x="644" y="839" text-anchor="middle" class="nn-svg-sub">Q=x, K/V=slots</text>
+              </g>
+
+              <!-- ===== 03. READOUT & OUTPUT ===== -->
+              <circle cx="310" cy="914" r="13" class="nn-op-circle"></circle>
+              <text x="310" y="914" text-anchor="middle" dominant-baseline="central" class="nn-op-symbol">+</text>
+
+              <g class="nn-svg-node" data-mod="rollout" data-tier="optional" data-stage="optional" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect ResidualRollout">
+                <rect x="200" y="950" width="220" height="44" rx="6" class="nn-node-rect nn-node-opt"></rect>
+                <text x="310" y="969" text-anchor="middle" class="nn-svg-title-sm">ResidualRollout</text>
+                <text x="310" y="985" text-anchor="middle" class="nn-svg-sub">N-step refinement &middot; opt</text>
+              </g>
+
+              <g class="nn-svg-node" data-mod="lce" data-tier="core" data-stage="core" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect LinearCrossEntropy">
+                <rect x="186" y="1022" width="248" height="52" rx="6" class="nn-node-rect"></rect>
+                <text x="310" y="1044" text-anchor="middle" class="nn-svg-title">RaNorm &rarr; LinearCrossEntropy</text>
+                <text x="310" y="1062" text-anchor="middle" class="nn-svg-sub">chunked fused CE &middot; loss_mask</text>
+              </g>
+
+              <g class="nn-svg-static" data-stage="core">
+                <rect x="176" y="1102" width="268" height="36" rx="18" class="nn-node-static"></rect>
+                <text x="310" y="1124" text-anchor="middle" class="nn-svg-sub">Output &middot; Loss | Logits (lm_head)</text>
+              </g>
+            </svg>
+          </div>
+
+          <div class="nn-canvas-footer">
+            <div class="nn-key-group">
+              <span class="nn-key-item"><span class="nn-key-swatch is-core"></span>Core</span>
+              <span class="nn-key-item"><span class="nn-key-swatch is-opt"></span>Optional</span>
+              <span class="nn-key-item"><span class="nn-key-swatch is-stage2"></span>Cross-Chunk Memory</span>
+            </div>
+            <span class="nn-canvas-tip">Click any block to inspect</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pinned Auto-Open Inspection Panel -->
+      <aside class="nn-drawer" data-drawer data-active-tier="core" aria-hidden="true" aria-live="polite">
+        <div class="nn-drawer-inner">
+          <div class="nn-ins-top">
+            <span class="nn-ins-kicker" data-ins="kicker"></span>
+            <div class="nn-ins-controls" aria-label="Module panel controls">
+              <button type="button" class="nn-icon-btn" data-ins-prev aria-label="Previous module">&larr;</button>
+              <span class="nn-ins-count" data-ins="count"></span>
+              <button type="button" class="nn-icon-btn" data-ins-next aria-label="Next module">&rarr;</button>
+              <button type="button" class="nn-icon-btn is-close" data-ins-close aria-label="Close panel">&times;</button>
+            </div>
+          </div>
+          <div class="nn-ins-head">
+            <h3 class="nn-ins-title" data-ins="title"></h3>
+            <span class="nn-ins-module" data-ins="module"></span>
+          </div>
+          <div class="nn-ins-sig">
+            <div class="nn-sig-row"><span class="nn-sig-key">In</span><span class="nn-sig-val" data-ins="in"></span></div>
+            <div class="nn-sig-row"><span class="nn-sig-key">Out</span><span class="nn-sig-val" data-ins="out"></span></div>
+          </div>
+          <p class="nn-ins-desc" data-ins="desc"></p>
+          <div class="nn-ins-guidance">
+            <span class="nn-ins-guidance-label" data-ins="when-title"></span>
+            <p class="nn-ins-guidance-text" data-ins="when"></p>
+          </div>
+          <div class="nn-ins-section">
+            <span class="nn-ins-label">Parameters</span>
+            <div class="nn-param-table" data-ins="params"></div>
+          </div>
+          <div class="nn-ins-section">
+            <span class="nn-ins-label">Notes</span>
+            <ul class="nn-notes-list" data-ins="notes"></ul>
+          </div>
+          <div class="nn-ins-section">
+            <div class="nn-ins-section-head">
+              <span class="nn-ins-label">Usage</span>
+              <button type="button" class="nn-copy-btn" data-ins-copy>Copy</button>
+            </div>
+            <div class="nn-code-wrap">
+              <pre class="nn-code-pre"><code class="nn-code-el" data-ins="snippet"></code></pre>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- VIEW 2: END-TO-END TRAINING PIPELINE SCHEMATIC + PINNED RIGHT PANEL -->
+  <div class="nn-arch-view" role="tabpanel" data-arch-view="training">
+    <div class="nn-stage-layout" data-stage-layout data-drawer-open="false">
+      <div class="nn-canvas-col">
+        <div class="nn-canvas-pane">
+          <div class="nn-svg-wrap">
+            <svg class="nn-svg-diagram" data-pipeline-svg viewBox="0 0 600 842" role="img" aria-label="End-to-end luminamoon training pipeline schematic from data curation to LuminaV optimizer and checkpointing">
+              <defs>
+                <marker id="tr-arr-core" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1.4 L 9 5 L 0 8.6 z" class="nn-arrow-core"></path>
+                </marker>
+                <marker id="tr-arr-muted" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1.4 L 9 5 L 0 8.6 z" class="nn-arrow-muted"></path>
+                </marker>
+              </defs>
+
+              <!-- Left-Aligned Phase Indices + Dotted Leader Guides -->
+              <text x="24" y="106" class="nn-phase-label">01 &middot; DATA</text>
+              <line x1="88" y1="102" x2="178" y2="102" class="nn-leader"></line>
+              <circle cx="178" cy="102" r="1.8" class="nn-leader-dot"></circle>
+
+              <text x="24" y="291" class="nn-phase-label">02 &middot; MODEL</text>
+              <line x1="94" y1="287" x2="168" y2="287" class="nn-leader"></line>
+              <circle cx="168" cy="287" r="1.8" class="nn-leader-dot"></circle>
+
+              <text x="24" y="384" class="nn-phase-label">03 &middot; LOSS</text>
+              <line x1="88" y1="380" x2="186" y2="380" class="nn-leader"></line>
+              <circle cx="186" cy="380" r="1.8" class="nn-leader-dot"></circle>
+
+              <text x="24" y="558" class="nn-phase-label">04 &middot; OPTIM</text>
+              <line x1="94" y1="554" x2="178" y2="554" class="nn-leader"></line>
+              <circle cx="178" cy="554" r="1.8" class="nn-leader-dot"></circle>
+
+              <text x="24" y="772" class="nn-phase-label">05 &middot; STATE</text>
+              <line x1="94" y1="768" x2="178" y2="768" class="nn-leader"></line>
+              <circle cx="178" cy="768" r="1.8" class="nn-leader-dot"></circle>
+
+              <!-- Connectors -->
+              <path d="M 320 52 L 320 74" class="nn-edge nn-edge-core" marker-end="url(#tr-arr-core)"></path>
+              <path d="M 320 128 L 320 164" class="nn-edge nn-edge-core" marker-end="url(#tr-arr-core)"></path>
+              <text x="330" y="150" class="nn-edge-label">cleaned text</text>
+
+              <path d="M 320 218 L 320 258" class="nn-edge nn-edge-core" marker-end="url(#tr-arr-core)"></path>
+              <text x="330" y="242" class="nn-edge-label">TokenBatch (GPU)</text>
+
+              <path d="M 320 314 L 320 352" class="nn-edge nn-edge-core" marker-end="url(#tr-arr-core)"></path>
+              <text x="330" y="337" class="nn-edge-label">hidden [B, S, D]</text>
+
+              <path d="M 320 406 L 320 444" class="nn-edge nn-edge-core" marker-end="url(#tr-arr-core)"></path>
+              <text x="330" y="429" class="nn-edge-label">scalar loss</text>
+
+              <path d="M 320 498 L 320 538" class="nn-edge nn-edge-core" marker-end="url(#tr-arr-core)"></path>
+              <text x="330" y="522" class="nn-edge-label">param grads</text>
+
+              <!-- Direct bypass around optional MoE ALF-LB bias update -->
+              <path d="M 184 567 L 142 567 L 142 758 L 182 758" class="nn-edge nn-edge-core" marker-end="url(#tr-arr-core)"></path>
+              <text x="133" y="662" text-anchor="middle" class="nn-edge-label" transform="rotate(-90 133 662)">dense</text>
+
+              <path d="M 320 594 L 320 632" class="nn-edge nn-edge-opt" marker-end="url(#tr-arr-muted)"></path>
+              <path d="M 320 684 L 320 728" class="nn-edge nn-edge-opt" marker-end="url(#tr-arr-muted)"></path>
+
+              <!-- Loop return arrow from Checkpoint / Next Step back to SequencePacker -->
+              <path d="M 456 758 L 528 758 L 528 191 L 458 191" class="nn-edge nn-edge-meta" marker-end="url(#tr-arr-muted)"></path>
+              <text x="518" y="474" text-anchor="middle" class="nn-edge-label" transform="rotate(-90 518 474)">next step / resume</text>
+
+              <!-- Nodes (all centered text, snug widths) -->
+              <g class="nn-svg-static">
+                <rect x="200" y="18" width="240" height="34" rx="17" class="nn-node-static"></rect>
+                <text x="320" y="39" text-anchor="middle" class="nn-svg-sub">Raw Corpora (JSONL / Parquet)</text>
+              </g>
+
+              <g class="nn-svg-node" data-mod="tr_data" data-tier="core" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect DataPipeline">
+                <rect x="184" y="76" width="272" height="52" rx="6" class="nn-node-rect"></rect>
+                <text x="320" y="98" text-anchor="middle" class="nn-svg-title">DataPipeline &amp; QualityFilter</text>
+                <text x="320" y="116" text-anchor="middle" class="nn-svg-sub">clean &rarr; FineWeb &rarr; dedup &rarr; shard</text>
+              </g>
+
+              <g class="nn-svg-node" data-mod="tr_pack" data-tier="core" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect SequencePacker">
+                <rect x="184" y="166" width="272" height="52" rx="6" class="nn-node-rect"></rect>
+                <text x="320" y="188" text-anchor="middle" class="nn-svg-title">SequencePacker</text>
+                <text x="320" y="206" text-anchor="middle" class="nn-svg-sub">best_fit | continue &middot; pos_ids, doc_ids</text>
+              </g>
+
+              <g class="nn-svg-node" data-mod="tr_model" data-tier="core" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect Model Forward">
+                <rect x="174" y="260" width="292" height="54" rx="6" class="nn-node-rect"></rect>
+                <text x="320" y="282" text-anchor="middle" class="nn-svg-title">Model Forward</text>
+                <text x="320" y="300" text-anchor="middle" class="nn-svg-sub">Loomy &middot; opt. PrecisionWrapper</text>
+              </g>
+
+              <g class="nn-svg-node" data-mod="tr_loss" data-tier="core" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect LinearCrossEntropy">
+                <rect x="192" y="354" width="256" height="52" rx="6" class="nn-node-rect"></rect>
+                <text x="320" y="376" text-anchor="middle" class="nn-svg-title">LinearCrossEntropy</text>
+                <text x="320" y="394" text-anchor="middle" class="nn-svg-sub">chunked CE &middot; ignore_index=-100</text>
+              </g>
+
+              <g class="nn-svg-node" data-mod="tr_bwd" data-tier="core" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect Backward Pass">
+                <rect x="192" y="446" width="256" height="52" rx="6" class="nn-node-rect"></rect>
+                <text x="320" y="468" text-anchor="middle" class="nn-svg-title">Backward Pass</text>
+                <text x="320" y="486" text-anchor="middle" class="nn-svg-sub">reversible recompute &middot; opt in_backward</text>
+              </g>
+
+              <g class="nn-svg-node" data-mod="tr_opt" data-tier="core" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect LuminaV Optimizer">
+                <rect x="184" y="540" width="272" height="54" rx="6" class="nn-node-rect"></rect>
+                <text x="320" y="562" text-anchor="middle" class="nn-svg-title">LuminaV (+ AutoTune)</text>
+                <text x="320" y="580" text-anchor="middle" class="nn-svg-sub">step() &rarr; zero_grad(set_to_none=True)</text>
+              </g>
+
+              <g class="nn-svg-node" data-mod="tr_moe" data-tier="optional" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect RaMoE Bias Update">
+                <rect x="192" y="634" width="256" height="50" rx="6" class="nn-node-rect nn-node-opt"></rect>
+                <text x="320" y="655" text-anchor="middle" class="nn-svg-title-sm">RaMoE ALF-LB Bias Sync</text>
+                <text x="320" y="672" text-anchor="middle" class="nn-svg-sub">auto in eager &middot; update_expert_bias(counts)</text>
+              </g>
+
+              <g class="nn-svg-node" data-mod="tr_ckpt" data-tier="core" tabindex="0" role="button" aria-pressed="false" aria-label="Inspect Checkpointing">
+                <rect x="184" y="730" width="272" height="56" rx="6" class="nn-node-rect"></rect>
+                <text x="320" y="753" text-anchor="middle" class="nn-svg-title">Checkpoint &amp; Stream Commit</text>
+                <text x="320" y="772" text-anchor="middle" class="nn-svg-sub">model + LuminaV + pipe.commit()</text>
+              </g>
+            </svg>
+          </div>
+
+          <div class="nn-canvas-footer">
+            <div class="nn-key-group">
+              <span class="nn-key-item"><span class="nn-key-swatch is-core"></span>Core Loop</span>
+              <span class="nn-key-item"><span class="nn-key-swatch is-opt"></span>Optional (MoE)</span>
+            </div>
+            <span class="nn-canvas-tip">Click any stage to inspect</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pinned Auto-Open Inspection Panel for Training Pipeline -->
+      <aside class="nn-drawer" data-drawer data-active-tier="core" aria-hidden="true" aria-live="polite">
+        <div class="nn-drawer-inner">
+          <div class="nn-ins-top">
+            <span class="nn-ins-kicker" data-ins="kicker"></span>
+            <div class="nn-ins-controls" aria-label="Training stage controls">
+              <button type="button" class="nn-icon-btn" data-ins-prev aria-label="Previous stage">&larr;</button>
+              <span class="nn-ins-count" data-ins="count"></span>
+              <button type="button" class="nn-icon-btn" data-ins-next aria-label="Next stage">&rarr;</button>
+              <button type="button" class="nn-icon-btn is-close" data-ins-close aria-label="Close panel">&times;</button>
+            </div>
+          </div>
+          <div class="nn-ins-head">
+            <h3 class="nn-ins-title" data-ins="title"></h3>
+            <span class="nn-ins-module" data-ins="module"></span>
+          </div>
+          <div class="nn-ins-sig">
+            <div class="nn-sig-row"><span class="nn-sig-key">In</span><span class="nn-sig-val" data-ins="in"></span></div>
+            <div class="nn-sig-row"><span class="nn-sig-key">Out</span><span class="nn-sig-val" data-ins="out"></span></div>
+          </div>
+          <p class="nn-ins-desc" data-ins="desc"></p>
+          <div class="nn-ins-guidance">
+            <span class="nn-ins-guidance-label" data-ins="when-title"></span>
+            <p class="nn-ins-guidance-text" data-ins="when"></p>
+          </div>
+          <div class="nn-ins-section">
+            <span class="nn-ins-label">Parameters</span>
+            <div class="nn-param-table" data-ins="params"></div>
+          </div>
+          <div class="nn-ins-section">
+            <span class="nn-ins-label">Notes</span>
+            <ul class="nn-notes-list" data-ins="notes"></ul>
+          </div>
+          <div class="nn-ins-section">
+            <div class="nn-ins-section-head">
+              <span class="nn-ins-label">Usage</span>
+              <button type="button" class="nn-copy-btn" data-ins-copy>Copy</button>
+            </div>
+            <div class="nn-code-wrap">
+              <pre class="nn-code-pre"><code class="nn-code-el" data-ins="snippet"></code></pre>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- VIEW 3: COPYABLE TRAINING CODE RECIPES -->
+  <div class="nn-arch-view" role="tabpanel" data-arch-view="code">
+    <div class="nn-recipe-bar">
+      <div class="nn-segmented" role="group" aria-label="Select training recipe">
+        <button type="button" class="nn-seg-btn is-active" aria-pressed="true" data-recipe="full">Full</button>
+        <button type="button" class="nn-seg-btn" aria-pressed="false" data-recipe="standard">Standard Hybrid</button>
+        <button type="button" class="nn-seg-btn" aria-pressed="false" data-recipe="continue_mem">Cross-Chunk Memory</button>
+        <button type="button" class="nn-seg-btn" aria-pressed="false" data-recipe="moe_alflb">Sparse MoE (ALF-LB)</button>
+      </div>
+    </div>
+
+    <p class="nn-recipe-summary" data-recipe-summary></p>
+
+    <div class="nn-recipe-card">
+      <div class="nn-recipe-head">
+        <span class="nn-recipe-file" data-recipe-file>train_loomy_full.py</span>
+        <button type="button" class="nn-recipe-copy" data-recipe-copy>Copy Code</button>
+      </div>
+      <pre class="nn-recipe-pre"><code class="nn-code-el" data-recipe-code></code></pre>
+    </div>
+  </div>
+
+  <!-- VIEW 4: REVERSIBLE DKD SCHEMATIC -->
+  <div class="nn-arch-view" role="tabpanel" data-arch-view="dkd">
+    <div class="nn-dkd-bar">
+      <div class="nn-segmented" role="group" aria-label="DKD pass direction">
+        <button type="button" class="nn-seg-btn is-active" aria-pressed="true" data-dkd-dir="fwd">Forward (+)</button>
+        <button type="button" class="nn-seg-btn" aria-pressed="false" data-dkd-dir="bwd">Analytic Inverse (&minus;)</button>
+      </div>
+      <span class="nn-dkd-subtitle" data-dkd-summary>Forward: Drift 1 &rarr; Kick &rarr; Drift 2 on split streams (q, p)</span>
+    </div>
+
+    <div class="nn-dkd-frame">
+      <svg class="nn-svg-diagram" data-dkd-svg viewBox="0 0 1240 364" role="img" aria-label="Reversible Drift-Kick-Drift dual-stream schematic">
+        <defs>
+          <marker id="dkd-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+            <path d="M 0 1.4 L 9 5 L 0 8.6 z" class="nn-arrow-accent"></path>
+          </marker>
+          <marker id="dkd-arrow-rev" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+            <path d="M 0 1.4 L 9 5 L 0 8.6 z" class="nn-arrow-stage2"></path>
+          </marker>
+        </defs>
+
+        <rect x="18" y="54" width="132" height="56" rx="6" class="nn-node-static"></rect>
+        <text x="84" y="79" text-anchor="middle" class="nn-svg-title-sm">q (Position)</text>
+        <text x="84" y="97" text-anchor="middle" class="nn-svg-sub">[B, L, D/2]</text>
+
+        <rect x="18" y="254" width="132" height="56" rx="6" class="nn-node-static"></rect>
+        <text x="84" y="279" text-anchor="middle" class="nn-svg-title-sm">p (Momentum)</text>
+        <text x="84" y="297" text-anchor="middle" class="nn-svg-sub">[B, L, D/2]</text>
+
+        <rect x="1090" y="54" width="132" height="56" rx="6" class="nn-node-static"></rect>
+        <text x="1156" y="79" text-anchor="middle" class="nn-svg-title-sm">q_next</text>
+        <text x="1156" y="97" text-anchor="middle" class="nn-svg-sub">[B, L, D/2]</text>
+
+        <rect x="1090" y="254" width="132" height="56" rx="6" class="nn-node-static"></rect>
+        <text x="1156" y="279" text-anchor="middle" class="nn-svg-title-sm">p_next</text>
+        <text x="1156" y="297" text-anchor="middle" class="nn-svg-sub">[B, L, D/2]</text>
+
+        <g data-dkd-edges="fwd">
+          <path d="M 150 82 L 298 82" class="nn-edge nn-edge-core" marker-end="url(#dkd-arrow)"></path>
+          <path d="M 336 82 L 904 82" class="nn-edge nn-edge-core" marker-end="url(#dkd-arrow)"></path>
+          <path d="M 942 82 L 1090 82" class="nn-edge nn-edge-core" marker-end="url(#dkd-arrow)"></path>
+          <path d="M 150 282 L 601 282" class="nn-edge nn-edge-core" marker-end="url(#dkd-arrow)"></path>
+          <path d="M 639 282 L 1090 282" class="nn-edge nn-edge-core" marker-end="url(#dkd-arrow)"></path>
+          <path d="M 317 282 L 317 222" class="nn-edge nn-edge-core" marker-end="url(#dkd-arrow)"></path>
+          <path d="M 317 142 L 317 101" class="nn-edge nn-edge-core" marker-end="url(#dkd-arrow)"></path>
+          <path d="M 620 82 L 620 142" class="nn-edge nn-edge-core" marker-end="url(#dkd-arrow)"></path>
+          <path d="M 620 222 L 620 263" class="nn-edge nn-edge-core" marker-end="url(#dkd-arrow)"></path>
+          <path d="M 923 282 L 923 222" class="nn-edge nn-edge-core" marker-end="url(#dkd-arrow)"></path>
+          <path d="M 923 142 L 923 101" class="nn-edge nn-edge-core" marker-end="url(#dkd-arrow)"></path>
+        </g>
+
+        <g data-dkd-edges="bwd" style="display: none;">
+          <path d="M 1090 82 L 942 82" class="nn-edge nn-edge-stage2-solid" marker-end="url(#dkd-arrow-rev)"></path>
+          <path d="M 904 82 L 336 82" class="nn-edge nn-edge-stage2-solid" marker-end="url(#dkd-arrow-rev)"></path>
+          <path d="M 298 82 L 150 82" class="nn-edge nn-edge-stage2-solid" marker-end="url(#dkd-arrow-rev)"></path>
+          <path d="M 1090 282 L 639 282" class="nn-edge nn-edge-stage2-solid" marker-end="url(#dkd-arrow-rev)"></path>
+          <path d="M 601 282 L 150 282" class="nn-edge nn-edge-stage2-solid" marker-end="url(#dkd-arrow-rev)"></path>
+          <path d="M 923 282 L 923 222" class="nn-edge nn-edge-stage2" marker-end="url(#dkd-arrow-rev)"></path>
+          <path d="M 923 142 L 923 101" class="nn-edge nn-edge-stage2" marker-end="url(#dkd-arrow-rev)"></path>
+          <path d="M 620 82 L 620 142" class="nn-edge nn-edge-stage2" marker-end="url(#dkd-arrow-rev)"></path>
+          <path d="M 620 222 L 620 263" class="nn-edge nn-edge-stage2" marker-end="url(#dkd-arrow-rev)"></path>
+          <path d="M 317 282 L 317 222" class="nn-edge nn-edge-stage2" marker-end="url(#dkd-arrow-rev)"></path>
+          <path d="M 317 142 L 317 101" class="nn-edge nn-edge-stage2" marker-end="url(#dkd-arrow-rev)"></path>
+        </g>
+
+        <text x="468" y="68" text-anchor="middle" class="nn-edge-label">q_half</text>
+        <text x="772" y="68" text-anchor="middle" class="nn-edge-label">q_half</text>
+        <text x="468" y="305" text-anchor="middle" class="nn-edge-label">p</text>
+        <text x="772" y="305" text-anchor="middle" class="nn-edge-label">p_next</text>
+
+        <circle cx="317" cy="282" r="3.2" class="nn-tap-dot"></circle>
+        <circle cx="620" cy="82" r="3.2" class="nn-tap-dot"></circle>
+        <circle cx="923" cy="282" r="3.2" class="nn-tap-dot"></circle>
+
+        <rect x="178" y="142" width="278" height="80" rx="6" class="nn-node-rect"></rect>
+        <text x="317" y="173" text-anchor="middle" class="nn-svg-title">Drift 1 (FFN)</text>
+        <text x="317" y="196" text-anchor="middle" class="nn-svg-sub">0.5 &middot; dt &middot; drift_ffn(norm_p(p))</text>
+
+        <rect x="481" y="142" width="278" height="80" rx="6" class="nn-node-rect nn-dkd-kick"></rect>
+        <text x="620" y="173" text-anchor="middle" class="nn-svg-title">Kick (Attention)</text>
+        <text x="620" y="196" text-anchor="middle" class="nn-svg-sub">dt &middot; kick_attn(norm_q(q_half))</text>
+
+        <rect x="784" y="142" width="278" height="80" rx="6" class="nn-node-rect"></rect>
+        <text x="923" y="173" text-anchor="middle" class="nn-svg-title">Drift 2 (FFN)</text>
+        <text x="923" y="196" text-anchor="middle" class="nn-svg-sub">0.5 &middot; dt &middot; drift_ffn(norm_p(p_next))</text>
+
+        <circle cx="317" cy="82" r="17" class="nn-op-circle"></circle>
+        <text x="317" y="82" text-anchor="middle" dominant-baseline="central" class="nn-op-symbol" data-dkd-op>+</text>
+
+        <circle cx="620" cy="282" r="17" class="nn-op-circle"></circle>
+        <text x="620" y="282" text-anchor="middle" dominant-baseline="central" class="nn-op-symbol" data-dkd-op>+</text>
+
+        <circle cx="923" cy="82" r="17" class="nn-op-circle"></circle>
+        <text x="923" y="82" text-anchor="middle" dominant-baseline="central" class="nn-op-symbol" data-dkd-op>+</text>
+      </svg>
+    </div>
+
+    <div class="nn-mode-grid">
+      <div class="nn-mode-card">
+        <div class="nn-mode-head">
+          <code>selective_type="none"</code>
+          <span class="nn-mode-tag">Throughput</span>
+        </div>
+        <p>Standard autograd on all layers. Enables whole-stack <code>torch.compile</code> and automatic CUDA Graph guards under <code>mode="reduce-overhead"</code>.</p>
+      </div>
+      <div class="nn-mode-card">
+        <div class="nn-mode-head">
+          <code>selective_type="every", every=4</code>
+          <span class="nn-mode-tag">Balanced</span>
+        </div>
+        <p>Applies analytic reversible recomputation on every 4th layer while keeping standard autograd elsewhere to balance VRAM and training throughput.</p>
+      </div>
+      <div class="nn-mode-card">
+        <div class="nn-mode-head">
+          <code>selective_type="all"</code>
+          <span class="nn-mode-tag">Low VRAM</span>
+        </div>
+        <p>Reconstructs <code>(q, p)</code> analytically during backward at every layer instead of storing internal FFN and attention intermediates.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- VIEW 5: REFERENCE GLOSSARY -->
+  <div class="nn-arch-view" role="tabpanel" data-arch-view="glossary">
+    <div class="nn-glossary-grid">
+      <div class="nn-glossary-item">
+        <strong>DKD</strong>
+        <span>Drift-Kick-Drift: volume-preserving split-stream update alternating FFN drift steps and attention kick steps on <code>(q, p)</code>.</span>
+      </div>
+      <div class="nn-glossary-item">
+        <strong>RaFA / Global RaAttention</strong>
+        <span>Full-rank GQA attention with compact-support <code>ra_softmax</code>, LPT CTA swizzling, and SRAM-fused <code>doc_ids</code> masking.</span>
+      </div>
+      <div class="nn-glossary-item">
+        <strong>QRoPE</strong>
+        <span>Double-Quaternion Rotary Position Embedding: <code>Spin(4)</code> left-right rotation on 4-element head blocks (<code>head_dim % 4 == 0</code>), supporting 2D per-batch <code>position_ids</code>.</span>
+      </div>
+      <div class="nn-glossary-item">
+        <strong>ALF-LB</strong>
+        <span>Auxiliary-Loss-Free Load Balancing in <code>RaMoE</code>: balances expert routing via a dynamic per-expert bias buffer without an auxiliary loss penalty.</span>
+      </div>
+      <div class="nn-glossary-item">
+        <strong>mode="continue" &amp; is_continuation</strong>
+        <span>Lane-locked document continuation in <code>SequencePacker</code> that pairs with <code>CausalMemoryTap</code> to gate cross-chunk memory per batch row.</span>
+      </div>
+      <div class="nn-glossary-item">
+        <strong>FiLM</strong>
+        <span>Feature-wise Linear Modulation: learned per-channel scale and shift conditioning used inside <code>DirectiveGate</code> and <code>SlotCrossAttention</code>.</span>
+      </div>
+      <div class="nn-glossary-item">
+        <strong>Tier-1 (L1) / Tier-2 (L2)</strong>
+        <span>The two slot tiers inside <code>TwoTierMemory</code>: leading fixed slots (Tier-1 <code>L1</code>) paired with query-gated multi-head selected slots (Tier-2 <code>L2</code>).</span>
+      </div>
+      <div class="nn-glossary-item">
+        <strong>Tensor Axes</strong>
+        <span><code>B</code> = batch size, <code>S</code> = sequence length, <code>H</code> = optional hub tokens, <code>L = H + S</code>, <code>D</code> = model width, <code>N</code> = past chunks, <code>T</code> = <code>num_terminals</code>, <code>K</code> = <code>slots_per_terminal</code> (<code>M = T &middot; K</code>).</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<p>For API signatures, formulas, and runnable PyTorch examples, see the <a href="../">Ra-Family Architecture Overview</a> and <a href="../../en/03_configuration_api/">Configuration &amp; API Reference</a>.</p>
+
+  
+
+
+
+
+
+
+
+
+
+  
+  
+
+
+
+  
+
+
+  
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-circle-arrow-up" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4M12 16V8"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+        
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../" class="md-footer__link md-footer__link--prev" aria-label="Previous: Architecture Overview">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Architecture Overview
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../standalone_guide/" class="md-footer__link md-footer__link--next" aria-label="Next: Standalone Guide">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Standalone Guide
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      
+<div class="md-progress" data-md-component="progress" role="progressbar" aria-label="Loading"></div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["navigation.instant","navigation.instant.progress","navigation.tabs","navigation.tabs.sticky","navigation.tracking","navigation.path","navigation.top","navigation.footer","toc.follow","search.highlight","content.code.copy","content.code.annotate","content.tabs.link","content.tooltips"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":{"alias":true,"default":"latest","provider":"mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.ef37db6d.min.js"></script>
+      
+      
+        <script src="../../javascripts/mathjax.js"></script>
+      
+        <script src="../../javascripts/home.js"></script>
+      
+        <script src="../../javascripts/nn_arch.js"></script>
+      
+        <script src="https://unpkg.com/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+      
+    
+  </body>
+</html>
