@@ -6,13 +6,35 @@
 (function () {
   var params = new URLSearchParams(window.location.search);
   var isPreview = params.get("loader") === "preview";
-  if (window.__lmLoaderDone && !isPreview) {
+  var done = !!window.__lmLoaderDone;
+  if (!done) {
+    try {
+      done = window.sessionStorage.getItem("lmLoaderDone") === "1";
+    } catch (_) {}
+  }
+  if (done && !isPreview) {
+    window.__lmLoaderDone = true;
     document.documentElement.classList.add("lm-loader-skipped");
   } else {
     document.documentElement.classList.add("lm-loading");
+    // Inline failsafe: never trap visitors if external JS fails to load or throws.
+    window.__lmLoaderFailsafe = setTimeout(function () {
+      if (!window.__lmLoaderReady && !isPreview) {
+        document.documentElement.classList.remove("lm-loading");
+        document.documentElement.classList.add("lm-loader-skipped");
+      }
+    }, 5500);
   }
 })();
 </script>
+<style>
+/* Inline SVG mask refs resolve cleanly against this document in WebKit/Safari */
+.lm-emblem-masked .lm-logo-petal-tl { mask: url(#lm-mask-tl); }
+.lm-emblem-masked .lm-logo-petal-tr { mask: url(#lm-mask-tr); }
+.lm-emblem-masked .lm-logo-petal-bl { mask: url(#lm-mask-bl); }
+.lm-emblem-masked .lm-logo-moon { mask: url(#lm-mask-br); }
+.lm-emblem-masked .lm-logo-star { mask: url(#lm-mask-x); }
+</style>
 <noscript><style>.lm-loader{display:none!important}</style></noscript>
 {% endblock %}
 

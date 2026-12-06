@@ -176,6 +176,9 @@ PRIMARY_SEARCH_BOOST_DOCS = {
     "en/02_user_guide.md",
     "en/03_configuration_api.md",
     "en/04_architecture_and_hardware.md",
+    "en/05_training_recipes.md",
+    "en/06_experimental.md",
+    "en/07_migration_and_cli.md",
     "optimize/standalone_guide.md",
     "nn/README.md",
     "dataloader/standalone_guide.md",
@@ -204,11 +207,26 @@ def inject_search_frontmatter(content: str, rel_posix: str) -> str:
     return content
 
 
+def _validate_staging_docs_dir(repo_root: Path, repo_docs_root: Path, raw_docs_root: Path, docs_root: Path) -> None:
+    if raw_docs_root.is_symlink():
+        raise ValueError(f"Refusing to remove symlinked --docs-dir target: {raw_docs_root}")
+    if docs_root == docs_root.parent:
+        raise ValueError(f"Refusing to remove filesystem root as --docs-dir: {docs_root}")
+    if repo_root.is_relative_to(docs_root) or repo_docs_root.is_relative_to(docs_root):
+        raise ValueError(
+            f"Refusing to remove --docs-dir '{docs_root}' because it equals or contains '{repo_root}'."
+        )
+
+
 def prepare_docs(repo_root: Path, docs_root: Path) -> None:
+    raw_docs_root = docs_root
+    repo_root = repo_root.resolve()
+    docs_root = docs_root.resolve()
     repo_docs_root = (repo_root / "docs").resolve()
     origin_lookup: dict[Path, Path] = {}
 
     if docs_root != repo_docs_root:
+        _validate_staging_docs_dir(repo_root, repo_docs_root, raw_docs_root, docs_root)
         if docs_root.exists():
             shutil.rmtree(docs_root)
         shutil.copytree(repo_docs_root, docs_root)

@@ -1,5 +1,3 @@
-/target/
-/optimizer/target/
 **/target/
 __pycache__/
 *.py[cod]
@@ -48,7 +46,6 @@ site/
 .cache/
 docs/overview.md
 docs/security.md
-docs/lso_eval.md
 docs/lse_methodology.md
 docs/references.md
 docs/optimize/standalone_guide.md

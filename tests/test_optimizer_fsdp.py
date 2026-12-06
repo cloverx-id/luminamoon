@@ -630,3 +630,27 @@ def test_prepare_docs_overview_preserves_navigation_sidebar() -> None:
     assert "boost: 1.2" in out
     assert "hide:" not in out
     assert "navigation" not in out
+
+
+def test_prepare_docs_guards_destructive_dirs_and_relative_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "prepare_docs", Path(__file__).resolve().parents[1] / "tools" / "prepare_docs.py"
+    )
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    repo = tmp_path / "repo"
+    (repo / "docs").mkdir(parents=True)
+    (repo / "docs" / "README.md").write_text("# Home\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Refusing to remove"):
+        mod.prepare_docs(repo, repo)
+    with pytest.raises(ValueError, match="Refusing to remove"):
+        mod.prepare_docs(repo, repo.parent)
+
+    monkeypatch.chdir(tmp_path)
+    mod.prepare_docs(Path("repo"), Path("rel_out"))
+    assert (tmp_path / "rel_out" / "README.md").exists()

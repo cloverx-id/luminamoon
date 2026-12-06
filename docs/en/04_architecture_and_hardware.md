@@ -45,13 +45,13 @@ flowchart TD
 ### Data Engine Rust Modules (`data/src/`)
 
 1. **`constants.rs` & `error.rs`**: Centralized magic bytes, buffer bounds, and `DataLoaderError` with Damerau-Levenshtein suggestions (`did_you_mean`).
-2. **`coord.rs` & `metadata.rs`**: 32-byte little-endian `StreamCoordinate` and 256-byte Dual-Slot Ping-Pong `LMDL v2` `.meta` checkpoints (`Slot A` / `Slot B` protected by IEEE CRC32, tracking `consumed_tokens`) with `O(delta)` append-only `LMWL v2` `.dedup` logging.
+2. **`coord.rs` & `metadata.rs`**: 32-byte little-endian `StreamCoordinate` and 256-byte Dual-Slot Ping-Pong `LMDL v2` `.meta` checkpoints (`Slot A` / `Slot B` protected by IEEE CRC32, tracking `consumed_tokens`) with $O(\Delta)$ append-only `LMWL v2` `.dedup` logging.
 3. **`dedup.rs` & `minhash.rs`**: 128-bit `XXH3-128` deduplication via SwissTable `IdentityBuildHasher` and double-hashed MinHash LSH (adapted from Kirsch-Mitzenmacher) with Rayon parallel `filter_batch`.
 4. **`simd_cpu.rs` & `postprocess.rs`**: Self-contained CPU SIMD byte-scanning kernels (`AVX-512BW` 64-byte ZMM, `AVX2` 32-byte YMM, `ARM64 NEON` 16-byte) for whitespace trimming and newline normalization.
 5. **`string_tensor.rs`**: Dual-layout container maintaining 16-byte Arrow `Utf8View`-aligned `StringView16` views (<= 12 bytes inline with 4-byte prefix comparison), Arrow C-Data Interface (`__arrow_c_array__`) PyCapsule export, and contiguous GPU flat offset (`uint32` in Rust/NumPy, `torch.int32` in PyTorch) + `uint8` UTF-8 payload buffers.
 6. **`quality.rs`**: Parallel Rayon heuristic quality filter computing Shannon Character Entropy, trigram repetition fraction, and symbol-to-visible-character ratios (`symbols / visible`).
 7. **`serialize.rs`**: GIL-detached 64-bit columnar serialization (`LargeUtf8` / `LargeBinary`) to Apache Arrow IPC, ZSTD Parquet, and NDJSON format buffers.
-8. **`py_bridge/` (`mod.rs`, `state.rs`, `text.rs`, `pipeline.rs`, `wal.rs`)**: Native PyO3 (`abi3t`) bindings exposing `FusedPipeline`, `StringTensor`, `StateTracker`, `StreamDeduplicator`, `QualityFilter`, `MinHashDeduplicator`, and `serialize_table_to_bytes` with `py.detach()` GIL release.
+8. **`py_bridge/` (`mod.rs`, `state.rs`, `text.rs`, `pipeline.rs`, `wal.rs`)**: PyO3 (`abi3t`) bindings exposing `FusedPipeline`, `StringTensor`, `StateTracker`, `StreamDeduplicator`, `QualityFilter`, `MinHashDeduplicator`, and `serialize_table_to_bytes` with `py.detach()` GIL release.
 
 ---
 
@@ -62,7 +62,22 @@ flowchart TD
 
 ---
 
-## 4. CPython Stable ABI & Free-Threaded Runtime (`abi3t`)
+## 4. Hardware Support Matrix & Backend Selection
+
+Use `luminamoon doctor` (or `LuminaV.detect_hardware()`) to verify which compute paths are active on a host before launching training.
+
+| Backend (`execution=...`) | Supported Hardware / Targets | Precision Support | Typical Use Case |
+| :--- | :--- | :--- | :--- |
+| `"auto"` (default) | All hosts (benchmarks tail steps to choose fastest path) | FP32, BF16, FP16 | Recommended default for PyTorch and NumPy workloads. |
+| `"triton"` | NVIDIA CUDA (`sm_75`–`sm_120`, 8 AOT targets) & AMD ROCm (`gfx908`–`gfx1103`, 5 AOT targets), plus Triton JIT (CUDA / ROCm / Intel XPU) | FP32, BF16, FP16 | Default GPU path for `LuminaV` and `luminamoon.nn` fused kernels. |
+| `"cubecl"` | Optional opt-in Rust CubeCL (`wgpu`, Vulkan, Metal, CUDA, HIP, CPU) on host-backed CPU PyTorch tensors or NumPy arrays (not PyTorch GPU tensors; `execution="auto"` dispatches CubeCL when `N >= 16,384`) | FP32, BF16, FP16 | Portable GPU compute (Apple Silicon Metal, Vulkan, WGPU) from host buffers when compiled with CubeCL features. |
+| `"simd"` | x86_64 (`AVX-512` F/DQ/BW/VL, `AVX2 + FMA`) & ARM64 (`NEON`) via Rayon | FP32, BF16, FP16 | CPU training, small tensors (`N < 16,384`), and standalone NumPy mode without PyTorch. |
+| `"eager"` | Any PyTorch CPU / CUDA / ROCm / Intel XPU / MPS device | FP32, BF16, FP16 | Pure-PyTorch fallback for debugging or unsupported GPU architectures. |
+| `"scalar"` | Any CPU architecture (reference Rust scalar loop) | FP32, BF16, FP16 | Reference parity checks and platforms without SIMD extensions. |
+
+---
+
+## 5. CPython Stable ABI & Free-Threaded Runtime (`abi3t`)
 
 The `luminamoon` binary wheel is compiled against CPython Stable ABI standards:
 
@@ -71,7 +86,7 @@ The `luminamoon` binary wheel is compiled against CPython Stable ABI standards:
 
 ---
 
-## 5. References
+## 6. References
 
 - **Optimizer Mathematical Foundations**: L. Maligranda, *Banach J. Math. Anal.*, 2008 (Triangle Inequality Defect); T. Dozat, *ICLR Workshop*, 2016 (`Nadam`); I. Loshchilov and F. Hutter, *ICLR*, 2019 (`AdamW`); M. R. Zhang *et al.*, *NeurIPS*, 2019 (`Lookahead`); J. Zhuang *et al.*, *NeurIPS*, 2020 (`AdaBelief`); S. Taniguchi *et al.*, *NeurIPS*, 2024 (`ADOPT`); W. Jiang *et al.*, *NeurIPS*, 2024 (`Ada-STORM`); K. Liang *et al.*, *ICLR*, 2026 (`Cautious Optimizers`); L. Chen *et al.*, *ICLR*, 2026 (`Cautious Weight Decay`, `arXiv:2510.12402`); A. Brock *et al.*, *ICML*, 2021 (`AGC`).
 - **Low-Precision, Kernel Compilation & Distributed Training**: S. Gupta *et al.*, *ICML*, 2015 (Stochastic Rounding); P. Zamirai *et al.*, *arXiv:2010.06192*, 2021 (`BFloat16`); T. Yu *et al.*, *ICML*, 2024 (`COLLAGE`); K. Ozkara *et al.*, *AISTATS*, 2025 (BF16 Stochastic Rounding); A. Molina *et al.*, *ICLR*, 2020 (Padé Approximants); T. Dao *et al.*, *NeurIPS*, 2022 (`FlashAttention`); T. Zadouri *et al.*, *MLSys*, 2026 (`FlashAttention-4`, `arXiv:2603.05451`); P. Tillet *et al.*, *MAPL*, 2019 (Triton Compiler); Y. Zhao *et al.*, *PVLDB*, 2023 (`PyTorch FSDP`); W. Liang *et al.*, *ICLR*, 2025 (`TorchTitan` / FSDP2).

@@ -20,11 +20,6 @@
   display: none !important;
 }
 
-/* Spacious reading column on Monorepo Overview (hide: [navigation]) */
-.md-main__inner:has(.md-sidebar--primary[hidden]) .md-content__inner:not(:has(.lm-home)) {
-  max-width: 62rem;
-}
-
 .lm-home {
   width: 100%;
   color: var(--md-default-fg-color);
@@ -781,14 +776,35 @@
   border: 1px solid var(--l-border-color);
   background-color: var(--md-card-bg-color);
   box-shadow: var(--l-card-shadow);
+  transition: border-color 0.2s ease, box-shadow 0.24s ease;
 }
 
-.lm-editorial-card--info {
-  border-top: 2.5px solid var(--md-primary-fg-color);
+.lm-editorial-card:hover {
+  border-color: var(--l-border-strong);
+  box-shadow: var(--l-card-hover-shadow);
 }
 
-.lm-editorial-card--policy {
-  border-top: 2.5px solid var(--l-status-dot);
+.lm-editorial-card .lm-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.lm-editorial-card--info .lm-eyebrow::before,
+.lm-editorial-card--policy .lm-eyebrow::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.lm-editorial-card--info .lm-eyebrow::before {
+  background-color: var(--md-primary-fg-color);
+}
+
+.lm-editorial-card--policy .lm-eyebrow::before {
+  background-color: var(--l-status-dot);
 }
 
 .lm-editorial-card h3 {
@@ -800,17 +816,29 @@
 }
 
 .lm-editorial-card p {
-  margin: 0 0 1.15rem 0 !important;
+  margin: 0 0 1.25rem 0 !important;
   font-size: 0.85rem;
   line-height: 1.65;
   color: var(--md-default-fg-color--light);
   flex-grow: 1;
 }
 
+.lm-editorial-card p code {
+  font-family: var(--md-code-font);
+  font-size: 0.78rem;
+  padding: 0.06rem 0.34rem;
+  border-radius: 5px;
+  background-color: var(--l-surface-secondary);
+  border: 1px solid var(--l-border-color);
+  color: var(--md-default-fg-color);
+}
+
 .lm-card-links {
   display: flex;
   flex-wrap: wrap;
   gap: 1.15rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--l-border-color);
 }
 
 .lm-card-links a {
@@ -977,6 +1005,7 @@
   .lm-stack-row,
   .lm-pillar-card,
   .lm-pillar-icon,
+  .lm-editorial-card,
   .lm-arrow,
   .lm-dir-col a {
     transition: none !important;

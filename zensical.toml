@@ -33,6 +33,9 @@ nav = [
     { "02. User Guide" = "en/02_user_guide.md" },
     { "03. Configuration & API" = "en/03_configuration_api.md" },
     { "04. Architecture & Hardware" = "en/04_architecture_and_hardware.md" },
+    { "05. Training & Data Recipes" = "en/05_training_recipes.md" },
+    { "06. Experimental Modules" = "en/06_experimental.md" },
+    { "07. Migration & CLI Reference" = "en/07_migration_and_cli.md" },
   ] },
   { "Optimizer" = [
     { "Standalone Guide" = "optimize/standalone_guide.md" },
@@ -116,7 +119,7 @@ features = [
 ]
 
 [project.theme.icon]
-logo = "luminamoon/logo"
+logo = "material/library"
 
 [project.theme.font]
 text = "Inter"
@@ -166,6 +169,9 @@ pymdownx.superfences.custom_fences = [
 pymdownx.tabbed.alternate_style = true
 pymdownx.tasklist.custom_checkbox = true
 pymdownx.tilde = {}
+
+[project.extra]
+generator = false
 
 [project.extra.analytics]
 provider = "google"
