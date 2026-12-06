@@ -634,6 +634,9 @@ def test_prepare_docs_overview_preserves_navigation_sidebar() -> None:
 
 def test_prepare_docs_guards_destructive_dirs_and_relative_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import importlib.util
+    import os
+    import subprocess
+    import sys
 
     spec = importlib.util.spec_from_file_location(
         "prepare_docs", Path(__file__).resolve().parents[1] / "tools" / "prepare_docs.py"
@@ -643,13 +646,43 @@ def test_prepare_docs_guards_destructive_dirs_and_relative_paths(tmp_path: Path,
     spec.loader.exec_module(mod)
 
     repo = tmp_path / "repo"
-    (repo / "docs").mkdir(parents=True)
+    (repo / "docs" / "en").mkdir(parents=True)
     (repo / "docs" / "README.md").write_text("# Home\n", encoding="utf-8")
+    (repo / "docs" / "en" / "01_guide.md").write_text("# Guide\n", encoding="utf-8")
 
     with pytest.raises(ValueError, match="Refusing to remove"):
         mod.prepare_docs(repo, repo)
     with pytest.raises(ValueError, match="Refusing to remove"):
         mod.prepare_docs(repo, repo.parent)
+    with pytest.raises(ValueError, match="Refusing to remove"):
+        mod.prepare_docs(repo, repo / "docs" / "en")
+    assert (repo / "docs" / "en" / "01_guide.md").exists()
+
+    victim = tmp_path / "victim"
+    victim.mkdir()
+    (victim / "keep.txt").write_text("safe\n", encoding="utf-8")
+    link_dir = tmp_path / "link_docs"
+    link_created = False
+    try:
+        os.symlink(victim, link_dir, target_is_directory=True)
+        link_created = True
+    except OSError:
+        if os.name == "nt":
+            res = subprocess.run(
+                ["cmd", "/c", "mklink", "/J", str(link_dir), str(victim)],
+                capture_output=True,
+                check=False,
+            )
+            link_created = res.returncode == 0
+    if link_created:
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["prepare_docs.py", "--repo-root", str(repo), "--docs-dir", str(link_dir)],
+        )
+        with pytest.raises(ValueError, match="Refusing to remove"):
+            mod.main()
+        assert (victim / "keep.txt").exists()
 
     monkeypatch.chdir(tmp_path)
     mod.prepare_docs(Path("repo"), Path("rel_out"))

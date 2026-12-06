@@ -207,14 +207,25 @@ def inject_search_frontmatter(content: str, rel_posix: str) -> str:
     return content
 
 
+def _is_link_or_junction(path: Path) -> bool:
+    if path.is_symlink():
+        return True
+    is_junction = getattr(path, "is_junction", None)
+    return bool(callable(is_junction) and is_junction())
+
+
 def _validate_staging_docs_dir(repo_root: Path, repo_docs_root: Path, raw_docs_root: Path, docs_root: Path) -> None:
-    if raw_docs_root.is_symlink():
-        raise ValueError(f"Refusing to remove symlinked --docs-dir target: {raw_docs_root}")
+    if _is_link_or_junction(raw_docs_root):
+        raise ValueError(f"Refusing to remove symlinked or junction --docs-dir target: {raw_docs_root}")
     if docs_root == docs_root.parent:
         raise ValueError(f"Refusing to remove filesystem root as --docs-dir: {docs_root}")
     if repo_root.is_relative_to(docs_root) or repo_docs_root.is_relative_to(docs_root):
         raise ValueError(
             f"Refusing to remove --docs-dir '{docs_root}' because it equals or contains '{repo_root}'."
+        )
+    if docs_root.is_relative_to(repo_docs_root):
+        raise ValueError(
+            f"Refusing to remove --docs-dir '{docs_root}' because it is inside '{repo_docs_root}'."
         )
 
 
@@ -260,9 +271,9 @@ def main() -> None:
     args = parser.parse_args()
 
     repo_root = args.repo_root.resolve()
-    docs_root = (args.docs_dir if args.docs_dir is not None else (repo_root / "docs")).resolve()
-    prepare_docs(repo_root, docs_root)
-    print(f"Prepared docs directory: {docs_root}")
+    raw_docs_root = args.docs_dir if args.docs_dir is not None else (repo_root / "docs")
+    prepare_docs(repo_root, raw_docs_root)
+    print(f"Prepared docs directory: {raw_docs_root.resolve()}")
 
 
 if __name__ == "__main__":
