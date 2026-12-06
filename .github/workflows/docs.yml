@@ -2,7 +2,8 @@ name: Documentation Portal (GitHub Pages)
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "release/*" ]
+    tags: [ "v*" ]
   pull_request:
     branches: [ "main", "development", "dev/*", "release/*" ]
     paths:
@@ -12,7 +13,9 @@ on:
       - "**/README.md"
       - "changelogs/**"
       - "SECURITY.md"
+      - "pyproject.toml"
       - "tools/prepare_docs.py"
+      - "tools/stage_versioned_docs.py"
       - "tools/prune_deployments.py"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
@@ -21,7 +24,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: "pages-${{ github.ref }}"
+  group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.ref) || 'pages-deploy' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -48,21 +51,57 @@ jobs:
         run: python tools/prepare_docs.py
 
       - name: Build Static Documentation Site
-        run: zensical build --clean
+        run: zensical build --clean --strict
+
+      - name: Seed Prior Published Versions from gh-pages
+        run: |
+          mkdir -p _pages_stage
+          set +e
+          git ls-remote --exit-code --heads origin gh-pages > /dev/null
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then
+            git fetch --depth 1 origin gh-pages
+            git archive FETCH_HEAD | tar -x -C _pages_stage
+          elif [ "$rc" -ne 2 ]; then
+            echo "Failed to query origin/gh-pages (exit $rc)" >&2
+            exit "$rc"
+          fi
+
+      - name: Stage Multi-Version Documentation & versions.json
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          if [ "$REF_TYPE" = "tag" ]; then
+            python tools/stage_versioned_docs.py --site-dir site --pages-dir _pages_stage --raw-version "$REF_NAME"
+          else
+            python tools/stage_versioned_docs.py --site-dir site --pages-dir _pages_stage
+          fi
+          python -c "import json, pathlib; data = json.loads(pathlib.Path('_pages_stage/versions.json').read_text(encoding='utf-8')); assert isinstance(data, list) and data, data; print('Staged versions:', [v['version'] for v in data])"
 
       - name: Upload GitHub Pages Artifact
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/v'))
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
-          path: site
+          path: _pages_stage
+
+      - name: Upload Versioned Snapshot for gh-pages Sync
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/v'))
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: versioned-pages-snapshot
+          path: _pages_stage
+          include-hidden-files: true
+          retention-days: 1
 
   deploy:
     name: Deploy to GitHub Pages
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/v'))
     needs: build
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
       pages: write
       id-token: write
       deployments: write
@@ -74,11 +113,47 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
 
-      - name: Checkout repository for tools
+      - name: Checkout repository for tools and gh-pages sync
         if: success()
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Download Versioned Pages Snapshot
+        if: success()
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: versioned-pages-snapshot
+          path: _pages_sync
+
+      - name: Persist Published Versions Snapshot to gh-pages
+        if: success()
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          set +e
+          git ls-remote --exit-code --heads origin gh-pages > /dev/null
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then
+            git fetch --depth 1 origin gh-pages
+            git worktree add _gh_pages_wt FETCH_HEAD
+          elif [ "$rc" -eq 2 ]; then
+            git worktree add --orphan -b gh-pages _gh_pages_wt
+          else
+            echo "Failed to query origin/gh-pages (exit $rc)" >&2
+            exit "$rc"
+          fi
+          find _gh_pages_wt -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
+          cp -a _pages_sync/. _gh_pages_wt/
+          cd _gh_pages_wt
+          git add --all
+          if [ -n "$(git status --porcelain)" ]; then
+            git commit -m "docs: update versioned pages snapshot from ${SOURCE_SHA:0:7}"
+            git push origin HEAD:refs/heads/gh-pages
+          fi
 
       - name: Prune Older Deployments (Retention Max 3)
         if: success()

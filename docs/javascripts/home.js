@@ -330,12 +330,24 @@
     if (loader) loader.classList.add("is-hidden");
   }
 
+  function scrollHomeToTopIfReloaded() {
+    if (window.location.hash) return;
+    if (!document.querySelector(".lm-home")) return;
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    } catch (_) {
+      window.scrollTo(0, 0);
+    }
+  }
+
   function initPageLoader() {
     window.__lmLoaderReady = true;
     if (window.__lmLoaderFailsafe) {
       clearTimeout(window.__lmLoaderFailsafe);
       window.__lmLoaderFailsafe = null;
     }
+
+    scrollHomeToTopIfReloaded();
 
     var loader = document.getElementById("lm-page-loader");
     if (!loader) {
@@ -370,6 +382,7 @@
       markLoaderDone();
       loader.classList.add("is-hidden");
       document.documentElement.classList.remove("lm-loading");
+      scrollHomeToTopIfReloaded();
       if (skipFinishTimer) clearTimeout(skipFinishTimer);
       skipFinishTimer = setTimeout(function () {
         if (!document.documentElement.classList.contains("lm-loading")) {
