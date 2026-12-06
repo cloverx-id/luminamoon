@@ -16,7 +16,7 @@ except ModuleNotFoundError:  # Python 3.10 stdlib does not include tomllib.
     tomllib = None  # type: ignore[assignment]
 
 RAW_VERSION_RE = re.compile(
-    r"^v?(?P<major>\d+)\.(?P<minor>\d+)(?:\.(?P<patch>\d+))?(?:[-.]?(?P<pre>(?:a|b|rc)\.?\d+))?$"
+    r"^v?(?P<major>\d+)\.(?P<minor>\d+)(?:\.(?P<patch>\d+))?(?:[-.]?(?P<pre>(?:a|b|rc)\.?\d+)|(?:\.post\d+))?$"
 )
 SLOT_RE = re.compile(r"^(?P<major>\d+)\.(?P<minor>\d+)(?P<rc>-rc)?$")
 

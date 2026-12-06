@@ -357,6 +357,7 @@ body {
 
 /* Version selector dropdown (populated from ../versions.json) */
 .md-version {
+  position: relative;
   display: inline-flex;
   align-items: center;
   height: auto;
@@ -387,14 +388,25 @@ body {
 }
 
 .md-version__list {
-  top: calc(100% + 0.35rem);
+  top: 100%;
+  left: 0;
   margin: 0 !important;
   min-width: 7.5rem;
-  padding: 0.25rem;
+  padding: 0;
   background-color: var(--l-surface-elevated);
-  border: 1px solid var(--l-border-color);
+  border: 0 solid var(--l-border-color);
   border-radius: 10px;
   box-shadow: var(--l-card-hover-shadow);
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.md-version:hover .md-version__list,
+.md-version:focus-within .md-version__list {
+  padding: 0.25rem;
+  border-width: 1px;
+  visibility: visible;
+  pointer-events: auto;
 }
 
 .md-version__item {

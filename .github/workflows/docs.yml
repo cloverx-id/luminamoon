@@ -24,7 +24,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: "pages-${{ github.ref }}"
+  group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.ref) || 'pages-deploy' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -56,9 +56,16 @@ jobs:
       - name: Seed Prior Published Versions from gh-pages
         run: |
           mkdir -p _pages_stage
-          if git ls-remote --exit-code --heads origin gh-pages > /dev/null 2>&1; then
+          set +e
+          git ls-remote --exit-code --heads origin gh-pages > /dev/null
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then
             git fetch --depth 1 origin gh-pages
             git archive FETCH_HEAD | tar -x -C _pages_stage
+          elif [ "$rc" -ne 2 ]; then
+            echo "Failed to query origin/gh-pages (exit $rc)" >&2
+            exit "$rc"
           fi
 
       - name: Stage Multi-Version Documentation & versions.json
@@ -126,11 +133,18 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if git ls-remote --exit-code --heads origin gh-pages > /dev/null 2>&1; then
+          set +e
+          git ls-remote --exit-code --heads origin gh-pages > /dev/null
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then
             git fetch --depth 1 origin gh-pages
             git worktree add _gh_pages_wt FETCH_HEAD
-          else
+          elif [ "$rc" -eq 2 ]; then
             git worktree add --orphan -b gh-pages _gh_pages_wt
+          else
+            echo "Failed to query origin/gh-pages (exit $rc)" >&2
+            exit "$rc"
           fi
           find _gh_pages_wt -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
           cp -a _pages_sync/. _gh_pages_wt/

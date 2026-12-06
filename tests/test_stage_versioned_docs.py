@@ -24,6 +24,8 @@ def test_parse_docs_slot_valid_and_invalid() -> None:
     mod = _load_stage_module()
     assert mod.parse_docs_slot("2.0.0") == ("2.0", "2.0", True)
     assert mod.parse_docs_slot("v2.0.1") == ("2.0", "2.0", True)
+    assert mod.parse_docs_slot("2.0.0.post1") == ("2.0", "2.0", True)
+    assert mod.parse_docs_slot("v2.0.0.post2") == ("2.0", "2.0", True)
     assert mod.parse_docs_slot("2.1.0rc1") == ("2.1-rc", "2.1 (rc)", False)
     assert mod.parse_docs_slot("v2.1.0-rc.2") == ("2.1-rc", "2.1 (rc)", False)
     assert mod.parse_docs_slot("2.2.0a1") == ("2.2-rc", "2.2 (rc)", False)

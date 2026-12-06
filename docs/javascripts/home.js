@@ -333,7 +333,11 @@
   function scrollHomeToTopIfReloaded() {
     if (window.location.hash) return;
     if (!document.querySelector(".lm-home")) return;
-    window.scrollTo(0, 0);
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    } catch (_) {
+      window.scrollTo(0, 0);
+    }
   }
 
   function initPageLoader() {
