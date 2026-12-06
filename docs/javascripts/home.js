@@ -312,26 +312,18 @@
   var replayTimer = null;
   var skipFinishTimer = null;
 
-  function markSessionLoaderDone() {
+  function markLoaderDone() {
     window.__lmLoaderDone = true;
-    try {
-      window.sessionStorage.setItem("lmLoaderDone", "1");
-    } catch (_) {}
   }
 
-  function hasSessionLoaderDone() {
-    if (window.__lmLoaderDone) return true;
-    try {
-      return window.sessionStorage.getItem("lmLoaderDone") === "1";
-    } catch (_) {
-      return false;
-    }
+  function hasLoaderDone() {
+    return !!window.__lmLoaderDone;
   }
 
   function ensureLoaderHiddenOnNav() {
     var params = new URLSearchParams(window.location.search);
     if (params.get("loader") === "preview") return;
-    if (!hasSessionLoaderDone()) return;
+    if (!hasLoaderDone()) return;
     document.documentElement.classList.remove("lm-loading");
     document.documentElement.classList.add("lm-loader-skipped");
     var loader = document.getElementById("lm-page-loader");
@@ -354,7 +346,7 @@
     var params = new URLSearchParams(window.location.search);
     var previewMode = params.get("loader") === "preview";
 
-    if (hasSessionLoaderDone() && !previewMode) {
+    if (hasLoaderDone() && !previewMode) {
       document.documentElement.classList.remove("lm-loading");
       document.documentElement.classList.add("lm-loader-skipped");
       loader.classList.add("is-hidden");
@@ -375,7 +367,7 @@
         previewTimeout = null;
       }
       document.removeEventListener("keydown", onEsc);
-      markSessionLoaderDone();
+      markLoaderDone();
       loader.classList.add("is-hidden");
       document.documentElement.classList.remove("lm-loading");
       if (skipFinishTimer) clearTimeout(skipFinishTimer);
@@ -435,7 +427,7 @@
     loader.classList.remove("is-hidden");
     replayTimer = setTimeout(function () {
       replayTimer = null;
-      markSessionLoaderDone();
+      markLoaderDone();
       loader.classList.add("is-hidden");
       document.documentElement.classList.remove("lm-loading");
       skipFinishTimer = setTimeout(function () {
@@ -458,7 +450,7 @@
       if (document.documentElement.classList.contains("lm-loading")) {
         var params = new URLSearchParams(window.location.search);
         if (params.get("loader") !== "preview") {
-          markSessionLoaderDone();
+          markLoaderDone();
           ensureLoaderHiddenOnNav();
         }
       }

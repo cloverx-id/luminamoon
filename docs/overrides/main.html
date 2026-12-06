@@ -6,14 +6,7 @@
 (function () {
   var params = new URLSearchParams(window.location.search);
   var isPreview = params.get("loader") === "preview";
-  var done = !!window.__lmLoaderDone;
-  if (!done) {
-    try {
-      done = window.sessionStorage.getItem("lmLoaderDone") === "1";
-    } catch (_) {}
-  }
-  if (done && !isPreview) {
-    window.__lmLoaderDone = true;
+  if (window.__lmLoaderDone && !isPreview) {
     document.documentElement.classList.add("lm-loader-skipped");
   } else {
     document.documentElement.classList.add("lm-loading");
