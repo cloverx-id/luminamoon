@@ -108,16 +108,16 @@ def rewrite_links(
             return f"[{label}]({GITHUB_TREE_BASE}{rel_to_repo}{anchor})"
         return f"[{label}]({GITHUB_BLOB_BASE}{rel_to_repo}{anchor})"
 
-    def _mkdocs_page_dir(doc_path: Path) -> Path:
+    def _docs_page_dir(doc_path: Path) -> Path:
         rel = doc_path.relative_to(docs_root)
         if rel.name in ("README.md", "index.md"):
             return rel.parent
         return rel.with_suffix("")
 
     def _html_doc_href(target_doc: Path, is_dir_target: bool = False) -> str:
-        # Raw HTML <a href> is not rewritten by MkDocs under use_directory_urls=true.
-        src_dir = _mkdocs_page_dir(current_doc_path)
-        dst_path = _mkdocs_page_dir(target_doc) if target_doc.suffix.lower() == ".md" else target_doc.relative_to(docs_root)
+        # Raw HTML <a href> is not rewritten under directory URLs.
+        src_dir = _docs_page_dir(current_doc_path)
+        dst_path = _docs_page_dir(target_doc) if target_doc.suffix.lower() == ".md" else target_doc.relative_to(docs_root)
         rel_link = os.path.relpath(dst_path, src_dir).replace("\\", "/")
         if target_doc.suffix.lower() == ".md" or is_dir_target:
             if rel_link == ".":
@@ -176,6 +176,9 @@ PRIMARY_SEARCH_BOOST_DOCS = {
     "en/02_user_guide.md",
     "en/03_configuration_api.md",
     "en/04_architecture_and_hardware.md",
+    "en/05_training_recipes.md",
+    "en/06_experimental.md",
+    "en/07_migration_and_cli.md",
     "optimize/standalone_guide.md",
     "nn/README.md",
     "dataloader/standalone_guide.md",
@@ -204,11 +207,37 @@ def inject_search_frontmatter(content: str, rel_posix: str) -> str:
     return content
 
 
+def _is_link_or_junction(path: Path) -> bool:
+    if path.is_symlink():
+        return True
+    is_junction = getattr(path, "is_junction", None)
+    return bool(callable(is_junction) and is_junction())
+
+
+def _validate_staging_docs_dir(repo_root: Path, repo_docs_root: Path, raw_docs_root: Path, docs_root: Path) -> None:
+    if _is_link_or_junction(raw_docs_root):
+        raise ValueError(f"Refusing to remove symlinked or junction --docs-dir target: {raw_docs_root}")
+    if docs_root == docs_root.parent:
+        raise ValueError(f"Refusing to remove filesystem root as --docs-dir: {docs_root}")
+    if repo_root.is_relative_to(docs_root) or repo_docs_root.is_relative_to(docs_root):
+        raise ValueError(
+            f"Refusing to remove --docs-dir '{docs_root}' because it equals or contains '{repo_root}'."
+        )
+    if docs_root.is_relative_to(repo_docs_root):
+        raise ValueError(
+            f"Refusing to remove --docs-dir '{docs_root}' because it is inside '{repo_docs_root}'."
+        )
+
+
 def prepare_docs(repo_root: Path, docs_root: Path) -> None:
+    raw_docs_root = docs_root
+    repo_root = repo_root.resolve()
+    docs_root = docs_root.resolve()
     repo_docs_root = (repo_root / "docs").resolve()
     origin_lookup: dict[Path, Path] = {}
 
     if docs_root != repo_docs_root:
+        _validate_staging_docs_dir(repo_root, repo_docs_root, raw_docs_root, docs_root)
         if docs_root.exists():
             shutil.rmtree(docs_root)
         shutil.copytree(repo_docs_root, docs_root)
@@ -236,15 +265,15 @@ def prepare_docs(repo_root: Path, docs_root: Path) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Prepare Markdown files in docs/ for MkDocs Material build.")
+    parser = argparse.ArgumentParser(description="Prepare Markdown files in docs/ for Zensical build.")
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--docs-dir", type=Path, default=None)
     args = parser.parse_args()
 
     repo_root = args.repo_root.resolve()
-    docs_root = (args.docs_dir if args.docs_dir is not None else (repo_root / "docs")).resolve()
-    prepare_docs(repo_root, docs_root)
-    print(f"Prepared MkDocs directory: {docs_root}")
+    raw_docs_root = args.docs_dir if args.docs_dir is not None else (repo_root / "docs")
+    prepare_docs(repo_root, raw_docs_root)
+    print(f"Prepared docs directory: {raw_docs_root.resolve()}")
 
 
 if __name__ == "__main__":

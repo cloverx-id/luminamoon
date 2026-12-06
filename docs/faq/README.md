@@ -67,7 +67,7 @@ Maybe someday in the future, who knows...? Writing a proper paper takes time, an
 ### Does `luminamoon` collect telemetry or send data out?
 Nope! Not a single byte leaves your machine, it's purely local, zero telemetry, zero hidden tracking...
 
-Now, just to be completely upfront so nobody gets surprised: the **online GitHub Pages documentation site** (`cloverx-id.github.io/luminamoon`) does have a Google Analytics tracker (`mkdocs.yml`). The `luminamoon` package itself, whether you install it from PyPI or build it straight from GitHub, doesn't collect any data at all.
+Now, just to be completely upfront so nobody gets surprised: the **online GitHub Pages documentation site** (`cloverx-id.github.io/luminamoon`) does have a Google Analytics tracker (`zensical.toml`). The `luminamoon` package itself, whether you install it from PyPI or build it straight from GitHub, doesn't collect any data at all.
 
 ### How can I contribute, report bugs, or report security issues?
 Well, if you're hoping to drop by and say hi, here's where everything lives:

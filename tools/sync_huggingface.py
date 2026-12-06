@@ -12,7 +12,10 @@ try:
 except ModuleNotFoundError:  # Python 3.10 stdlib does not include tomllib.
     tomllib = None  # type: ignore[assignment]
 
-from prepare_mkdocs import MARKDOWN_LINK_RE, normalize_gfm_math
+try:
+    from prepare_docs import MARKDOWN_LINK_RE, normalize_gfm_math
+except ModuleNotFoundError:
+    from tools.prepare_docs import MARKDOWN_LINK_RE, normalize_gfm_math
 
 
 def read_versions(repo_root: Path) -> tuple[str, str]:

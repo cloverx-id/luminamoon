@@ -309,11 +309,159 @@
     window.addEventListener("scroll", activeScrollHandler, { passive: true });
   }
 
+  var replayTimer = null;
+  var skipFinishTimer = null;
+
+  function markLoaderDone() {
+    window.__lmLoaderDone = true;
+  }
+
+  function hasLoaderDone() {
+    return !!window.__lmLoaderDone;
+  }
+
+  function ensureLoaderHiddenOnNav() {
+    var params = new URLSearchParams(window.location.search);
+    if (params.get("loader") === "preview") return;
+    if (!hasLoaderDone()) return;
+    document.documentElement.classList.remove("lm-loading");
+    document.documentElement.classList.add("lm-loader-skipped");
+    var loader = document.getElementById("lm-page-loader");
+    if (loader) loader.classList.add("is-hidden");
+  }
+
+  function initPageLoader() {
+    window.__lmLoaderReady = true;
+    if (window.__lmLoaderFailsafe) {
+      clearTimeout(window.__lmLoaderFailsafe);
+      window.__lmLoaderFailsafe = null;
+    }
+
+    var loader = document.getElementById("lm-page-loader");
+    if (!loader) {
+      document.documentElement.classList.remove("lm-loading");
+      return;
+    }
+
+    var params = new URLSearchParams(window.location.search);
+    var previewMode = params.get("loader") === "preview";
+
+    if (hasLoaderDone() && !previewMode) {
+      document.documentElement.classList.remove("lm-loading");
+      document.documentElement.classList.add("lm-loader-skipped");
+      loader.classList.add("is-hidden");
+      return;
+    }
+
+    var dismissed = false;
+    var previewTimeout = null;
+    function onEsc(e) {
+      if (e.key === "Escape") dismissLoader();
+    }
+
+    function dismissLoader() {
+      if (dismissed) return;
+      dismissed = true;
+      if (previewTimeout) {
+        clearTimeout(previewTimeout);
+        previewTimeout = null;
+      }
+      document.removeEventListener("keydown", onEsc);
+      markLoaderDone();
+      loader.classList.add("is-hidden");
+      document.documentElement.classList.remove("lm-loading");
+      if (skipFinishTimer) clearTimeout(skipFinishTimer);
+      skipFinishTimer = setTimeout(function () {
+        if (!document.documentElement.classList.contains("lm-loading")) {
+          document.documentElement.classList.add("lm-loader-skipped");
+        }
+      }, 500);
+      window.dispatchEvent(new Event("resize"));
+    }
+
+    if (previewMode) {
+      document.documentElement.classList.add("lm-loading");
+      loader.classList.remove("is-hidden");
+      document.documentElement.classList.remove("lm-loader-skipped");
+      loader.addEventListener("click", dismissLoader, { once: true });
+      document.addEventListener("keydown", onEsc);
+      // Bound preview overlay so an external link cannot hold the page indefinitely.
+      previewTimeout = setTimeout(dismissLoader, 30000);
+      return;
+    }
+
+    var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var minShowMs = reduceMotion ? 160 : 3350;
+    var startTs = performance.now();
+
+    function scheduleDismiss() {
+      var elapsed = performance.now() - startTs;
+      var remaining = Math.max(0, minShowMs - elapsed);
+      setTimeout(dismissLoader, remaining);
+    }
+
+    if (document.readyState === "complete") {
+      scheduleDismiss();
+    } else {
+      window.addEventListener("load", scheduleDismiss, { once: true });
+      setTimeout(dismissLoader, minShowMs + 600);
+    }
+  }
+
+  window.lmReplayLoader = function () {
+    var loader = document.getElementById("lm-page-loader");
+    if (!loader) return;
+    if (replayTimer) {
+      clearTimeout(replayTimer);
+      replayTimer = null;
+    }
+    if (skipFinishTimer) {
+      clearTimeout(skipFinishTimer);
+      skipFinishTimer = null;
+    }
+    var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var durationMs = reduceMotion ? 160 : 3450;
+    window.__lmLoaderDone = false;
+    document.documentElement.classList.remove("lm-loader-skipped");
+    document.documentElement.classList.add("lm-loading");
+    loader.classList.remove("is-hidden");
+    replayTimer = setTimeout(function () {
+      replayTimer = null;
+      markLoaderDone();
+      loader.classList.add("is-hidden");
+      document.documentElement.classList.remove("lm-loading");
+      skipFinishTimer = setTimeout(function () {
+        if (!document.documentElement.classList.contains("lm-loading")) {
+          document.documentElement.classList.add("lm-loader-skipped");
+        }
+      }, 500);
+      window.dispatchEvent(new Event("resize"));
+    }, durationMs);
+  };
+
   if (window.__lmHomeInitialized) return;
   window.__lmHomeInitialized = true;
 
+  initPageLoader();
+
+  window.addEventListener("pageshow", function (e) {
+    if (e.persisted) {
+      ensureLoaderHiddenOnNav();
+      if (document.documentElement.classList.contains("lm-loading")) {
+        var params = new URLSearchParams(window.location.search);
+        if (params.get("loader") !== "preview") {
+          markLoaderDone();
+          ensureLoaderHiddenOnNav();
+        }
+      }
+    }
+  });
+
   if (typeof document$ !== "undefined" && document$.subscribe) {
-    document$.subscribe(initLmHome);
+    document$.subscribe(function () {
+      ensureLoaderHiddenOnNav();
+      initLmHome();
+    });
   } else if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", initLmHome);
   } else {

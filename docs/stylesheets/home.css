@@ -20,11 +20,6 @@
   display: none !important;
 }
 
-/* Spacious reading column on Monorepo Overview (hide: [navigation]) */
-.md-main__inner:has(.md-sidebar--primary[hidden]) .md-content__inner:not(:has(.lm-home)) {
-  max-width: 62rem;
-}
-
 .lm-home {
   width: 100%;
   color: var(--md-default-fg-color);
@@ -82,10 +77,13 @@
   font-size: 0.74rem;
   font-weight: 500;
   color: var(--md-default-fg-color--light) !important;
-  background-color: var(--l-surface-secondary);
+  background-color: var(--l-glass-bg);
   border: 1px solid var(--l-border-color);
+  box-shadow: inset 0 1px 0 var(--l-glass-highlight), var(--l-card-shadow);
+  backdrop-filter: blur(14px) saturate(165%);
+  -webkit-backdrop-filter: blur(14px) saturate(165%);
   text-decoration: none !important;
-  transition: border-color 0.12s ease, color 0.12s ease;
+  transition: border-color 0.12s ease, color 0.12s ease, box-shadow 0.2s ease;
 }
 
 .lm-status-pill:hover {
@@ -212,9 +210,12 @@
   padding: 0.3rem 0.34rem 0.3rem 0.9rem;
   margin-bottom: 1.35rem;
   max-width: 100%;
-  border-radius: 10px;
-  background-color: var(--l-surface-secondary);
+  border-radius: 12px;
+  background-color: var(--l-glass-bg);
   border: 1px solid var(--l-border-color);
+  box-shadow: inset 0 1px 0 var(--l-glass-highlight), var(--l-card-shadow);
+  backdrop-filter: blur(16px) saturate(170%);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
 }
 
 .lm-install-cmd {
@@ -305,9 +306,11 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   border: 1px solid var(--l-border-color);
-  border-radius: 12px;
-  background-color: var(--md-card-bg-color);
-  box-shadow: var(--l-card-shadow);
+  border-radius: 14px;
+  background-color: var(--l-glass-bg);
+  box-shadow: var(--l-card-shadow), inset 0 1px 0 var(--l-glass-highlight);
+  backdrop-filter: blur(16px) saturate(170%);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
   overflow: hidden;
 }
 
@@ -425,10 +428,12 @@
   display: flex;
   flex-direction: column;
   padding: 1.6rem;
-  border-radius: 12px;
+  border-radius: 14px;
   border: 1px solid var(--l-border-color);
-  background-color: var(--md-card-bg-color);
-  box-shadow: var(--l-card-shadow);
+  background-color: var(--l-glass-bg-strong);
+  box-shadow: var(--l-card-shadow), inset 0 1px 0 var(--l-glass-highlight);
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
   text-decoration: none !important;
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.24s ease, box-shadow 0.28s ease;
 }
@@ -523,8 +528,67 @@
   transition: transform 0.14s ease;
 }
 
-.lm-pillar-card:hover .lm-arrow {
+.lm-pillar-card:hover .lm-arrow,
+.lm-exp-strip:hover .lm-arrow {
   transform: translateX(2px);
+}
+
+.lm-exp-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.65rem 1.2rem;
+  margin-top: 1.1rem;
+  padding: 0.88rem 1.35rem;
+  border-radius: 12px;
+  border: 1px solid var(--l-border-color);
+  background-color: var(--l-surface-secondary);
+  text-decoration: none !important;
+  transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lm-exp-strip:hover {
+  border-color: var(--md-primary-fg-color);
+  background-color: var(--l-surface-elevated);
+  transform: translateY(-1px);
+}
+
+.lm-exp-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: var(--md-code-font);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--md-default-fg-color);
+  white-space: nowrap;
+}
+
+.lm-exp-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--l-status-dot);
+  flex-shrink: 0;
+}
+
+.lm-exp-text {
+  flex: 1 1 20rem;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--md-default-fg-color--light);
+}
+
+.lm-exp-cta code {
+  font-family: var(--md-code-font);
+  font-size: 0.76rem;
+  font-weight: 600;
+  background: none;
+  color: inherit;
+  padding: 0;
 }
 
 /* 4. Ecosystem showcase */
@@ -771,14 +835,35 @@
   border: 1px solid var(--l-border-color);
   background-color: var(--md-card-bg-color);
   box-shadow: var(--l-card-shadow);
+  transition: border-color 0.2s ease, box-shadow 0.24s ease;
 }
 
-.lm-editorial-card--info {
-  border-top: 2.5px solid var(--md-primary-fg-color);
+.lm-editorial-card:hover {
+  border-color: var(--l-border-strong);
+  box-shadow: var(--l-card-hover-shadow);
 }
 
-.lm-editorial-card--policy {
-  border-top: 2.5px solid var(--l-status-dot);
+.lm-editorial-card .lm-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.lm-editorial-card--info .lm-eyebrow::before,
+.lm-editorial-card--policy .lm-eyebrow::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.lm-editorial-card--info .lm-eyebrow::before {
+  background-color: var(--md-primary-fg-color);
+}
+
+.lm-editorial-card--policy .lm-eyebrow::before {
+  background-color: var(--l-status-dot);
 }
 
 .lm-editorial-card h3 {
@@ -790,17 +875,29 @@
 }
 
 .lm-editorial-card p {
-  margin: 0 0 1.15rem 0 !important;
+  margin: 0 0 1.25rem 0 !important;
   font-size: 0.85rem;
   line-height: 1.65;
   color: var(--md-default-fg-color--light);
   flex-grow: 1;
 }
 
+.lm-editorial-card p code {
+  font-family: var(--md-code-font);
+  font-size: 0.78rem;
+  padding: 0.06rem 0.34rem;
+  border-radius: 5px;
+  background-color: var(--l-surface-secondary);
+  border: 1px solid var(--l-border-color);
+  color: var(--md-default-fg-color);
+}
+
 .lm-card-links {
   display: flex;
   flex-wrap: wrap;
   gap: 1.15rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--l-border-color);
 }
 
 .lm-card-links a {
@@ -929,6 +1026,7 @@
 .lm-copy-btn:focus-visible,
 .lm-code-tab:focus-visible,
 .lm-pillar-card:focus-visible,
+.lm-exp-strip:focus-visible,
 .lm-dir-col a:focus-visible,
 .lm-inline-link:focus-visible,
 .lm-card-links a:focus-visible {
@@ -967,6 +1065,8 @@
   .lm-stack-row,
   .lm-pillar-card,
   .lm-pillar-icon,
+  .lm-exp-strip,
+  .lm-editorial-card,
   .lm-arrow,
   .lm-dir-col a {
     transition: none !important;

@@ -7,12 +7,12 @@ on:
     branches: [ "main", "development", "dev/*", "release/*" ]
     paths:
       - "docs/**"
-      - "mkdocs.yml"
+      - "zensical.toml"
       - "README.md"
       - "**/README.md"
       - "changelogs/**"
       - "SECURITY.md"
-      - "tools/prepare_mkdocs.py"
+      - "tools/prepare_docs.py"
       - "tools/prune_deployments.py"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
@@ -26,30 +26,29 @@ concurrency:
 
 jobs:
   build:
-    name: Build MkDocs Material Site
+    name: Build Zensical Site
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.14"
-          cache: "pip"
 
-      - name: Install MkDocs Material
-        run: |
-          python -m pip install --upgrade pip
-          pip install "mkdocs-material>=9.5.0"
+      - name: Install Zensical
+        run: python -m pip install "zensical==0.1.5"
 
       - name: Prepare Documentation Stage & Normalize Math/Links
-        run: python tools/prepare_mkdocs.py
+        run: python tools/prepare_docs.py
 
       - name: Build Static Documentation Site
-        run: mkdocs build
+        run: zensical build --clean
 
       - name: Upload GitHub Pages Artifact
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -78,10 +77,12 @@ jobs:
       - name: Checkout repository for tools
         if: success()
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Prune Older Deployments (Retention Max 3)
         if: success()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-        run: python tools/prune_deployments.py --retention 3
+        run: python3 tools/prune_deployments.py --retention 3

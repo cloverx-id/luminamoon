@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+
+{% block extrahead %}
+{{ super() }}
+<script>
+(function () {
+  var params = new URLSearchParams(window.location.search);
+  var isPreview = params.get("loader") === "preview";
+  if (window.__lmLoaderDone && !isPreview) {
+    document.documentElement.classList.add("lm-loader-skipped");
+  } else {
+    document.documentElement.classList.add("lm-loading");
+    // Inline failsafe: never trap visitors if external JS fails to load or throws.
+    window.__lmLoaderFailsafe = setTimeout(function () {
+      if (!window.__lmLoaderReady && !isPreview) {
+        document.documentElement.classList.remove("lm-loading");
+        document.documentElement.classList.add("lm-loader-skipped");
+      }
+    }, 5500);
+  }
+})();
+</script>
+<style>
+/* Inline SVG mask refs resolve cleanly against this document in WebKit/Safari */
+.lm-emblem-masked .lm-logo-petal-tl { mask: url(#lm-mask-tl); }
+.lm-emblem-masked .lm-logo-petal-tr { mask: url(#lm-mask-tr); }
+.lm-emblem-masked .lm-logo-petal-bl { mask: url(#lm-mask-bl); }
+.lm-emblem-masked .lm-logo-moon { mask: url(#lm-mask-br); }
+.lm-emblem-masked .lm-logo-star { mask: url(#lm-mask-x); }
+</style>
+<noscript><style>.lm-loader{display:none!important}</style></noscript>
+{% endblock %}
+
+{% block header %}
+<div class="lm-loader" id="lm-page-loader" role="status" aria-live="polite" aria-label="Loading Loomy 2 documentation">
+  <div class="lm-loader-backdrop" aria-hidden="true"></div>
+  <div class="lm-loader-stage" aria-hidden="true">
+
+    <!-- Act 1: Crescent Moon (brush-stroke reveal) + 4 constellation dots -->
+    <div class="lm-loader-act lm-loader-act--moon">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" shape-rendering="geometricPrecision">
+        <defs>
+          <mask id="lm-moon-brush-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--moon-main"
+              d="M 241.81 118.73 A 138.0 138.0 0 1 0 387.10 299.09"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="160"
+              stroke-linecap="butt"
+              pathLength="100"
+            />
+          </mask>
+        </defs>
+        <path
+          d="M 217.64 74.00 A 186.0 186.0 0 1 0 425.66 332.23 A 166.0 166.0 0 0 1 217.64 74.00 Z"
+          fill="currentColor"
+          mask="url(#lm-moon-brush-mask)"
+        />
+        <circle class="lm-dot lm-dot--m1" cx="352" cy="134" r="12"/>
+        <circle class="lm-dot lm-dot--m2" cx="408" cy="202" r="8"/>
+        <circle class="lm-dot lm-dot--m3" cx="366" cy="262" r="9"/>
+        <circle class="lm-dot lm-dot--m4" cx="304" cy="180" r="7"/>
+      </svg>
+    </div>
+
+    <!-- Act 2: Clover-Moon-X Emblem (5 Isolated Per-Part Brush Masks) + 4 Quadrant Dots -->
+    <div class="lm-loader-act lm-loader-act--emblem">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" shape-rendering="geometricPrecision">
+        <defs>
+          <mask id="lm-mask-tl" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--tl"
+              d="M 236 210 L 236 108 C 236 58, 178 36, 134 66 C 118 78, 112 96, 108 114 C 70 118, 42 156, 54 198 C 66 232, 106 238, 218 238"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="68"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              pathLength="100"
+            />
+          </mask>
+          <mask id="lm-mask-tr" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--tr"
+              d="M 276 210 L 276 108 C 276 58, 334 36, 378 66 C 394 78, 400 96, 404 114 C 442 118, 470 156, 458 198 C 446 232, 406 238, 294 238"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="68"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              pathLength="100"
+            />
+          </mask>
+          <mask id="lm-mask-bl" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--bl"
+              d="M 218 274 L 138 274 C 82 274, 42 308, 54 352 C 62 380, 82 394, 108 398 C 114 438, 152 470, 196 458 C 228 448, 236 410, 236 302"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="68"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              pathLength="100"
+            />
+          </mask>
+          <mask id="lm-mask-br" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--br"
+              d="M 338 274 C 414 282, 458 340, 444 406 C 428 456, 356 472, 304 432 C 282 414, 272 380, 274 342"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="102"
+              stroke-linecap="round"
+              pathLength="100"
+            />
+          </mask>
+          <mask id="lm-mask-x" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--x1"
+              d="M 146 146 L 366 366"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="76"
+              stroke-linecap="round"
+              pathLength="100"
+            />
+            <path
+              class="lm-brush lm-brush--x2"
+              d="M 366 146 L 146 366"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="76"
+              stroke-linecap="round"
+              pathLength="100"
+            />
+          </mask>
+        </defs>
+        <g class="lm-emblem-masked">
+          {% include ".icons/luminamoon/logo.svg" %}
+        </g>
+        <circle class="lm-dot lm-dot--e1" cx="42" cy="42" r="10"/>
+        <circle class="lm-dot lm-dot--e2" cx="470" cy="42" r="10"/>
+        <circle class="lm-dot lm-dot--e3" cx="42" cy="470" r="10"/>
+        <circle class="lm-dot lm-dot--e4" cx="470" cy="470" r="10"/>
+      </svg>
+    </div>
+
+  </div>
+  <div class="lm-loader-meta" aria-hidden="true">
+    <span class="lm-loader-welcome">Welcome</span>
+    <span class="lm-loader-title">Loomy 2 <span class="lm-loader-sub">luminamoon</span></span>
+    <span class="lm-loader-dots-bar">
+      <span></span><span></span><span></span><span></span>
+    </span>
+  </div>
+</div>
+{{ super() }}
+{% endblock %}

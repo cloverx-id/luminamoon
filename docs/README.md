@@ -12,6 +12,9 @@ hide:
 - **[02. User Guide (`LuminaV` & Data Engine)](en/02_user_guide.md)**
 - **[03. Configuration & API 2.0 Reference](en/03_configuration_api.md)**
 - **[04. Architecture & Hardware Acceleration](en/04_architecture_and_hardware.md)**
+- **[05. Practical Training & Data Recipes](en/05_training_recipes.md)**
+- **[06. Experimental Modules (`luminamoon.experimental`)](en/06_experimental.md)**
+- **[07. Migration Guide (1.x to 2.0) & CLI Reference](en/07_migration_and_cli.md)**
 - **[Ra-Family Neural Architecture](nn/README.md)**
 - **[Q&A (FAQ)](faq/README.md)**
 - **[Theoretical References & Positioning](../references/README.md)**
