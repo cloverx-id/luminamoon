@@ -2782,7 +2782,7 @@
 
 <h1 id="security-policy">Security Policy<a class="headerlink" href="#security-policy" title="Permanent link">&para;</a></h1>
 <h2 id="supported-versions">Supported Versions<a class="headerlink" href="#supported-versions" title="Permanent link">&para;</a></h2>
-<p>Bug fixes and security updates follow our release lifecycle policy (see <a href="../updates_and_security/">Updates &amp; Security Lifecycle</a> for versioning rules, patch vs. post-release guidance, and maintainer backport steps).</p>
+<p>Bug fixes, default change rules, and security updates follow our release lifecycle policy (see <a href="../updates_and_security/">Updates &amp; Security Lifecycle</a> for versioning rules, patch vs. post-release guidance, and maintainer backport steps).</p>
 <p>All versions below <code>2.0.0</code> (the <code>1.x.x</code> series) have reached End of Life (EOL) and receive no bug fixes or security backports.</p>
 <table>
 <thead>
@@ -2796,27 +2796,27 @@
 <tbody>
 <tr>
 <td style="text-align: left;"><strong><code>luminamoon</code></strong> (Rust + Python Package)</td>
-<td style="text-align: left;">Latest active <code>2.x</code> minor (currently <code>&gt;= 2.0.0</code>)</td>
+<td style="text-align: left;">Latest active <code>2.x</code> minor (currently <code>2.0.x</code>)</td>
 <td style="text-align: left;">Full Support (Bug Fixes + Security)</td>
-<td style="text-align: left;">Active release line. Because <code>2.x</code> minors stay backward-compatible, bug fixes and security updates ship on the latest <code>2.x</code> minor as patch releases (<code>2.x.1</code>, <code>2.x.2</code>, ...).</td>
+<td style="text-align: left;">Active release line. Bug fixes and security updates ship on the latest <code>2.x</code> minor as patch releases (for example <code>2.0.1</code>, <code>2.0.2</code>).</td>
 </tr>
 <tr>
-<td style="text-align: left;"><strong><code>luminamoon</code></strong> (Python 3.10 bridge)</td>
-<td style="text-align: left;"><code>2.1.x</code> (once <code>2.2.0</code> drops Python 3.10)</td>
-<td style="text-align: left;">Security-Only (6 months after <code>2.2.0</code>)</td>
-<td style="text-align: left;">Receives Critical and High severity security backports only during the 6-month transition window after <code>2.2.0</code> ships, then reaches EOL.</td>
+<td style="text-align: left;"><strong><code>luminamoon</code></strong> (Runtime transition bridge)</td>
+<td style="text-align: left;">Last <code>2.x</code> minor supporting a dropped Python version</td>
+<td style="text-align: left;">Security-Only (3–6 months after runtime drop)</td>
+<td style="text-align: left;">Receives Critical and High severity security backports only during the 3–6 month transition window after the next <code>2.x</code> minor drops that Python version (exact EOL date announced in release notes), then reaches EOL.</td>
 </tr>
 <tr>
 <td style="text-align: left;"><strong><code>luminamoon</code></strong> (Older <code>2.x</code> minors)</td>
 <td style="text-align: left;">Superseded <code>2.x</code> minors (other than an active transition bridge)</td>
 <td style="text-align: left;">Unsupported</td>
-<td style="text-align: left;">Upgrade to the latest <code>2.x</code> minor release.</td>
+<td style="text-align: left;">Upgrade to the latest <code>2.x</code> minor release and check release notes for any documented default or runtime updates.</td>
 </tr>
 <tr>
 <td style="text-align: left;"><strong><code>luminamoon</code></strong> (Future major transition)</td>
 <td style="text-align: left;">Final <code>2.x</code> minor (if <code>3.0.0</code> is released)</td>
 <td style="text-align: left;">Security-Only (6–12 months after <code>3.0.0</code>)</td>
-<td style="text-align: left;">Receives Critical and High severity security backports during the migration window, then reaches EOL.</td>
+<td style="text-align: left;">Receives Critical and High severity security backports during the migration window (exact EOL date announced in release notes), then reaches EOL.</td>
 </tr>
 <tr>
 <td style="text-align: left;"><strong><code>luminav</code></strong> (Algorithm Math Spec)</td>
@@ -2833,6 +2833,7 @@
 </tbody>
 </table>
 <blockquote>
+<p><strong>Active announced transition</strong>: Python 3.10 support remains active through <code>2.0.x</code> and <code>2.1.x</code>, with a 6-month Security-Only bridge on <code>2.1.x</code> once <code>2.2.0</code> drops Python 3.10.</p>
 <p><strong>Patch versioning rule</strong>: Security and bug fixes always increment the patch version (for example <code>2.0.1</code> or <code>2.1.1</code>), never a PEP 440 <code>.postN</code> suffix. See <a href="../updates_and_security/">Updates &amp; Security Lifecycle</a> for details.</p>
 </blockquote>
 <hr />
@@ -2846,9 +2847,9 @@
 </ol>
 <h3 id="response-disclosure-timeline">Response &amp; Disclosure Timeline<a class="headerlink" href="#response-disclosure-timeline" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong>Initial Acknowledgment</strong>: Within 48 hours of report submission.</li>
-<li><strong>Triage &amp; Verification</strong>: Within 5 business days.</li>
-<li><strong>Fix &amp; Disclosure</strong>: Critical fixes are prioritized for release on GitHub, PyPI, and Hugging Face Hub alongside a published GitHub Security Advisory (GHSA / CVE).</li>
+<li><strong>Initial Acknowledgment</strong>: Best-effort, typically within 3–5 business days of report submission.</li>
+<li><strong>Triage &amp; Verification</strong>: Typically within 7–10 business days.</li>
+<li><strong>Fix &amp; Disclosure</strong>: Critical and High severity fixes are prioritized for release on GitHub, PyPI, and Hugging Face Hub alongside a published GitHub Security Advisory (GHSA / CVE). We follow a standard 90-day coordinated disclosure window unless a different timeline is mutually agreed with the reporter.</li>
 </ul>
 <p>Please do not open public GitHub issues for undisclosed security vulnerabilities.</p>
 <hr />
@@ -2858,16 +2859,14 @@
 <li><strong>Static Analysis (GitHub CodeQL)</strong>:
    Automated dataflow analysis (<code>github/codeql-action@v4</code>) across Python modules and GitHub Actions workflows to catch injection, traversal, and unsafe deserialization issues.</li>
 <li><strong>Dependency &amp; Supply-Chain Scanning (<code>tools/security_audit.py</code> &amp; <code>pip-audit</code>)</strong>:
-   Locked Rust crates in <code>Cargo.lock</code> are queried against the Open Source Vulnerabilities (<code>api.osv.dev</code>) database covering RustSec advisories (with non-security <code>unmaintained</code>/<code>notice</code> entries reported as warnings), and the installed Python package is checked with <code>pip-audit</code>. <em>(Optional extras in <code>[project.optional-dependencies]</code> such as <code>torch</code>, <code>pyarrow</code>, and <code>polars</code> are installed and checked in user environments.)</em></li>
+   Locked Rust crates in <code>Cargo.lock</code> are queried against the Open Source Vulnerabilities (<code>api.osv.dev</code>) database covering RustSec advisories (with non-security <code>unmaintained</code>/<code>notice</code> entries reported as warnings), <code>tools/security_audit.py</code> checks git-tracked files for disallowed secret files and credential patterns, and the installed Python package is checked with <code>pip-audit</code>. <em>(Optional extras in <code>[project.optional-dependencies]</code> such as <code>torch</code>, <code>pyarrow</code>, and <code>polars</code> are installed and checked in user environments.)</em></li>
 <li><strong>Dependency Review Gate (<code>actions/dependency-review-action@v5</code>)</strong>:
    Flags and blocks pull requests introducing dependencies with known vulnerabilities at <code>moderate</code> severity or higher.</li>
 <li><strong>Secret Scanning &amp; Push Protection</strong>:
    GitHub Secret Scanning and Push Protection are active to prevent accidental credential commits.</li>
-<li><strong>Memory &amp; FFI Checks</strong>:<ul>
+<li><strong>Memory &amp; FFI Checks</strong>:</li>
 <li>Pointer alignment and contiguity verification across PyO3 (<code>abi3-py310</code> / <code>abi3t</code>) and NumPy/PyTorch buffers.</li>
 <li>Minimal dependency footprint: only actively required crates are locked in <code>Cargo.lock</code> (see <a href="../dependencies/"><code>docs/dependencies/</code></a>).</li>
-</ul>
-</li>
 </ol>
 
 

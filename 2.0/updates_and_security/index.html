@@ -2093,10 +2093,21 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#why-patch-releases-201-never-postn-are-used-for-fixes" class="md-nav__link">
+  <a href="#11-default-and-behavior-change-policy-within-2x" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Why Patch Releases (<code>2.0.1</code>) — Never <code>.postN</code> — Are Used for Fixes
+        1.1 Default and Behavior Change Policy (Within <code>2.x</code>)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#12-why-patch-releases-201-never-postn-are-used-for-fixes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        1.2 Why Patch Releases (<code>2.0.1</code>) — Never <code>.postN</code> — Are Used for Fixes
       </span>
     </span>
   </a>
@@ -2732,10 +2743,21 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#why-patch-releases-201-never-postn-are-used-for-fixes" class="md-nav__link">
+  <a href="#11-default-and-behavior-change-policy-within-2x" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Why Patch Releases (<code>2.0.1</code>) — Never <code>.postN</code> — Are Used for Fixes
+        1.1 Default and Behavior Change Policy (Within <code>2.x</code>)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#12-why-patch-releases-201-never-postn-are-used-for-fixes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        1.2 Why Patch Releases (<code>2.0.1</code>) — Never <code>.postN</code> — Are Used for Fixes
       </span>
     </span>
   </a>
@@ -2949,22 +2971,79 @@
 
 
 <h1 id="updates-security-lifecycle">Updates &amp; Security Lifecycle<a class="headerlink" href="#updates-security-lifecycle" title="Permanent link">&para;</a></h1>
-<p>This guide documents how <strong>Lumina Moon</strong> (<code>luminamoon</code>) versions releases, decides which release lines receive bug fixes or security backports, and cuts patch releases from maintenance branches. It is intended for both users planning upgrades and maintainers shipping fixes.</p>
+<p>This guide documents how <strong>Lumina Moon</strong> (<code>luminamoon</code>) versions releases, updates defaults and behavior within the <code>2.x</code> line, decides which release lines receive bug fixes or security backports, and cuts patch releases from maintenance branches. It is intended for both users planning upgrades and maintainers shipping fixes.</p>
 <p>For vulnerability reporting channels, response timelines, and automated security workflows, see the <a href="../security/">Security Policy</a>.</p>
 <hr />
 <h2 id="1-versioning-rules-semver-200-pep-440">1. Versioning Rules (SemVer 2.0.0 + PEP 440)<a class="headerlink" href="#1-versioning-rules-semver-200-pep-440" title="Permanent link">&para;</a></h2>
 <p><code>luminamoon</code> ships both Python packages (<code>pyproject.toml</code>, governed by <a href="https://peps.python.org/pep-0440/">PEP 440</a>) and Rust crates (root <code>Cargo.toml</code> workspace inherited by <code>optimizer/</code>, <code>optimizer/crates/*</code>, and <code>data/</code>, governed by <a href="https://semver.org/">Semantic Versioning 2.0.0</a>).</p>
+<p>The <code>2.x</code> series is a <strong>long-lived major line</strong>: minor versions (<code>2.1.0</code>, <code>2.2.0</code>, ...) can continue receiving new features and default updates without forcing an early jump to <code>3.0.0</code>.</p>
 <ul>
 <li><strong>Stable releases</strong>: <code>MAJOR.MINOR.PATCH</code> (for example <code>2.0.0</code>, <code>2.0.1</code>, <code>2.1.0</code>).</li>
-<li><strong>MAJOR (<code>X.0.0</code>)</strong>: Breaking public API or architectural changes.</li>
-<li><strong>MINOR (<code>2.Y.0</code>)</strong>: Backward-compatible additions, optimizations, or runtime support changes announced in advance.</li>
-<li><strong>PATCH (<code>2.Y.Z</code>)</strong>: Backward-compatible bug fixes and security patches.</li>
+<li><strong>MAJOR (<code>X.0.0</code>)</strong>: Core public API removals or architectural changes that cannot be handled within <code>2.x</code>.</li>
+<li><strong>MINOR (<code>2.Y.0</code>)</strong>: Backward-compatible additions, optimizations, <code>luminamoon.experimental</code> and <code>autotune</code> updates, evidence-backed default updates, and planned behavior or runtime support changes.</li>
+<li><strong>PATCH (<code>2.Y.Z</code>)</strong>: Bug fixes and security patches. Patch releases do not change public signatures or parameter defaults unless an emergency restriction is required to close a critical security vulnerability.</li>
 <li><strong>Pre-releases</strong>:</li>
-<li>Python (<code>pyproject.toml</code>): <code>2.0.0rc2</code>, <code>2.0.0rc3</code> (PEP 440).</li>
-<li>Rust (<code>Cargo.toml</code>): <code>2.0.0-rc.2</code>, <code>2.0.0-rc.3</code> (Cargo SemVer).</li>
+<li>Python (<code>pyproject.toml</code>): <code>2.1.0rc1</code>, <code>2.1.0rc2</code> (PEP 440).</li>
+<li>Rust (<code>Cargo.toml</code>): <code>2.1.0-rc.1</code>, <code>2.1.0-rc.2</code> (Cargo SemVer).</li>
 <li><code>python/luminamoon/_version.py</code> reads the version from <code>pyproject.toml</code> (in an editable checkout) or installed package metadata, with a fallback version constant kept in sync by <code>tools/sync_version.py</code>.</li>
 </ul>
-<h3 id="why-patch-releases-201-never-postn-are-used-for-fixes">Why Patch Releases (<code>2.0.1</code>) — Never <code>.postN</code> — Are Used for Fixes<a class="headerlink" href="#why-patch-releases-201-never-postn-are-used-for-fixes" title="Permanent link">&para;</a></h3>
+<h3 id="11-default-and-behavior-change-policy-within-2x">1.1 Default and Behavior Change Policy (Within <code>2.x</code>)<a class="headerlink" href="#11-default-and-behavior-change-policy-within-2x" title="Permanent link">&para;</a></h3>
+<p>To let <code>luminamoon</code> apply verified benchmark or security findings promptly while staying predictable for existing users, changes within the <code>2.x</code> line follow seven categories:</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Change Category</th>
+<th style="text-align: left;">Target Release</th>
+<th style="text-align: left;">Prior Notice / Warning?</th>
+<th style="text-align: left;">Required Conditions</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Evidence-backed default update</strong> <em>(e.g., changing a parameter default after verified ablations or security findings show the prior default degrades quality, stability, or safety)</em></td>
+<td style="text-align: left;"><strong>MINOR (<code>2.Y.0</code>)</strong></td>
+<td style="text-align: left;"><strong>No</strong> <em>(applied directly)</em></td>
+<td style="text-align: left;">1. Backed by documented benchmarks, ablations, or a security finding.<br>2. Previous behavior remains selectable via an explicit keyword argument (unless retaining it would preserve a security vulnerability).<br>3. Documented in <code>changelogs/SOFTWARE_CHANGELOG.md</code> and release notes.<br><em>(If the underlying equations do not change, <code>LuminaV.MATH_VERSION</code> is not incremented.)</em></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Other default change</strong> <em>(non-empirical parameter default changes)</em></td>
+<td style="text-align: left;"><strong>MINOR (<code>2.Y.0</code>)</strong></td>
+<td style="text-align: left;"><strong>Yes</strong> <em>(<code>FutureWarning</code>, at least 1 minor release in advance)</em></td>
+<td style="text-align: left;">Emits a <code>FutureWarning</code> naming the target minor version and how to pass the argument explicitly to silence the warning.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Runtime support drop</strong> <em>(e.g., dropping an older Python version)</em></td>
+<td style="text-align: left;"><strong>MINOR (<code>2.Y.0</code>)</strong></td>
+<td style="text-align: left;"><strong>Yes</strong> <em>(<code>DeprecationWarning</code> + release notice, at least 1 minor release in advance)</em></td>
+<td style="text-align: left;">Announces the target minor version and any transition bridge window in release notes.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Public symbol, keyword argument, or option deprecation</strong> <em>(retiring or replacing a documented public API)</em></td>
+<td style="text-align: left;"><strong>MINOR (<code>2.Y.0</code>)</strong></td>
+<td style="text-align: left;"><strong>Yes</strong> <em>(<code>DeprecationWarning</code> for 5–8 minor releases)</em></td>
+<td style="text-align: left;">Follows the <a href="../en/03_configuration_api/#api-20-stability-and-deprecation-policy">API 2.0 Stability and Deprecation Policy</a>.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>luminamoon.experimental</code> modules &amp; <code>autotune</code> presets</strong></td>
+<td style="text-align: left;"><strong>MINOR (<code>2.Y.0</code>)</strong></td>
+<td style="text-align: left;"><strong>No</strong></td>
+<td style="text-align: left;">May change between minor releases as testing and benchmark results expand; changes are recorded in the changelog.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Bug fixes &amp; security patches</strong></td>
+<td style="text-align: left;"><strong>PATCH (<code>2.Y.Z</code>)</strong></td>
+<td style="text-align: left;"><strong>No</strong></td>
+<td style="text-align: left;">Preserves public signatures and parameter defaults (except emergency restrictions required to close a critical security vulnerability).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Core API removal or architectural overhaul</strong></td>
+<td style="text-align: left;"><strong>MAJOR (<code>X.0.0</code>)</strong></td>
+<td style="text-align: left;"><strong>Yes</strong> <em>(during <code>2.x</code> where feasible)</em></td>
+<td style="text-align: left;">Reserved for breaking changes that cannot be handled within <code>2.x</code>.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="12-why-patch-releases-201-never-postn-are-used-for-fixes">1.2 Why Patch Releases (<code>2.0.1</code>) — Never <code>.postN</code> — Are Used for Fixes<a class="headerlink" href="#12-why-patch-releases-201-never-postn-are-used-for-fixes" title="Permanent link">&para;</a></h3>
 <p>A common question when backporting a security fix to <code>2.0.0</code> after <code>2.1.0</code> already exists is whether to publish <code>2.0.0.post1</code> or <code>2.0.1</code>. In <code>luminamoon</code>, <strong>every code, bug, or security fix uses a patch version (<code>2.0.1</code>)</strong>:</p>
 <table>
 <thead>
@@ -2992,14 +3071,14 @@
 <h3 id="branch-promotion-flow">Branch &amp; Promotion Flow<a class="headerlink" href="#branch-promotion-flow" title="Permanent link">&para;</a></h3>
 <ol>
 <li><strong>Feature-branch-first</strong>: Start all changes on a dedicated topic branch (<code>feat/*</code>, <code>fix/*</code>, <code>docs/*</code>) cut from <code>development</code> and merge into <code>development</code> through a Pull Request so CI checks and reviews run on every change.</li>
-<li><strong>Promote to <code>main</code> before tagging <code>rc</code> or stable releases</strong>: Because <code>development</code> receives ongoing work, every release candidate (<code>v2.1.0rc1</code>, <code>v2.1.0rc2</code>, ...) and stable release (<code>v2.1.0</code>) is first promoted from <code>development</code> into <code>main</code> through a Pull Request that passes the full multi-OS CI matrix, security workflows, and independent review before squash-merging. Push the annotated release tag on the verified <code>main</code> commit.</li>
+<li><strong>Promote to <code>main</code> before tagging <code>rc</code> or stable releases</strong>: Because <code>development</code> receives ongoing work, every release candidate (<code>v2.1.0rc1</code>, <code>v2.1.0rc2</code>, ...) and stable release (<code>v2.1.0</code>) is first promoted from <code>development</code> into <code>main</code> through a Pull Request that passes the <code>main</code>-branch PR CI checks (<code>rust-quality</code> across 3 OSes, Linux/Windows Python tests, Pyright), security workflows, and independent review before squash-merging. Push the annotated release tag on the verified <code>main</code> commit (which triggers the full 3-OS × Python 3.10–3.14 matrix and wheel builds, also runnable via <code>workflow_dispatch</code>).</li>
 <li><strong>Staging new research in <code>luminamoon.experimental</code></strong>: Candidate features for an upcoming minor release land in <code>luminamoon.experimental</code> by <code>rc1</code> so stable <code>2.x</code> APIs stay unaffected. Modules that pass hardware and extended stability testing can then be promoted out of <code>experimental</code> in <code>rc2</code>/<code>rc3</code> or the final stable release.</li>
 </ol>
 <h3 id="multi-version-documentation-portal">Multi-Version Documentation Portal<a class="headerlink" href="#multi-version-documentation-portal" title="Permanent link">&para;</a></h3>
 <p>Starting with <code>v2.0.0</code>, the GitHub Pages documentation site publishes versioned snapshots indexed by <code>versions.json</code> (accessible from the header version selector):</p>
 <ul>
 <li><strong>Stable minors (<code>2.0</code>, <code>2.1</code>, ...)</strong>: Each minor release keeps its own documentation directory (<code>2.0/</code>, <code>2.1/</code>, ...). Patch releases (<code>2.0.1</code>, <code>2.0.2</code>) refresh their minor directory without creating cluttered per-patch entries.</li>
-<li><strong><code>latest</code> alias</strong>: Always points to the highest published stable minor. Backporting a patch to an older bridge minor (<code>2.1.1</code> after <code>2.2.0</code> ships) updates <code>2.1/</code> without moving <code>latest</code> backward.</li>
+<li><strong><code>latest</code> alias</strong>: Always points to the highest published stable minor. Backporting a patch to an older bridge minor (for example <code>2.1.1</code> after <code>2.2.0</code> ships) updates <code>2.1/</code> without moving <code>latest</code> backward.</li>
 <li><strong>Release candidates (<code>2.1-rc</code>)</strong>: Published alongside the current stable minor so testers can read pre-release documentation while <code>latest</code> remains on the current stable minor; removed once the matching stable minor (<code>2.1</code>) ships.</li>
 </ul>
 <hr />
@@ -3021,22 +3100,22 @@
 <td style="text-align: left;">Active until superseded by the next <code>2.x</code> minor.</td>
 </tr>
 <tr>
-<td style="text-align: left;"><strong><code>2.1.x</code> (Python 3.10 bridge)</strong></td>
-<td style="text-align: left;">No (after <code>2.2.0</code>)</td>
+<td style="text-align: left;"><strong>Runtime transition bridge</strong> <em>(last <code>2.x</code> minor supporting a dropped Python version)</em></td>
+<td style="text-align: left;">No (after next minor)</td>
 <td style="text-align: left;">Yes (<strong>Critical / High only</strong>)</td>
-<td style="text-align: left;">Supported for <strong>6 months</strong> after <code>2.2.0</code> drops Python 3.10 support, then EOL.</td>
+<td style="text-align: left;">Supported for <strong>3–6 months</strong> after the next <code>2.x</code> minor drops that Python version (exact EOL date announced in the release notes), then EOL.</td>
 </tr>
 <tr>
 <td style="text-align: left;"><strong>Other older <code>2.x</code> minors</strong></td>
 <td style="text-align: left;">No</td>
 <td style="text-align: left;">No</td>
-<td style="text-align: left;">Unsupported once a newer backward-compatible <code>2.x</code> minor is available; users should upgrade within <code>2.x</code>.</td>
+<td style="text-align: left;">Unsupported once a newer <code>2.x</code> minor is available; users should upgrade to the latest <code>2.x</code> minor and check release notes for any documented default or runtime updates.</td>
 </tr>
 <tr>
 <td style="text-align: left;"><strong>Final <code>2.x</code> minor (future <code>3.0.0</code> transition)</strong></td>
 <td style="text-align: left;">No (after <code>3.0.0</code>)</td>
 <td style="text-align: left;">Yes (<strong>Critical / High only</strong>)</td>
-<td style="text-align: left;">Supported for <strong>6–12 months</strong> after a future <code>3.0.0</code> major release, then EOL.</td>
+<td style="text-align: left;">Supported for <strong>6–12 months</strong> after a future <code>3.0.0</code> major release (exact EOL date announced in the release notes), then EOL.</td>
 </tr>
 <tr>
 <td style="text-align: left;"><strong><code>&lt; 2.0.0</code> (<code>1.x.x</code>)</strong></td>
@@ -3046,10 +3125,13 @@
 </tr>
 </tbody>
 </table>
+<blockquote>
+<p><strong>Active announced transition</strong>: Python 3.10 support remains active through <code>2.0.x</code> and <code>2.1.x</code>, with a 6-month Security-Only bridge on <code>2.1.x</code> once <code>2.2.0</code> drops Python 3.10.</p>
+</blockquote>
 <h3 id="support-tier-definitions">Support Tier Definitions<a class="headerlink" href="#support-tier-definitions" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Full Support (Bug Fixes + Security)</strong>: Receives regular bug fixes, performance/stability improvements, and security updates of all severities on the latest active <code>2.x</code> minor.</li>
-<li><strong>Security-Only (Transition Bridge)</strong>: Reserved for release lines where upgrading requires a runtime or major-version migration (such as Python 3.10 users on <code>2.1.x</code> after <code>2.2.0</code>, or <code>2.x</code> users after a future <code>3.0.0</code>). Limited to <strong>Critical</strong> and <strong>High</strong> security vulnerabilities (CVEs, memory-safety/FFI flaws, or vulnerable locked dependencies); no new features or general bug fixes are backported.</li>
+<li><strong>Security-Only (Transition Bridge)</strong>: Reserved for release lines where upgrading requires a runtime or major-version migration (such as the last <code>2.x</code> minor supporting a dropped Python version, or the final <code>2.x</code> minor after a future <code>3.0.0</code>). Limited to <strong>Critical</strong> and <strong>High</strong> security vulnerabilities (CVEs, memory-safety/FFI flaws, or vulnerable locked dependencies); no new features or general bug fixes are backported.</li>
 <li><strong>Unsupported (EOL)</strong>: No code updates, wheel rebuilds, or security advisories are issued.</li>
 </ul>
 <hr />
@@ -3057,21 +3139,23 @@
 <p>When a bug fix or security patch is needed on an active or Security-Only <code>2.x</code> branch (for example, releasing <code>2.1.1</code> while <code>development</code> is already on <code>2.2.x</code>), maintainers follow a <code>development</code>-first backport workflow so fixes are never lost on newer releases:</p>
 <pre class="mermaid"><code>flowchart LR
     A["Land &amp; verify fix on development"] --&gt; B{"Need backport to older supported 2.x?"}
-    B --&gt;|"No (latest minor)"| C["Bump patch on release line &amp; tag v2.x.Z"]
-    B --&gt;|"Yes (e.g. 2.1.x security bridge)"| D["Check out or create release/2.1 from latest v2.1.x tag"]
+    B --&gt;|"No (latest minor)"| C["Bump patch on release line &amp; tag v2.Y.Z"]
+    B --&gt;|"Yes (e.g. runtime bridge branch)"| D["Create topic branch from release/2.Y (or latest v2.Y.Z tag)"]
     D --&gt; E["git cherry-pick -x COMMIT_SHA"]
-    E --&gt; F["Sync version to 2.1.Z &amp; update changelog"]
+    E --&gt; F["Sync version to 2.Y.Z &amp; update changelog"]
     F --&gt; G["Pass CI, security checks &amp; independent review"]
-    G --&gt; H["Tag v2.1.Z, publish release &amp; GHSA advisory"]</code></pre>
+    G --&gt; H["Merge PR into release/2.Y, tag v2.Y.Z &amp; publish advisory"]</code></pre>
 <h3 id="step-by-step-checklist-for-maintainers">Step-by-Step Checklist for Maintainers<a class="headerlink" href="#step-by-step-checklist-for-maintainers" title="Permanent link">&para;</a></h3>
 <ol>
 <li><strong>Fix on <code>development</code> first</strong> (or in a private GitHub Security Advisory fork for undisclosed vulnerabilities, merging to <code>development</code> upon coordinated disclosure).</li>
-<li><strong>Create or update the maintenance branch</strong> from the latest tag of the target minor line:
+<li><strong>Prepare the maintenance branch and a backport topic branch</strong> from the latest tag of the target minor line (shown here for <code>2.1</code> as an example):
    <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>git<span class="w"> </span>fetch<span class="w"> </span>origin<span class="w"> </span>--tags
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="c1"># If release/2.1 does not exist yet:</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>git<span class="w"> </span>checkout<span class="w"> </span>-b<span class="w"> </span>release/2.1<span class="w"> </span>v2.1.0
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="c1"># If release/2.1 already exists:</span>
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>git<span class="w"> </span>checkout<span class="w"> </span>release/2.1<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>git<span class="w"> </span>pull<span class="w"> </span>--ff-only<span class="w"> </span>origin<span class="w"> </span>release/2.1
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="c1"># Cut a topic branch for the backport PR:</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>git<span class="w"> </span>checkout<span class="w"> </span>-b<span class="w"> </span>fix/backport-2.1-&lt;slug&gt;<span class="w"> </span>release/2.1
 </span></code></pre></div></li>
 <li><strong>Cherry-pick the verified fix commit</strong> (keeping commit traceability via <code>-x</code>):
    <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>git<span class="w"> </span>cherry-pick<span class="w"> </span>-x<span class="w"> </span>&lt;commit-sha&gt;
@@ -3080,15 +3164,15 @@
 <li><code>pyproject.toml</code> (<code>version = "2.1.1"</code>)</li>
 <li><code>Cargo.toml</code> (<code>[workspace.package] version = "2.1.1"</code>, inherited by all workspace member crates)</li>
 <li><code>python/luminamoon/_version.py</code> (fallback version string)</li>
-<li>Run <code>cargo check --workspace</code> so <code>Cargo.lock</code> reflects the updated workspace crate versions (and any dependency updates).</li>
-<li><strong>Update release notes</strong> in <a href="../changelogs/SOFTWARE_CHANGELOG/"><code>changelogs/SOFTWARE_CHANGELOG.md</code></a> under the new patch version heading, noting affected versions and any GHSA/CVE identifier.</li>
-<li><strong>Verify before tagging</strong>:</li>
-<li>All CI tests (Python, Rust, Free-Threaded No-GIL, Pyright), CodeQL, and dependency vulnerability checks (<code>tools/security_audit.py</code>, <code>pip-audit</code>) pass on the maintenance branch (<code>release/*</code> triggers are configured in <code>.github/workflows/ci.yml</code> and <code>.github/workflows/security.yml</code>).</li>
-<li>Independent review passes before merging the backport PR into <code>release/2.x</code>.</li>
-<li><strong>Tag and publish</strong>:</li>
-<li>Push the annotated release tag (e.g. <code>v2.1.1</code>) on the <code>release/2.x</code> tip to build distribution wheels and create a draft GitHub Release. Review and publish the draft release to trigger PyPI publication (when publishing a patch for an older bridge minor, do not mark it as the repository's latest release).</li>
-<li>If the patch addresses a vulnerability, publish the corresponding GitHub Security Advisory (GHSA / CVE) listing the affected range (e.g. <code>&gt;= 2.1.0, &lt; 2.1.1</code>) and patched version (<code>2.1.1</code>).</li>
 </ol>
+<p>Then run <code>cargo check --workspace</code> so <code>Cargo.lock</code> reflects the updated workspace crate versions (and any dependency updates).
+5. <strong>Update release notes</strong> in <a href="../changelogs/SOFTWARE_CHANGELOG/"><code>changelogs/SOFTWARE_CHANGELOG.md</code></a> under the new patch version heading, noting affected versions and any GHSA/CVE identifier.
+6. <strong>Verify before tagging</strong>:
+   - All CI tests (Python, Rust, Pyright), CodeQL, and dependency vulnerability checks (<code>tools/security_audit.py</code>, <code>pip-audit</code>) pass on the backport PR (<code>release/*</code> triggers are configured in <code>.github/workflows/ci.yml</code> and <code>.github/workflows/security.yml</code>). Note that <code>free-threaded</code> runs with <code>continue-on-error: true</code> in <code>.github/workflows/ci.yml</code>, so inspect its job log directly.
+   - Independent review passes before squash-merging the backport PR into <code>release/2.Y</code>.
+7. <strong>Tag and publish</strong>:
+   - Push the annotated release tag (e.g. <code>v2.1.1</code>) on the <code>release/2.Y</code> tip to build distribution wheels and create a draft GitHub Release. Review and publish the draft release to trigger PyPI publication. When publishing a patch for an older bridge minor, uncheck <strong>"Set as the latest release"</strong> in the GitHub draft release UI (since <code>.github/workflows/ci.yml</code> defaults <code>make_latest: true</code> on non-prerelease tags).
+   - If the patch addresses a vulnerability, publish the corresponding GitHub Security Advisory (GHSA / CVE) listing the affected range (e.g. <code>&gt;= 2.1.0, &lt; 2.1.1</code>) and patched version (<code>2.1.1</code>).</p>
 <hr />
 <h2 id="related-documentation">Related Documentation<a class="headerlink" href="#related-documentation" title="Permanent link">&para;</a></h2>
 <ul>
