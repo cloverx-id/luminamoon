@@ -2864,9 +2864,13 @@
    Flags and blocks pull requests introducing dependencies with known vulnerabilities at <code>moderate</code> severity or higher.</li>
 <li><strong>Secret Scanning &amp; Push Protection</strong>:
    GitHub Secret Scanning and Push Protection are active to prevent accidental credential commits.</li>
-<li><strong>Memory &amp; FFI Checks</strong>:</li>
+<li>
+<p><strong>Memory &amp; FFI Checks</strong>:</p>
+<ul>
 <li>Pointer alignment and contiguity verification across PyO3 (<code>abi3-py310</code> / <code>abi3t</code>) and NumPy/PyTorch buffers.</li>
 <li>Minimal dependency footprint: only actively required crates are locked in <code>Cargo.lock</code> (see <a href="../dependencies/"><code>docs/dependencies/</code></a>).</li>
+</ul>
+</li>
 </ol>
 
 

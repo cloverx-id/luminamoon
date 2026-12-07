@@ -2978,14 +2978,22 @@
 <p><code>luminamoon</code> ships both Python packages (<code>pyproject.toml</code>, governed by <a href="https://peps.python.org/pep-0440/">PEP 440</a>) and Rust crates (root <code>Cargo.toml</code> workspace inherited by <code>optimizer/</code>, <code>optimizer/crates/*</code>, and <code>data/</code>, governed by <a href="https://semver.org/">Semantic Versioning 2.0.0</a>).</p>
 <p>The <code>2.x</code> series is a <strong>long-lived major line</strong>: minor versions (<code>2.1.0</code>, <code>2.2.0</code>, ...) can continue receiving new features and default updates without forcing an early jump to <code>3.0.0</code>.</p>
 <ul>
-<li><strong>Stable releases</strong>: <code>MAJOR.MINOR.PATCH</code> (for example <code>2.0.0</code>, <code>2.0.1</code>, <code>2.1.0</code>).</li>
+<li>
+<p><strong>Stable releases</strong>: <code>MAJOR.MINOR.PATCH</code> (for example <code>2.0.0</code>, <code>2.0.1</code>, <code>2.1.0</code>).</p>
+<ul>
 <li><strong>MAJOR (<code>X.0.0</code>)</strong>: Core public API removals or architectural changes that cannot be handled within <code>2.x</code>.</li>
 <li><strong>MINOR (<code>2.Y.0</code>)</strong>: Backward-compatible additions, optimizations, <code>luminamoon.experimental</code> and <code>autotune</code> updates, evidence-backed default updates, and planned behavior or runtime support changes.</li>
 <li><strong>PATCH (<code>2.Y.Z</code>)</strong>: Bug fixes and security patches. Patch releases do not change public signatures or parameter defaults unless an emergency restriction is required to close a critical security vulnerability.</li>
-<li><strong>Pre-releases</strong>:</li>
+</ul>
+</li>
+<li>
+<p><strong>Pre-releases</strong>:</p>
+<ul>
 <li>Python (<code>pyproject.toml</code>): <code>2.1.0rc1</code>, <code>2.1.0rc2</code> (PEP 440).</li>
 <li>Rust (<code>Cargo.toml</code>): <code>2.1.0-rc.1</code>, <code>2.1.0-rc.2</code> (Cargo SemVer).</li>
 <li><code>python/luminamoon/_version.py</code> reads the version from <code>pyproject.toml</code> (in an editable checkout) or installed package metadata, with a fallback version constant kept in sync by <code>tools/sync_version.py</code>.</li>
+</ul>
+</li>
 </ul>
 <h3 id="11-default-and-behavior-change-policy-within-2x">1.1 Default and Behavior Change Policy (Within <code>2.x</code>)<a class="headerlink" href="#11-default-and-behavior-change-policy-within-2x" title="Permanent link">&para;</a></h3>
 <p>To let <code>luminamoon</code> apply verified benchmark or security findings promptly while staying predictable for existing users, changes within the <code>2.x</code> line follow seven categories:</p>
@@ -3147,32 +3155,52 @@
     G --&gt; H["Merge PR into release/2.Y, tag v2.Y.Z &amp; publish advisory"]</code></pre>
 <h3 id="step-by-step-checklist-for-maintainers">Step-by-Step Checklist for Maintainers<a class="headerlink" href="#step-by-step-checklist-for-maintainers" title="Permanent link">&para;</a></h3>
 <ol>
-<li><strong>Fix on <code>development</code> first</strong> (or in a private GitHub Security Advisory fork for undisclosed vulnerabilities, merging to <code>development</code> upon coordinated disclosure).</li>
-<li><strong>Prepare the maintenance branch and a backport topic branch</strong> from the latest tag of the target minor line (shown here for <code>2.1</code> as an example):
-   <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>git<span class="w"> </span>fetch<span class="w"> </span>origin<span class="w"> </span>--tags
+<li>
+<p><strong>Fix on <code>development</code> first</strong> (or in a private GitHub Security Advisory fork for undisclosed vulnerabilities, merging to <code>development</code> upon coordinated disclosure).</p>
+</li>
+<li>
+<p><strong>Prepare the maintenance branch and a backport topic branch</strong> from the latest tag of the target minor line (shown here for <code>2.1</code> as an example):</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>git<span class="w"> </span>fetch<span class="w"> </span>origin<span class="w"> </span>--tags
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="c1"># If release/2.1 does not exist yet:</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>git<span class="w"> </span>checkout<span class="w"> </span>-b<span class="w"> </span>release/2.1<span class="w"> </span>v2.1.0
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="c1"># If release/2.1 already exists:</span>
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>git<span class="w"> </span>checkout<span class="w"> </span>release/2.1<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>git<span class="w"> </span>pull<span class="w"> </span>--ff-only<span class="w"> </span>origin<span class="w"> </span>release/2.1
 </span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="c1"># Cut a topic branch for the backport PR:</span>
 </span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>git<span class="w"> </span>checkout<span class="w"> </span>-b<span class="w"> </span>fix/backport-2.1-&lt;slug&gt;<span class="w"> </span>release/2.1
-</span></code></pre></div></li>
-<li><strong>Cherry-pick the verified fix commit</strong> (keeping commit traceability via <code>-x</code>):
-   <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>git<span class="w"> </span>cherry-pick<span class="w"> </span>-x<span class="w"> </span>&lt;commit-sha&gt;
-</span></code></pre></div></li>
-<li><strong>Increment the patch version</strong> with <code>python tools/sync_version.py 2.1.1</code> (and verify with <code>python tools/sync_version.py --check</code>), which updates:</li>
+</span></code></pre></div>
+</li>
+<li>
+<p><strong>Cherry-pick the verified fix commit</strong> (keeping commit traceability via <code>-x</code>):</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>git<span class="w"> </span>cherry-pick<span class="w"> </span>-x<span class="w"> </span>&lt;commit-sha&gt;
+</span></code></pre></div>
+</li>
+<li>
+<p><strong>Increment the patch version</strong> with <code>python tools/sync_version.py 2.1.1</code> (and verify with <code>python tools/sync_version.py --check</code>), which updates:</p>
+<ul>
 <li><code>pyproject.toml</code> (<code>version = "2.1.1"</code>)</li>
 <li><code>Cargo.toml</code> (<code>[workspace.package] version = "2.1.1"</code>, inherited by all workspace member crates)</li>
 <li><code>python/luminamoon/_version.py</code> (fallback version string)</li>
+</ul>
+<p>Then run <code>cargo check --workspace</code> so <code>Cargo.lock</code> reflects the updated workspace crate versions (and any dependency updates).</p>
+</li>
+<li>
+<p><strong>Update release notes</strong> in <a href="../changelogs/SOFTWARE_CHANGELOG/"><code>changelogs/SOFTWARE_CHANGELOG.md</code></a> under the new patch version heading, noting affected versions and any GHSA/CVE identifier.</p>
+</li>
+<li>
+<p><strong>Verify before tagging</strong>:</p>
+<ul>
+<li>All CI tests (Python, Rust, Pyright), CodeQL, and dependency vulnerability checks (<code>tools/security_audit.py</code>, <code>pip-audit</code>) pass on the backport PR (<code>release/*</code> triggers are configured in <code>.github/workflows/ci.yml</code> and <code>.github/workflows/security.yml</code>). Note that <code>free-threaded</code> runs with <code>continue-on-error: true</code> in <code>.github/workflows/ci.yml</code>, so inspect its job log directly.</li>
+<li>Independent review passes before squash-merging the backport PR into <code>release/2.Y</code>.</li>
+</ul>
+</li>
+<li>
+<p><strong>Tag and publish</strong>:</p>
+<ul>
+<li>Push the annotated release tag (e.g. <code>v2.1.1</code>) on the <code>release/2.Y</code> tip to build distribution wheels and create a draft GitHub Release. Review and publish the draft release to trigger PyPI publication. When publishing a patch for an older bridge minor, uncheck <strong>"Set as the latest release"</strong> in the GitHub draft release UI (since <code>.github/workflows/ci.yml</code> defaults <code>make_latest: true</code> on non-prerelease tags).</li>
+<li>If the patch addresses a vulnerability, publish the corresponding GitHub Security Advisory (GHSA / CVE) listing the affected range (e.g. <code>&gt;= 2.1.0, &lt; 2.1.1</code>) and patched version (<code>2.1.1</code>).</li>
+</ul>
+</li>
 </ol>
-<p>Then run <code>cargo check --workspace</code> so <code>Cargo.lock</code> reflects the updated workspace crate versions (and any dependency updates).
-5. <strong>Update release notes</strong> in <a href="../changelogs/SOFTWARE_CHANGELOG/"><code>changelogs/SOFTWARE_CHANGELOG.md</code></a> under the new patch version heading, noting affected versions and any GHSA/CVE identifier.
-6. <strong>Verify before tagging</strong>:
-   - All CI tests (Python, Rust, Pyright), CodeQL, and dependency vulnerability checks (<code>tools/security_audit.py</code>, <code>pip-audit</code>) pass on the backport PR (<code>release/*</code> triggers are configured in <code>.github/workflows/ci.yml</code> and <code>.github/workflows/security.yml</code>). Note that <code>free-threaded</code> runs with <code>continue-on-error: true</code> in <code>.github/workflows/ci.yml</code>, so inspect its job log directly.
-   - Independent review passes before squash-merging the backport PR into <code>release/2.Y</code>.
-7. <strong>Tag and publish</strong>:
-   - Push the annotated release tag (e.g. <code>v2.1.1</code>) on the <code>release/2.Y</code> tip to build distribution wheels and create a draft GitHub Release. Review and publish the draft release to trigger PyPI publication. When publishing a patch for an older bridge minor, uncheck <strong>"Set as the latest release"</strong> in the GitHub draft release UI (since <code>.github/workflows/ci.yml</code> defaults <code>make_latest: true</code> on non-prerelease tags).
-   - If the patch addresses a vulnerability, publish the corresponding GitHub Security Advisory (GHSA / CVE) listing the affected range (e.g. <code>&gt;= 2.1.0, &lt; 2.1.1</code>) and patched version (<code>2.1.1</code>).</p>
 <hr />
 <h2 id="related-documentation">Related Documentation<a class="headerlink" href="#related-documentation" title="Permanent link">&para;</a></h2>
 <ul>
