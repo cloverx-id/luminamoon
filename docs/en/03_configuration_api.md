@@ -11,7 +11,7 @@ Class and function signatures, parameter tables, public methods, and validation 
 
 ## API 2.0 Stability and Deprecation Policy
 
-The **Lumina Moon 2.0** public API is stable across the `2.x.y` release line starting with `2.0.0`. Breaking changes to documented public signatures, default behaviors, or return contracts are avoided across minor and patch updates.
+The **Lumina Moon 2.0** public API is stable across the `2.x.y` release line starting with `2.0.0`. Breaking changes to documented public signatures or return contracts are avoided across minor and patch updates; parameter default updates follow the rules in [Updates & Security Lifecycle](../updates_and_security/README.md#11-default-and-behavior-change-policy-within-2x).
 
 ### Deprecation Window (`5–8` Minor Releases)
 
