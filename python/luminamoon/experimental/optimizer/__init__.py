@@ -4,6 +4,7 @@ from .cautious import (
     VALID_CAUTIOUS_MODES,
     CautiousMode,
     LuminaVCautiousExperimental,
+    is_triton_momentum_only_available,
 )
 from .kernels import (
     is_triton_fp8_packed16_available,
@@ -39,6 +40,7 @@ __all__ = [
     "VarianceMode",
     "apply_scaled_weight_decay",
     "is_triton_fp8_packed16_available",
+    "is_triton_momentum_only_available",
     "launch_triton_fp4_packed8_step",
     "launch_triton_fp8_packed16_step",
     "launch_triton_mix_fp8_fp4_step",

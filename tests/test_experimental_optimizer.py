@@ -13,6 +13,7 @@ from luminamoon.experimental.optimizer import (
     LuminaVHybridSpectralExperimental,
     LuminaVL1Experimental,
     ScaledWeightDecayScheduler,
+    is_triton_momentum_only_available,
     pack_2x8_into_int16,
     tiled_newton_schulz,
     unpack_int16_to_2x8,
@@ -604,3 +605,39 @@ def test_cautious_experimental_core_parity_and_edge_cases() -> None:
     p_f64.grad = torch.randn_like(p_f64)
     with pytest.raises(ValueError, match="Unsupported dtype"):
         opt_f64.step()
+
+
+@pytest.mark.skipif(not is_triton_momentum_only_available(), reason="CUDA GPU and Triton required for momentum-only parity check")
+@pytest.mark.parametrize("buffer", [2, 1, "t1", "t2"])
+@pytest.mark.parametrize("fused_single_pass", [True, False])
+@pytest.mark.parametrize("bound_type", ["coordinate", "radial"])
+def test_cuda_triton_momentum_only_matches_eager(
+    buffer: int | str,
+    fused_single_pass: bool,
+    bound_type: str,
+) -> None:
+    """Verify CUDA Triton momentum-only kernel matches CPU eager across buffer, pass, and bound modes."""
+    torch.manual_seed(241)
+    w0 = torch.randn(64, 37, dtype=torch.float32) * 0.25
+    grads = [torch.randn(64, 37, dtype=torch.float32) * 0.1 for _ in range(5)]
+
+    p_cpu = nn.Parameter(w0.clone())
+    p_gpu = nn.Parameter(w0.clone().cuda())
+    opt_cpu = LuminaVCautiousExperimental(
+        [p_cpu], lr=1e-2, weight_decay=0.02, buffer=buffer,  # type: ignore[arg-type]
+        cautious_mode="momentum_only", fused_single_pass=fused_single_pass,
+        bound_type=bound_type, execution="eager", stochastic_rounding=False, warn=False,  # type: ignore[arg-type]
+    )
+    opt_gpu = LuminaVCautiousExperimental(
+        [p_gpu], lr=1e-2, weight_decay=0.02, buffer=buffer,  # type: ignore[arg-type]
+        cautious_mode="momentum_only", fused_single_pass=fused_single_pass,
+        bound_type=bound_type, execution="triton", stochastic_rounding=False, warn=False,  # type: ignore[arg-type]
+    )
+    for g in grads:
+        p_cpu.grad = g.clone()
+        p_gpu.grad = g.cuda()
+        opt_cpu.step()
+        opt_gpu.step()
+
+    assert opt_gpu.last_backend == "triton_momentum_only"
+    assert torch.allclose(p_gpu.detach().cpu(), p_cpu.detach(), atol=1e-5, rtol=1e-4)

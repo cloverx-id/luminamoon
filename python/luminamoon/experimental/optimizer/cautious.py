@@ -13,6 +13,7 @@ from ...optimizer.state import ensure_param_state
 from ...optimizer.validation import _is_contiguous, _make_contiguous, _numel, _validate_supported_dtype
 from .._warnings import warn_experimental
 from ._cautious_step import step_momentum_only_batch
+from ._cautious_triton import is_triton_momentum_only_available
 
 CautiousMode = Literal["momentum_only", "legacy", "off"]
 VALID_CAUTIOUS_MODES: Tuple[CautiousMode, ...] = ("momentum_only", "legacy", "off")
@@ -141,12 +142,11 @@ class LuminaVCautiousExperimental(LuminaV):
         if _normalize_cautious_mode(group.get("cautious_mode", "momentum_only")) == "momentum_only":
             if not self._is_torch_mode:
                 raise NotImplementedError("cautious_mode='momentum_only' requires PyTorch tensors.")
-            step_momentum_only_batch(
+            self._last_backend = step_momentum_only_batch(
                 group, params, grads, exp_avgs, exp_avg_sqs, master_params, scratches, steps, param_indices,
                 fallback_seed=getattr(self, "seed", 1337),
                 allow_collectives=not getattr(self, "_in_backward_no_collectives", False),
             )
-            self._last_backend = "eager_momentum_only"
             return
         super()._dispatch_cpu_batch(
             group, params, grads, exp_avgs, exp_avg_sqs, master_params, scratches, steps, param_indices
@@ -251,12 +251,11 @@ class LuminaVCautiousExperimental(LuminaV):
             if gpu_batch:
                 p_l, g_l, m_l, v_l, mp_l, sc_l, st_l, idx_l = map(list, zip(*gpu_batch))
                 if is_mom_only:
-                    step_momentum_only_batch(
+                    self._last_backend = step_momentum_only_batch(
                         group, p_l, g_l, m_l, v_l, mp_l, sc_l, st_l, idx_l,
                         fallback_seed=getattr(self, "seed", 1337),
                         allow_collectives=not getattr(self, "_in_backward_no_collectives", False),
                     )
-                    self._last_backend = "eager_momentum_only"
                 elif step_gpu_group is not None:
                     step_gpu_group(self, group, p_l, g_l, m_l, v_l, mp_l, sc_l, st_l, orig_indices=idx_l)
             for st_d, st_v in step_updates:
@@ -270,4 +269,5 @@ __all__ = [
     "CautiousMode",
     "LuminaVCautiousExperimental",
     "VALID_CAUTIOUS_MODES",
+    "is_triton_momentum_only_available",
 ]

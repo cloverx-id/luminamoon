@@ -24,6 +24,7 @@ from ...optimizer.torch_ops import (
     _tanh_pade_torch,
     _temper_belief_defect_torch,
 )
+from ._cautious_triton import is_triton_momentum_only_available, step_momentum_only_triton_param
 
 
 def strict_sign_aligned(a: Tensor, b: Tensor) -> Tensor:
@@ -289,7 +290,7 @@ def step_momentum_only_batch(
     *,
     fallback_seed: int = 1337,
     allow_collectives: bool = True,
-) -> None:
+) -> str:
     opts = StepOptions.from_group(group, fallback_seed=fallback_seed)
     mp_list: Optional[List[Tensor]] = (
         [p if mp is None else mp for p, mp in zip(params, master_params)]
@@ -300,6 +301,8 @@ def step_momentum_only_batch(
         params, grads, exp_avgs, exp_avg_sqs, mp_list,
         fsdp_sync=opts.fsdp_sync, use_sr=opts.use_sr, allow_collectives=allow_collectives,
     )
+    allow_triton = opts.execution in ("auto", "triton")
+    used_triton = False
     for i, p in enumerate(loc_p):
         g_i = loc_g[i]
         sc_i = scratches[i]
@@ -311,7 +314,15 @@ def step_momentum_only_batch(
                 sync_empty_fsdp_shard(sc_i, st_i, opts, process_groups=shard_groups[i])
             continue
         ref_p = loc_mp[i] if (loc_mp is not None and loc_mp[i] is not p) else p
-        step_momentum_only_param(
-            p, g_i, loc_m[i], loc_v[i] if opts.is_dual else None, ref_p, sc_i, opts, st_i,
-            param_idx=orig_indices[i], process_groups=shard_groups[i], shard_offset=shard_offsets[i],
-        )
+        if allow_triton and is_triton_momentum_only_available(p):
+            step_momentum_only_triton_param(
+                p, g_i, loc_m[i], loc_v[i] if opts.is_dual else None, ref_p, sc_i, opts, st_i,
+                param_idx=orig_indices[i], process_groups=shard_groups[i], shard_offset=shard_offsets[i],
+            )
+            used_triton = True
+        else:
+            step_momentum_only_param(
+                p, g_i, loc_m[i], loc_v[i] if opts.is_dual else None, ref_p, sc_i, opts, st_i,
+                param_idx=orig_indices[i], process_groups=shard_groups[i], shard_offset=shard_offsets[i],
+            )
+    return "triton_momentum_only" if used_triton else "eager_momentum_only"
