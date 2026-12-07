@@ -53,5 +53,6 @@ Security workflows (`.github/workflows/security.yml`) run on pushes to `main` an
 4. **Secret Scanning & Push Protection**:
    GitHub Secret Scanning and Push Protection are active to prevent accidental credential commits.
 5. **Memory & FFI Checks**:
-   - Pointer alignment and contiguity verification across PyO3 (`abi3-py310` / `abi3t`) and NumPy/PyTorch buffers.
-   - Minimal dependency footprint: only actively required crates are locked in `Cargo.lock` (see [`docs/dependencies/`](docs/dependencies/README.md)).
+
+    - Pointer alignment and contiguity verification across PyO3 (`abi3-py310` / `abi3t`) and NumPy/PyTorch buffers.
+    - Minimal dependency footprint: only actively required crates are locked in `Cargo.lock` (see [`docs/dependencies/`](docs/dependencies/README.md)).

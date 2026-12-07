@@ -13,13 +13,16 @@ For vulnerability reporting channels, response timelines, and automated security
 The `2.x` series is a **long-lived major line**: minor versions (`2.1.0`, `2.2.0`, ...) can continue receiving new features and default updates without forcing an early jump to `3.0.0`.
 
 - **Stable releases**: `MAJOR.MINOR.PATCH` (for example `2.0.0`, `2.0.1`, `2.1.0`).
-  - **MAJOR (`X.0.0`)**: Core public API removals or architectural changes that cannot be handled within `2.x`.
-  - **MINOR (`2.Y.0`)**: Backward-compatible additions, optimizations, `luminamoon.experimental` and `autotune` updates, evidence-backed default updates, and planned behavior or runtime support changes.
-  - **PATCH (`2.Y.Z`)**: Bug fixes and security patches. Patch releases do not change public signatures or parameter defaults unless an emergency restriction is required to close a critical security vulnerability.
+
+    - **MAJOR (`X.0.0`)**: Core public API removals or architectural changes that cannot be handled within `2.x`.
+    - **MINOR (`2.Y.0`)**: Backward-compatible additions, optimizations, `luminamoon.experimental` and `autotune` updates, evidence-backed default updates, and planned behavior or runtime support changes.
+    - **PATCH (`2.Y.Z`)**: Bug fixes and security patches. Patch releases do not change public signatures or parameter defaults unless an emergency restriction is required to close a critical security vulnerability.
+
 - **Pre-releases**:
-  - Python (`pyproject.toml`): `2.1.0rc1`, `2.1.0rc2` (PEP 440).
-  - Rust (`Cargo.toml`): `2.1.0-rc.1`, `2.1.0-rc.2` (Cargo SemVer).
-  - `python/luminamoon/_version.py` reads the version from `pyproject.toml` (in an editable checkout) or installed package metadata, with a fallback version constant kept in sync by `tools/sync_version.py`.
+
+    - Python (`pyproject.toml`): `2.1.0rc1`, `2.1.0rc2` (PEP 440).
+    - Rust (`Cargo.toml`): `2.1.0-rc.1`, `2.1.0-rc.2` (Cargo SemVer).
+    - `python/luminamoon/_version.py` reads the version from `pyproject.toml` (in an editable checkout) or installed package metadata, with a fallback version constant kept in sync by `tools/sync_version.py`.
 
 ### 1.1 Default and Behavior Change Policy (Within `2.x`)
 
@@ -102,33 +105,44 @@ flowchart LR
 ### Step-by-Step Checklist for Maintainers
 
 1. **Fix on `development` first** (or in a private GitHub Security Advisory fork for undisclosed vulnerabilities, merging to `development` upon coordinated disclosure).
-2. **Prepare the maintenance branch and a backport topic branch** from the latest tag of the target minor line (shown here for `2.1` as an example):
-   ```bash
-   git fetch origin --tags
-   # If release/2.1 does not exist yet:
-   git checkout -b release/2.1 v2.1.0
-   # If release/2.1 already exists:
-   git checkout release/2.1 && git pull --ff-only origin release/2.1
-   # Cut a topic branch for the backport PR:
-   git checkout -b fix/backport-2.1-<slug> release/2.1
-   ```
-3. **Cherry-pick the verified fix commit** (keeping commit traceability via `-x`):
-   ```bash
-   git cherry-pick -x <commit-sha>
-   ```
-4. **Increment the patch version** with `python tools/sync_version.py 2.1.1` (and verify with `python tools/sync_version.py --check`), which updates:
-   - `pyproject.toml` (`version = "2.1.1"`)
-   - `Cargo.toml` (`[workspace.package] version = "2.1.1"`, inherited by all workspace member crates)
-   - `python/luminamoon/_version.py` (fallback version string)
 
-   Then run `cargo check --workspace` so `Cargo.lock` reflects the updated workspace crate versions (and any dependency updates).
+2. **Prepare the maintenance branch and a backport topic branch** from the latest tag of the target minor line (shown here for `2.1` as an example):
+
+    ```bash
+    git fetch origin --tags
+    # If release/2.1 does not exist yet:
+    git checkout -b release/2.1 v2.1.0
+    # If release/2.1 already exists:
+    git checkout release/2.1 && git pull --ff-only origin release/2.1
+    # Cut a topic branch for the backport PR:
+    git checkout -b fix/backport-2.1-<slug> release/2.1
+    ```
+
+3. **Cherry-pick the verified fix commit** (keeping commit traceability via `-x`):
+
+    ```bash
+    git cherry-pick -x <commit-sha>
+    ```
+
+4. **Increment the patch version** with `python tools/sync_version.py 2.1.1` (and verify with `python tools/sync_version.py --check`), which updates:
+
+    - `pyproject.toml` (`version = "2.1.1"`)
+    - `Cargo.toml` (`[workspace.package] version = "2.1.1"`, inherited by all workspace member crates)
+    - `python/luminamoon/_version.py` (fallback version string)
+
+    Then run `cargo check --workspace` so `Cargo.lock` reflects the updated workspace crate versions (and any dependency updates).
+
 5. **Update release notes** in [`changelogs/SOFTWARE_CHANGELOG.md`](../../changelogs/SOFTWARE_CHANGELOG.md) under the new patch version heading, noting affected versions and any GHSA/CVE identifier.
+
 6. **Verify before tagging**:
-   - All CI tests (Python, Rust, Pyright), CodeQL, and dependency vulnerability checks (`tools/security_audit.py`, `pip-audit`) pass on the backport PR (`release/*` triggers are configured in `.github/workflows/ci.yml` and `.github/workflows/security.yml`). Note that `free-threaded` runs with `continue-on-error: true` in `.github/workflows/ci.yml`, so inspect its job log directly.
-   - Independent review passes before squash-merging the backport PR into `release/2.Y`.
+
+    - All CI tests (Python, Rust, Pyright), CodeQL, and dependency vulnerability checks (`tools/security_audit.py`, `pip-audit`) pass on the backport PR (`release/*` triggers are configured in `.github/workflows/ci.yml` and `.github/workflows/security.yml`). Note that `free-threaded` runs with `continue-on-error: true` in `.github/workflows/ci.yml`, so inspect its job log directly.
+    - Independent review passes before squash-merging the backport PR into `release/2.Y`.
+
 7. **Tag and publish**:
-   - Push the annotated release tag (e.g. `v2.1.1`) on the `release/2.Y` tip to build distribution wheels and create a draft GitHub Release. Review and publish the draft release to trigger PyPI publication. When publishing a patch for an older bridge minor, uncheck **"Set as the latest release"** in the GitHub draft release UI (since `.github/workflows/ci.yml` defaults `make_latest: true` on non-prerelease tags).
-   - If the patch addresses a vulnerability, publish the corresponding GitHub Security Advisory (GHSA / CVE) listing the affected range (e.g. `>= 2.1.0, < 2.1.1`) and patched version (`2.1.1`).
+
+    - Push the annotated release tag (e.g. `v2.1.1`) on the `release/2.Y` tip to build distribution wheels and create a draft GitHub Release. Review and publish the draft release to trigger PyPI publication. When publishing a patch for an older bridge minor, uncheck **"Set as the latest release"** in the GitHub draft release UI (since `.github/workflows/ci.yml` defaults `make_latest: true` on non-prerelease tags).
+    - If the patch addresses a vulnerability, publish the corresponding GitHub Security Advisory (GHSA / CVE) listing the affected range (e.g. `>= 2.1.0, < 2.1.1`) and patched version (`2.1.1`).
 
 ---
 
