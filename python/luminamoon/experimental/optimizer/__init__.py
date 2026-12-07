@@ -1,11 +1,7 @@
 from __future__ import annotations
 
-from .cautious import (
-    VALID_CAUTIOUS_MODES,
-    CautiousMode,
-    LuminaVCautiousExperimental,
-    is_triton_momentum_only_available,
-)
+from ._cautious_triton import is_triton_momentum_only_available
+from .cautious import CautiousMode, LuminaVCautiousExperimental
 from .kernels import (
     is_triton_fp8_packed16_available,
     launch_triton_fp4_packed8_step,
@@ -36,7 +32,6 @@ __all__ = [
     "LuminaVL1Experimental",
     "ScaledWeightDecayScheduler",
     "StateMode",
-    "VALID_CAUTIOUS_MODES",
     "VarianceMode",
     "apply_scaled_weight_decay",
     "is_triton_fp8_packed16_available",
