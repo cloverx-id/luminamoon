@@ -6,7 +6,7 @@
 - **`thiserror`**: `2.0.21`
 - **`libloading`**: `0.9.0`
 - **`serde`**: `1.0.229`
-- **`serde_json`**: `1.0.154`
+- **`serde_json`**: `1.0.157`
 - **`cfg-if`**: Removed from dependencies (replaced by the standard library macro `std::cfg_select!`)
 
 ---
