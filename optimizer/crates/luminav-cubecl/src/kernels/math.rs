@@ -184,8 +184,18 @@ pub fn quantize_fp16_weyl_cube(
     } else {
         let exp_f32 = (abs_bits >> 23_u32) & 0xFF_u32;
         if stochastic != 0_u32 {
+            let prng_u32 = weyl_prng_cube(base_seed, idx, step_offset);
             if exp_f32 < 103_u32 {
-                f32::reinterpret(sign_bit)
+                // Unbiased stochastic rounding across (0, 2^-24): round up to 2^-24 (0x3380_0000) with prob |x| / 2^-24.
+                let abs_f32 = f32::reinterpret(abs_bits);
+                let rand24 = prng_u32 >> 8_u32;
+                let thresh = f32::cast_from(rand24) * f32::reinterpret(0x2780_0000_u32);
+                let rounded_abs = if abs_f32 > thresh {
+                    0x3380_0000_u32
+                } else {
+                    0_u32
+                };
+                f32::reinterpret(sign_bit | rounded_abs)
             } else {
                 let sub_shift = if exp_f32 < 113_u32 {
                     u32::min(113_u32 - exp_f32, 11_u32)
@@ -194,7 +204,7 @@ pub fn quantize_fp16_weyl_cube(
                 };
                 let total_shift = 13_u32 + sub_shift;
                 let mask_bits = (1_u32 << total_shift) - 1_u32;
-                let noise = weyl_prng_cube(base_seed, idx, step_offset) >> (32_u32 - total_shift);
+                let noise = prng_u32 >> (32_u32 - total_shift);
                 let added_abs = (abs_bits + noise) & (mask_bits ^ 0xFFFF_FFFF_u32);
                 let rounded_abs = u32::min(added_abs, 0x477F_E000_u32);
                 f32::reinterpret(sign_bit | rounded_abs)

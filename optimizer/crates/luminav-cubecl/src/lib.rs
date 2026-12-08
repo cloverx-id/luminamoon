@@ -12,6 +12,7 @@ pub use error::CubeClError;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cubecl::prelude::*;
     use luminav_core::{
         BoundType, BufferMode, DTypeMode, LuminaVConfig, ScratchBuffer, TensorViewMut,
         single_step_dual_scalar, single_step_t1_scalar, single_step_t2_scalar,
@@ -305,5 +306,131 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[cube(launch_unchecked)]
+    fn test_quantize_fp16_weyl_kernel(
+        input: &[f32],
+        output: &mut [f32],
+        len: usize,
+        base_seed: u32,
+        step_offset: u32,
+        stochastic: u32,
+    ) {
+        let idx = ABSOLUTE_POS;
+        if idx < len {
+            output[idx] = crate::kernels::math::quantize_fp16_weyl_cube(
+                input[idx],
+                base_seed,
+                idx as u32,
+                step_offset,
+                stochastic,
+            );
+        }
+    }
+
+    #[test]
+    fn test_cubecl_fp16_subnormal_sr_bit_exact_parity() {
+        use luminav_core::prng::{
+            derive_spatial_seeds, derive_weyl_step_offsets, stochastic_round_fp16_weyl,
+        };
+
+        let eng = match CubeClLuminaEngine::new() {
+            Ok(e) => e,
+            Err(_) => return,
+        };
+
+        let n = 4096_usize;
+        let min_sub = f32::from_bits(0x3380_0000); // 2^-24
+        let half_sub = f32::from_bits(0x3300_0000); // 2^-25
+        let below_min_sub = f32::from_bits(0x337F_FFFF); // 2^-24 - 1 ULP
+        let quarter_sub = f32::from_bits(0x3280_0000); // 2^-26
+        let tiny_normal = f32::from_bits(0x2F00_0000); // 2^-33
+
+        // Cover signed zeros, values in (0, 2^-24) including 2^-24 - 1 ULP, +/-2^-24, and 1.5 * 2^-24.
+        let mut input = Vec::with_capacity(n);
+        for i in 0..n {
+            let v = match i % 12 {
+                0 => 0.0_f32,
+                1 => -0.0_f32,
+                2 => half_sub,
+                3 => -half_sub,
+                4 => quarter_sub,
+                5 => -quarter_sub,
+                6 => below_min_sub,
+                7 => -below_min_sub,
+                8 => tiny_normal,
+                9 => min_sub,
+                10 => -min_sub,
+                _ => min_sub * 1.5_f32,
+            };
+            input.push(v);
+        }
+
+        let (_, seed_p) = derive_spatial_seeds(1337, 0);
+        let (_, _, step_off_p) = derive_weyl_step_offsets(7);
+        let h_in = eng.client.create_from_slice(f32::as_bytes(&input));
+        let h_out = eng.client.empty(core::mem::size_of_val(input.as_slice()));
+        let num_cubes = n.div_ceil(eng.cube_dim_1d) as u32;
+
+        unsafe {
+            test_quantize_fp16_weyl_kernel::launch_unchecked(
+                &eng.client,
+                CubeCount::Static(num_cubes, 1, 1),
+                CubeDim::new_1d(eng.cube_dim_1d as u32),
+                BufferArg::from_raw_parts(h_in, n),
+                BufferArg::from_raw_parts(h_out.clone(), n),
+                n,
+                seed_p as u32,
+                step_off_p,
+                1_u32,
+            );
+        }
+
+        let mut got = vec![0.0_f32; n];
+        eng.read_into_slice(h_out, &mut got);
+
+        let mut half_pos_hits = 0_usize;
+        let mut half_pos_total = 0_usize;
+        let mut half_neg_hits = 0_usize;
+        let mut half_neg_total = 0_usize;
+
+        for i in 0..n {
+            let expected = stochastic_round_fp16_weyl(input[i], seed_p, i as i32, step_off_p);
+            assert_eq!(
+                got[i].to_bits(),
+                expected.to_bits(),
+                "FP16 SR bit mismatch at idx={i} input={} (0x{:08x}): got={} (0x{:08x}) expected={} (0x{:08x})",
+                input[i],
+                input[i].to_bits(),
+                got[i],
+                got[i].to_bits(),
+                expected,
+                expected.to_bits(),
+            );
+            if i % 12 == 2 {
+                half_pos_total += 1;
+                if got[i].to_bits() == 0x3380_0000 {
+                    half_pos_hits += 1;
+                }
+            } else if i % 12 == 3 {
+                half_neg_total += 1;
+                if got[i].to_bits() == 0xB380_0000 {
+                    half_neg_hits += 1;
+                }
+            }
+        }
+
+        // Verify non-zero unbiased rounding rate around 0.5 for +/- 2^-25 (would be 0 under flush-to-zero).
+        let pos_rate = half_pos_hits as f64 / half_pos_total as f64;
+        let neg_rate = half_neg_hits as f64 / half_neg_total as f64;
+        assert!(
+            (pos_rate - 0.5).abs() < 0.08,
+            "unexpected positive 2^-25 SR hit rate: {pos_rate} ({half_pos_hits}/{half_pos_total})"
+        );
+        assert!(
+            (neg_rate - 0.5).abs() < 0.08,
+            "unexpected negative 2^-25 SR hit rate: {neg_rate} ({half_neg_hits}/{half_neg_total})"
+        );
     }
 }
