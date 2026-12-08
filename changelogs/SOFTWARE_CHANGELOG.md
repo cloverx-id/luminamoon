@@ -12,6 +12,18 @@ For the mathematical and kernel evolution of the **LuminaV Optimizer** specifica
 
 ---
 
+## [2.0.1] - 2026-12-08
+
+Patch release for the `2.0.x` line closing the remaining CubeCL FP16 subnormal stochastic rounding parity gap and updating `serde_json` in `Cargo.lock`. Public signatures, defaults, and `LuminaV.MATH_VERSION` (`2.0.0`) remain unchanged.
+
+### Fixed
+- **CubeCL FP16 Subnormal Stochastic Rounding Parity (`optimizer/crates/luminav-cubecl/src/kernels/math.rs`, `optimizer/crates/luminav-cubecl/src/lib.rs`)**: Replaced the flush-to-zero branch for `exp_f32 < 103` in `quantize_fp16_weyl_cube` with unbiased stochastic rounding over $(0, 2^{-24})$ toward the minimum FP16 subnormal (`0x3380_0000`) when $\lvert x \rvert > \mathrm{rand24} \cdot 2^{-48}$, matching `luminav-core` and the other seven backends. Added a bit-exact parity test covering signed zeros, $(0, 2^{-24})$ values, $\pm 2^{-24}$, and $1.5 \cdot 2^{-24}$ against `stochastic_round_fp16_weyl`.
+
+### Security
+- **Rust Dependency Update (`Cargo.lock`)**: Updated `serde_json` from `1.0.154` to `1.0.157` to address `RUSTSEC-2026-0649` and `RUSTSEC-2026-0650` (affected `luminamoon` versions `< 2.0.1`, patched in `2.0.1`).
+
+---
+
 ## [2.0.0] - 2026-12-04
 
 General Availability release of **Loomy 2 (`luminamoon` `v2.0.0`)**, stabilizing the public `2.0` API surface across `LuminaV`, `AutoTune`, `luminamoon.nn` (Ra-Family), `luminamoon.data` (`DataPipeline`), and `luminamoon.cli`.
