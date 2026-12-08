@@ -1,6 +1,6 @@
 # Workspace Dependency & Compatibility Notes
 
-This directory documents version compatibility, API/ABI updates, security fixes, and source-code adaptations across the dependencies of the **Lumina Moon (`LuminaV v2.0.0` & `luminamoon v2.0.0`)** workspace.
+This directory documents version compatibility, API/ABI updates, security fixes, and source-code adaptations across the dependencies of the **Lumina Moon (`LuminaV v2.0.0` & `luminamoon v2.0.1`)** workspace.
 
 ---
 
@@ -9,7 +9,7 @@ This directory documents version compatibility, API/ABI updates, security fixes,
 | Component / Library | Tested Version Range | Target Version | Adaptation Notes | Detailed Document |
 | :--- | :--- | :--- | :--- | :--- |
 | **Rust Toolchain & SIMD** | `1.95.0` - `1.99.1` | `1.99.1` (`edition = "2024"`) | Adopted `std::cfg_select!`, isolated `Scalar` vs `Avx2` dispatch paths, ARM64 NEON | [Rust & SIMD](01_rust_toolchain_and_simd.md) |
-| **Supporting Rust Crates** | `2024` - `2026` | `rayon 1.12.0`, `thiserror 2.0.21`, `libloading 0.9.0`, `serde 1.0.229`, `serde_json 1.0.154` | Removed `cfg-if` (replaced by `std::cfg_select!`) | [Rust & SIMD](01_rust_toolchain_and_simd.md) |
+| **Supporting Rust Crates** | `2024` - `2026` | `rayon 1.12.0`, `thiserror 2.0.21`, `libloading 0.9.0`, `serde 1.0.229`, `serde_json 1.0.157` | Removed `cfg-if` (replaced by `std::cfg_select!`) | [Rust & SIMD](01_rust_toolchain_and_simd.md) |
 | **Python, PyO3 & Maturin** | `Py 3.10` - `3.15.0`, `pyo3 0.24` - `0.30.1` | `Python 3.15.0`, `pyo3 0.30.1`, `maturin 1.15.0` | Removed `extension-module`, enabled `abi3t`, migrated to `py.detach` & declarative `#[pymodule] mod` | [Python & PyO3](02_python_pyo3_and_maturin.md) |
 | **PyTorch & Triton JIT** | `torch 2.4` - `2.14.1`, `triton 3.0` - `3.9.0` | `torch 2.14.1`, `triton 3.9.0` | Integrated `torch.accelerator`, fixed `tl.sqrt` in JIT AST, supported 1-2 trailing scratch pointers | [PyTorch & Triton](03_pytorch_and_triton_jit.md) |
 | **CUDA & AMD ROCm / HIP** | `CUDA 12.0` - `13.x`, `ROCm 5.7` - `7.x / TheRock 10.1.0` | `ROCm 7.x / TheRock 10.1.0` | Probing `amdhip64_7.dll`, `R0600` ABI, Wave32/Wave64 resolution for CDNA4 & RDNA4, SM Rubin/Blackwell | [CUDA & ROCm](04_cuda_and_rocm_hip_drivers.md) |

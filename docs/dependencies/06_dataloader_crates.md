@@ -10,7 +10,7 @@
 - **`hashbrown`**: `0.17.1`
 - **`crc32fast`**: `1.5.2`
 - **`parking_lot`**: `0.12.5`
-- **Shared Core Crates**: `pyo3 0.30.1` (`abi3-py310`, `abi3t`), `rayon 1.12.0`, `serde 1.0.229`, `serde_json 1.0.154`, `thiserror 2.0.21`
+- **Shared Core Crates**: `pyo3 0.30.1` (`abi3-py310`, `abi3t`), `rayon 1.12.0`, `serde 1.0.229`, `serde_json 1.0.157`, `thiserror 2.0.21`
 
 ---
 
