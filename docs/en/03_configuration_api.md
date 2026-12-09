@@ -760,7 +760,7 @@ Stateful modules below also accept optional `device=None, dtype=None` keyword ar
 
 | Component / Function | Complete Signature | Behavior |
 | :--- | :--- | :--- |
-| `RaNorm` | `RaNorm(normalized_shape, eps=1e-6, elementwise_affine=True, bias=False, device=None, dtype=None)` | Square-root-free $L_1$ token normalization ($x / (\mathrm{mean}(\lvert x \rvert) + \epsilon)$). |
+| `RaNorm` | `RaNorm(normalized_shape, eps=1e-6, elementwise_affine=True, bias=False, device=None, dtype=None)` | Square-root-free $L_1$ token normalization ($`x / (\mathrm{mean}(\lvert x \rvert) + \epsilon)`$). |
 | `RaBatchNorm2d` | `RaBatchNorm2d(num_features, eps=1e-5, momentum=0.1, affine=True, track_running_stats=True, device=None, dtype=None)` | 2D MAD batch normalization with `fold_into_conv(conv)`. |
 | `DynamicRaTanh` | `DynamicRaTanh(normalized_shape, *, alpha_init=0.5, shift_init=0.0, learnable_shift=True, b=1.0, elementwise_affine=True, bias=True, device=None, dtype=None)` | Normalization-free rational tanh layer (`weight * ra_tanh(alpha * x + shift; b) + bias`). |
 | `RaTanh` / `ra_tanh` | `RaTanh(b=1.0)` / `ra_tanh(x, b=1.0)` | Rational hyperbolic tangent bounded on $(-b, b)$. |
@@ -789,7 +789,7 @@ These modules require PyTorch (`ImportError` if PyTorch is absent).
 | `DistanceDecayBias` | `hub_size` | `int` | `0` | Number of prefix hub tokens receiving optional hub damping. |
 | `DistanceDecayBias` | `num_hub_heads` | `int \| None` | `None` | Heads attending to prefix hub tokens (`None` defaults internally). |
 | `DistanceDecayBias` | `min_slope` / `max_slope` | `float` | `0.01` / `0.45` | Linearly spaced range of per-head distance decay slopes (`slopes` property). |
-| `DistanceDecayBias` | `mode` | `Literal["linear", "rational"]` | `"linear"` | Decay curve: linear ($-s \cdot d$) or rational ($-\log(1 + s \cdot d)$). |
+| `DistanceDecayBias` | `mode` | `Literal["linear", "rational"]` | `"linear"` | Decay curve: linear ($-s \cdot d$) or rational ($`-\log(1 + s \cdot d)`$). |
 | `DistanceDecayBias` | `learnable` | `bool` | `False` | Makes decay slopes learnable parameters instead of fixed buffers. |
 | `DistanceDecayBias` | `min_hub_penalty` / `max_hub_penalty` | `float` | `0.75` / `2.5` | Penalty range applied to prefix hub positions when `hub_size > 0`. |
 | `DistanceDecayBias` | Methods | | | `forward(seq_len, num_all, device, dtype, is_dense_with_hub=True, has_past_kv=False)`, `bias_for_positions(q_positions, total_len, device, dtype)`. |

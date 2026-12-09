@@ -43,7 +43,7 @@ All four modes share `MATH_VERSION = "2.0.0"` (lowercase `"t2"`/`"t1"` are accep
 | **`buffer="T2"`** | 2-Buffer Triangle Family | `exp_avg` ($m$), `exp_avg_sq` ($v$) | `4 B/param` | `tanh`-free (keeps `sqrt` on $v$) | `tanh`-free pre-training with wider rational bound headroom |
 | **`buffer="T1"`** | 1-Buffer Triangle Family | `exp_avg` ($m$) only | `2 B/param` (-50%) | `tanh`-free and `sqrt`-free | Single-buffer memory savings with rational bounds |
 
-Under the hood, `buffer=2` uses one-step convex lookahead ($\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}$) with degree-$(13, 6)$ minimax rational $\tanh$; `buffer=1` replaces $v$ via the triangle-inequality upper envelope plus an $L_1$ gradient-momentum residual damping penalty $\lambda \lvert g_t - m _ {t-1} \rvert$ (`lam=0.3`); `buffer="T2"` blends $0.5\lambda\lvert d_t \rvert + 0.5\lambda\sigma_t$ ($\sigma_t = \sqrt{\max(v_t, 0)/\hat{\beta} _ {2,t}}$) with rational bounds; and `buffer="T1"` pairs the triangle-inequality envelope with rational bounds.
+Under the hood, `buffer=2` uses one-step convex lookahead ($\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}$) with degree-$`(13, 6)`$ minimax rational $\tanh$; `buffer=1` replaces $v$ via the triangle-inequality upper envelope plus an $L_1$ gradient-momentum residual damping penalty $\lambda \lvert g_t - m _ {t-1} \rvert$ (`lam=0.3`); `buffer="T2"` blends $0.5\lambda\lvert d_t \rvert + 0.5\lambda\sigma_t$ ($\sigma_t = \sqrt{\max(v_t, 0)/\hat{\beta} _ {2,t}}$) with rational bounds; and `buffer="T1"` pairs the triangle-inequality envelope with rational bounds.
 
 ### How does `master_weights` work (`"none"`, `"semi"`, `"full"`)?
 

@@ -26,7 +26,7 @@ optimizer = LuminaV(model.parameters(), buffer="T1")
 | :--- | :--- | :--- | :--- | :--- |
 | **State Buffers** | `exp_avg` ($m$) and `exp_avg_sq` ($v$). | `exp_avg` ($m$) only. | `exp_avg` ($m$) and `exp_avg_sq` ($v$). | `exp_avg` ($m$) only. |
 | **Memory Footprint** | Same as AdamW ($2\times$ parameter size). | **50% state memory savings** ($1\times$ parameter size). | Same as AdamW ($2\times$ parameter size). | **50% state memory savings** ($1\times$ parameter size). |
-| **Scaling & Bounds** | $\sigma _ t = \sqrt{v_t}\cdot c_1 + c_2$ with one-step convex lookahead ($\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}$) and degree-$(13, 6)$ minimax rational $\tanh$ bounding. | Triangle-inequality upper envelope + $L_1$ residual damping $\mathcal{E} _ t = w_1 \lvert m _ {t-1}\rvert + w_2 \lvert g_t\rvert + \lambda\lvert d_t\rvert + \epsilon _ {\text{eff}}$ (`tanh`-free step direction; degree-$(13, 6)$ minimax rational $\tanh$ update bounding). | `tanh`-free envelope $\mathcal{E} _ t^{(\text{T2})} = w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert + 0.5\lambda\lvert d_t\rvert + 0.5\lambda\sigma_t + \epsilon _ {\text{eff}}$ and rational bounds. | `tanh`-free and `sqrt`-free triangle-inequality envelope $\mathcal{E} _ t^{(\text{T1})}$ and rational bounds. |
+| **Scaling & Bounds** | $\sigma _ t = \sqrt{v_t}\cdot c_1 + c_2$ with one-step convex lookahead ($\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}$) and degree-$`(13, 6)`$ minimax rational $\tanh$ bounding. | Triangle-inequality upper envelope + $L_1$ residual damping $\mathcal{E} _ t = w_1 \lvert m _ {t-1}\rvert + w_2 \lvert g_t\rvert + \lambda\lvert d_t\rvert + \epsilon _ {\text{eff}}$ (`tanh`-free step direction; degree-$`(13, 6)`$ minimax rational $\tanh$ update bounding). | `tanh`-free envelope $\mathcal{E} _ t^{(\text{T2})} = w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert + 0.5\lambda\lvert d_t\rvert + 0.5\lambda\sigma_t + \epsilon _ {\text{eff}}$ and rational bounds. | `tanh`-free and `sqrt`-free triangle-inequality envelope $\mathcal{E} _ t^{(\text{T1})}$ and rational bounds. |
 | **Typical Use Case** | General pre-training (Transformers, ViT, CNN) with second-moment variance tracking. | Memory-constrained fine-tuning (LoRA/Full) and single-buffer training. | `tanh`-free 2-buffer pre-training with wider rational bound headroom. | `tanh`-free, `sqrt`-free single-buffer training on memory-constrained hardware. |
 
 ### Hyperparameter Behavior Notes
@@ -135,7 +135,7 @@ optimizer = LuminaV(
 ### Bounding Modes: Coordinate vs Radial
 
 #### 1. Coordinate Bounding (`bound_type="coordinate"`, Element-Wise)
-Bounds each element independently using degree-$(13, 6)$ minimax rational hyperbolic tangent projection (`tanh_pade_f32` in `buffer=1, 2`) or rational update bounds (`buffer="T1", "T2"`), with configurable floor radius $f = \mathrm{bound} _ {\text{floor}}$ (default `1e-2`):
+Bounds each element independently using degree-$`(13, 6)`$ minimax rational hyperbolic tangent projection (`tanh_pade_f32` in `buffer=1, 2`) or rational update bounds (`buffer="T1", "T2"`), with configurable floor radius $f = \mathrm{bound} _ {\text{floor}}$ (default `1e-2`):
 
 $$
 b_i = \mathrm{bound} _ {\text{ratio}} \cdot \sqrt{\theta_i^2 + f^2}, \qquad s _ {\text{bounded}, i} = b_i \cdot \tanh _ {\mathrm{rat}[13/6]}\left(\frac{s_i}{b_i}\right)
@@ -150,7 +150,7 @@ $$
 R = \mathrm{bound} _ {\text{ratio}} \cdot \max(\lVert \theta \rVert_2, 1.0), \qquad r = \frac{\eta \cdot \gamma _ {\text{eff}} \lVert u _ {\text{eff}} \rVert_2}{R}, \qquad \mathrm{scale} = \frac{\tanh _ {\mathrm{rat}[13/6]}(r)}{\max(r, 10^{-8})}
 $$
 
-Preserves the direction of the per-tensor update vector without angular distortion (`T1`/`T2` replace $\tanh _ {\mathrm{rat}[13/6]}(r)/r$ with $(1 + r) / (1 + r + r^2)$).
+Preserves the direction of the per-tensor update vector without angular distortion (`T1`/`T2` replace $\tanh _ {\mathrm{rat}[13/6]}(r)/r$ with $`(1 + r) / (1 + r + r^2)`$).
 
 ---
 
