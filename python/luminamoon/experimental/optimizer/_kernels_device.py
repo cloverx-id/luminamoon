@@ -8,6 +8,11 @@ if is_triton_available():
     import triton
     import triton.language as tl
 
+    from luminamoon.optimizer.backends.triton.common import (
+        _sr_bf16_bits,
+        _sr_fp16_bits,
+    )
+
     @triton.jit
     def _triton_fp8_to_f32(code_u32, USE_NATIVE_FP8: tl.constexpr):
         if USE_NATIVE_FP8:
@@ -78,53 +83,32 @@ if is_triton_available():
         return sign | _triton_fp4_encode_pos(tl.abs(v))
 
     @triton.jit
-    def _triton_bf16_sr(val_f32, elem_idx, sr_offset):
-        z = (elem_idx.to(tl.int32) + sr_offset).to(tl.int32)
-        z = ((z ^ ((z >> 16) & 0xFFFF)) * -2048173461).to(tl.int32)
-        z = ((z ^ ((z >> 13) & 0x7FFFF)) * -1028477387).to(tl.int32)
-        z = (z ^ ((z >> 16) & 0xFFFF)).to(tl.int32)
-        noise = ((z >> 16) & 0xFFFF).to(tl.int32)
-        p_int = val_f32.to(tl.float32).to(tl.int32, bitcast=True)
-        abs_int = p_int & 0x7FFFFFFF
-        is_nan = abs_int > 0x7F800000
-        rounded_abs = tl.minimum((abs_int + noise) & -65536, 0x7F7F0000)
-        sign_bit = p_int & -2147483648
-        out_int = tl.where(is_nan, (p_int | 0x00400000) & -65536, sign_bit | rounded_abs)
-        return out_int.to(tl.float32, bitcast=True).to(tl.bfloat16)
-
-    @triton.jit
-    def _triton_fp16_sr(val_f32, elem_idx, sr_offset):
-        z = (elem_idx.to(tl.int32) + sr_offset).to(tl.int32)
-        z = ((z ^ ((z >> 16) & 0xFFFF)) * -2048173461).to(tl.int32)
-        z = ((z ^ ((z >> 13) & 0x7FFFF)) * -1028477387).to(tl.int32)
-        z = (z ^ ((z >> 16) & 0xFFFF)).to(tl.int32)
-        raw_rand = z.to(tl.uint32)
-        p_int = val_f32.to(tl.float32).to(tl.int32, bitcast=True)
-        abs_int = p_int & 0x7FFFFFFF
-        is_nan = abs_int > 0x7F800000
-        exp_f32 = (abs_int >> 23) & 0xFF
-        sub_shift = tl.minimum(tl.maximum(113 - exp_f32, 0), 11)
-        total_shift = 13 + sub_shift
-        mask_bits = (1 << total_shift) - 1
-        noise = ((raw_rand >> (32 - total_shift)) & mask_bits.to(tl.uint32)).to(tl.int32)
-        # Unbiased stochastic rounding across (0, 2^-24) toward FP16 minimum subnormal (0x33800000).
-        rand24 = ((raw_rand >> 8) & 0x00FFFFFF).to(tl.float32)
-        thresh = rand24 * 3.552713678800501e-15
-        sub_under = tl.where(abs_int.to(tl.float32, bitcast=True) > thresh, 0x33800000, 0)
-        rounded_abs = tl.where(exp_f32 < 103, sub_under, (abs_int + noise) & (~mask_bits))
-        rounded_abs = tl.minimum(rounded_abs, 0x477FE000)
-        sign_bit = p_int & -2147483648
-        out_int = tl.where(is_nan, p_int | 0x00400000, sign_bit | rounded_abs)
-        return out_int.to(tl.float32, bitcast=True).to(tl.float16)
-
-    @triton.jit
-    def _triton_store_weight(w_ptr, idx, w_next, mask, sr_offset, USE_BF16_SR: tl.constexpr, USE_FP16_SR: tl.constexpr):
+    def _triton_store_weight(
+        w_ptr, idx, w_next, mask, sr_seed_p, weyl_p, USE_BF16_SR: tl.constexpr, USE_FP16_SR: tl.constexpr
+    ):
         if USE_BF16_SR:
-            tl.store(w_ptr + idx, _triton_bf16_sr(w_next, idx, sr_offset), mask=mask, eviction_policy="evict_first")
+            tl.store(
+                w_ptr + idx,
+                _sr_bf16_bits(w_next, sr_seed_p, idx.to(tl.int32), weyl_p),
+                mask=mask,
+                eviction_policy="evict_first",
+            )
         elif USE_FP16_SR:
-            tl.store(w_ptr + idx, _triton_fp16_sr(w_next, idx, sr_offset), mask=mask, eviction_policy="evict_first")
+            tl.store(
+                w_ptr + idx,
+                _sr_fp16_bits(w_next, sr_seed_p, idx.to(tl.int32), weyl_p),
+                mask=mask,
+                eviction_policy="evict_first",
+            )
+        elif w_ptr.dtype.element_ty == tl.bfloat16:
+            w_clamped = tl.where(
+                w_next == w_next,
+                tl.maximum(tl.minimum(w_next, 3.3895313892515355e38), -3.3895313892515355e38),
+                w_next,
+            )
+            tl.store(w_ptr + idx, w_clamped.to(tl.bfloat16), mask=mask, eviction_policy="evict_first")
         elif w_ptr.dtype.element_ty == tl.float16:
-            w_clamped = tl.maximum(tl.minimum(w_next, 65504.0), -65504.0)
+            w_clamped = tl.where(w_next == w_next, tl.maximum(tl.minimum(w_next, 65504.0), -65504.0), w_next)
             tl.store(w_ptr + idx, w_clamped.to(tl.float16), mask=mask, eviction_policy="evict_first")
         else:
             tl.store(w_ptr + idx, w_next.to(w_ptr.dtype.element_ty), mask=mask, eviction_policy="evict_first")

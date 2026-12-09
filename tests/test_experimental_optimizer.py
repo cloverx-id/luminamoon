@@ -344,3 +344,133 @@ def test_cuda_triton_t2_l1_fp16_matches_cpu_reference(state_mode: str, fuse_tens
     assert torch.isfinite(p_gpu).all() and p_gpu.dtype == torch.float16
     rel_l2 = (p_cpu.detach().float() - p_gpu.detach().cpu().float()).norm() / (p_cpu.detach().float().norm() + 1e-12)
     assert rel_l2.item() < 2e-2, f"FP16 {state_mode} (fuse={fuse_tensors}) rel_l2={rel_l2.item():.4f}"
+
+
+def test_spectral_delegates_non_2d_params_to_production_luminav_and_checkpoints() -> None:
+    """Verify non-2D params delegate to production LuminaV(buffer='t2') with synced LR and checkpointing."""
+    torch.manual_seed(2026)
+    layer = nn.Linear(16, 16, bias=True)
+    norm = RaNorm(16)
+    opt = LuminaVHybridSpectralExperimental(
+        list(layer.parameters()) + list(norm.parameters()),
+        lr=1e-2,
+        weight_decay=0.01,
+        warn=False,
+    )
+
+    x = torch.randn(4, 16)
+    for step in range(3):
+        opt.zero_grad()
+        loss = norm(layer(x)).pow(2).mean()
+        loss.backward()
+        opt.param_groups[0]["lr"] = 1e-2 * (0.5 ** step)
+        opt.step()
+
+    assert opt.aux_optimizer is not None
+    # Non-2D params (bias, norm weight) live in production LuminaV, while 2D weight lives in spectral state.
+    assert layer.weight in opt.state
+    assert layer.bias not in opt.state
+    assert layer.bias in opt.aux_optimizer.state
+    assert norm.weight in opt.aux_optimizer.state
+    assert opt.aux_optimizer.param_groups[0]["lr"] == pytest.approx(1e-2 * 0.25)
+
+    sd = opt.state_dict()
+    assert "_aux_luminav_state" in sd
+
+    layer2 = nn.Linear(16, 16, bias=True)
+    norm2 = RaNorm(16)
+    layer2.load_state_dict(layer.state_dict())
+    norm2.load_state_dict(norm.state_dict())
+    opt2 = LuminaVHybridSpectralExperimental(
+        list(layer2.parameters()) + list(norm2.parameters()),
+        lr=1e-2,
+        weight_decay=0.01,
+        warn=False,
+    )
+    opt2.load_state_dict(sd)
+    assert opt2.aux_optimizer is not None
+    assert layer2.bias in opt2.aux_optimizer.state
+
+    for mod, o in (((layer, norm), opt), ((layer2, norm2), opt2)):
+        o.zero_grad()
+        mod[1](mod[0](x)).pow(2).mean().backward()
+        o.step()
+    assert torch.allclose(layer.weight, layer2.weight, atol=1e-6)
+    assert torch.allclose(layer.bias, layer2.bias, atol=1e-6)
+    assert torch.allclose(norm.weight, norm2.weight, atol=1e-6)
+
+    # Verify add_param_group preserves existing aux_optimizer state and load_state_dict without aux clears stale state.
+    prev_step = opt.aux_optimizer.state[layer.bias]["step"]
+    extra_bias = nn.Parameter(torch.zeros(8))
+    opt.add_param_group({"params": [extra_bias], "lr": 5e-3})
+    opt.zero_grad()
+    extra_bias.grad = torch.ones(8)
+    opt.step()
+    assert opt.aux_optimizer is not None
+    assert opt.aux_optimizer.state[layer.bias]["step"] == prev_step
+    assert extra_bias in opt.aux_optimizer.state
+
+    sd_no_aux = {k: v for k, v in sd.items() if k != "_aux_luminav_state"}
+    opt2.load_state_dict(sd_no_aux)
+    assert opt2.aux_optimizer is None
+
+
+def test_spectral_l1_sphere_on_delegated_conv_and_fp16_state_precision() -> None:
+    """Verify delegated 4D Conv weights honor l1_sphere_radius and FP16 load_state_dict preserves FP32 m/s."""
+    torch.manual_seed(2027)
+    conv = nn.Conv2d(4, 4, kernel_size=3, bias=True)
+    opt = LuminaVHybridSpectralExperimental(conv.parameters(), lr=1e-2, l1_sphere_radius=2.0, warn=False)
+    x = torch.randn(2, 4, 8, 8)
+    conv(x).pow(2).mean().backward()
+    opt.step()
+    conv_l1 = conv.weight.detach().abs().sum(dim=-1)
+    assert torch.allclose(conv_l1, torch.full_like(conv_l1, 2.0), atol=1e-4)
+
+    p16 = nn.Parameter(torch.randn(8, 8, dtype=torch.float16))
+    p16.grad = torch.full((8, 8), 1e-4, dtype=torch.float16)
+    opt16 = LuminaVHybridSpectralExperimental([p16], lr=1e-3, warn=False)
+    opt16.step()
+    # Set a tiny FP32 s value below FP16 subnormal floor (6e-8) and verify load_state_dict does not truncate it.
+    tiny_s = torch.full((8, 8), 1e-10, dtype=torch.float32)
+    opt16.state[p16]["s"] = tiny_s.clone()
+    sd16 = opt16.state_dict()
+    opt16_reload = LuminaVHybridSpectralExperimental([p16], lr=1e-3, warn=False)
+    opt16_reload.load_state_dict(sd16)
+    assert opt16_reload.state[p16]["s"].dtype == torch.float32
+    assert torch.equal(opt16_reload.state[p16]["s"], tiny_s)
+
+
+def test_t2_l1_store_updated_param_reuses_production_weyl_fp16_subnormal_sr() -> None:
+    """Verify eager experimental SR uses production deterministic Weyl FP16 subnormal rounding."""
+    from luminamoon.experimental.optimizer._t2_l1_step import _store_updated_param
+
+    n = 2048
+    half_sub = torch.full((n,), float(2.0 ** -25), dtype=torch.float32)
+    p1 = torch.empty(n, dtype=torch.float16)
+    p2 = torch.empty(n, dtype=torch.float16)
+
+    _store_updated_param(p1, half_sub, use_sr=True, seed=1337, step_offset=0x9E3779B9)
+    _store_updated_param(p2, half_sub, use_sr=True, seed=1337, step_offset=0x9E3779B9)
+    assert torch.equal(p1.view(torch.int16), p2.view(torch.int16))
+    hit_rate = (p1.float() > 0.0).float().mean().item()
+    assert abs(hit_rate - 0.5) < 0.08, f"Expected unbiased ~0.5 FP16 subnormal SR rate, got {hit_rate:.4f}"
+
+
+def test_production_packages_never_import_experimental() -> None:
+    """Guard one-way dependency arrow via AST: experimental -> production only."""
+    import ast
+    from pathlib import Path
+
+    pkg_root = Path(__file__).resolve().parents[1] / "python" / "luminamoon"
+    for sub in ("optimizer", "nn", "data"):
+        for py_file in (pkg_root / sub).rglob("*.py"):
+            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        assert not alias.name.startswith("luminamoon.experimental"), f"{py_file} imports {alias.name}"
+                elif isinstance(node, ast.ImportFrom):
+                    mod = node.module or ""
+                    assert "experimental" not in mod.split("."), f"{py_file} imports from {mod}"
+                    for alias in node.names:
+                        assert alias.name != "experimental", f"{py_file} imports experimental"

@@ -234,7 +234,8 @@ class TestPeriodicSecondMomentReset:
                     "n_elements": "i32", "n_blocks": "i32",
                     "lr": "fp32", "beta1": "fp32", "beta2": "fp32",
                     "inv_bc1": "fp32", "inv_bc2": "fp32", "inv_bc2_prev": "fp32",
-                    "eps": "fp32", "wd": "fp32", "var_temper": "fp32", "sr_offset": "i32",
+                    "eps": "fp32", "wd": "fp32", "var_temper": "fp32",
+                    "sr_seed_p": "i32", "weyl_p": "i32",
                 },
                 constexprs={
                     "IS_STEP_ONE": False, "USE_RTV": True, "USE_BOUND": True,
@@ -253,7 +254,8 @@ class TestPeriodicSecondMomentReset:
                     "n_elements": "i32", "n_blocks": "i32",
                     "lr": "fp32", "beta1": "fp32", "beta2": "fp32",
                     "inv_bc1": "fp32", "inv_bc2": "fp32", "inv_bc2_prev": "fp32",
-                    "eps": "fp32", "wd": "fp32", "var_temper": "fp32", "sr_offset": "i32",
+                    "eps": "fp32", "wd": "fp32", "var_temper": "fp32",
+                    "sr_seed_p": "i32", "weyl_p": "i32",
                 },
                 constexprs={
                     "IS_STEP_ONE": False, "USE_RTV": True, "USE_BOUND": True,
@@ -271,7 +273,8 @@ class TestPeriodicSecondMomentReset:
                     "n_elements": "i32", "n_blocks": "i32",
                     "lr": "fp32", "beta1": "fp32", "beta2": "fp32",
                     "inv_bc1": "fp32", "inv_bc2": "fp32", "inv_bc2_prev": "fp32",
-                    "eps": "fp32", "wd": "fp32", "var_temper": "fp32", "sr_offset": "i32",
+                    "eps": "fp32", "wd": "fp32", "var_temper": "fp32",
+                    "sr_seed_p": "i32", "weyl_p": "i32",
                 },
                 constexprs={
                     "IS_STEP_ONE": False, "USE_RTV": True, "USE_BOUND": True,

@@ -1,10 +1,10 @@
-# Migration Guide (1.x to 2.0) & CLI Reference
+# Migration Guide & CLI Reference
 
-Concise upgrade checklist for moving from **Lumina Moon `1.x`** to **API 2.0 (`v2.0.0+`)**, alongside the full command-line reference for the `luminamoon` CLI.
+Concise upgrade notes for moving from **Lumina Moon `1.x`** to **API 2.0 (`v2.0.0+`)** and from **`v2.0.x`** to **`v2.1.0`**, alongside the full command-line reference for the `luminamoon` CLI.
 
 ---
 
-## 1. Upgrading from `1.x` to `v2.0.0`
+## 1. Upgrading Across `1.x` and `2.x`
 
 Starting with `v2.0.0`, `LuminaV` uses a single math specification (`LuminaV.MATH_VERSION == "2.0.0"`) and typed string and boolean arguments. Passing removed `1.x` arguments raises an explicit `TypeError` or `ValueError` with the direct replacement.
 
@@ -44,6 +44,12 @@ Starting with `v2.0.0`, `LuminaV` uses a single math specification (`LuminaV.MAT
   - `luminamoon.optimizer.fsdp_sync` &rarr; `luminamoon.optimizer.backends.fsdp`
   - `luminamoon.optimizer.numpy_backend` &rarr; `luminamoon.optimizer.backends.numpy_backend`
   - `luminamoon.optimizer.triton_kernels` &rarr; `luminamoon.optimizer.backends.triton`
+
+### 1.4 Upgrading from `v2.0.x` to `v2.1.0`
+
+- **Default `cautious` changed from `True` to `False` in `LuminaV`**: On large-vocabulary language model pretraining, full-update cautious masking can discard useful momentum on sparse embedding rows and amplify noisy gradient components. Starting in `v2.1.0`, `cautious` defaults to `False` across Python (`DEFAULT_CAUTIOUS = False`), Rust (`LuminaVConfig::default()`), and the PyO3 config parser. With default `bound_type="coordinate"`, setting `cautious=False` also disables `needs_ema_sync`, running an elementwise single-pass update with zero global reductions, zero EMA lag, and zero statistics `all_reduce` under FSDP2. To keep `v2.0.x` behavior, pass `cautious=True` explicitly. Note that precompiled `luminav-triton-aot` binaries target `cautious=True`, so runs with `cautious=False` automatically route to Triton JIT, CubeCL, or CPU SIMD without error.
+- **Practical `lam` and `tau` ranges**: Defaults remain `lam=0.3` and `tau=0.8`. When tuning `buffer=1`, `buffer="t1"`, or `buffer="t2"`, start within `lam` in `[0.1, 0.3]` (`0.1` on smooth/regular schedules, `0.3` on heavily augmented or noisy workloads). For high-LR language model pretraining with `buffer=2`, `tau` in `[2.0, 3.0]` is a useful opt-in setting.
+- **New opt-in modules in `luminamoon.experimental`**: Added `DynamicRaErf` / `ra_erf`, `LuminaVExperimentalV21` (testing `cautious="momentum"`, decoupled `beta2_state`, bounded `eco_feedback`, and configurable pure-FP16 `fp16_b_safe_*`), and `AdaptiveQualityFilter` (Velox Sec. 4.3.1 / 4.5.1), alongside one-way production reuse in `LuminaVHybridSpectralExperimental`, `LuminaVL1Experimental`, and `luminav-experimental`.
 
 ---
 

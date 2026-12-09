@@ -12,6 +12,25 @@ For the mathematical and kernel evolution of the **LuminaV Optimizer** specifica
 
 ---
 
+## [2.1.0] - 2026-12-09
+
+Minor release updating the default `cautious` setting in `LuminaV` from `True` to `False`, expanding one-way production primitive reuse across `luminamoon.experimental`, and adding three opt-in `v2.1` research modules without changing `LuminaV.MATH_VERSION` (`2.0.0`) or existing `2.0` public signatures.
+
+### Changed
+- **`LuminaV` Default `cautious` Changed to `False` (`python/luminamoon/optimizer/{constants,config}.py`, `python/luminamoon/cli.py`, `optimizer/crates/luminav-core/src/config/mod.rs`, `optimizer/src/python_ffi/config_parser.rs`)**: Changed `DEFAULT_CAUTIOUS`, `LuminaVConfig::default().cautious`, and fallback config lookups from `True` to `False` so large-vocabulary language model runs avoid excessive masking on sparse embedding rows. With default `bound_type="coordinate"`, `cautious=False` disables `needs_ema_sync` and runs an elementwise single-pass update with zero global reductions, zero EMA lag, and zero statistics `all_reduce` under FSDP2. Pass `cautious=True` explicitly to keep `v2.0.x` behavior. Documented practical `lam` tuning in `[0.1, 0.3]` (default `0.3`), opt-in `tau` in `[2.0, 3.0]` for high-LR LLM pretraining (default `0.8`), and `v2.0.x -> v2.1.0` migration notes in `docs/en/07_migration_and_cli.md`.
+- **One-Way Production Reuse in `luminamoon.experimental` (`python/luminamoon/experimental/optimizer/`, `optimizer/crates/luminav-experimental/`)**:
+  * Delegated eligible non-2D parameters in `LuminaVHybridSpectralExperimental` to a managed production `LuminaV(buffer="t2")` instance (`non_2d_backend="luminav"`, exposed via `.aux_optimizer`) with state preservation across `add_param_group` / `load_state_dict`, optional `l1_sphere_radius` projection on delegated 2D+ tensors, and `"eager"` opt-out.
+  * Aligned `LuminaVL1Experimental` Triton and eager stochastic rounding with the production 3D Weyl-Kronecker PRNG (`_sr_bf16_bits`, `_sr_fp16_bits`, `_sr_quantize`), added NaN-preserving non-SR BF16/FP16 clamping, and separated fused-bucket PRNG seeds.
+  * Linked `luminav-experimental` one-way to `luminav-core` for scalar gradient sanitization and decoupled weight decay, aligned AVX-512 `fp8_simd.rs` gradient sanitization, E8M0 exponent clamping `[-126, 126]`, CWD sign comparisons, and `>= 1e37` reciprocal saturation, and added an AST test enforcing one-way `experimental -> production` imports.
+
+### Added
+- **Opt-In `v2.1` Research Modules in `luminamoon.experimental` (`python/luminamoon/experimental/{nn/dynamic_erf,optimizer/tdclm_v21,data/adaptive_filter}.py`, `docs/en/06_experimental.md`)**:
+  * `luminamoon.experimental.nn`: Added `ra_erf` and `DynamicRaErf` (Abramowitz & Stegun 7.1.27 rational `erf` approximation with zero `exp`/`erf`/`sqrt`, $|\epsilon| \le 5 \times 10^{-4}$, $C^1$ smoothness at $x = 0$, reusing validation and casting helpers from `DynamicRaTanh`).
+  * `luminamoon.experimental.optimizer`: Added `LuminaVExperimentalV21` testing `cautious: bool | Literal["off", "full", "momentum"] = False` (discrete-time adaptation of continuous-time Liang et al., ICLR 2026 Eq. 5), decoupled `beta2_state` in `buffer="1"` (aligned with production `LuminaV(buffer="t1")`), bounded zero-memory weight error-feedback (`eco_feedback`, `eco_alpha=0.25`, default `False`), and configurable pure-FP16 `fp16_b_safe_ratio` / `fp16_b_safe_floor`, reusing production `_sr_quantize` and `_rational_bound_torch`.
+  * `luminamoon.experimental.data`: Added `AdaptiveQualityFilter` (Velox Sec. 4.3.1 / 4.5.1 cost-and-selectivity conjunction reordering with atomic tuple replacement and thread-safe counters) wrapping production `QualityFilter` with drop-in `is_high_quality`, `filter_flags`, `filter_batch`, `__call__`, and `filter_stats()`.
+
+---
+
 ## [2.0.1] - 2026-12-08
 
 Patch release for the `2.0.x` line closing the remaining CubeCL FP16 subnormal stochastic rounding parity gap and updating `serde_json` to `1.0.157`. Public signatures, defaults, and `LuminaV.MATH_VERSION` (`2.0.0`) remain unchanged.

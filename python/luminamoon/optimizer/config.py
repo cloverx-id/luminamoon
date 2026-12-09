@@ -6,7 +6,7 @@ import math
 from typing import Any, Dict, Literal, Tuple
 
 from .constants import (
-    DEFAULT_BOUND_FLOOR, DEFAULT_BUCKET_CAP_MB, DEFAULT_CAUTIOUS_WEIGHT_DECAY,
+    DEFAULT_BOUND_FLOOR, DEFAULT_BUCKET_CAP_MB, DEFAULT_CAUTIOUS, DEFAULT_CAUTIOUS_WEIGHT_DECAY,
     DEFAULT_FUSED_SINGLE_PASS, DEFAULT_FUSE_TENSORS, DEFAULT_MOMENTUM_TYPE,
     DEFAULT_PREWARM_JIT, DEFAULT_VARIANCE_TEMPER, DEFAULT_VARIANCE_TYPE,
     VALID_BOUND_TYPES, VALID_BUFFER_CANDIDATES, VALID_EXECUTION_MODES,
@@ -150,7 +150,7 @@ class StepOptions:
             momentum_type=group.get("momentum_type", DEFAULT_MOMENTUM_TYPE),
             tau=float(group["tau"]),
             lam=float(group.get("lam", 0.3)),
-            cautious=bool(group.get("cautious", True)),
+            cautious=bool(group.get("cautious", DEFAULT_CAUTIOUS)),
             clamp_min=float(group["cautious_clamp_min"]),
             buffer=buf,
             use_sr=bool(group.get("stochastic_rounding", True)),
@@ -260,7 +260,7 @@ def validate_and_normalize_group(group: Dict[str, Any]) -> None:
     momentum_type = group.get("momentum_type", DEFAULT_MOMENTUM_TYPE)
     tau = group["tau"]
     lam = group.get("lam", 0.3)
-    cautious = group.get("cautious", True)
+    cautious = group.get("cautious", DEFAULT_CAUTIOUS)
     cautious_clamp_min = group["cautious_clamp_min"]
     buffer = group["buffer"]
     stochastic_rounding = group.get("stochastic_rounding", True)

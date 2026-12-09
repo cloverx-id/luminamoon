@@ -21,19 +21,19 @@ Written in Rust and Python, it includes:
 | Project / Component | Path | Status | Description | Documentation |
 | :--- | :--- | :--- | :--- | :--- |
 | **LuminaV Optimizer** | [`optimizer/`](optimizer/README.md) | `Active` (`v2.0.0`) | LuminaV v2.0.0 optimizer with CPU SIMD (AVX-512/AVX2/NEON), optional CubeCL GPU backend, Triton AOT (182 ELF64 GPU binaries) / JIT kernels, Triangle Family (`buffer="T1"`, `"T2"`), CWD, RTV, opt-in RPM (`momentum_type="rpm"`, pairwise Cayley rotation), configurable `bound_floor`, FSDP2/DTensor/HSDP sync, and MurmurHash3 + 3D Weyl-Kronecker stochastic rounding. | [Optimizer Guide](optimizer/README.md) |
-| **Lumina Moon Data Engine** | [`data/`](data/README.md) | `Active` (`v2.0.0`) | Data pipeline and text preprocessing library: `DataPipeline`, `TokenBatch`, `SequencePacker`, AVX-512/AVX2/NEON SIMD normalization, `StringTensor` (Arrow PyCapsule + GPU buffers), Shannon entropy filtering, XXH3-128 WAL & MinHash LSH deduplication, PII masking, `TokenRingBuffer`, and 256B `LMDL v2` Ping-Pong checkpoint recovery. | [Data Engine Guide](data/README.md) |
+| **Lumina Moon Data Engine** | [`data/`](data/README.md) | `Active` (`v2.1.0`) | Data pipeline and text preprocessing library: `DataPipeline`, `TokenBatch`, `SequencePacker`, AVX-512/AVX2/NEON SIMD normalization, `StringTensor` (Arrow PyCapsule + GPU buffers), Shannon entropy filtering, XXH3-128 WAL & MinHash LSH deduplication, PII masking, `TokenRingBuffer`, and 256B `LMDL v2` Ping-Pong checkpoint recovery. | [Data Engine Guide](data/README.md) |
 | **LSE-Methodology (`v2.0.0`)** | [`eval/`](eval/README.md) | `Active` | Lumina Moon Standard Evaluation Methodology across optimizer, neural layers, data engine, runtime packaging, and experimental low-bit modules: Z3 SMT, numerical parity, three-tier distributed (`fake`/`gloo`/`nccl`), hash/kernel/data checks, and empirical protocols. | [Eval Methodology](eval/README.md) |
-| **Changelogs** | [`changelogs/`](changelogs/README.md) | `Active` | Version histories separating Software Package releases (`v1.0.0`–`v2.0.0`) and LuminaV Algorithm Math versions (`v1.0.0`–`v2.0.0`). | [Changelogs](changelogs/README.md) |
+| **Changelogs** | [`changelogs/`](changelogs/README.md) | `Active` | Version histories separating Software Package releases (`v1.0.0`–`v2.1.0`) and LuminaV Algorithm Math versions (`v1.0.0`–`v2.0.0`). | [Changelogs](changelogs/README.md) |
 | **Documentation** | [`docs/`](docs/README.md) | `Active` | Documentation index, developer guides (`docs/optimize/`, `docs/dataloader/`), and dependency compatibility notes (`docs/dependencies/`). | [Docs Index](docs/README.md) |
-| **Ra-Family Architecture** | [`python/luminamoon/nn/`](python/luminamoon/nn/) | `Active` (`v2.0.0`) | Rational, `tanh`-free & square-root-free neural layers (`RaNorm`, `RaBatchNorm2d`, `DynamicRaTanh`, `RaSwiGLU`, `RaAttention`, `LinearCrossEntropy`, `RaMoE`, and functional counterparts), plus PyTorch position, latent/slot attention, reversible blocks, and memory modules (`QRoPE`, `LatentKVAttention`, `ReversibleDKDBlock`, `ReversibleDKDStack`, `OrthogonalHub`, `TwoTierMemory`, `CausalMemoryTap`). | [Ra-Family Guide](docs/nn/README.md) |
-| **Python Package & CLI** | [`python/luminamoon/`](python/luminamoon/__init__.py) | `Active` (`v2.0.0`) | Lazy-loaded free-threaded (`abi3t`) Python namespace exposing `optimizer`, `nn`, `data`, opt-in PyTorch `experimental`, and interactive CLI (`luminamoon --help` / `lm.help()`). | [API Reference](docs/en/03_configuration_api.md) |
+| **Ra-Family Architecture** | [`python/luminamoon/nn/`](python/luminamoon/nn/) | `Active` (`v2.1.0`) | Rational, `tanh`-free & square-root-free neural layers (`RaNorm`, `RaBatchNorm2d`, `DynamicRaTanh`, `RaSwiGLU`, `RaAttention`, `LinearCrossEntropy`, `RaMoE`, and functional counterparts), plus PyTorch position, latent/slot attention, reversible blocks, and memory modules (`QRoPE`, `LatentKVAttention`, `ReversibleDKDBlock`, `ReversibleDKDStack`, `OrthogonalHub`, `TwoTierMemory`, `CausalMemoryTap`). | [Ra-Family Guide](docs/nn/README.md) |
+| **Python Package & CLI** | [`python/luminamoon/`](python/luminamoon/__init__.py) | `Active` (`v2.1.0`) | Lazy-loaded free-threaded (`abi3t`) Python namespace exposing `optimizer`, `nn`, `data`, opt-in PyTorch `experimental`, and interactive CLI (`luminamoon --help` / `lm.help()`). | [API Reference](docs/en/03_configuration_api.md) |
 | **Theoretical References** | [`references/`](references/README.md) | `Active` | Comparison with prior work, mathematical formulas, component mapping, literature notes, and BibTeX citations for LuminaV, Ra-Family, and Data Engine. | [References Guide](references/README.md) |
 
 ## Quickstart
 
 ### Installation
 
-Install `v2.0.0` from PyPI. Python 3.10 remains supported through `2.0.x` and `2.1.x`, with support scheduled to end in `2.2.0`. Because the core package declares `dependencies = []`, include the optional extras matching your workflow:
+Install `v2.1.0` from PyPI. Python 3.10 remains supported through `2.0.x` and `2.1.x`, with support scheduled to end in `2.2.0`. Because the core package declares `dependencies = []`, include the optional extras matching your workflow:
 
 ```bash
 pip install luminamoon               # Core Rust/Python package (no mandatory deps)
@@ -86,9 +86,9 @@ All default values below are defined in `luminamoon.optimizer.constants` and pri
 | `variance_type` | `str` | `"standard"` | 2-buffer variance update: `"standard"` (L2) or `"rtv"` (Rational-Tempered Variance). |
 | `variance_temper` | `float` | `3.0` | Outlier-tempering ratio for `"rtv"` relative to `max(sigma_prev, abs(m_prev))`. |
 | `momentum_type` | `str` | `"standard"` | Momentum update mode: `"standard"` (EMA) or `"rpm"` (opt-in pairwise Cayley rotation on adjacent coordinates with no extra state). |
-| `tau` | `float` | `0.8` | Denominator temperature scaling factor (τ) for 2-buffer variance damping. |
-| `lam` | `float` | `0.3` | Residual damping penalty weight (λ) on `abs(d_t) = abs(g_t - m_{t-1})` in 1-Buffer TD-CLM (`buffer=1`) and Triangle Family (`buffer="T1"`, `"T2"`; split `0.5*lam*abs(d_t) + 0.5*lam*sigma_t` in `"T2"`). |
-| `cautious` | `bool` | `True` | Enables sign-aligned cautious update masking and lagged EMA scaling. |
+| `tau` | `float` | `0.8` | Denominator temperature scaling factor (τ) for 2-buffer variance damping (default `0.8`; `2.0`–`3.0` is a useful opt-in range for high-LR LLM pretraining). |
+| `lam` | `float` | `0.3` | Residual damping penalty weight (λ, practical range `0.1`–`0.3`) on `abs(d_t) = abs(g_t - m_{t-1})` in 1-Buffer TD-CLM (`buffer=1`) and Triangle Family (`buffer="T1"`, `"T2"`; split `0.5*lam*abs(d_t) + 0.5*lam*sigma_t` in `"T2"`). |
+| `cautious` | `bool` | `False` | Enables opt-in sign-aligned cautious update masking and lagged EMA scaling (default changed from `True` to `False` in `v2.1.0`, enabling a reduction-free elementwise single-pass path with `bound_type="coordinate"`; pass `cautious=True` to keep `v2.0.x` behavior). |
 | `cautious_clamp_min` | `float` | `0.5` | Lower bound in `(0.0, 1.0]` for cautious alignment scaling. |
 | `buffer` | <code>int &#124; str</code> | `2` | State mode: `2` for 2-Buffer CLM, `1` for 1-Buffer TD-CLM, `"T2"` (`"t2"`) for 2-Buffer Triangle Family (`tanh`-free), or `"T1"` (`"t1"`) for 1-Buffer Triangle Family (`tanh`-free). |
 | `stochastic_rounding` | `bool` | `True` | Applies MurmurHash3 + 3D Weyl-Kronecker stochastic rounding when writing to `bfloat16` / `float16` weights and states. |
@@ -111,11 +111,11 @@ All default values below are defined in `luminamoon.optimizer.constants` and pri
 
 > **Note on `torch.float16` (`FP16`) Training**: Although `LuminaV` protects its internal 16-bit state buffers from underflow via Bitwise-BF16 state promotion (8-bit exponent), the forward pass and `loss.backward()` across external model layers run outside the optimizer boundary. When training language models (Transformers/LLMs) or image/vision models (ViT, CNN, Diffusion) in `torch.float16` (5-bit exponent), enable `torch.amp.GradScaler` so layer-to-layer gradients do not underflow to `0.0` or overflow during `loss.backward()` before reaching `optimizer.step()` (see the [Mixed-Precision Guide](docs/en/02_user_guide.md#fp16-training-and-gradscaler-language-and-vision-models)). `torch.bfloat16` already has an 8-bit exponent across the model graph and does not require `GradScaler`.
 
-### Software vs. Algorithm Versioning (`v2.0.0` / Math `v2.0.0`) & CLI Help
+### Software vs. Algorithm Versioning (`v2.1.0` / Math `v2.0.0`) & CLI Help
 
 `luminamoon` tracks two read-only version identifiers (documented in [`changelogs/`](changelogs/README.md)):
 
-1. **Software Package Version (`v2.0.0`)**:
+1. **Software Package Version (`v2.1.0`)**:
     - Tracks the package distribution, Python FFI bindings, Rust crates, `luminamoon.nn`, and `luminamoon.data`.
     - To run an older package release, install it directly via `pip install luminamoon==<version>` or check out its git tag.
     - See [`changelogs/SOFTWARE_CHANGELOG.md`](changelogs/SOFTWARE_CHANGELOG.md).
@@ -133,7 +133,7 @@ All default values below are defined in `luminamoon.optimizer.constants` and pri
 import luminamoon as lm
 from luminamoon import LuminaV
 
-print(lm.__version__)               # Software package version ("2.0.0")
+print(lm.__version__)               # Software package version ("2.1.0")
 print(lm.get_version())             # Software package version (read-only helper)
 print(LuminaV.MATH_VERSION)         # "2.0.0" (optimizer math version)
 print(LuminaV.get_math_version())   # "2.0.0"
