@@ -8,7 +8,7 @@ All versions below `2.0.0` (the `1.x.x` series) have reached End of Life (EOL) a
 
 | Component / Package | Version Line | Support Tier | Policy Notes |
 | :--- | :--- | :--- | :--- |
-| **`luminamoon`** (Rust + Python Package) | Latest active `2.x` minor (currently `2.0.x`) | Full Support (Bug Fixes + Security) | Active release line. Bug fixes and security updates ship on the latest `2.x` minor as patch releases (for example `2.0.1`, `2.0.2`). |
+| **`luminamoon`** (Rust + Python Package) | Latest active `2.x` minor (currently `2.1.x`) | Full Support (Bug Fixes + Security) | Active release line. Bug fixes and security updates ship on the latest `2.x` minor as patch releases (for example `2.1.1`, `2.1.2`). |
 | **`luminamoon`** (Runtime transition bridge) | Last `2.x` minor supporting a dropped Python version | Security-Only (3–6 months after runtime drop) | Receives Critical and High severity security backports only during the 3–6 month transition window after the next `2.x` minor drops that Python version (exact EOL date announced in release notes), then reaches EOL. |
 | **`luminamoon`** (Older `2.x` minors) | Superseded `2.x` minors (other than an active transition bridge) | Unsupported | Upgrade to the latest `2.x` minor release and check release notes for any documented default or runtime updates. |
 | **`luminamoon`** (Future major transition) | Final `2.x` minor (if `3.0.0` is released) | Security-Only (6–12 months after `3.0.0`) | Receives Critical and High severity security backports during the migration window (exact EOL date announced in release notes), then reaches EOL. |

@@ -62,7 +62,7 @@ logger = logging.getLogger("LuminaV")
 
 
 class LuminaV(OptimizerBase, metaclass=_LuminaVMeta):
-    """LuminaV Optimizer: Low-Precision Cautious-Trust-Bounded Adaptive Optimizer.
+    """LuminaV Optimizer: Low-Precision Adaptive Optimizer with Relative Update Bounding.
 
     Supports Dual-Buffer CLM (`buffer=2`), Single-Buffer TD-CLM (`buffer=1`),
     and Triangle Family tanh-free modes (`buffer="t1"`, `buffer="t2"`) across
