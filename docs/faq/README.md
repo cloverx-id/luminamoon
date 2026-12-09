@@ -1,10 +1,5 @@
 # Q&A (FAQ)
 
-<p align="center">
-  <img src="faq_host.jpg" alt="Nihilux / Aha" width="220" style="border-radius: 14px;" /><br />
-  <sub><em>Image: Nihilux / Aha from Honkai: Star Rail</em></sub>
-</p>
-
 Ah, hm... so you actually clicked on the Q&A? Well, alright then, sit down..., take a breath..., and let's go through whatever you're wondering about **Loomy 2 (`luminamoon`)**. No stiff corporate speeches, promise...
 
 *(Looking for setup, `AutoTune`, `execution="auto"`, `fsdp_sync`, `HashPinFilter`, or troubleshooting answers instead? Head over to the [Technical Q&A](technical/README.md).)*

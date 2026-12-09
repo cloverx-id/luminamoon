@@ -20,7 +20,7 @@ Written in Rust and Python, it includes:
 
 | Project / Component | Path | Status | Description | Documentation |
 | :--- | :--- | :--- | :--- | :--- |
-| **LuminaV Optimizer** | [`optimizer/`](optimizer/README.md) | `Active` (`v2.0.0`) | LuminaV v2.0.0 optimizer with CPU SIMD (AVX-512/AVX2/NEON), optional CubeCL GPU backend, Triton AOT (182 ELF64 GPU binaries) / JIT kernels, Triangle Family (`buffer="T1"`, `"T2"`), CWD, RTV, opt-in RPM (`momentum_type="rpm"`, pairwise Cayley rotation), configurable `bound_floor`, FSDP2/DTensor/HSDP sync, and MurmurHash3 + 3D Weyl-Kronecker stochastic rounding. | [Optimizer Guide](optimizer/README.md) |
+| **LuminaV Optimizer** | [`optimizer/`](optimizer/README.md) | `Active` (`v2.0.1` / Math `v2.0.0`) | LuminaV v2.0.0 optimizer with CPU SIMD (AVX-512/AVX2/NEON), optional CubeCL GPU backend, Triton AOT (182 ELF64 GPU binaries) / JIT kernels, Dual-Buffer CLM, Single-Buffer Triangle-Damped CLM (`buffer=1`), Triangle Family (`buffer="T1"`, `"T2"`), CWD, RTV, opt-in RPM (`momentum_type="rpm"`, pairwise Cayley rotation), configurable `bound_floor`, FSDP2/DTensor/HSDP sync, and MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding. | [Optimizer Guide](optimizer/README.md) |
 | **Lumina Moon Data Engine** | [`data/`](data/README.md) | `Active` (`v2.0.0`) | Data pipeline and text preprocessing library: `DataPipeline`, `TokenBatch`, `SequencePacker`, AVX-512/AVX2/NEON SIMD normalization, `StringTensor` (Arrow PyCapsule + GPU buffers), Shannon entropy filtering, XXH3-128 WAL & MinHash LSH deduplication, PII masking, `TokenRingBuffer`, and 256B `LMDL v2` Ping-Pong checkpoint recovery. | [Data Engine Guide](data/README.md) |
 | **LSE-Methodology (`v2.0.0`)** | [`eval/`](eval/README.md) | `Active` | Lumina Moon Standard Evaluation Methodology across optimizer, neural layers, data engine, runtime packaging, and experimental low-bit modules: Z3 SMT, numerical parity, three-tier distributed (`fake`/`gloo`/`nccl`), hash/kernel/data checks, and empirical protocols. | [Eval Methodology](eval/README.md) |
 | **Changelogs** | [`changelogs/`](changelogs/README.md) | `Active` | Version histories separating Software Package releases (`v1.0.0`–`v2.0.0`) and LuminaV Algorithm Math versions (`v1.0.0`–`v2.0.0`). | [Changelogs](changelogs/README.md) |
@@ -87,13 +87,13 @@ All default values below are defined in `luminamoon.optimizer.constants` and pri
 | `variance_temper` | `float` | `3.0` | Outlier-tempering ratio for `"rtv"` relative to `max(sigma_prev, abs(m_prev))`. |
 | `momentum_type` | `str` | `"standard"` | Momentum update mode: `"standard"` (EMA) or `"rpm"` (opt-in pairwise Cayley rotation on adjacent coordinates with no extra state). |
 | `tau` | `float` | `0.8` | Denominator temperature scaling factor (τ) for 2-buffer variance damping. |
-| `lam` | `float` | `0.3` | Residual damping penalty weight (λ) on `abs(d_t) = abs(g_t - m_{t-1})` in 1-Buffer TD-CLM (`buffer=1`) and Triangle Family (`buffer="T1"`, `"T2"`; split `0.5*lam*abs(d_t) + 0.5*lam*sigma_t` in `"T2"`). |
+| `lam` | `float` | `0.3` | L1 residual damping weight (λ) on `abs(d_t) = abs(g_t - m_{t-1})` in 1-Buffer Triangle-Damped CLM (`buffer=1`) and Triangle Family (`buffer="T1"`, `"T2"`), paired with the triangle-inequality upper bound `abs(w1 * m_{t-1} + w2 * g_t) <= w1 * abs(m_{t-1}) + w2 * abs(g_t)` (split `0.5 * lam * abs(d_t) + 0.5 * lam * sigma_t` in `"T2"`). |
 | `cautious` | `bool` | `True` | Enables sign-aligned cautious update masking and lagged EMA scaling. |
 | `cautious_clamp_min` | `float` | `0.5` | Lower bound in `(0.0, 1.0]` for cautious alignment scaling. |
-| `buffer` | <code>int &#124; str</code> | `2` | State mode: `2` for 2-Buffer CLM, `1` for 1-Buffer TD-CLM, `"T2"` (`"t2"`) for 2-Buffer Triangle Family (`tanh`-free), or `"T1"` (`"t1"`) for 1-Buffer Triangle Family (`tanh`-free). |
-| `stochastic_rounding` | `bool` | `True` | Applies MurmurHash3 + 3D Weyl-Kronecker stochastic rounding when writing to `bfloat16` / `float16` weights and states. |
+| `buffer` | <code>int &#124; str</code> | `2` | State mode: `2` for 2-Buffer CLM, `1` for 1-Buffer Triangle-Damped CLM (`TD-CLM`, triangle-inequality upper bound + L1 residual damping, -50% state memory), `"T2"` (`"t2"`) for 2-Buffer Triangle Family (`tanh`-free), or `"T1"` (`"t1"`) for 1-Buffer Triangle Family (`tanh`-free, `sqrt`-free, -50% state memory). |
+| `stochastic_rounding` | `bool` | `True` | Applies MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding when writing to `bfloat16` / `float16` weights and states. |
 | `bound` | `bool` | `True` | Enables adaptive update bounding. |
-| `bound_type` | `str` | `"coordinate"` | Bounding mode: `"coordinate"` (element-wise) or `"radial"` (global norm ratio). |
+| `bound_type` | `str` | `"coordinate"` | Bounding mode: `"coordinate"` (element-wise) or `"radial"` (per-tensor L2 norm). |
 | `bound_ratio` | `float` | `0.05` | Maximum update magnitude relative to parameter scale. |
 | `bound_floor` | `float` | `1e-2` | Coordinate bound floor radius `f`: `rho * (abs(p) + f)` (`"T1"`, `"T2"`) or `rho * sqrt(p^2 + f^2)` (`1`, `2`). |
 | `master_weights` | `str` | `"none"` | Mixed-precision master weight mode for `bfloat16`/`float16`: `"none"`, `"semi"`, or `"full"`. |
@@ -104,7 +104,7 @@ All default values below are defined in `luminamoon.optimizer.constants` and pri
 | `prewarm_jit` | `bool` | `True` | Pre-compiles Triton GPU kernels on 64-element dummy buffers (`lr=0.0`) during initialization to avoid first-step JIT compilation delay. |
 | `ema_decay` | <code>str &#124; float &#124; None</code> | `"auto"` | EMA decay for lagged cautious/radial scalars (`"auto"` or `None` resolves to `0.80` for `buffer=2`/`"T2"` and `0.95` for `buffer=1`/`"T1"`). |
 | `fsdp_sync` | `bool` | `False` | Synchronizes global reduction scratch buffers and shard offsets across sharded `torch.distributed` parameters (FSDP1, FSDP2 `DTensor`, HSDP). Leave `False` for replicated DDP models so stateless stochastic rounding and per-parameter statistics stay identical across ranks without extra collectives. |
-| `seed` | `int` | `1337` | Base seed for deterministic MurmurHash3 + 3D Weyl-Kronecker stochastic rounding. |
+| `seed` | `int` | `1337` | Base seed for deterministic MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding. |
 | `tuning` | <code>AutoTune &#124; dict &#124; None</code> | `None` | Optional `AutoTune(model[, loss_fn=...])` or override dict that replaces omitted defaults while preserving explicit arguments and saving resolved settings in `state_dict()["luminav_tuning"]`. |
 
 > **Opt-In In-Backward Stepping**: On PyTorch >= 2.1, call `opt.attach_in_backward()` (`InBackwardController`) to update each parameter as soon as its gradient finishes accumulating during `loss.backward()` and clear `param.grad = None` immediately when `clear_grad=True` (see the [User Guide](docs/en/02_user_guide.md#in-backward-parameter-stepping-opt-in)).
@@ -121,7 +121,7 @@ All default values below are defined in `luminamoon.optimizer.constants` and pri
     - See [`changelogs/SOFTWARE_CHANGELOG.md`](changelogs/SOFTWARE_CHANGELOG.md).
 
 2. **LuminaV Algorithm Math Version (`v2.0.0`)**:
-    - Tracks the optimizer mathematical specification (Dual-Buffer CLM, Single-Buffer TD-CLM, Triangle Family `T1`/`T2`, CWD, RTV, RPM, and MurmurHash3 + 3D Weyl-Kronecker stochastic rounding).
+    - Tracks the optimizer mathematical specification (Dual-Buffer CLM, Single-Buffer TD-CLM, Triangle Family `T1`/`T2`, CWD, RTV, RPM, and MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding).
     - Exposed read-only via `LuminaV.MATH_VERSION` and `LuminaV.get_math_version()`.
     - See [`changelogs/LUMINAV_ALGORITHM_CHANGELOG.md`](changelogs/LUMINAV_ALGORITHM_CHANGELOG.md).
 
@@ -241,7 +241,7 @@ For contributors working on **Loomy 2 (`luminamoon`)**:
 
 ## Theoretical References & Citation
 
-Lumina Moon's algorithms are built upon published mathematical principles, including Maligranda's triangle inequality envelopes, rational neural networks, and decoupled weight decay.
+Lumina Moon's algorithms build upon published mathematical principles, including convex-combination norm bounds via the triangle inequality (Boyd & Vandenberghe, 2004), rational neural networks, and decoupled weight decay.
 
 For the full component mapping, literature comparisons, and BibTeX entries, see [`references/README.md`](references/README.md) and [`references/bibliography.bib`](references/bibliography.bib).
 

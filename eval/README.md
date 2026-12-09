@@ -17,7 +17,7 @@ This directory holds the algorithm-agnostic evaluation standard [**`eval/LSE_Met
 
 ### Specified / Not Yet Implemented (`v2.0.0 Spec`)
 - **`P1.2–P1.4`**: Extended Z3 SMT queries for neural layers (`SMT-N1–N6`), data engine (`SMT-D1–D3`), and low-bit experimental (`SMT-E1–E4`).
-- **`P2.4` & `P2.5` (`S-B6–S-B8`)**: Automated Lipschitz/spectral/rank-1 bias harness and rotated quadratic, Beale/Himmelblau, and heavy-tailed Student-$t$ diagnostic surfaces.
+- **`P2.4` & `P2.5` (`S-B6–S-B8`)**: Automated Lipschitz/spectral/rank-1 bias harness and rotated quadratic, Beale/Himmelblau, and heavy-tailed Student-$`t`$ diagnostic surfaces.
 
 ### Large-Scale / Multi-GPU Procedures Not Yet Executed (`Procedure`)
 - **`P3.3` (`Tier D1`, `Tier D3b`)**: Optional `FakeProcessGroup` tier (`D1`) and multi-GPU ($\ge 2$ physical GPUs) NCCL collective/VRAM-balance runs (`D3b`).
