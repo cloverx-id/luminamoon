@@ -3438,7 +3438,7 @@
 <ul>
 <li>Always shard <code>loss_fn</code> with <code>fully_shard(loss_fn)</code> (or make it a submodule of <code>model</code> before <code>fully_shard(model)</code>) so its <code>weight</code> gradients reduce across ranks rather than diverging silently.</li>
 <li>If you want full cross-rank <code>fsdp_sync=True</code> statistics reduction every step instead of in-backward stepping, omit <code>opt.attach_in_backward(...)</code> and run the standard <code>loss.backward(); opt.step(); opt.zero_grad(set_to_none=True)</code> loop.</li>
-<li>When using <code>LuminaV</code> with <code>bound=True</code> (the default), external <code>clip_grad_norm_</code> is normally unnecessary because trust-region bounding limits per-step updates internally.</li>
+<li>When using <code>LuminaV</code> with <code>bound=True</code> (the default), external <code>clip_grad_norm_</code> is normally unnecessary because relative update bounding limits per-step updates internally.</li>
 <li>When <code>fsdp_sync=True</code> is enabled on non-FSDP replicated DDP (plain tensors without <code>DTensor</code>/<code>FlatParameter</code>), <code>LuminaV</code> emits a one-time warning reminding you to keep <code>fsdp_sync=False</code> for standard DDP.</li>
 </ul>
 <hr />
