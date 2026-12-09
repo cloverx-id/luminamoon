@@ -1,10 +1,5 @@
 # Technical Q&A
 
-<p align="center">
-  <img src="faq_tech_host.jpg" alt="Nihilux / Aha" width="220" style="border-radius: 14px;" /><br />
-  <sub><em>Image: Nihilux / Aha from Honkai: Star Rail</em></sub>
-</p>
-
 Oh, look who came back for the technical cards... Alright then, let's lay everything out on the table: drop-in usage, `LuminaV`, `AutoTune`, `execution="auto"`, day-1 troubleshooting, `fsdp_sync`, `HashPinFilter`, and all the little traps that usually trip people up on run one. Plain talk, zero sales pitch, promise...
 
 *(Looking for who built this, licensing, funding, or general project notes instead? Check the [General Q&A](../README.md).)*
@@ -48,7 +43,7 @@ All four modes share `MATH_VERSION = "2.0.0"` (lowercase `"t2"`/`"t1"` are accep
 | **`buffer="T2"`** | 2-Buffer Triangle Family | `exp_avg` ($m$), `exp_avg_sq` ($v$) | `4 B/param` | `tanh`-free (keeps `sqrt` on $v$) | `tanh`-free pre-training with wider rational bound headroom |
 | **`buffer="T1"`** | 1-Buffer Triangle Family | `exp_avg` ($m$) only | `2 B/param` (-50%) | `tanh`-free and `sqrt`-free | Single-buffer memory savings with rational bounds |
 
-Under the hood, `buffer=2` uses two-step lookahead ($\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}$) with degree-$(13, 6)$ minimax rational $\tanh$; `buffer=1` replaces $v$ via the Triangle Inequality plus a triangle-defect penalty $\lambda \lvert g_t - m _ {t-1} \rvert$ (`lam=0.3`); `buffer="T2"` blends $0.5\lambda\lvert d_t \rvert + 0.5\lambda\sigma_t$ ($\sigma_t = \sqrt{\max(v_t, 0)/\hat{\beta} _ {2,t}}$) with rational bounds; and `buffer="T1"` pairs the Triangle-Defect envelope with rational bounds.
+Under the hood, `buffer=2` uses one-step convex lookahead ($\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}$) with degree-$(13, 6)$ minimax rational $\tanh$; `buffer=1` replaces $v$ via the triangle-inequality upper envelope plus an $L_1$ gradient-momentum residual damping penalty $\lambda \lvert g_t - m _ {t-1} \rvert$ (`lam=0.3`); `buffer="T2"` blends $0.5\lambda\lvert d_t \rvert + 0.5\lambda\sigma_t$ ($\sigma_t = \sqrt{\max(v_t, 0)/\hat{\beta} _ {2,t}}$) with rational bounds; and `buffer="T1"` pairs the triangle-inequality envelope with rational bounds.
 
 ### How does `master_weights` work (`"none"`, `"semi"`, `"full"`)?
 
@@ -67,7 +62,7 @@ For `float16` parameters under `"none"` or `"semi"`, `LuminaV` stores optimizer 
 Let's go through those three one by one:
 
 - **Learning rate:** `LuminaV` defaults to `lr=3.0e-4` and `weight_decay=8.0e-2`. Starting near your existing `AdamW` learning rate, or letting `AutoTune(model, loss_fn=...)` run a short probe, usually gets you into the right neighborhood, though the sweet spot still depends on model width, batch size, and schedule.
-- **Gradient clipping:** `bound=True` (`bound_type="coordinate"`, `bound_ratio=0.05`, `bound_floor=1e-2`) and `cautious=True` already cap per-step update sizes internally. Keeping `clip_grad_norm_` works in normal `opt.step()` loops if your script expects it, though it isn't required for basic spike protection (and global `clip_grad_norm_` cannot pair with `attach_in_backward(clear_grad=True)`).
+- **Gradient clipping:** `bound=True` (`bound_type="coordinate"`, `bound_ratio=0.05`, `bound_floor=1e-2`) already caps per-step update sizes internally (and you can also opt into `cautious=True` if you want sign-aligned masking—default changed to `False` in `v2.1.0`). Keeping `clip_grad_norm_` works in normal `opt.step()` loops if your script expects it, though it isn't required for basic spike protection (and global `clip_grad_norm_` cannot pair with `attach_in_backward(clear_grad=True)`).
 - **`GradScaler`:** Skip it for **BF16** (its 8-bit exponent matches FP32 dynamic range across forward, backward, and optimizer). For **FP16** with `torch.amp.autocast("cuda", dtype=torch.float16)`, yes, keep `torch.amp.GradScaler("cuda")`. Bitwise-BF16 state protection only happens inside `optimizer.step()`, so `GradScaler` is still needed to prevent gradients from underflowing or overflowing during `loss.backward()`.
 
 ### What do `rtv`, `rpm`, `cautious_weight_decay`, and `bound_type` do?
@@ -77,14 +72,14 @@ All of these are opt-in knobs; leave them on defaults unless you want their spec
 - **`variance_type="rtv"`** (default `"standard"`): *Rational-Tempered Variance*, available on 2-buffer modes (`buffer=2` and `"T2"`). After step 1, it rationally damps isolated gradient-momentum residual spikes relative to `variance_temper` (default `3.0`) $\times \max(\sigma _ {\text{prev}}, \lvert m _ {\text{prev}} \rvert)$ so single outliers don't stall the denominator.
 - **`momentum_type="rpm"`** (default `"standard"`): *Rotational Pre-Conditioned Momentum*, an opt-in pairwise Cayley rotation applied on adjacent momentum coordinates.
 - **`cautious_weight_decay=True`** (default `False`): Applies decoupled weight decay only on coordinates where `step_val * param >= 0.0`, skipping decay when the optimizer update moves a weight away from zero.
-- **`bound_type`** (default `"coordinate"`): `"coordinate"` bounds each element independently relative to parameter magnitude with floor radius `bound_floor=1e-2`; `"radial"` applies AGC-style relative clipping to the tensor $L_2$ norm without angular distortion.
+- **`bound_type`** (default `"coordinate"`): `"coordinate"` bounds each element independently (element-wise) relative to parameter magnitude with floor radius `bound_floor=1e-2`; `"radial"` applies AGC-inspired smooth per-tensor $L_2$-norm relative update bounding without angular distortion.
 
 ### How do `fused_single_pass`, `fuse_tensors`, and `prewarm_jit` affect speed?
 
 Short version: the defaults already turn on the safe speedups for you, except `fuse_tensors`, which is picky about model shape:
 
-- **`fused_single_pass=True` (default):** Runs step 1 as two-pass to compute initial cautious/bound scalars, then from step 2 onward blends updates with internal EMA tracking of those scalars (`ema_decay="auto"` sets `0.95` for `buffer=1`/`"T1"` and `0.80` for `buffer=2`/`"T2"`; this tracks internal optimizer statistics, not Polyak model-weight EMA).
-- **`fuse_tensors=True` (default `False`):** Packs compatible parameter groups into contiguous flat 1D buckets capped by `bucket_cap_mb=500.0`. Built for **Vision/Image models** (CNN, ViT, ConvNeXt) with many small fragmented layers, and **not recommended for large LLMs or FSDP sharding** (on FSDP2 `DTensor`, it skips coalescing and emits a warning). Setting a non-default `bucket_cap_mb` while `fuse_tensors=False` emits a `UserWarning`.
+- **`fused_single_pass=True` (default):** With `v2.1.0` defaults (`cautious=False` and `bound_type="coordinate"`), no global scalar reductions are needed, so `LuminaV` runs an elementwise single-pass update directly from step 1 with zero EMA lag. When `cautious=True` or `bound_type="radial"` is enabled, it runs step 1 as two-pass to compute initial cautious/bound scalars, then from step 2 onward blends updates with internal EMA tracking of those scalars (`ema_decay="auto"` sets `0.95` for `buffer=1`/`"T1"` and `0.80` for `buffer=2`/`"T2"`; this tracks internal optimizer statistics, not Polyak model-weight EMA).
+- **`fuse_tensors=True` (default `False`):** Packs compatible parameter groups into contiguous flat 1D buckets capped by `bucket_cap_mb=500.0` to improve DRAM/TLB memory locality on **Vision/Image models** (CNN, ViT, ConvNeXt) with many small fragmented layers (on GPU, updates still dispatch per-slice via the multi-tensor kernel). It is **not recommended for large LLMs or FSDP sharding** (on FSDP2 `DTensor`, it skips coalescing and emits a warning). Setting a non-default `bucket_cap_mb` while `fuse_tensors=False` emits a `UserWarning`.
 - **`prewarm_jit=True` (default):** Pre-compiles active Triton kernels during `__init__` using tiny 64-element dummy buffers (`lr=0.0`) so JIT compilation happens up front instead of stalling step 1.
 
 ---
@@ -242,19 +237,19 @@ To sanity-check any batch at runtime, call `verify_causal_label_alignment(batch.
 
 ### How do I make deterministic streaming train/val splits without `.memmap`?
 
-Use `HashPinFilter`. It stores 128-bit document hashes at 16 bytes per document in a compact `LMPN` `.bin` manifest:
+Use `HashPinFilter`. It stores 128-bit document hashes at 16 bytes per document in a compact `LMPN` `.lmpn` manifest:
 
 ```python
 from luminamoon.data import DataPipeline, HashPinFilter
 
-val_pins = HashPinFilter(mode="record", max_docs=256)
+val_pins = HashPinFilter(mode="record", max_docs=256, path="val_pins.lmpn")
 for _ in DataPipeline(stream, tokenizer=None, batch_size=1, dedup=None, rank=0, world_size=1, filter_fn=val_pins):
     if val_pins.is_complete:
         break
-val_pins.save("val_pins.bin")
+val_pins.save()
 
-train_pins = HashPinFilter(mode="record", exclude_path="val_pins.bin")
-val_replay = HashPinFilter.load("val_pins.bin")  # check val_replay.missing_count after replay
+train_pins = HashPinFilter(mode="record", exclude_path="val_pins.lmpn", path="train_pins.lmpn")
+val_replay = HashPinFilter.load("val_pins.lmpn")  # check val_replay.missing_count after replay
 ```
 
 Three tiny details that will save you a headache:
@@ -263,7 +258,7 @@ Three tiny details that will save you a headache:
 - Once `torch.distributed` is initialized (for example under `torchrun`), pass explicit `rank=0, world_size=1` when recording a global manifest on rank 0 so `DataPipeline` doesn't auto-shard the scan by `torch.distributed.get_world_size()`.
 - Set **`drop_last=False`** when replaying a validation split. `HashPinFilter` commits hashes only for batches actually yielded, so `drop_last=True` will honestly count any dropped tail-batch document in `missing_count`.
 
-### Can I reuse a `HashPinFilter` `.bin` file across Rust and pure-Python wheels?
+### Can I reuse a `HashPinFilter` `.lmpn` file across Rust and pure-Python wheels?
 
 Nope, and it won't let you fail silently either. The Rust extension hashes documents with **`xxh3_128`** (`algo_id=1`), while the pure-Python fallback wheel (`py3-none-any`) uses **`blake2b_128`** (`algo_id=2`). Every `LMPN` manifest records `algo_id` in its 16-byte header, checks file size integrity first, and raises a clear `ValueError` if you load it under a different backend (check `pin_filter.hash_algorithm`).
 
@@ -316,12 +311,12 @@ Most setups work straight from a prebuilt wheel; building from source is only ne
     - `--features cubecl` (`cubecl-wgpu`, `cubecl-cuda`, `cubecl-hip`, `cubecl-metal`, `cubecl-vulkan`, `cubecl-cpu`): Kept opt-in so the default wheel doesn't triple in size.
     - `--features experimental`: Enables experimental Rust kernels alongside `luminamoon.experimental.*` (which emits a one-time `LuminaExperimentalWarning`, silenceable via `warn=False`, `LUMINAMOON_SUPPRESS_EXPERIMENTAL_WARNINGS=1`, or `LUMINAMOON_SUPPRESS_WARNINGS=1`).
 
-### Any known caveats in `2.0.0` I should know before jumping in?
+### Any known caveats in `2.1.0` I should know before jumping in?
 
 Always better to hear the rough edges up front:
 
 - **Experimental modules:** `luminamoon.experimental.*` remains opt-in research code and may change across minor releases without a deprecation window.
-- **GPU test coverage:** Internal `2.0.0` GPU testing has run on NVIDIA **L4 (`sm_89`)** and **2x T4 (`sm_75`)** (alongside Linux, Windows, and macOS CPU CI). Large multi-node clusters and non-NVIDIA datacenter GPUs haven't been benchmarked at scale internally.
+- **GPU test coverage:** Internal `2.0.x`/`2.1.0` GPU testing has run on NVIDIA **L4 (`sm_89`)** and **2x T4 (`sm_75`)** (alongside Linux, Windows, and macOS CPU CI). Large multi-node clusters and non-NVIDIA datacenter GPUs haven't been benchmarked at scale internally.
 - **Python 3.10 deprecation notice:** Importing `luminamoon` on Python 3.10 emits a `DeprecationWarning`. Python 3.10 remains supported through `2.0.x` and `2.1.x` (with a 6-month security-only bridge on `2.1.x`) and is scheduled to be dropped in `2.2.0`.
 - **Internal checks vs published papers:** Numbers listed in changelogs come from single-run or small-scale internal integration checks, not peer-reviewed multi-seed benchmarks.
 

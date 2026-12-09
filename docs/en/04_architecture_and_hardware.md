@@ -1,6 +1,48 @@
 # Architecture & Hardware Acceleration
 
-Technical architecture overview of **Lumina Moon (`luminamoon`)**, covering the **LuminaV Optimizer** compute hierarchy, the **Lumina Moon Data Engine** text preprocessing and SIMD pipeline, direct buffer memory protocols, and free-threaded Python (`abi3t` / PEP 803 for PEP 703) execution.
+Technical architecture overview of **Lumina Moon (`luminamoon` `v2.1.0`, LuminaV Math `v2.0.0`)**, covering the unified cross-subsystem layout, the **LuminaV Optimizer** compute hierarchy, the **Lumina Moon Data Engine** text preprocessing and SIMD pipeline, practical workload selection, direct buffer memory protocols, and free-threaded Python (`abi3t` / PEP 803 for PEP 703) execution.
+
+---
+
+## 0. Unified System Architecture (`luminamoon` `v2.1.0`)
+
+`luminamoon` is structured as three composable core subsystems (`luminamoon.data`, `luminamoon.nn`, `luminamoon.optimizer`), an offline/diagnostic CLI (`luminamoon.cli`), and an isolated opt-in research namespace (`luminamoon.experimental`) that reuses production primitives one-way without altering stable `2.x` contracts:
+
+```mermaid
+flowchart LR
+    subgraph PY["Python Public Layer (Lazy PEP 562 Imports)"]
+        DATA_PY["luminamoon.data\nDataPipeline, SequencePacker, TokenBatch"]
+        NN_PY["luminamoon.nn\nRa-Family, QRoPE, ReversibleDKD, CausalMemoryTap"]
+        OPT_PY["luminamoon.optimizer\nLuminaV, AutoTune, InBackwardController"]
+        CLI_PY["luminamoon.cli\nhelp, doctor, setup"]
+        EXP_PY["luminamoon.experimental (Opt-In)\nOne-Way Reuse -> Production"]
+    end
+
+    subgraph GPU["Python GPU Execution (CUDA / ROCm / XPU / MPS)"]
+        NN_TRITON["Triton JIT Kernels (nn/kernels/) & cuBLAS LCE"]
+        OPT_GPU["backends/gpu.py -> Triton JIT Multi-Tensor / PyTorch Eager + FSDP Sync"]
+    end
+
+    subgraph RUST["Shared Native Extension (_luminamoon_optimizer_rs, PyO3 abi3t, py.detach)"]
+        DATA_RS["luminamoon-dataloader\nSIMD Clean, Quality, XXH3-128 WAL, StringTensor, LMDL v2"]
+        OPT_RS["luminav-dispatch\nTriton AOT (182 ELF64) | CubeCL (opt-in) | Rayon SIMD | Scalar"]
+    end
+
+    DATA_PY -->|"TokenBatch (input_ids, doc_ids, pos_ids)"| NN_PY
+    NN_PY -->|"Parameter Gradients"| OPT_PY
+    DATA_PY --> DATA_RS
+    NN_PY --> NN_TRITON
+    NN_PY -->|"FP32 CPU SIMD / CubeCL"| OPT_RS
+    OPT_PY -->|"GPU Tensors"| OPT_GPU
+    OPT_PY -->|"Host CPU Tensors / NumPy"| OPT_RS
+    EXP_PY -. "one-way reuse" .-> DATA_PY
+    EXP_PY -. "one-way reuse" .-> NN_PY
+    EXP_PY -. "one-way reuse" .-> OPT_PY
+    CLI_PY -. "probes" .-> OPT_GPU
+    CLI_PY -. "probes" .-> OPT_RS
+```
+
+For an interactive layer-by-layer schematic of the `luminamoon.nn` backbone and training loop, see the [Ra-Family Architecture Explorer](../nn/architecture.md).
 
 ---
 
@@ -8,23 +50,28 @@ Technical architecture overview of **Lumina Moon (`luminamoon`)**, covering the 
 
 ```mermaid
 flowchart TD
-    PyTorch["PyTorch Tensors (FP32 / BF16 / FP16)"] --> FFI["LuminaV PyO3 abi3t FFI"]
+    PyGPU["PyTorch GPU Tensors (CUDA / ROCm / XPU / MPS)"] --> GPUDir["Python GPU Dispatcher (backends/gpu.py + FSDP Sync)"]
+    GPUDir --> TritonJIT["Triton JIT Multi-Tensor Kernels (CUDA / ROCm / XPU)"]
+    GPUDir --> Eager["PyTorch Eager Fallback (Any PyTorch Device)"]
+
+    PyCPU["PyTorch CPU Tensors (Host Memory)"] --> FFI["LuminaV PyO3 abi3t FFI (py.detach)"]
     NumPy["NumPy 2.x Arrays (Buffer Protocol)"] --> FFI
-    FFI --> Dispatcher["Hardware Capability Dispatcher"]
-    Dispatcher --> Triton["Triton AOT/JIT GPU (CUDA / ROCm)"]
+    FFI --> Dispatcher["Rust Hardware Capability Dispatcher (luminav-dispatch)"]
+    Dispatcher --> TritonAOT["Triton AOT ELF64 GPU (CUDA / ROCm, N >= 16,384, cautious=True)"]
     Dispatcher --> CubeCL["CubeCL Portable GPU (WGPU/Vulkan/Metal/CUDA/HIP, N >= 16,384)"]
-    Dispatcher --> SIMD["Rayon CPU SIMD (x86_64 / ARM64, N < 16,384)"]
+    Dispatcher --> SIMD["Rayon CPU SIMD (AVX-512 / AVX2 / NEON)"]
     Dispatcher --> Scalar["Reference Scalar Core (Fallback)"]
-    Triton & CubeCL & SIMD & Scalar --> Math["CLM, TD-CLM & Triangle Family (T1/T2) Update"]
+
+    TritonJIT & Eager & TritonAOT & CubeCL & SIMD & Scalar --> Math["CLM, TD-CLM & Triangle Family (T1/T2) Update (Math v2.0.0)"]
 ```
 
 ### Optimizer Rust Workspace Crates (`optimizer/crates/`)
 
-1. **`luminav-core`**: Mathematical formulas (CLM, TD-CLM, Triangle Family `T1`/`T2`, CWD, RTV, and `bound_floor` in `reference_cpu/{dual,t2,tdclm}.rs`), state structs (`ParamState`), mode enums (`config/{mod,modes}.rs`), 32-bit MurmurHash3 spatial hashing (`_prng`) + 3D Weyl-Kronecker step offsets (`_prng_weyl`), and numeric conversions (`f32_to_f16_bits_rne`, `f16_bits_to_f32`).
+1. **`luminav-core`**: Mathematical formulas (CLM, TD-CLM, Triangle Family `T1`/`T2`, CWD, RTV, opt-in pairwise Cayley `momentum_type="rpm"`, and `bound_floor` in `reference_cpu/{dual,t2,tdclm}.rs`), state structs (`ParamState`), mode enums (`config/{mod,modes}.rs`), 32-bit MurmurHash3 spatial hashing (`_prng`) + 3D Weyl-Kronecker step offsets (`_prng_weyl`), and numeric conversions (`f32_to_f16_bits_rne`, `f16_bits_to_f32`).
 2. **`luminav-simd`**: Explicit SIMD vectorization via x86_64 `__m512` (`AVX-512` F, DQ, BW, VL: 16 floats/register), `__m256` (`AVX2 + FMA`: 8 floats/register), and ARM64 `float32x4_t` (`NEON`: 4 floats/register), parallelized across CPU cores via Rayon (`ELEM_CHUNK_SIZE = 2,097,152`-element chunks in `src/parallel/mod.rs`).
 3. **`luminav-cubecl`**: Optional CubeCL (`0.11.4`) portable GPU compute crate (`wgpu`, `vulkan`, `metal`, `cuda`, `hip`, `cpu` features) supporting all four optimizer modes (`Dual`, `TdClm`, `T1`, `T2`) and `luminamoon.nn` ops.
-4. **`luminav-dispatch`**: Runtime hardware capability detector (`detect_hardware`) and dynamic router (`N >= 16,384` tries Triton AOT first for all 4 buffer modes, then CubeCL when compiled in, and falls back to Rayon CPU SIMD; `N < 16,384` runs directly on Rayon CPU SIMD).
-5. **`luminav-triton-aot`**: Ahead-of-Time (AOT) kernel runner with 182 compiled GPU ELF64 binaries (14 kernels across 8 CUDA `sm_75..sm_120` and 5 ROCm `gfx908..gfx1103` targets), dynamic `libloading` CUDA (`nvcuda`) and ROCm HIP (`amdhip64_10` / `amdhip64_7`) driver bindings, and a standalone C-API (`optimizer/include/luminav_triton_standalone.h`).
+4. **`luminav-dispatch`**: Runtime hardware capability detector (`detect_hardware`) and dynamic router (`N >= 16,384` tries Triton AOT first when config matches the AOT `constexpr` profile, then CubeCL when compiled in, and falls back to Rayon CPU SIMD; `N < 16,384` runs directly on Rayon CPU SIMD).
+5. **`luminav-triton-aot`**: Ahead-of-Time (AOT) kernel runner with 182 compiled GPU ELF64 binaries (14 kernels across 8 CUDA `sm_75..sm_120` and 5 ROCm `gfx908..gfx1103` targets), dynamic `libloading` CUDA (`nvcuda`) and ROCm HIP (`amdhip64_10` / `amdhip64_7`) driver bindings, and a standalone C-API (`optimizer/include/luminav_triton_standalone.h`). Precompiled AOT binaries target `cautious=True` and `momentum_type="standard"`, so default `v2.1.0` (`cautious=False`) runs automatically route to Triton JIT, CubeCL, or CPU SIMD.
 6. **`optimizer/src/` (`_luminamoon_optimizer_rs`)**: Shared PyO3 0.30.1 `abi3t` extension linking both the Optimizer and Data Engine crates, releasing the GIL via `py.detach()`.
 
 ---
@@ -77,7 +124,22 @@ Use `luminamoon doctor` (or `LuminaV.detect_hardware()`) to verify which compute
 
 ---
 
-## 5. CPython Stable ABI & Free-Threaded Runtime (`abi3t`)
+## 5. Practical Workload & Component Fit Matrix
+
+Use this quick decision table to match common training or data workflows to the right `luminamoon` configuration without adopting unnecessary components:
+
+| Workload Scenario | Recommended Components & Flags | Practical Caveats & Non-Goals | Recipe / Guide |
+| :--- | :--- | :--- | :--- |
+| **BF16 LLM Pretraining (Single-GPU or FSDP2/HSDP)** | `LuminaV(buffer=2, master_weights="none", cautious=False, stochastic_rounding=True)` (`buffer=1` for 50% lower state VRAM; `fsdp_sync=True` on FSDP2/HSDP; opt-in `tau` in `2.0–3.0` for high LR) | Keep `fuse_tensors=False` on LLMs and FSDP2; leave `fsdp_sync=False` for replicated DDP; `attach_in_backward()` disables cross-rank `fsdp_sync` collectives inside hooks. | [05. Training Recipes](05_training_recipes.md#5-end-to-end-fsdp2-torchcompile-attach_in_backward-loop) |
+| **FP16 Training on Non-BF16 GPUs (e.g. T4 `sm_75`)** | `LuminaV(buffer=2` or `1, master_weights="none"` or `"semi", stochastic_rounding=True)` + `torch.amp.GradScaler("cuda")` | Bitwise-BF16 state encoding protects optimizer states only; `GradScaler` is still required during `loss.backward()` so layer gradients do not underflow in FP16. | [02. User Guide](02_user_guide.md#fp16-training-and-gradscaler-language-and-vision-models) |
+| **Vision / Diffusion Training (CNN, ViT, DiT)** | `LuminaV(buffer=1` or `2, bound_type="coordinate", cautious=False)` (`lam` in `0.1–0.3`; optional `fuse_tensors=True` for DRAM/TLB locality) | On small models fitting inside GPU L2 cache (e.g. `< 25M` params on L4 48 MB L2), Python host dispatch + richer ALU can offset HBM savings; profile on your model size. | [02. User Guide](02_user_guide.md#1-selecting-optimizer-buffer-modes-2-1-t2-t1) |
+| **Crash-Resumable Streaming Corpus & SFT Packing** | `DataPipeline(packing="best_fit"` or `"continue", quality="fineweb", dedup="exact", checkpoint=...)` + `HashPinFilter` + `pipe.commit()` | Call `pipe.commit()` only after `torch.save()`; set `shift_labels=False` (or `batch.as_hf_inputs()`) for Hugging Face `AutoModelForCausalLM` to avoid double-shifting. | [05. Training Recipes](05_training_recipes.md#1-skip-already-trained-tokens-on-crash-or-resume) |
+| **Zero-PyTorch Numerical / Custom CPU Training** | `LuminaV(np_params, execution="auto")` + `luminamoon.nn` core modules (standalone NumPy mode) | Requires contiguous `float32` / `float16` NumPy arrays and explicit `optimizer.step(grads=...)`; `attach_in_backward()` and extended `nn` modules (`QRoPE`, `ReversibleDKDStack`) require PyTorch. | [01. Getting Started](01_getting_started.md#quickstart-standalone-numpy-without-pytorch) |
+| **High-Stakes Run Requiring Established Baselines** | Stick with `torch.optim.AdamW` and standard PyTorch layers (optionally pairing only `DataPipeline` or `LinearCrossEntropy`) | `luminamoon` modules are composable—adopt only the components verified on your own workload. | [General Q&A](../faq/README.md#when-should-i-not-use-luminamoon) |
+
+---
+
+## 6. CPython Stable ABI & Free-Threaded Runtime (`abi3t`)
 
 The `luminamoon` binary wheel is compiled against CPython Stable ABI standards:
 
@@ -86,8 +148,8 @@ The `luminamoon` binary wheel is compiled against CPython Stable ABI standards:
 
 ---
 
-## 6. References
+## 7. References
 
-- **Optimizer Mathematical Foundations**: L. Maligranda, *Banach J. Math. Anal.*, 2008 (Triangle Inequality Defect); T. Dozat, *ICLR Workshop*, 2016 (`Nadam`); I. Loshchilov and F. Hutter, *ICLR*, 2019 (`AdamW`); M. R. Zhang *et al.*, *NeurIPS*, 2019 (`Lookahead`); J. Zhuang *et al.*, *NeurIPS*, 2020 (`AdaBelief`); S. Taniguchi *et al.*, *NeurIPS*, 2024 (`ADOPT`); W. Jiang *et al.*, *NeurIPS*, 2024 (`Ada-STORM`); K. Liang *et al.*, *ICLR*, 2026 (`Cautious Optimizers`); L. Chen *et al.*, *ICLR*, 2026 (`Cautious Weight Decay`, `arXiv:2510.12402`); A. Brock *et al.*, *ICML*, 2021 (`AGC`).
+- **Optimizer Mathematical Foundations**: L. Maligranda, *Banach J. Math. Anal.*, 2008 (Triangle Inequality Refinements); T. Dozat, *ICLR Workshop*, 2016 (`Nadam`); I. Loshchilov and F. Hutter, *ICLR*, 2019 (`AdamW`); M. R. Zhang *et al.*, *NeurIPS*, 2019 (`Lookahead`); J. Zhuang *et al.*, *NeurIPS*, 2020 (`AdaBelief`); S. Taniguchi *et al.*, *NeurIPS*, 2024 (`ADOPT`); W. Jiang *et al.*, *NeurIPS*, 2024 (`Ada-STORM`); K. Liang *et al.*, *ICLR*, 2026 (`Cautious Optimizers`); L. Chen *et al.*, *ICLR*, 2026 (`Cautious Weight Decay`, `arXiv:2510.12402`); A. Brock *et al.*, *ICML*, 2021 (`AGC`).
 - **Low-Precision, Kernel Compilation & Distributed Training**: S. Gupta *et al.*, *ICML*, 2015 (Stochastic Rounding); P. Zamirai *et al.*, *arXiv:2010.06192*, 2021 (`BFloat16`); T. Yu *et al.*, *ICML*, 2024 (`COLLAGE`); K. Ozkara *et al.*, *AISTATS*, 2025 (BF16 Stochastic Rounding); A. Molina *et al.*, *ICLR*, 2020 (Padé Approximants); T. Dao *et al.*, *NeurIPS*, 2022 (`FlashAttention`); T. Zadouri *et al.*, *MLSys*, 2026 (`FlashAttention-4`, `arXiv:2603.05451`); P. Tillet *et al.*, *MAPL*, 2019 (Triton Compiler); Y. Zhao *et al.*, *PVLDB*, 2023 (`PyTorch FSDP`); W. Liang *et al.*, *ICLR*, 2025 (`TorchTitan` / FSDP2).
-- **Data Engine String, Packing & Deduplication Structures**: T. Neumann and M. J. Freitag, *CIDR*, 2020 (Umbra 16-byte `StringView` prefix inlining); P. Pedreira *et al.*, *PVLDB*, 2022 (`Velox`); H. Ding *et al.*, *ICML*, 2024 (`Best-Fit Packing`, `arXiv:2404.10830`); A. Kirsch and M. Mitzenmacher, *Random Struct. Algorithms*, 2008 (double hashing for Bloom filters, adapted for MinHash); A. Z. Broder, *Compression and Complexity of Sequences*, 1997 (MinHash LSH); G. Penedo *et al.*, *NeurIPS*, 2024 (`FineWeb`).
+- **Data Engine String, Packing & Deduplication Structures**: T. Neumann and M. J. Freitag, *CIDR*, 2020 (Umbra 16-byte `StringView` prefix inlining); P. Pedreira *et al.*, *PVLDB*, 2022 (`Velox`); H. Ding *et al.*, *ICML*, 2024 (`Best-Fit Packing`, `arXiv:2404.10830`); A. Kirsch and M. Mitzenmacher, *Random Struct. Algorithms*, 2008 (double hashing for Bloom filters, adapted for MinHash); A. Z. Broder, *Compression and Complexity of Sequences*, 1997 (MinHash / shingling resemblance); G. Penedo *et al.*, *NeurIPS*, 2024 (`FineWeb`).

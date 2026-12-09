@@ -26,7 +26,7 @@ optimizer = LuminaV(model.parameters(), buffer="T1")
 | :--- | :--- | :--- | :--- | :--- |
 | **State Buffers** | `exp_avg` ($m$) and `exp_avg_sq` ($v$). | `exp_avg` ($m$) only. | `exp_avg` ($m$) and `exp_avg_sq` ($v$). | `exp_avg` ($m$) only. |
 | **Memory Footprint** | Same as AdamW ($2\times$ parameter size). | **50% state memory savings** ($1\times$ parameter size). | Same as AdamW ($2\times$ parameter size). | **50% state memory savings** ($1\times$ parameter size). |
-| **Scaling & Bounds** | $\sigma _ t = \sqrt{v_t}\cdot c_1 + c_2$ with two-step lookahead ($\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}$) and degree-$(13, 6)$ minimax rational $\tanh$ bounding. | Triangle-Defect Envelope $\mathcal{E} _ t = w_1 \lvert m _ {t-1}\rvert + w_2 \lvert g_t\rvert + \lambda\lvert d_t\rvert + \epsilon _ {\text{eff}}$ with degree-$(13, 6)$ minimax rational $\tanh$ bounding. | `tanh`-free envelope $\mathcal{E} _ t^{(\text{T2})} = w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert + 0.5\lambda\lvert d_t\rvert + 0.5\lambda\sigma_t + \epsilon _ {\text{eff}}$ and rational bounds. | `tanh`-free and `sqrt`-free Triangle-Defect envelope $\mathcal{E} _ t^{(\text{T1})}$ and rational bounds. |
+| **Scaling & Bounds** | $\sigma _ t = \sqrt{v_t}\cdot c_1 + c_2$ with one-step convex lookahead ($\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}$) and degree-$(13, 6)$ minimax rational $\tanh$ bounding. | Triangle-inequality upper envelope + $L_1$ residual damping $\mathcal{E} _ t = w_1 \lvert m _ {t-1}\rvert + w_2 \lvert g_t\rvert + \lambda\lvert d_t\rvert + \epsilon _ {\text{eff}}$ (`tanh`-free step direction; degree-$(13, 6)$ minimax rational $\tanh$ update bounding). | `tanh`-free envelope $\mathcal{E} _ t^{(\text{T2})} = w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert + 0.5\lambda\lvert d_t\rvert + 0.5\lambda\sigma_t + \epsilon _ {\text{eff}}$ and rational bounds. | `tanh`-free and `sqrt`-free triangle-inequality envelope $\mathcal{E} _ t^{(\text{T1})}$ and rational bounds. |
 | **Typical Use Case** | General pre-training (Transformers, ViT, CNN) with second-moment variance tracking. | Memory-constrained fine-tuning (LoRA/Full) and single-buffer training. | `tanh`-free 2-buffer pre-training with wider rational bound headroom. | `tanh`-free, `sqrt`-free single-buffer training on memory-constrained hardware. |
 
 ### Hyperparameter Behavior Notes
@@ -35,6 +35,7 @@ optimizer = LuminaV(model.parameters(), buffer="T1")
 - **T1/T2 rational bound headroom**: Rational coordinate bounds $\frac{b(b+\lvert s\rvert)s}{b(b+\lvert s\rvert)+s^2}$ approach $\pm b$ more gradually than $\tanh$, leaving a wider soft margin around moderate step sizes.
 - **Cautious Weight Decay (`cautious_weight_decay=True`)**: Applies decoupled weight decay only on coordinates where `step_val * param >= 0.0`, skipping decay when the optimizer update moves a weight away from zero.
 - **Rational-Tempered Variance (`variance_type="rtv"`, `variance_temper=3.0`)**: Available for 2-buffer modes (`buffer=2` and `"T2"`). Damps isolated gradient-momentum residual spikes relative to $\max(\sigma _ {\text{prev}}, \lvert m _ {\text{prev}}\rvert)$ so single outliers do not stall the adaptive denominator.
+- **Rotational Pre-Conditioned Momentum (`momentum_type="rpm"`)**: Opt-in pairwise $\mathrm{SO}(2)$ Cayley rotation applied on adjacent momentum coordinate pairs $(m _ {2k}, m _ {2k+1})$ toward $(g _ {2k}, g _ {2k+1})$ with zero extra state buffers and no `sin`/`cos`/`sqrt` calls (available across all 4 buffer modes; precompiled Triton AOT binaries target `momentum_type="standard"`, so `"rpm"` runs on Triton JIT, CubeCL, Rust SIMD, eager, or scalar).
 
 ---
 
@@ -112,6 +113,7 @@ finally:
 Notes and limits:
 - Requires PyTorch >= 2.1 autograd parameters (standalone NumPy mode raises a `RuntimeError`).
 - Global gradient norm clipping (`clip_grad_norm_`) needs all parameter gradients at once and does not pair with `clear_grad=True`; use `LuminaV`'s per-parameter `bound=True`, `cautious=True`, or `variance_type="rtv"` instead.
+- While attached under FSDP, `LuminaV` disables cross-rank `fsdp_sync` collectives inside per-parameter backward hooks to avoid asynchronous collective deadlocks; use the standard `loss.backward(); opt.step()` loop if full cross-rank `fsdp_sync` scalar reductions are required every step.
 - Call `ctrl.refresh()` after calling `optimizer.add_param_group(...)` or unfreezing parameters (`requires_grad_(True)`).
 
 ---
@@ -132,35 +134,35 @@ optimizer = LuminaV(
 
 ### Bounding Modes: Coordinate vs Radial
 
-#### 1. Coordinate Bounding (`bound_type="coordinate"`)
-Bounds each element independently using a hyperbolic tangent envelope (or rational update bounds in Triangle Family `T1`/`T2`), with configurable floor radius $f = \mathrm{bound} _ {\text{floor}}$ (default `1e-2`):
+#### 1. Coordinate Bounding (`bound_type="coordinate"`, Element-Wise)
+Bounds each element independently using degree-$(13, 6)$ minimax rational hyperbolic tangent projection (`tanh_pade_f32` in `buffer=1, 2`) or rational update bounds (`buffer="T1", "T2"`), with configurable floor radius $f = \mathrm{bound} _ {\text{floor}}$ (default `1e-2`):
 
 $$
-B_i = \mathrm{bound} _ {\text{ratio}} \cdot \sqrt{\theta_i^2 + f^2}, \qquad \Delta\theta_i = B_i \cdot \tanh\left(\frac{s_i}{B_i}\right)
+b_i = \mathrm{bound} _ {\text{ratio}} \cdot \sqrt{\theta_i^2 + f^2}, \qquad s _ {\text{bounded}, i} = b_i \cdot \tanh _ {\mathrm{rat}[13/6]}\left(\frac{s_i}{b_i}\right)
 $$
 
-where $s_i$ is the pre-bound scaled update step. Limits sparse outliers and large gradients in embedding layers. When fine-tuning zero-initialized adapters (such as LoRA $B = 0$), $f$ controls the initial per-step bound $\mathrm{bound} _ {\text{ratio}} \cdot f$; increase `bound_floor` (or disable `bound=False` on adapter groups) if early adapter steps feel overly capped.
+where $s_i = \eta \cdot u _ {\text{eff}, i} \cdot \gamma_t$ is the pre-bound scaled update step. Limits sparse outliers and large gradients in embedding layers. When fine-tuning zero-initialized adapters (such as LoRA $B = 0$), $f$ controls the initial per-step bound $\mathrm{bound} _ {\text{ratio}} \cdot f$; increase `bound_floor` (or disable `bound=False` on adapter groups) if early adapter steps feel overly capped.
 
-#### 2. Radial Bounding (`bound_type="radial"`)
-Bounds the update vector norm relative to the parameter $L_2$ norm (AGC-style relative norm clipping):
+#### 2. Radial Bounding (`bound_type="radial"`, Per-Tensor $L_2$ Norm)
+Bounds each parameter tensor's update vector norm relative to its $L_2$ parameter norm (AGC-inspired smooth per-tensor relative update bounding):
 
 $$
-R = \mathrm{bound} _ {\text{ratio}} \cdot \max(\lVert \theta \rVert_2, 1.0), \qquad r = \frac{\eta \lVert \Delta\theta \rVert_2}{R}, \qquad \mathrm{scale} = \frac{\tanh(r)}{\max(r, 10^{-8})}
+R = \mathrm{bound} _ {\text{ratio}} \cdot \max(\lVert \theta \rVert_2, 1.0), \qquad r = \frac{\eta \cdot \gamma _ {\text{eff}} \lVert u _ {\text{eff}} \rVert_2}{R}, \qquad \mathrm{scale} = \frac{\tanh _ {\mathrm{rat}[13/6]}(r)}{\max(r, 10^{-8})}
 $$
 
-Preserves the direction of the update vector without angular distortion.
+Preserves the direction of the per-tensor update vector without angular distortion (`T1`/`T2` replace $\tanh _ {\mathrm{rat}[13/6]}(r)/r$ with $(1 + r) / (1 + r + r^2)$).
 
 ---
 
-## 4. Cautious Alignment Masking (`cautious=True`)
+## 4. Cautious Alignment Masking (`cautious=True`, Opt-In)
 
-When `cautious=True` is enabled, the optimizer only updates parameters whose direction aligns with the current gradient:
+When `cautious=True` is enabled (opt-in since `v2.1.0`; default is `False`), the optimizer only updates parameters whose direction aligns with the current gradient:
 
 $$
-\mathrm{mask}_i = \mathbb{I}(u_i \cdot g_i > 0), \qquad \bar{m} = \max\left(\mathrm{clamp} _ {\text{min}}, \frac{1}{N}\sum _ {i=1}^N \mathrm{mask}_i\right), \qquad \Delta\theta_i = u_i \cdot \mathrm{mask}_i \cdot \frac{1}{\bar{m}}
+\mathrm{mask}_i = \mathbb{I}(u_i \cdot g_i > 0), \qquad \bar{m} = \max\left(\mathrm{clamp} _ {\text{min}}, \frac{1}{N}\sum _ {i=1}^N \mathrm{mask}_i\right), \qquad u _ {\text{eff}, i} = u_i \cdot \mathrm{mask}_i, \qquad \gamma = \frac{1}{\bar{m}}
 $$
 
-Dynamic scaling $\frac{1}{\bar{m}}$ maintains effective update magnitude when a fraction of parameters is masked out.
+Dynamic scaling $\gamma = \frac{1}{\bar{m}}$ maintains effective update magnitude when a fraction of parameters is masked out.
 
 ---
 
@@ -168,8 +170,8 @@ Dynamic scaling $\frac{1}{\bar{m}}$ maintains effective update magnitude when a 
 
 By default, `fused_single_pass=True` is enabled:
 
-- Starting from step 2, cautious mask reduction and radial scale tracking are updated asynchronously via Exponential Moving Average (EMA).
-- Avoids a separate pre-step global reduction pass, reducing global memory read/write traffic compared to two-pass execution.
+- With `v2.1.0` defaults (`cautious=False` and `bound_type="coordinate"`), no global scalar reductions are needed, so `LuminaV` runs an elementwise single-pass update directly from step 1 with zero EMA lag and zero statistics `all_reduce` under FSDP2.
+- When `cautious=True` or `bound_type="radial"` is enabled, step 1 runs a two-pass reduction to initialize the scalar factors, and from step 2 onward cautious mask reduction and radial scale tracking update asynchronously via Exponential Moving Average (EMA) to avoid a separate pre-step global reduction pass.
 
 ---
 
@@ -192,15 +194,14 @@ optimizer = LuminaV(
 1. **Contiguous Bucket Fusion (`fuse_tensors=True`)**:
     - Copies parameters sharing the same `(param_group, device, dtype)` into flat 1D memory buffers (`flat_p`, `flat_m`, `flat_v`, `flat_mp`) and rebinds parameter storage and optimizer state entries as views (`flat_*[offset : offset + n].view(p.shape)`).
     - Gradients remain managed directly by PyTorch autograd (no separate `flat_g` buffer is allocated), keeping per-parameter views aligned with contiguous parameter/state memory and passing per-parameter slices into the active backend dispatcher.
-    - **Workload Guidance**: Contiguous fusion is designed for **Vision and Image models** (CNN, ViT, ConvNeXt) with many small fragmented layers. It is **not recommended for Large Language Models (LLMs)** or distributed FSDP sharding, where individual matrix blocks are already large enough to saturate the GPU and contiguous coalescing increases transient peak memory overhead.
+    - **Workload Guidance**: Contiguous fusion improves DRAM/TLB memory locality on **Vision and Image models** (CNN, ViT, ConvNeXt) with many small fragmented layers (on GPU, updates still dispatch per-slice via the multi-tensor kernel). It is **not recommended for Large Language Models (LLMs)** or distributed FSDP sharding, where individual matrix blocks are already large enough to saturate the GPU and contiguous coalescing increases transient peak memory overhead.
 
 2. **Bounded Bucket Chunking (`bucket_cap_mb=500.0`)**:
     - Automatically partitions large parameter collections into deterministic bucket chunks capped at `bucket_cap_mb` (default 500 MB). Large individual layers exceeding `bucket_cap_mb` (e.g. large vocabulary embedding matrices) are isolated into dedicated single-tensor buckets.
-    - **Sequential In-Place Migration**: Parameter storage is copied into the contiguous chunk slice-by-slice with immediate source buffer dereferencing (`del old_data`) and garbage collection (`gc.collect()`). Peak transient initialization memory overhead stays at or below `bucket_cap_mb` (default 500 MB).
+    - **Sequential In-Place Migration**: Parameter storage is copied into the contiguous chunk slice-by-slice with immediate source buffer dereferencing (`del old_data`) and garbage collection (`gc.collect()`). Peak transient initialization memory overhead stays at or below `bucket_cap_mb` (default 500 MB) for multi-tensor buckets (or the size of a single tensor exceeding `bucket_cap_mb`).
 
 3. **Triton JIT Pre-Warmup (`prewarm_jit=True`)**:
-    - Pre-compiles active Triton launch kernels during optimizer `__init__` using 64-element dummy buffers (`lr=0.0`) across Step 1 (two-pass) and Step 2+ (fused single-pass + post-step EMA) paths.
-    - Compiles kernels ahead of the first training step.
+    - Pre-compiles active Triton launch kernels ahead of the first training step during optimizer `__init__` using 64-element dummy buffers (`lr=0.0`) across Step 1 (two-pass) and Step 2+ (fused single-pass + post-step EMA) paths.
     - **Decoupled State Lookup**: State isolation via `self.state.get(p)` ensures that dummy warmup buffers do not pollute user-visible state dictionaries.
 
 4. **Protective Configuration Warnings**:
@@ -310,20 +311,21 @@ For reproducible streaming splits without storing preprocessed memmaps on disk, 
 from luminamoon.data import DataPipeline, HashPinFilter
 
 # First run: record hash-disjoint validation and training pin manifests with identical curation
-val_pins = HashPinFilter(mode="record", max_docs=256)
-for _ in DataPipeline(raw_stream, tokenizer=None, batch_size=1, dedup=None, filter_fn=val_pins):
+# Pass explicit rank=0, world_size=1 when recording a global manifest under torchrun.
+val_pins = HashPinFilter(mode="record", max_docs=256, path="./cache/val_pins.lmpn")
+for _ in DataPipeline(raw_stream, tokenizer=None, batch_size=1, dedup=None, rank=0, world_size=1, filter_fn=val_pins):
     if val_pins.is_complete:
         break
-val_pins.save("./cache/val_pins.bin")
+val_pins.save()
 
-train_pins = HashPinFilter(mode="record", exclude_path="./cache/val_pins.bin")
-for batch in DataPipeline(bounded_train_stream, tokenizer=tok, filter_fn=train_pins):
+train_pins = HashPinFilter(mode="record", exclude_path="./cache/val_pins.lmpn", path="./cache/train_pins.lmpn")
+for batch in DataPipeline(bounded_train_stream, tokenizer=tok, rank=0, world_size=1, filter_fn=train_pins):
     pass
-train_pins.save("./cache/train_pins.bin")
+train_pins.save()
 
 # Subsequent runs / baselines: replay the pinned validation and training splits
-val_replay = HashPinFilter.load("./cache/val_pins.bin")
-train_replay = HashPinFilter.load("./cache/train_pins.bin", exclude_path="./cache/val_pins.bin")
+val_replay = HashPinFilter.load("./cache/val_pins.lmpn")
+train_replay = HashPinFilter.load("./cache/train_pins.lmpn", exclude_path="./cache/val_pins.lmpn")
 # Check val_replay.missing_count after replay to detect missing upstream documents.
 ```
 
@@ -378,6 +380,7 @@ For PyTorch `DataLoader` integration, export a pipeline's curation stages with `
 ```python
 from luminamoon.data import create_resumable_collate
 
+# Reuses `pipeline` (FusedPipeline) configured in Section 9 above
 collate_fn = create_resumable_collate(
     fused_pipeline=pipeline,
     return_string_tensor=True,

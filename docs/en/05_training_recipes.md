@@ -370,6 +370,8 @@ for sample in sft_dataset:
             ignore_index=-100,
         )
         loss.backward()
+        opt.step()
+        opt.zero_grad(set_to_none=True)
 
 # Drain remaining buffered sequences at the end of the dataset
 for batch in packer.flush():
@@ -377,6 +379,8 @@ for batch in packer.flush():
     hidden = model(batch.input_ids, position_ids=batch.position_ids, doc_ids=batch.doc_ids)
     loss = linear_cross_entropy(hidden, model.lm_head.weight, batch.labels, ignore_index=-100)
     loss.backward()
+    opt.step()
+    opt.zero_grad(set_to_none=True)
 ```
 
 - `batch.doc_ids` (`int32 [B, S]`) isolates packed conversations inside `RaAttention(..., doc_ids=batch.doc_ids)` without allocating an `[S, S]` mask matrix. For PyTorch SDPA/FlexAttention, use `batch.causal_doc_mask()`.

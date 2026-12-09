@@ -1,4 +1,4 @@
-# Lumina Moon Data Engine v2.0.0
+# Lumina Moon Data Engine v2.1.0
 
 Lumina Moon Data (`luminamoon.data`) provides text cleaning, SIMD normalization, heuristic quality filtering, exact and fuzzy deduplication, and crash-resilient checkpointing for Python and Rust data pipelines, including PyTorch, Hugging Face datasets, Ray, and WebDataset.
 
