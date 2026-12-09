@@ -92,8 +92,8 @@ features = ["pyo3/abi3-py310", "pyo3/abi3t"]
 module-name = "luminamoon.optimizer._luminamoon_optimizer_rs"
 python-source = "python"
 include = [
-    "LICENSE",
-    "NOTICE",
+    { path = "LICENSE", format = "sdist" },
+    { path = "NOTICE", format = "sdist" },
     { path = "optimizer/crates/luminav-cubecl/Cargo.toml", format = "sdist" },
     { path = "optimizer/crates/luminav-cubecl/src/**/*", format = "sdist" },
     { path = "optimizer/crates/luminav-experimental/Cargo.toml", format = "sdist" },
