@@ -9,6 +9,7 @@ from .dual import (
     _lumina_dual_single_pass_kernel,
 )
 from .multi_tensor import (
+    _lumina_multi_tensor_step_flat_kernel,
     _lumina_multi_tensor_step_kernel,
     _lumina_post_step_ema_multi_kernel,
     launch_multi_tensor_step,

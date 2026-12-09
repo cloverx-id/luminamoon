@@ -1,14 +1,9 @@
 from __future__ import annotations
 
-from typing import Any, Callable, Dict
+from typing import Any, Callable, Dict, Set, Tuple
 
 from .autotune import build_tuning_state_metadata, restore_tuning_state_metadata
-from .config import (
-    bound_mode_code,
-    is_dual_buffer,
-    master_weight_code,
-    validate_and_normalize_group,
-)
+from .config import bound_mode_code, is_dual_buffer, master_weight_code, validate_and_normalize_group
 from .constants import TEMP_STATE_DICT_KEYS
 from .standalone import ParamStateDict
 from .validation import HAS_NUMPY, HAS_TORCH, _decode_state_numpy, _numel, _quantize_state_numpy, np, torch
@@ -27,18 +22,12 @@ def _convert_numpy_state_buffer(src_buf: Any, target_dtype: Any) -> Any:
     return out
 
 
-def convert_torch_state_buffer(
-    src_buf: Any,
-    device: Any,
-    target_dtype: Any,
-    fp16_is_bf16_bits: bool = True,
-) -> Any:
+def convert_torch_state_buffer(src_buf: Any, device: Any, target_dtype: Any, fp16_is_bf16_bits: bool = True) -> Any:
     if not (HAS_TORCH and torch is not None and isinstance(src_buf, torch.Tensor)):
         return src_buf
     if src_buf.dtype == target_dtype:
         if src_buf.dtype == torch.float16 and not fp16_is_bf16_bits:
             from .torch_ops import _encode_state_from_f32
-
             buf_dev = src_buf.to(device=device).contiguous()
             out = torch.empty_like(buf_dev, dtype=torch.float16, memory_format=torch.contiguous_format)
             _encode_state_from_f32(out, buf_dev.float(), use_sr=False)
@@ -46,13 +35,8 @@ def convert_torch_state_buffer(
         return src_buf.to(device=device, dtype=target_dtype).contiguous()
     if src_buf.dtype == torch.float16 or target_dtype == torch.float16:
         from .torch_ops import _decode_state_f32, _encode_state_from_f32
-
         buf_dev = src_buf.to(device=device).contiguous()
-        val_f32 = (
-            _decode_state_f32(buf_dev)
-            if (src_buf.dtype != torch.float16 or fp16_is_bf16_bits)
-            else buf_dev.float()
-        )
+        val_f32 = _decode_state_f32(buf_dev) if (src_buf.dtype != torch.float16 or fp16_is_bf16_bits) else buf_dev.float()
         if target_dtype == torch.float16:
             out = torch.empty_like(buf_dev, dtype=torch.float16, memory_format=torch.contiguous_format)
             _encode_state_from_f32(out, val_f32, use_sr=False)
@@ -207,11 +191,7 @@ def import_state_dict(
                 )
                 if isinstance(st_entry, dict):
                     p_st = {
-                        sk: (
-                            np.ascontiguousarray(sv.copy())
-                            if (HAS_NUMPY and np is not None and isinstance(sv, np.ndarray))
-                            else sv
-                        )
+                        sk: (np.ascontiguousarray(sv.copy()) if (HAS_NUMPY and np is not None and isinstance(sv, np.ndarray)) else sv)
                         for sk, sv in st_entry.items()
                     }
                     if HAS_NUMPY and np is not None and isinstance(p, np.ndarray):
@@ -220,14 +200,12 @@ def import_state_dict(
                         sc = p_st.get("scratch")
                         if isinstance(sc, np.ndarray) and sc.size >= 6:
                             sc_clean = np.ascontiguousarray(sc.astype(np.float32, copy=True))
-                            sc_clean[:3] = 0.0
-                            sc_clean[5] = 0.0
+                            sc_clean[:3] = 0.0; sc_clean[5] = 0.0
                         else:
                             sc_clean = np.array([0.0, 0.0, 0.0, 1.0, 1.0, 0.0], dtype=np.float32)
                             if isinstance(sc, np.ndarray) and sc.size > 0:
                                 sc_clean[: min(sc.size, 6)] = sc.astype(np.float32)[: min(sc.size, 6)]
-                                sc_clean[:3] = 0.0
-                                sc_clean[5] = 0.0
+                                sc_clean[:3] = 0.0; sc_clean[5] = 0.0
                         if not cautious_g:
                             sc_clean[3] = 1.0
                         if not radial_g:
@@ -247,24 +225,16 @@ def import_state_dict(
                 st_entry = raw_state.get(p_id) if p_id in raw_state else raw_state.get(p)
                 if isinstance(st_entry, dict):
                     raw_param_state[p] = {
-                        k: (
-                            v.detach().clone()
-                            if (HAS_TORCH and torch is not None and isinstance(v, torch.Tensor))
-                            else v
-                        )
+                        k: (v.detach().clone() if (HAS_TORCH and torch is not None and isinstance(v, torch.Tensor)) else v)
                         for k, v in st_entry.items()
                     }
-
-    torch_sd = (
-        {"state": state_dict["state"], "param_groups": state_dict["param_groups"]}
-        if ("state" in state_dict and "param_groups" in state_dict)
-        else state_dict
-    )
+    torch_sd = {"state": state_dict["state"], "param_groups": state_dict["param_groups"]} if ("state" in state_dict and "param_groups" in state_dict) else state_dict
     super_load_fn(torch_sd)
     if not isinstance(opt.state, ParamStateDict):
         opt.state = ParamStateDict(opt.state)
 
     assert torch is not None
+    dc, dr = _ema_dirty_sets(opt)
     for group in opt.param_groups:
         for k, v in opt.defaults.items():
             group.setdefault(k, v)
@@ -301,9 +271,13 @@ def import_state_dict(
                 st["scratch"] = torch.tensor([0.0, 0.0, 0.0, 1.0, 1.0, 0.0], device=p.device, dtype=torch.float32)
 
             if not cautious_g:
-                st["scratch"][3:4].fill_(1.0)
+                st["scratch"][3:4].fill_(1.0); dc.discard(id(p))
+            else:
+                dc.add(id(p))
             if not radial_g:
-                st["scratch"][4:5].fill_(1.0)
+                st["scratch"][4:5].fill_(1.0); dr.discard(id(p))
+            else:
+                dr.add(id(p))
 
             if master_mode == 0 or p.dtype == torch.float32:
                 st.pop("master_param", None)
@@ -343,18 +317,24 @@ def import_state_dict(
     restore_tuning_state_metadata(opt, state_dict)
 
 
-def ensure_param_state(
-    opt: Any,
-    p: Any,
-    p_for_step: Any,
-    group: Dict[str, Any],
-    is_torch_tensor: bool,
-) -> Dict[str, Any]:
+def _ema_dirty_sets(opt: Any) -> Tuple[Set[int], Set[int]]:
+    dc = getattr(opt, "_ema_dirty_cautious", None)
+    if dc is None:
+        dc = opt._ema_dirty_cautious = set()
+    dr = getattr(opt, "_ema_dirty_radial", None)
+    if dr is None:
+        dr = opt._ema_dirty_radial = set()
+    return dc, dr
+
+
+def ensure_param_state(opt: Any, p: Any, p_for_step: Any, group: Dict[str, Any], is_torch_tensor: bool) -> Dict[str, Any]:
     buf_count = group["buffer"]
     master_mode = master_weight_code(group["master_weights"])
     cautious = bool(group["cautious"])
     radial_active = bound_mode_code(bool(group["bound"]), group["bound_type"], float(group["bound_ratio"])) == 1
     dual_state = is_dual_buffer(buf_count)
+    pid = id(p)
+    dc, dr = _ema_dirty_sets(opt)
 
     state = opt.state[p]
     if is_torch_tensor and torch is not None:
@@ -370,9 +350,7 @@ def ensure_param_state(
             state["scratch"] = torch.tensor([0.0, 0.0, 0.0, 1.0, 1.0, 0.0], dtype=torch.float32, device=p.device)
             state["exp_avg"] = torch.zeros_like(p_for_step, dtype=state_dtype, memory_format=torch.contiguous_format)
             if dual_state:
-                state["exp_avg_sq"] = torch.zeros_like(
-                    p_for_step, dtype=state_dtype, memory_format=torch.contiguous_format
-                )
+                state["exp_avg_sq"] = torch.zeros_like(p_for_step, dtype=state_dtype, memory_format=torch.contiguous_format)
             if master_mode > 0 and p.dtype in (torch.float16, torch.bfloat16):
                 state["master_param"] = p_for_step.detach().clone().float().contiguous()
         elif HAS_NUMPY and np is not None:
@@ -384,10 +362,13 @@ def ensure_param_state(
                 state["master_param"] = np.array(p_for_step, dtype=np.float32, copy=True)
         else:
             p_numel = _numel(p)
-            state["scratch"] = [0.0, 0.0, 0.0, 1.0, 1.0, 0.0]
-            state["exp_avg"] = [0.0] * p_numel
+            state["scratch"], state["exp_avg"] = [0.0, 0.0, 0.0, 1.0, 1.0, 0.0], [0.0] * p_numel
             if dual_state:
                 state["exp_avg_sq"] = [0.0] * p_numel
+        if cautious:
+            dc.add(pid)
+        if radial_active:
+            dr.add(pid)
         state["buf_count"] = buf_count
         return state
 
@@ -405,6 +386,7 @@ def ensure_param_state(
             if isinstance(state.get("scratch"), torch.Tensor):
                 old_sc = state["scratch"].to(device=p.device, dtype=torch.float32)
                 scratch[: old_sc.numel()].copy_(old_sc)
+                dc.add(pid); dr.add(pid)
             state["scratch"] = scratch
             state["buf_count"] = buf_count
         elif state["scratch"].device != p.device or state["scratch"].dtype != torch.float32:
@@ -412,14 +394,19 @@ def ensure_param_state(
             state["buf_count"] = buf_count
         elif state.get("buf_count", buf_count) != buf_count:
             state["scratch"].zero_()
-            state["scratch"][3:4].fill_(1.0)
-            state["scratch"][4:5].fill_(1.0)
+            state["scratch"][3:4].fill_(1.0); state["scratch"][4:5].fill_(1.0)
+            dc.discard(pid); dr.discard(pid)
             state["buf_count"] = buf_count
 
-        if not cautious:
-            state["scratch"][3:4].fill_(1.0)
-        if not radial_active:
-            state["scratch"][4:5].fill_(1.0)
+        # Reset EMA scratch slots only when toggling off a previously active EMA mode (avoids 2*N per-step fill_ launches).
+        if cautious:
+            dc.add(pid)
+        elif pid in dc:
+            state["scratch"][3:4].fill_(1.0); dc.discard(pid)
+        if radial_active:
+            dr.add(pid)
+        elif pid in dr:
+            state["scratch"][4:5].fill_(1.0); dr.discard(pid)
 
         if "exp_avg" not in state:
             state["exp_avg"] = torch.zeros_like(p_for_step, dtype=state_dtype, memory_format=torch.contiguous_format)
@@ -428,9 +415,7 @@ def ensure_param_state(
 
         if dual_state:
             if "exp_avg_sq" not in state:
-                state["exp_avg_sq"] = torch.zeros_like(
-                    p_for_step, dtype=state_dtype, memory_format=torch.contiguous_format
-                )
+                state["exp_avg_sq"] = torch.zeros_like(p_for_step, dtype=state_dtype, memory_format=torch.contiguous_format)
             elif state["exp_avg_sq"].device != p.device or state["exp_avg_sq"].dtype != state_dtype:
                 state["exp_avg_sq"] = convert_torch_state_buffer(state["exp_avg_sq"], p.device, state_dtype)
         else:
