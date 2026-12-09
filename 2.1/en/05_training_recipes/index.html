@@ -2967,7 +2967,7 @@
 
 
 <h1 id="practical-training-data-recipes">Practical Training &amp; Data Recipes<a class="headerlink" href="#practical-training-data-recipes" title="Permanent link">&para;</a></h1>
-<p>Copy-ready usage patterns for common training workflows in <strong>Loomy 2 (<code>luminamoon</code> v2.0.0)</strong>: skipping already-trained tokens on resume, preventing duplicate training across runs, masking prompt/padding tokens in SFT loss, long-context chunk continuation, and end-to-end training loops.</p>
+<p>Copy-ready usage patterns for common training workflows in <strong>Loomy 2 (<code>luminamoon</code> v2.1.0)</strong>: skipping already-trained tokens on resume, preventing duplicate training across runs, masking prompt/padding tokens in SFT loss, long-context chunk continuation, and end-to-end training loops.</p>
 <hr />
 <h2 id="1-skip-already-trained-tokens-on-crash-or-resume">1. Skip Already-Trained Tokens on Crash or Resume<a class="headerlink" href="#1-skip-already-trained-tokens-on-crash-or-resume" title="Permanent link">&para;</a></h2>
 <p>When a training run stops mid-epoch, you do not want to re-train on tokens already processed before the last saved step. <code>DataPipeline</code> tracks committed source cursors, out-of-order Best-Fit packed document indices, and deduplication WAL counts so resuming skips every committed batch automatically.</p>
