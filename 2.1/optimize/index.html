@@ -2750,14 +2750,19 @@
 <h2 id="1-subsystem-architecture-modularity">1. Subsystem Architecture &amp; Modularity<a class="headerlink" href="#1-subsystem-architecture-modularity" title="Permanent link">&para;</a></h2>
 <p>The optimizer is structured as a layered system with a Python framework interface and a Rust Cargo workspace (<code>optimizer/crates/</code>):</p>
 <pre class="mermaid"><code>flowchart TD
-    PyTorch["PyTorch Tensors (FP32 / BF16 / FP16)"] --&gt; FFI["LuminaV PyO3 abi3t FFI"]
+    PyGPU["PyTorch GPU Tensors (CUDA / ROCm / XPU / MPS)"] --&gt; GPUDir["Python GPU Dispatcher (backends/gpu.py + FSDP Sync)"]
+    GPUDir --&gt; TritonJIT["Triton JIT Multi-Tensor Kernels (CUDA / ROCm / XPU)"]
+    GPUDir --&gt; Eager["PyTorch Eager Fallback (Any PyTorch Device)"]
+
+    PyCPU["PyTorch CPU Tensors (Host Memory)"] --&gt; FFI["LuminaV PyO3 abi3t FFI (py.detach)"]
     NumPy["NumPy 2.x Arrays (Buffer Protocol)"] --&gt; FFI
-    FFI --&gt; Dispatcher["Runtime Capability Router"]
-    Dispatcher --&gt; Triton["Triton AOT/JIT GPU (CUDA / ROCm)"]
+    FFI --&gt; Dispatcher["Rust Runtime Capability Router (luminav-dispatch)"]
+    Dispatcher --&gt; TritonAOT["Triton AOT ELF64 GPU (CUDA / ROCm, N &gt;= 16,384, cautious=True)"]
     Dispatcher --&gt; CubeCL["CubeCL Portable GPU (WGPU/Vulkan/Metal/CUDA/HIP, N &gt;= 16,384)"]
-    Dispatcher --&gt; SIMD["Rayon CPU SIMD (x86_64 / ARM64, N &lt; 16,384)"]
+    Dispatcher --&gt; SIMD["Rayon CPU SIMD (AVX-512 / AVX2 / NEON)"]
     Dispatcher --&gt; Scalar["Reference Scalar Core (Fallback)"]
-    Triton &amp; CubeCL &amp; SIMD &amp; Scalar --&gt; Math["CLM, TD-CLM &amp; Triangle Family (T1/T2) Update"]</code></pre>
+
+    TritonJIT &amp; Eager &amp; TritonAOT &amp; CubeCL &amp; SIMD &amp; Scalar --&gt; Math["CLM, TD-CLM &amp; Triangle Family (T1/T2) Update (Math v2.0.0)"]</code></pre>
 <hr />
 <h2 id="2-directory-navigation-technical-specs">2. Directory Navigation &amp; Technical Specs<a class="headerlink" href="#2-directory-navigation-technical-specs" title="Permanent link">&para;</a></h2>
 <table>
@@ -2773,7 +2778,7 @@
 <tr>
 <td style="text-align: left;"><strong>Core Math</strong></td>
 <td style="text-align: left;"><code>luminav-core</code></td>
-<td style="text-align: left;">Analytical CLM/TD-CLM &amp; Triangle Family (<code>T1</code>/<code>T2</code>), CWD, RTV, <code>bound_floor</code>, MurmurHash3 + 3D Weyl-Kronecker PRNG</td>
+<td style="text-align: left;">Analytical CLM/TD-CLM &amp; Triangle Family (<code>T1</code>/<code>T2</code>), CWD, RTV, opt-in pairwise Cayley RPM, <code>bound_floor</code>, MurmurHash3 + 3D Weyl-Kronecker PRNG</td>
 <td style="text-align: left;"><a href="core/">01. Core &amp; Math</a></td>
 </tr>
 <tr>
@@ -2827,7 +2832,7 @@
 </ul>
 </li>
 <li><strong>Low-Precision State Management</strong>:<ul>
-<li>Single-buffer TD-CLM (Triangle-Defect Convex Lookahead Momentum) uses the triangle inequality envelope <span class="arithmatex">\(\mathcal{E} _ t = \beta_1^2 \lvert m _ {t-1} \rvert + (1 - \beta_1^2) \lvert g_t \rvert + \lambda \lvert g_t - m _ {t-1} \rvert + \epsilon _ {\text{eff}}\)</span> to omit the second-moment accumulator buffer (<span class="arithmatex">\(v\)</span>), reducing optimizer state memory by 50% compared to two-buffer mode.</li>
+<li>Single-buffer TD-CLM (Triangle-Defect Convex Lookahead Momentum) combines the triangle inequality upper envelope with an <span class="arithmatex">\(L_1\)</span> gradient-momentum residual damping penalty <span class="arithmatex">\(\mathcal{E} _ t = \beta_1^2 \lvert m _ {t-1} \rvert + (1 - \beta_1^2) \lvert g_t \rvert + \lambda \lvert g_t - m _ {t-1} \rvert + \epsilon _ {\text{eff}}\)</span> to omit the second-moment accumulator buffer (<span class="arithmatex">\(v\)</span>), reducing optimizer state memory by 50% compared to two-buffer mode.</li>
 </ul>
 </li>
 <li><strong>GIL Release</strong>:<ul>

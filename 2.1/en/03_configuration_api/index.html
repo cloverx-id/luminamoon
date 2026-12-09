@@ -4002,7 +4002,7 @@
 <td style="text-align: left;"><code>float</code></td>
 <td style="text-align: left;"><code>0.3</code></td>
 <td style="text-align: left;"><span class="arithmatex">\(\ge 0.0\)</span></td>
-<td style="text-align: left;">Triangle-defect penalty weight (<span class="arithmatex">\(\lambda\)</span>, practical tuning range <code>0.1</code>–<code>0.3</code>) on <span class="arithmatex">\(\lvert d_t \rvert = \lvert g_t - m _ {t-1} \rvert\)</span> in 1-Buffer TD-CLM (<code>buffer=1</code>) and Triangle Family (<code>buffer="T1"</code>, <code>"T2"</code>).</td>
+<td style="text-align: left;"><span class="arithmatex">\(L_1\)</span> gradient-momentum residual damping weight (<span class="arithmatex">\(\lambda\)</span>, practical tuning range <code>0.1</code>–<code>0.3</code>) on <span class="arithmatex">\(\lvert d_t \rvert = \lvert g_t - m _ {t-1} \rvert\)</span> in 1-Buffer TD-CLM (<code>buffer=1</code>) and Triangle Family (<code>buffer="T1"</code>, <code>"T2"</code>).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>cautious</code></td>
@@ -4044,7 +4044,7 @@
 <td style="text-align: left;"><code>str</code></td>
 <td style="text-align: left;"><code>"coordinate"</code></td>
 <td style="text-align: left;"><code>"coordinate"</code>, <code>"radial"</code></td>
-<td style="text-align: left;">Bounding mode: <code>"coordinate"</code> (per-element) or <code>"radial"</code> (tensor <span class="arithmatex">\(L_2\)</span> norm).</td>
+<td style="text-align: left;">Bounding mode: <code>"coordinate"</code> (element-wise / per-element) or <code>"radial"</code> (per-tensor <span class="arithmatex">\(L_2\)</span> norm).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>bound_ratio</code></td>
@@ -4086,7 +4086,7 @@
 <td style="text-align: left;"><code>bool</code></td>
 <td style="text-align: left;"><code>False</code></td>
 <td style="text-align: left;"><code>True</code>, <code>False</code></td>
-<td style="text-align: left;">Coalesces parameter groups into contiguous 1D buffers with views to reduce launch overhead on Vision models (CNN, ViT). Not recommended for large LLMs or FSDP sharding.</td>
+<td style="text-align: left;">Coalesces parameter groups into contiguous 1D buffers with views to improve DRAM/TLB memory locality on Vision models (CNN, ViT); on GPU, updates still dispatch per-slice via the multi-tensor kernel. Not recommended for large LLMs or FSDP sharding.</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>bucket_cap_mb</code></td>

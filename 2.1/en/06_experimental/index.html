@@ -1063,10 +1063,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#34-experimental-v21-candidate-optimizer-luminavexperimentalv21" class="md-nav__link">
+  <a href="#34-candidate-optimizer-prototype-luminavexperimentalv21" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        3.4 Experimental <code>v2.1</code> Candidate Optimizer (<code>LuminaVExperimentalV21</code>)
+        3.4 Candidate Optimizer Prototype (<code>LuminaVExperimentalV21</code>)
       </span>
     </span>
   </a>
@@ -2867,10 +2867,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#34-experimental-v21-candidate-optimizer-luminavexperimentalv21" class="md-nav__link">
+  <a href="#34-candidate-optimizer-prototype-luminavexperimentalv21" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        3.4 Experimental <code>v2.1</code> Candidate Optimizer (<code>LuminaVExperimentalV21</code>)
+        3.4 Candidate Optimizer Prototype (<code>LuminaVExperimentalV21</code>)
       </span>
     </span>
   </a>
@@ -2967,7 +2967,7 @@
 
 
 <h1 id="experimental-modules-luminamoonexperimental">Experimental Modules (<code>luminamoon.experimental</code>)<a class="headerlink" href="#experimental-modules-luminamoonexperimental" title="Permanent link">&para;</a></h1>
-<p><code>luminamoon.experimental</code> hosts opt-in research modules for low-bit precision wrappers (FP4 / E8M0 / 2-bit LUT), Hadamard transforms, quaternion projections, rational <code>erf</code> normalization, experimental low-bit/spectral/v2.1 candidate optimizers, lossless BF16 compression, and adaptive text filtering. Experimental modules reuse production primitives (one-way <code>experimental -&gt; production</code>) without changing stable production APIs.</p>
+<p><code>luminamoon.experimental</code> hosts opt-in research modules for low-bit precision wrappers (FP4 / E8M0 / 2-bit LUT), Hadamard transforms, quaternion projections, rational <code>erf</code> normalization, experimental low-bit, spectral, and <code>v2.2+</code> candidate optimizers, lossless BF16 compression, and adaptive text filtering. Experimental modules reuse production primitives (one-way <code>experimental -&gt; production</code>) without changing stable production APIs.</p>
 <div class="admonition warning">
 <p class="admonition-title">Stability &amp; Warning Policy</p>
 <p>Unlike the core <code>luminamoon</code> API (<code>2.x</code> compatibility policy with 5–8 minor-release deprecation windows), <code>luminamoon.experimental</code> is <strong>unstable</strong>. Signatures, defaults, and checkpoint formats may change across minor releases. Accessing experimental APIs emits a one-time <code>LuminaExperimentalWarning</code> unless <code>warn=False</code> is passed.</p>
@@ -3112,12 +3112,12 @@
 </span><span id="__span-8-6"><a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a><span class="n">lr_scheduler</span><span class="o">.</span><span class="n">step</span><span class="p">()</span>
 </span><span id="__span-8-7"><a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a><span class="n">swd</span><span class="o">.</span><span class="n">step</span><span class="p">()</span>
 </span></code></pre></div>
-<h3 id="34-experimental-v21-candidate-optimizer-luminavexperimentalv21">3.4 Experimental <code>v2.1</code> Candidate Optimizer (<code>LuminaVExperimentalV21</code>)<a class="headerlink" href="#34-experimental-v21-candidate-optimizer-luminavexperimentalv21" title="Permanent link">&para;</a></h3>
-<p>Tests candidate <code>v2.1</code> optimizer features on top of production Weyl stochastic rounding (<code>torch_ops._sr_quantize</code>) and rational step bounding (<code>torch_ops._rational_bound_torch</code>):</p>
+<h3 id="34-candidate-optimizer-prototype-luminavexperimentalv21">3.4 Candidate Optimizer Prototype (<code>LuminaVExperimentalV21</code>)<a class="headerlink" href="#34-candidate-optimizer-prototype-luminavexperimentalv21" title="Permanent link">&para;</a></h3>
+<p>Tests candidate optimizer features for future <code>v2.2+</code> evaluation (without committing to promotion in a specific release) on top of production Weyl stochastic rounding (<code>torch_ops._sr_quantize</code>) and rational step bounding (<code>torch_ops._rational_bound_torch</code>):</p>
 <ul>
 <li><code>cautious: bool | Literal["off", "full", "momentum"] = False</code>: adds <code>"momentum"</code> masking (discrete-time adaptation of continuous-time Liang et al., ICLR 2026 Eq. 5) alongside <code>"full"</code> (<code>True</code>) and <code>"off"</code> (<code>False</code>).</li>
-<li><code>beta2_state: Optional[float] = None</code>: decouples the momentum state decay horizon from <code>betas[0]</code> in <code>buffer="1"</code> (0 extra bytes). With <code>cautious=False, beta2_state=None, eco_feedback=False</code>, <code>buffer="1"</code> matches the production <code>LuminaV(buffer="t1")</code> <span class="arithmatex">\(\beta_1^2\)</span> lookahead, triangle-envelope denominator, and rational step bound; <code>buffer="t2"</code> uses a zero-sqrt L1-belief prototype.</li>
-<li><code>eco_feedback: bool = False</code> (<code>eco_alpha=0.25</code>): bounded zero-memory BF16/FP16 weight quantization error-feedback adaptation (inspired by ECO, <code>arXiv:2601.22101</code>).</li>
+<li><code>beta2_state: Optional[float] = None</code>: decouples the momentum state decay horizon from <code>betas[0]</code> in <code>buffer="1"</code> (0 extra bytes). With <code>cautious=False, beta2_state=None, eco_feedback=False</code>, <code>buffer="1"</code> matches the production <code>LuminaV(buffer="t1")</code> <span class="arithmatex">\(\beta_1^2\)</span> lookahead, triangle-envelope denominator, and rational step bound; <code>buffer="t2"</code> uses a zero-sqrt L1 gradient-momentum residual prototype.</li>
+<li><code>eco_feedback: bool = False</code> (<code>eco_alpha=0.25</code>): bounded zero-memory BF16/FP16 weight quantization error-feedback adaptation (inspired by ECO, Nikdan et al., ICML 2026).</li>
 <li><code>fp16_b_safe_ratio</code> / <code>fp16_b_safe_floor</code>: configurable pure-FP16 step-safety calibration.</li>
 </ul>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.experimental.optimizer</span><span class="w"> </span><span class="kn">import</span> <span class="n">LuminaVExperimentalV21</span>

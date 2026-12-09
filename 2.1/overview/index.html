@@ -2984,7 +2984,7 @@
 <tr>
 <td style="text-align: left;"><strong>LuminaV Optimizer</strong></td>
 <td style="text-align: left;"><a href="../optimize/standalone_guide/"><code>optimizer/</code></a></td>
-<td style="text-align: left;"><code>Active</code> (<code>v2.0.0</code>)</td>
+<td style="text-align: left;"><code>Active</code> (<code>v2.1.0</code> / Math <code>v2.0.0</code>)</td>
 <td style="text-align: left;">LuminaV v2.0.0 optimizer with CPU SIMD (AVX-512/AVX2/NEON), optional CubeCL GPU backend, Triton AOT (182 ELF64 GPU binaries) / JIT kernels, Triangle Family (<code>buffer="T1"</code>, <code>"T2"</code>), CWD, RTV, opt-in RPM (<code>momentum_type="rpm"</code>, pairwise Cayley rotation), configurable <code>bound_floor</code>, FSDP2/DTensor/HSDP sync, and MurmurHash3 + 3D Weyl-Kronecker stochastic rounding.</td>
 <td style="text-align: left;"><a href="../optimize/standalone_guide/">Optimizer Guide</a></td>
 </tr>
@@ -3176,7 +3176,7 @@
 <td style="text-align: left;"><code>bound_type</code></td>
 <td style="text-align: left;"><code>str</code></td>
 <td style="text-align: left;"><code>"coordinate"</code></td>
-<td style="text-align: left;">Bounding mode: <code>"coordinate"</code> (element-wise) or <code>"radial"</code> (global norm ratio).</td>
+<td style="text-align: left;">Bounding mode: <code>"coordinate"</code> (element-wise) or <code>"radial"</code> (per-tensor L2 norm).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>bound_ratio</code></td>
@@ -3212,7 +3212,7 @@
 <td style="text-align: left;"><code>fuse_tensors</code></td>
 <td style="text-align: left;"><code>bool</code></td>
 <td style="text-align: left;"><code>False</code></td>
-<td style="text-align: left;">Coalesces parameters into contiguous 1D memory buffers to reduce kernel launch latency on fragmented architectures (e.g. Vision models / ViT). Not recommended for large LLMs or distributed FSDP training.</td>
+<td style="text-align: left;">Coalesces parameters into contiguous 1D memory buffers to improve memory/TLB locality on fragmented architectures (e.g. Vision models / ViT); on GPU, updates still dispatch per-slice via the multi-tensor kernel. Not recommended for large LLMs or distributed FSDP training.</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>bucket_cap_mb</code></td>
@@ -3307,7 +3307,7 @@
 </span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="p">]</span>
 </span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="n">my_tokenizer</span> <span class="o">=</span> <span class="k">lambda</span> <span class="n">text</span><span class="p">:</span> <span class="p">[</span><span class="nb">ord</span><span class="p">(</span><span class="n">ch</span><span class="p">)</span> <span class="o">%</span> <span class="mi">256</span> <span class="k">for</span> <span class="n">ch</span> <span class="ow">in</span> <span class="n">text</span><span class="p">]</span>
 </span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>
-</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="c1"># v2.0 streaming pipeline: clean, quality-filter, XXH3-128 dedup, pack, and checkpoint</span>
+</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="c1"># v2.x streaming pipeline: clean, quality-filter, XXH3-128 dedup, pack, and checkpoint</span>
 </span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a><span class="n">pipe</span> <span class="o">=</span> <span class="n">DataPipeline</span><span class="p">(</span>
 </span><span id="__span-5-11"><a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>    <span class="n">source</span><span class="o">=</span><span class="n">raw_data</span><span class="p">,</span>
 </span><span id="__span-5-12"><a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a>    <span class="n">tokenizer</span><span class="o">=</span><span class="n">my_tokenizer</span><span class="p">,</span>
@@ -3377,7 +3377,7 @@
 <li><strong>Q&amp;A (FAQ)</strong>: <a href="../faq/"><code>docs/faq/</code></a></li>
 </ul>
 <h2 id="theoretical-references-citation">Theoretical References &amp; Citation<a class="headerlink" href="#theoretical-references-citation" title="Permanent link">&para;</a></h2>
-<p>Lumina Moon's algorithms are built upon published mathematical principles, including Maligranda's triangle inequality envelopes, rational neural networks, and decoupled weight decay.</p>
+<p>Lumina Moon's algorithms build upon published mathematical principles, including triangle inequality refinements (Maligranda, 2008), rational neural networks, and decoupled weight decay.</p>
 <p>For the full component mapping, literature comparisons, and BibTeX entries, see <a href="../references/"><code>references/README.md</code></a> and <a href="https://github.com/cloverx-id/luminamoon/blob/main/references/bibliography.bib"><code>references/bibliography.bib</code></a>.</p>
 <p>To cite this repository in academic work:</p>
 <div class="language-bibtex highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="nc">@misc</span><span class="p">{</span><span class="nl">loomy2026</span><span class="p">,</span>

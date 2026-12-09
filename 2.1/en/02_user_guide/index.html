@@ -951,10 +951,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#1-coordinate-bounding-bound_typecoordinate" class="md-nav__link">
+  <a href="#1-coordinate-bounding-bound_typecoordinate-element-wise" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        1. Coordinate Bounding (<code>bound_type="coordinate"</code>)
+        1. Coordinate Bounding (<code>bound_type="coordinate"</code>, Element-Wise)
       </span>
     </span>
   </a>
@@ -962,10 +962,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#2-radial-bounding-bound_typeradial" class="md-nav__link">
+  <a href="#2-radial-bounding-bound_typeradial-per-tensor-l_2-norm" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        2. Radial Bounding (<code>bound_type="radial"</code>)
+        2. Radial Bounding (<code>bound_type="radial"</code>, Per-Tensor <span class="arithmatex">\(L_2\)</span> Norm)
       </span>
     </span>
   </a>
@@ -983,10 +983,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#4-cautious-alignment-masking-cautioustrue" class="md-nav__link">
+  <a href="#4-cautious-alignment-masking-cautioustrue-opt-in" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        4. Cautious Alignment Masking (<code>cautious=True</code>)
+        4. Cautious Alignment Masking (<code>cautious=True</code>, Opt-In)
       </span>
     </span>
   </a>
@@ -2986,10 +2986,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#1-coordinate-bounding-bound_typecoordinate" class="md-nav__link">
+  <a href="#1-coordinate-bounding-bound_typecoordinate-element-wise" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        1. Coordinate Bounding (<code>bound_type="coordinate"</code>)
+        1. Coordinate Bounding (<code>bound_type="coordinate"</code>, Element-Wise)
       </span>
     </span>
   </a>
@@ -2997,10 +2997,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#2-radial-bounding-bound_typeradial" class="md-nav__link">
+  <a href="#2-radial-bounding-bound_typeradial-per-tensor-l_2-norm" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        2. Radial Bounding (<code>bound_type="radial"</code>)
+        2. Radial Bounding (<code>bound_type="radial"</code>, Per-Tensor <span class="arithmatex">\(L_2\)</span> Norm)
       </span>
     </span>
   </a>
@@ -3018,10 +3018,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#4-cautious-alignment-masking-cautioustrue" class="md-nav__link">
+  <a href="#4-cautious-alignment-masking-cautioustrue-opt-in" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        4. Cautious Alignment Masking (<code>cautious=True</code>)
+        4. Cautious Alignment Masking (<code>cautious=True</code>, Opt-In)
       </span>
     </span>
   </a>
@@ -3256,10 +3256,10 @@
 </tr>
 <tr>
 <td style="text-align: left;"><strong>Scaling &amp; Bounds</strong></td>
-<td style="text-align: left;"><span class="arithmatex">\(\sigma _ t = \sqrt{v_t}\cdot c_1 + c_2\)</span> with two-step lookahead (<span class="arithmatex">\(\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}\)</span>) and degree-<span class="arithmatex">\((13, 6)\)</span> minimax rational <span class="arithmatex">\(\tanh\)</span> bounding.</td>
-<td style="text-align: left;">Triangle-Defect Envelope <span class="arithmatex">\(\mathcal{E} _ t = w_1 \lvert m _ {t-1}\rvert + w_2 \lvert g_t\rvert + \lambda\lvert d_t\rvert + \epsilon _ {\text{eff}}\)</span> with degree-<span class="arithmatex">\((13, 6)\)</span> minimax rational <span class="arithmatex">\(\tanh\)</span> bounding.</td>
+<td style="text-align: left;"><span class="arithmatex">\(\sigma _ t = \sqrt{v_t}\cdot c_1 + c_2\)</span> with one-step convex lookahead (<span class="arithmatex">\(\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}\)</span>) and degree-<span class="arithmatex">\((13, 6)\)</span> minimax rational <span class="arithmatex">\(\tanh\)</span> bounding.</td>
+<td style="text-align: left;">Triangle-inequality upper envelope + <span class="arithmatex">\(L_1\)</span> residual damping <span class="arithmatex">\(\mathcal{E} _ t = w_1 \lvert m _ {t-1}\rvert + w_2 \lvert g_t\rvert + \lambda\lvert d_t\rvert + \epsilon _ {\text{eff}}\)</span> (<code>tanh</code>-free step direction; degree-<span class="arithmatex">\((13, 6)\)</span> minimax rational <span class="arithmatex">\(\tanh\)</span> update bounding).</td>
 <td style="text-align: left;"><code>tanh</code>-free envelope <span class="arithmatex">\(\mathcal{E} _ t^{(\text{T2})} = w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert + 0.5\lambda\lvert d_t\rvert + 0.5\lambda\sigma_t + \epsilon _ {\text{eff}}\)</span> and rational bounds.</td>
-<td style="text-align: left;"><code>tanh</code>-free and <code>sqrt</code>-free Triangle-Defect envelope <span class="arithmatex">\(\mathcal{E} _ t^{(\text{T1})}\)</span> and rational bounds.</td>
+<td style="text-align: left;"><code>tanh</code>-free and <code>sqrt</code>-free triangle-inequality envelope <span class="arithmatex">\(\mathcal{E} _ t^{(\text{T1})}\)</span> and rational bounds.</td>
 </tr>
 <tr>
 <td style="text-align: left;"><strong>Typical Use Case</strong></td>
@@ -3276,6 +3276,7 @@
 <li><strong>T1/T2 rational bound headroom</strong>: Rational coordinate bounds <span class="arithmatex">\(\frac{b(b+\lvert s\rvert)s}{b(b+\lvert s\rvert)+s^2}\)</span> approach <span class="arithmatex">\(\pm b\)</span> more gradually than <span class="arithmatex">\(\tanh\)</span>, leaving a wider soft margin around moderate step sizes.</li>
 <li><strong>Cautious Weight Decay (<code>cautious_weight_decay=True</code>)</strong>: Applies decoupled weight decay only on coordinates where <code>step_val * param &gt;= 0.0</code>, skipping decay when the optimizer update moves a weight away from zero.</li>
 <li><strong>Rational-Tempered Variance (<code>variance_type="rtv"</code>, <code>variance_temper=3.0</code>)</strong>: Available for 2-buffer modes (<code>buffer=2</code> and <code>"T2"</code>). Damps isolated gradient-momentum residual spikes relative to <span class="arithmatex">\(\max(\sigma _ {\text{prev}}, \lvert m _ {\text{prev}}\rvert)\)</span> so single outliers do not stall the adaptive denominator.</li>
+<li><strong>Rotational Pre-Conditioned Momentum (<code>momentum_type="rpm"</code>)</strong>: Opt-in pairwise <span class="arithmatex">\(\mathrm{SO}(2)\)</span> Cayley rotation applied on adjacent momentum coordinate pairs <span class="arithmatex">\((m _ {2k}, m _ {2k+1})\)</span> toward <span class="arithmatex">\((g _ {2k}, g _ {2k+1})\)</span> with zero extra state buffers and no <code>sin</code>/<code>cos</code>/<code>sqrt</code> calls (available across all 4 buffer modes; precompiled Triton AOT binaries target <code>momentum_type="standard"</code>, so <code>"rpm"</code> runs on Triton JIT, CubeCL, Rust SIMD, eager, or scalar).</li>
 </ul>
 <hr />
 <h2 id="2-mixed-precision-stochastic-rounding">2. Mixed-Precision &amp; Stochastic Rounding<a class="headerlink" href="#2-mixed-precision-stochastic-rounding" title="Permanent link">&para;</a></h2>
@@ -3337,6 +3338,7 @@
 <p>Notes and limits:
 - Requires PyTorch &gt;= 2.1 autograd parameters (standalone NumPy mode raises a <code>RuntimeError</code>).
 - Global gradient norm clipping (<code>clip_grad_norm_</code>) needs all parameter gradients at once and does not pair with <code>clear_grad=True</code>; use <code>LuminaV</code>'s per-parameter <code>bound=True</code>, <code>cautious=True</code>, or <code>variance_type="rtv"</code> instead.
+- While attached under FSDP, <code>LuminaV</code> disables cross-rank <code>fsdp_sync</code> collectives inside per-parameter backward hooks to avoid asynchronous collective deadlocks; use the standard <code>loss.backward(); opt.step()</code> loop if full cross-rank <code>fsdp_sync</code> scalar reductions are required every step.
 - Call <code>ctrl.refresh()</code> after calling <code>optimizer.add_param_group(...)</code> or unfreezing parameters (<code>requires_grad_(True)</code>).</p>
 <hr />
 <h2 id="3-parameter-update-bounding">3. Parameter Update Bounding<a class="headerlink" href="#3-parameter-update-bounding" title="Permanent link">&para;</a></h2>
@@ -3350,31 +3352,31 @@
 </span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="p">)</span>
 </span></code></pre></div>
 <h3 id="bounding-modes-coordinate-vs-radial">Bounding Modes: Coordinate vs Radial<a class="headerlink" href="#bounding-modes-coordinate-vs-radial" title="Permanent link">&para;</a></h3>
-<h4 id="1-coordinate-bounding-bound_typecoordinate">1. Coordinate Bounding (<code>bound_type="coordinate"</code>)<a class="headerlink" href="#1-coordinate-bounding-bound_typecoordinate" title="Permanent link">&para;</a></h4>
-<p>Bounds each element independently using a hyperbolic tangent envelope (or rational update bounds in Triangle Family <code>T1</code>/<code>T2</code>), with configurable floor radius <span class="arithmatex">\(f = \mathrm{bound} _ {\text{floor}}\)</span> (default <code>1e-2</code>):</p>
+<h4 id="1-coordinate-bounding-bound_typecoordinate-element-wise">1. Coordinate Bounding (<code>bound_type="coordinate"</code>, Element-Wise)<a class="headerlink" href="#1-coordinate-bounding-bound_typecoordinate-element-wise" title="Permanent link">&para;</a></h4>
+<p>Bounds each element independently using degree-<span class="arithmatex">\((13, 6)\)</span> minimax rational hyperbolic tangent projection (<code>tanh_pade_f32</code> in <code>buffer=1, 2</code>) or rational update bounds (<code>buffer="T1", "T2"</code>), with configurable floor radius <span class="arithmatex">\(f = \mathrm{bound} _ {\text{floor}}\)</span> (default <code>1e-2</code>):</p>
 <div class="arithmatex">\[
-B_i = \mathrm{bound} _ {\text{ratio}} \cdot \sqrt{\theta_i^2 + f^2}, \qquad \Delta\theta_i = B_i \cdot \tanh\left(\frac{s_i}{B_i}\right)
+b_i = \mathrm{bound} _ {\text{ratio}} \cdot \sqrt{\theta_i^2 + f^2}, \qquad s _ {\text{bounded}, i} = b_i \cdot \tanh _ {\mathrm{rat}[13/6]}\left(\frac{s_i}{b_i}\right)
 \]</div>
-<p>where <span class="arithmatex">\(s_i\)</span> is the pre-bound scaled update step. Limits sparse outliers and large gradients in embedding layers. When fine-tuning zero-initialized adapters (such as LoRA <span class="arithmatex">\(B = 0\)</span>), <span class="arithmatex">\(f\)</span> controls the initial per-step bound <span class="arithmatex">\(\mathrm{bound} _ {\text{ratio}} \cdot f\)</span>; increase <code>bound_floor</code> (or disable <code>bound=False</code> on adapter groups) if early adapter steps feel overly capped.</p>
-<h4 id="2-radial-bounding-bound_typeradial">2. Radial Bounding (<code>bound_type="radial"</code>)<a class="headerlink" href="#2-radial-bounding-bound_typeradial" title="Permanent link">&para;</a></h4>
-<p>Bounds the update vector norm relative to the parameter <span class="arithmatex">\(L_2\)</span> norm (AGC-style relative norm clipping):</p>
+<p>where <span class="arithmatex">\(s_i = \eta \cdot u _ {\text{eff}, i} \cdot \gamma_t\)</span> is the pre-bound scaled update step. Limits sparse outliers and large gradients in embedding layers. When fine-tuning zero-initialized adapters (such as LoRA <span class="arithmatex">\(B = 0\)</span>), <span class="arithmatex">\(f\)</span> controls the initial per-step bound <span class="arithmatex">\(\mathrm{bound} _ {\text{ratio}} \cdot f\)</span>; increase <code>bound_floor</code> (or disable <code>bound=False</code> on adapter groups) if early adapter steps feel overly capped.</p>
+<h4 id="2-radial-bounding-bound_typeradial-per-tensor-l_2-norm">2. Radial Bounding (<code>bound_type="radial"</code>, Per-Tensor <span class="arithmatex">\(L_2\)</span> Norm)<a class="headerlink" href="#2-radial-bounding-bound_typeradial-per-tensor-l_2-norm" title="Permanent link">&para;</a></h4>
+<p>Bounds each parameter tensor's update vector norm relative to its <span class="arithmatex">\(L_2\)</span> parameter norm (AGC-inspired smooth per-tensor relative update bounding):</p>
 <div class="arithmatex">\[
-R = \mathrm{bound} _ {\text{ratio}} \cdot \max(\lVert \theta \rVert_2, 1.0), \qquad r = \frac{\eta \lVert \Delta\theta \rVert_2}{R}, \qquad \mathrm{scale} = \frac{\tanh(r)}{\max(r, 10^{-8})}
+R = \mathrm{bound} _ {\text{ratio}} \cdot \max(\lVert \theta \rVert_2, 1.0), \qquad r = \frac{\eta \cdot \gamma _ {\text{eff}} \lVert u _ {\text{eff}} \rVert_2}{R}, \qquad \mathrm{scale} = \frac{\tanh _ {\mathrm{rat}[13/6]}(r)}{\max(r, 10^{-8})}
 \]</div>
-<p>Preserves the direction of the update vector without angular distortion.</p>
+<p>Preserves the direction of the per-tensor update vector without angular distortion (<code>T1</code>/<code>T2</code> replace <span class="arithmatex">\(\tanh _ {\mathrm{rat}[13/6]}(r)/r\)</span> with <span class="arithmatex">\((1 + r) / (1 + r + r^2)\)</span>).</p>
 <hr />
-<h2 id="4-cautious-alignment-masking-cautioustrue">4. Cautious Alignment Masking (<code>cautious=True</code>)<a class="headerlink" href="#4-cautious-alignment-masking-cautioustrue" title="Permanent link">&para;</a></h2>
-<p>When <code>cautious=True</code> is enabled, the optimizer only updates parameters whose direction aligns with the current gradient:</p>
+<h2 id="4-cautious-alignment-masking-cautioustrue-opt-in">4. Cautious Alignment Masking (<code>cautious=True</code>, Opt-In)<a class="headerlink" href="#4-cautious-alignment-masking-cautioustrue-opt-in" title="Permanent link">&para;</a></h2>
+<p>When <code>cautious=True</code> is enabled (opt-in since <code>v2.1.0</code>; default is <code>False</code>), the optimizer only updates parameters whose direction aligns with the current gradient:</p>
 <div class="arithmatex">\[
-\mathrm{mask}_i = \mathbb{I}(u_i \cdot g_i &gt; 0), \qquad \bar{m} = \max\left(\mathrm{clamp} _ {\text{min}}, \frac{1}{N}\sum _ {i=1}^N \mathrm{mask}_i\right), \qquad \Delta\theta_i = u_i \cdot \mathrm{mask}_i \cdot \frac{1}{\bar{m}}
+\mathrm{mask}_i = \mathbb{I}(u_i \cdot g_i &gt; 0), \qquad \bar{m} = \max\left(\mathrm{clamp} _ {\text{min}}, \frac{1}{N}\sum _ {i=1}^N \mathrm{mask}_i\right), \qquad u _ {\text{eff}, i} = u_i \cdot \mathrm{mask}_i, \qquad \gamma = \frac{1}{\bar{m}}
 \]</div>
-<p>Dynamic scaling <span class="arithmatex">\(\frac{1}{\bar{m}}\)</span> maintains effective update magnitude when a fraction of parameters is masked out.</p>
+<p>Dynamic scaling <span class="arithmatex">\(\gamma = \frac{1}{\bar{m}}\)</span> maintains effective update magnitude when a fraction of parameters is masked out.</p>
 <hr />
 <h2 id="5-fused-single-pass-execution">5. Fused Single-Pass Execution<a class="headerlink" href="#5-fused-single-pass-execution" title="Permanent link">&para;</a></h2>
 <p>By default, <code>fused_single_pass=True</code> is enabled:</p>
 <ul>
-<li>Starting from step 2, cautious mask reduction and radial scale tracking are updated asynchronously via Exponential Moving Average (EMA).</li>
-<li>Avoids a separate pre-step global reduction pass, reducing global memory read/write traffic compared to two-pass execution.</li>
+<li>With <code>v2.1.0</code> defaults (<code>cautious=False</code> and <code>bound_type="coordinate"</code>), no global scalar reductions are needed, so <code>LuminaV</code> runs an elementwise single-pass update directly from step 1 with zero EMA lag and zero statistics <code>all_reduce</code> under FSDP2.</li>
+<li>When <code>cautious=True</code> or <code>bound_type="radial"</code> is enabled, step 1 runs a two-pass reduction to initialize the scalar factors, and from step 2 onward cautious mask reduction and radial scale tracking update asynchronously via Exponential Moving Average (EMA) to avoid a separate pre-step global reduction pass.</li>
 </ul>
 <hr />
 <h2 id="6-contiguous-bucket-fusion-bounded-chunking-jit-pre-warmup">6. Contiguous Bucket Fusion, Bounded Chunking &amp; JIT Pre-Warmup<a class="headerlink" href="#6-contiguous-bucket-fusion-bounded-chunking-jit-pre-warmup" title="Permanent link">&para;</a></h2>
@@ -3394,21 +3396,20 @@ R = \mathrm{bound} _ {\text{ratio}} \cdot \max(\lVert \theta \rVert_2, 1.0), \qq
 <ul>
 <li>Copies parameters sharing the same <code>(param_group, device, dtype)</code> into flat 1D memory buffers (<code>flat_p</code>, <code>flat_m</code>, <code>flat_v</code>, <code>flat_mp</code>) and rebinds parameter storage and optimizer state entries as views (<code>flat_*[offset : offset + n].view(p.shape)</code>).</li>
 <li>Gradients remain managed directly by PyTorch autograd (no separate <code>flat_g</code> buffer is allocated), keeping per-parameter views aligned with contiguous parameter/state memory and passing per-parameter slices into the active backend dispatcher.</li>
-<li><strong>Workload Guidance</strong>: Contiguous fusion is designed for <strong>Vision and Image models</strong> (CNN, ViT, ConvNeXt) with many small fragmented layers. It is <strong>not recommended for Large Language Models (LLMs)</strong> or distributed FSDP sharding, where individual matrix blocks are already large enough to saturate the GPU and contiguous coalescing increases transient peak memory overhead.</li>
+<li><strong>Workload Guidance</strong>: Contiguous fusion improves DRAM/TLB memory locality on <strong>Vision and Image models</strong> (CNN, ViT, ConvNeXt) with many small fragmented layers (on GPU, updates still dispatch per-slice via the multi-tensor kernel). It is <strong>not recommended for Large Language Models (LLMs)</strong> or distributed FSDP sharding, where individual matrix blocks are already large enough to saturate the GPU and contiguous coalescing increases transient peak memory overhead.</li>
 </ul>
 </li>
 <li>
 <p><strong>Bounded Bucket Chunking (<code>bucket_cap_mb=500.0</code>)</strong>:</p>
 <ul>
 <li>Automatically partitions large parameter collections into deterministic bucket chunks capped at <code>bucket_cap_mb</code> (default 500 MB). Large individual layers exceeding <code>bucket_cap_mb</code> (e.g. large vocabulary embedding matrices) are isolated into dedicated single-tensor buckets.</li>
-<li><strong>Sequential In-Place Migration</strong>: Parameter storage is copied into the contiguous chunk slice-by-slice with immediate source buffer dereferencing (<code>del old_data</code>) and garbage collection (<code>gc.collect()</code>). Peak transient initialization memory overhead stays at or below <code>bucket_cap_mb</code> (default 500 MB).</li>
+<li><strong>Sequential In-Place Migration</strong>: Parameter storage is copied into the contiguous chunk slice-by-slice with immediate source buffer dereferencing (<code>del old_data</code>) and garbage collection (<code>gc.collect()</code>). Peak transient initialization memory overhead stays at or below <code>bucket_cap_mb</code> (default 500 MB) for multi-tensor buckets (or the size of a single tensor exceeding <code>bucket_cap_mb</code>).</li>
 </ul>
 </li>
 <li>
 <p><strong>Triton JIT Pre-Warmup (<code>prewarm_jit=True</code>)</strong>:</p>
 <ul>
-<li>Pre-compiles active Triton launch kernels during optimizer <code>__init__</code> using 64-element dummy buffers (<code>lr=0.0</code>) across Step 1 (two-pass) and Step 2+ (fused single-pass + post-step EMA) paths.</li>
-<li>Compiles kernels ahead of the first training step.</li>
+<li>Pre-compiles active Triton launch kernels ahead of the first training step during optimizer <code>__init__</code> using 64-element dummy buffers (<code>lr=0.0</code>) across Step 1 (two-pass) and Step 2+ (fused single-pass + post-step EMA) paths.</li>
 <li><strong>Decoupled State Lookup</strong>: State isolation via <code>self.state.get(p)</code> ensures that dummy warmup buffers do not pollute user-visible state dictionaries.</li>
 </ul>
 </li>
@@ -3504,21 +3505,22 @@ R = \mathrm{bound} _ {\text{ratio}} \cdot \max(\lVert \theta \rVert_2, 1.0), \qq
 <div class="language-python highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">DataPipeline</span><span class="p">,</span> <span class="n">HashPinFilter</span>
 </span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>
 </span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="c1"># First run: record hash-disjoint validation and training pin manifests with identical curation</span>
-</span><span id="__span-10-4"><a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="n">val_pins</span> <span class="o">=</span> <span class="n">HashPinFilter</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">"record"</span><span class="p">,</span> <span class="n">max_docs</span><span class="o">=</span><span class="mi">256</span><span class="p">)</span>
-</span><span id="__span-10-5"><a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">DataPipeline</span><span class="p">(</span><span class="n">raw_stream</span><span class="p">,</span> <span class="n">tokenizer</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">batch_size</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">dedup</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">filter_fn</span><span class="o">=</span><span class="n">val_pins</span><span class="p">):</span>
-</span><span id="__span-10-6"><a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>    <span class="k">if</span> <span class="n">val_pins</span><span class="o">.</span><span class="n">is_complete</span><span class="p">:</span>
-</span><span id="__span-10-7"><a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>        <span class="k">break</span>
-</span><span id="__span-10-8"><a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a><span class="n">val_pins</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="s2">"./cache/val_pins.bin"</span><span class="p">)</span>
-</span><span id="__span-10-9"><a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a>
-</span><span id="__span-10-10"><a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a><span class="n">train_pins</span> <span class="o">=</span> <span class="n">HashPinFilter</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">"record"</span><span class="p">,</span> <span class="n">exclude_path</span><span class="o">=</span><span class="s2">"./cache/val_pins.bin"</span><span class="p">)</span>
-</span><span id="__span-10-11"><a id="__codelineno-10-11" name="__codelineno-10-11" href="#__codelineno-10-11"></a><span class="k">for</span> <span class="n">batch</span> <span class="ow">in</span> <span class="n">DataPipeline</span><span class="p">(</span><span class="n">bounded_train_stream</span><span class="p">,</span> <span class="n">tokenizer</span><span class="o">=</span><span class="n">tok</span><span class="p">,</span> <span class="n">filter_fn</span><span class="o">=</span><span class="n">train_pins</span><span class="p">):</span>
-</span><span id="__span-10-12"><a id="__codelineno-10-12" name="__codelineno-10-12" href="#__codelineno-10-12"></a>    <span class="k">pass</span>
-</span><span id="__span-10-13"><a id="__codelineno-10-13" name="__codelineno-10-13" href="#__codelineno-10-13"></a><span class="n">train_pins</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="s2">"./cache/train_pins.bin"</span><span class="p">)</span>
-</span><span id="__span-10-14"><a id="__codelineno-10-14" name="__codelineno-10-14" href="#__codelineno-10-14"></a>
-</span><span id="__span-10-15"><a id="__codelineno-10-15" name="__codelineno-10-15" href="#__codelineno-10-15"></a><span class="c1"># Subsequent runs / baselines: replay the pinned validation and training splits</span>
-</span><span id="__span-10-16"><a id="__codelineno-10-16" name="__codelineno-10-16" href="#__codelineno-10-16"></a><span class="n">val_replay</span> <span class="o">=</span> <span class="n">HashPinFilter</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="s2">"./cache/val_pins.bin"</span><span class="p">)</span>
-</span><span id="__span-10-17"><a id="__codelineno-10-17" name="__codelineno-10-17" href="#__codelineno-10-17"></a><span class="n">train_replay</span> <span class="o">=</span> <span class="n">HashPinFilter</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="s2">"./cache/train_pins.bin"</span><span class="p">,</span> <span class="n">exclude_path</span><span class="o">=</span><span class="s2">"./cache/val_pins.bin"</span><span class="p">)</span>
-</span><span id="__span-10-18"><a id="__codelineno-10-18" name="__codelineno-10-18" href="#__codelineno-10-18"></a><span class="c1"># Check val_replay.missing_count after replay to detect missing upstream documents.</span>
+</span><span id="__span-10-4"><a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="c1"># Pass explicit rank=0, world_size=1 when recording a global manifest under torchrun.</span>
+</span><span id="__span-10-5"><a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="n">val_pins</span> <span class="o">=</span> <span class="n">HashPinFilter</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">"record"</span><span class="p">,</span> <span class="n">max_docs</span><span class="o">=</span><span class="mi">256</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="s2">"./cache/val_pins.lmpn"</span><span class="p">)</span>
+</span><span id="__span-10-6"><a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a><span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">DataPipeline</span><span class="p">(</span><span class="n">raw_stream</span><span class="p">,</span> <span class="n">tokenizer</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">batch_size</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">dedup</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">rank</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">world_size</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">filter_fn</span><span class="o">=</span><span class="n">val_pins</span><span class="p">):</span>
+</span><span id="__span-10-7"><a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>    <span class="k">if</span> <span class="n">val_pins</span><span class="o">.</span><span class="n">is_complete</span><span class="p">:</span>
+</span><span id="__span-10-8"><a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a>        <span class="k">break</span>
+</span><span id="__span-10-9"><a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a><span class="n">val_pins</span><span class="o">.</span><span class="n">save</span><span class="p">()</span>
+</span><span id="__span-10-10"><a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a>
+</span><span id="__span-10-11"><a id="__codelineno-10-11" name="__codelineno-10-11" href="#__codelineno-10-11"></a><span class="n">train_pins</span> <span class="o">=</span> <span class="n">HashPinFilter</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">"record"</span><span class="p">,</span> <span class="n">exclude_path</span><span class="o">=</span><span class="s2">"./cache/val_pins.lmpn"</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="s2">"./cache/train_pins.lmpn"</span><span class="p">)</span>
+</span><span id="__span-10-12"><a id="__codelineno-10-12" name="__codelineno-10-12" href="#__codelineno-10-12"></a><span class="k">for</span> <span class="n">batch</span> <span class="ow">in</span> <span class="n">DataPipeline</span><span class="p">(</span><span class="n">bounded_train_stream</span><span class="p">,</span> <span class="n">tokenizer</span><span class="o">=</span><span class="n">tok</span><span class="p">,</span> <span class="n">rank</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">world_size</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">filter_fn</span><span class="o">=</span><span class="n">train_pins</span><span class="p">):</span>
+</span><span id="__span-10-13"><a id="__codelineno-10-13" name="__codelineno-10-13" href="#__codelineno-10-13"></a>    <span class="k">pass</span>
+</span><span id="__span-10-14"><a id="__codelineno-10-14" name="__codelineno-10-14" href="#__codelineno-10-14"></a><span class="n">train_pins</span><span class="o">.</span><span class="n">save</span><span class="p">()</span>
+</span><span id="__span-10-15"><a id="__codelineno-10-15" name="__codelineno-10-15" href="#__codelineno-10-15"></a>
+</span><span id="__span-10-16"><a id="__codelineno-10-16" name="__codelineno-10-16" href="#__codelineno-10-16"></a><span class="c1"># Subsequent runs / baselines: replay the pinned validation and training splits</span>
+</span><span id="__span-10-17"><a id="__codelineno-10-17" name="__codelineno-10-17" href="#__codelineno-10-17"></a><span class="n">val_replay</span> <span class="o">=</span> <span class="n">HashPinFilter</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="s2">"./cache/val_pins.lmpn"</span><span class="p">)</span>
+</span><span id="__span-10-18"><a id="__codelineno-10-18" name="__codelineno-10-18" href="#__codelineno-10-18"></a><span class="n">train_replay</span> <span class="o">=</span> <span class="n">HashPinFilter</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="s2">"./cache/train_pins.lmpn"</span><span class="p">,</span> <span class="n">exclude_path</span><span class="o">=</span><span class="s2">"./cache/val_pins.lmpn"</span><span class="p">)</span>
+</span><span id="__span-10-19"><a id="__codelineno-10-19" name="__codelineno-10-19" href="#__codelineno-10-19"></a><span class="c1"># Check val_replay.missing_count after replay to detect missing upstream documents.</span>
 </span></code></pre></div>
 <p>For lower-level batch text curation without tokenization or packing, <code>FusedPipeline</code> runs cleaning, quality filtering, and deduplication in one Rust Rayon pass and returns a <code>StringTensor</code>:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">FusedPipeline</span><span class="p">,</span> <span class="n">StreamDeduplicator</span>
@@ -3561,10 +3563,11 @@ R = \mathrm{bound} _ {\text{ratio}} \cdot \max(\lVert \theta \rVert_2, 1.0), \qq
 <p>For PyTorch <code>DataLoader</code> integration, export a pipeline's curation stages with <code>pipe.as_collate_fn()</code> or use <code>create_resumable_collate</code>:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_resumable_collate</span>
 </span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>
-</span><span id="__span-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="n">collate_fn</span> <span class="o">=</span> <span class="n">create_resumable_collate</span><span class="p">(</span>
-</span><span id="__span-13-4"><a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a>    <span class="n">fused_pipeline</span><span class="o">=</span><span class="n">pipeline</span><span class="p">,</span>
-</span><span id="__span-13-5"><a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a>    <span class="n">return_string_tensor</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-</span><span id="__span-13-6"><a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a><span class="p">)</span>
+</span><span id="__span-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="c1"># Reuses `pipeline` (FusedPipeline) configured in Section 9 above</span>
+</span><span id="__span-13-4"><a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="n">collate_fn</span> <span class="o">=</span> <span class="n">create_resumable_collate</span><span class="p">(</span>
+</span><span id="__span-13-5"><a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a>    <span class="n">fused_pipeline</span><span class="o">=</span><span class="n">pipeline</span><span class="p">,</span>
+</span><span id="__span-13-6"><a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a>    <span class="n">return_string_tensor</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="__span-13-7"><a id="__codelineno-13-7" name="__codelineno-13-7" href="#__codelineno-13-7"></a><span class="p">)</span>
 </span></code></pre></div>
 <hr />
 <h2 id="11-fuzzy-deduplication-pii-sanitization-minhashdeduplicator-piimasker">11. Fuzzy Deduplication &amp; PII Sanitization (<code>MinHashDeduplicator</code> &amp; <code>PIIMasker</code>)<a class="headerlink" href="#11-fuzzy-deduplication-pii-sanitization-minhashdeduplicator-piimasker" title="Permanent link">&para;</a></h2>

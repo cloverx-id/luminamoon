@@ -1145,10 +1145,21 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#14-cautious-masking-update-bounds-1-pass-ema-final-update" class="md-nav__link">
+  <a href="#14-pairwise-cayley-rotational-pre-conditioned-momentum-momentum_typerpm-opt-in" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        1.4 Cautious Masking, Update Bounds, 1-Pass EMA &amp; Final Update
+        1.4 Pairwise Cayley Rotational Pre-Conditioned Momentum (<code>momentum_type="rpm"</code>, Opt-In)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#15-cautious-masking-update-bounds-1-pass-ema-final-update" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        1.5 Cautious Masking, Update Bounds, 1-Pass EMA &amp; Final Update
       </span>
     </span>
   </a>
@@ -1161,10 +1172,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#2-unbiased-bitwise-stochastic-rounding" class="md-nav__link">
+  <a href="#2-deterministic-bitwise-stochastic-rounding" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        2. Unbiased Bitwise Stochastic Rounding
+        2. Deterministic Bitwise Stochastic Rounding
       </span>
     </span>
   </a>
@@ -2723,10 +2734,21 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#14-cautious-masking-update-bounds-1-pass-ema-final-update" class="md-nav__link">
+  <a href="#14-pairwise-cayley-rotational-pre-conditioned-momentum-momentum_typerpm-opt-in" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        1.4 Cautious Masking, Update Bounds, 1-Pass EMA &amp; Final Update
+        1.4 Pairwise Cayley Rotational Pre-Conditioned Momentum (<code>momentum_type="rpm"</code>, Opt-In)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#15-cautious-masking-update-bounds-1-pass-ema-final-update" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        1.5 Cautious Masking, Update Bounds, 1-Pass EMA &amp; Final Update
       </span>
     </span>
   </a>
@@ -2739,10 +2761,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#2-unbiased-bitwise-stochastic-rounding" class="md-nav__link">
+  <a href="#2-deterministic-bitwise-stochastic-rounding" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        2. Unbiased Bitwise Stochastic Rounding
+        2. Deterministic Bitwise Stochastic Rounding
       </span>
     </span>
   </a>
@@ -2845,7 +2867,7 @@
 
 
 <h1 id="luminav-core-mathematical-foundations-state-invariants"><code>luminav-core</code>: Mathematical Foundations &amp; State Invariants<a class="headerlink" href="#luminav-core-mathematical-foundations-state-invariants" title="Permanent link">&para;</a></h1>
-<p><code>luminav-core</code> is the foundational dependency of the LuminaV optimizer workspace. It contains pure mathematical specifications, fixed-size parameter state buffers, precision conversions, and unbiased bitwise stochastic rounding routines without platform-specific SIMD or GPU code.</p>
+<p><code>luminav-core</code> is the foundational dependency of the LuminaV optimizer workspace. It contains pure mathematical specifications, fixed-size parameter state buffers, precision conversions, and deterministic, zero-mean bitwise stochastic rounding routines (unbiased in expectation over the random seed) without platform-specific SIMD or GPU code.</p>
 <hr />
 <h2 id="1-mathematical-formulations">1. Mathematical Formulations<a class="headerlink" href="#1-mathematical-formulations" title="Permanent link">&para;</a></h2>
 <p>For step <span class="arithmatex">\(t = \max(\mathrm{step}, 1)\)</span>, parameter vector <span class="arithmatex">\(p _ {\text{init}} \in \mathbb{R}^N\)</span>, and raw gradient <span class="arithmatex">\(g _ {\text{raw}} \in \mathbb{R}^N\)</span>, <code>luminav-core</code> sanitizes inputs and residuals before computing updates (<code>sanitize_gradient</code>, <code>clamp_defect</code>):</p>
@@ -2853,14 +2875,16 @@
 g_t = \begin{cases} \mathrm{clamp}(g _ {\text{raw}}, -10^{18}, 10^{18}) &amp; \text{if } \mathrm{isfinite}(g _ {\text{raw}}) \text{ and } \lvert g _ {\text{raw}} \rvert &lt; 10^{38} \\ 0 &amp; \text{otherwise} \end{cases}
 \]</div>
 <h3 id="11-dual-buffer-convex-lookahead-momentum-buffer2-clm">1.1 Dual-Buffer Convex Lookahead Momentum (<code>buffer=2</code> / CLM)<a class="headerlink" href="#11-dual-buffer-convex-lookahead-momentum-buffer2-clm" title="Permanent link">&para;</a></h3>
-<p>Dual-buffer mode tracks first-order momentum <span class="arithmatex">\(m_t\)</span>, convex lookahead numerator <span class="arithmatex">\(\tilde{m}_t\)</span>, and second-moment belief variance <span class="arithmatex">\(v_t\)</span> over the clamped gradient-momentum residual <span class="arithmatex">\(d_t^{(\text{B2})} = \mathrm{clamp}(g_t - m_t, -10^{18}, 10^{18})\)</span>:</p>
+<p>Dual-buffer mode tracks first-order momentum <span class="arithmatex">\(m_t\)</span>, one-step convex lookahead numerator <span class="arithmatex">\(\tilde{m}_t\)</span>, and second-moment gradient-momentum residual variance <span class="arithmatex">\(v_t\)</span> over the clamped residual <span class="arithmatex">\(d_t^{(\text{B2})} = \mathrm{clamp}(g_t - m_t, -10^{18}, 10^{18})\)</span>:</p>
 <div class="arithmatex">\[
 m_t = \beta_1 m _ {t-1} + (1 - \beta_1) g_t, \qquad \tilde{m}_t = \beta_1 m_t + (1 - \beta_1) g_t = \beta_1^2 m _ {t-1} + (1 - \beta_1^2) g_t
 \]</div>
 <div class="arithmatex">\[
 d_t^{(\text{B2})} = \mathrm{clamp}(g_t - m_t, -10^{18}, 10^{18}), \qquad v_t = \beta_2 v _ {t-1} + (1 - \beta_2) \left(d_t^{(\text{B2})}\right)^2
 \]</div>
-<p><em>(Under FP16 parameter/state containers, optimizer states are encoded as Bitwise-BF16 inside the 16-bit container, retaining an 8-bit exponent range without capping <span class="arithmatex">\(v_t\)</span> at <span class="arithmatex">\(65000.0\)</span>. When <code>variance_type="rtv"</code> is enabled on 2-buffer modes for <span class="arithmatex">\(t &gt; 1\)</span>, large residual magnitudes <span class="arithmatex">\(\lvert d_t\rvert\)</span> are rationally tempered relative to <code>variance_temper</code> <span class="arithmatex">\(\cdot \max(\sigma _ {\text{prev}}, \lvert m _ {\text{prev}}\rvert)\)</span> before updating <span class="arithmatex">\(v_t\)</span>.)</em></p>
+<blockquote>
+<p><strong>Note</strong>: Under FP16 parameter/state containers, optimizer states are encoded as Bitwise-BF16 inside the 16-bit container, retaining an 8-bit exponent range without capping <span class="arithmatex">\(v_t\)</span> at <code>65000.0</code>. When <code>variance_type="rtv"</code> is enabled on 2-buffer modes for <span class="arithmatex">\(t &gt; 1\)</span>, large residual magnitudes <span class="arithmatex">\(\lvert d_t\rvert\)</span> are rationally tempered relative to <code>variance_temper</code> <span class="arithmatex">\(\cdot \max(\sigma _ {\text{prev}}, \lvert m _ {\text{prev}}\rvert)\)</span> before updating <span class="arithmatex">\(v_t\)</span>.</p>
+</blockquote>
 <p>Bias-corrected scaling and degree-<span class="arithmatex">\((13, 6)\)</span> minimax rational hyperbolic tangent projection (<code>tanh_pade_f32</code>):</p>
 <div class="arithmatex">\[
 \hat{\beta} _ {1, t} = 1 - \beta_1^{t+1}, \qquad \hat{\beta} _ {2, t} = \max(1 - \beta_2^t, 10^{-15})
@@ -2956,7 +2980,19 @@ d_t = \mathrm{clamp}(g_t - m _ {t-1}, -10^{18}, 10^{18}), \qquad \mathcal{E}_t^{
 <div class="arithmatex">\[
 b_i = \rho \cdot (\lvert p _ {\text{init}, i} \rvert + f), \qquad s _ {\text{bounded}, i} = \frac{b_i (b_i + \lvert s_i \rvert) s_i}{b_i (b_i + \lvert s_i \rvert) + s_i^2}, \qquad \mathrm{scale} _ {\text{radial}} = \frac{1 + r}{1 + r + r^2}
 \]</div>
-<h3 id="14-cautious-masking-update-bounds-1-pass-ema-final-update">1.4 Cautious Masking, Update Bounds, 1-Pass EMA &amp; Final Update<a class="headerlink" href="#14-cautious-masking-update-bounds-1-pass-ema-final-update" title="Permanent link">&para;</a></h3>
+<h3 id="14-pairwise-cayley-rotational-pre-conditioned-momentum-momentum_typerpm-opt-in">1.4 Pairwise Cayley Rotational Pre-Conditioned Momentum (<code>momentum_type="rpm"</code>, Opt-In)<a class="headerlink" href="#14-pairwise-cayley-rotational-pre-conditioned-momentum-momentum_typerpm-opt-in" title="Permanent link">&para;</a></h3>
+<p>When <code>momentum_type="rpm"</code> is enabled (supported across all four buffer modes with zero extra state buffers), adjacent pairs <span class="arithmatex">\((m _ {2k}, m _ {2k+1})\)</span> of the previous momentum <span class="arithmatex">\(m _ {t-1}\)</span> are rotated toward the corresponding sanitized gradient pair <span class="arithmatex">\((g _ {2k}, g _ {2k+1})\)</span> via an exact <span class="arithmatex">\(\mathrm{SO}(2)\)</span> Cayley transform (<code>apply_rpm_pair</code> in <code>src/math.rs</code>) before computing the lookahead and EMA updates (an unpaired trailing odd coordinate is left unchanged):</p>
+<div class="arithmatex">\[
+s_m = \max(|m_0|, |m_1|), \quad s_g = \max(|g_0|, |g_1|), \quad \tilde{m} = \frac{m}{s_m}, \quad \tilde{g} = \frac{g}{s_g}
+\]</div>
+<div class="arithmatex">\[
+c = \tilde{m}_0 \tilde{g}_1 - \tilde{m}_1 \tilde{g}_0, \qquad d = \tilde{m}_0 \tilde{g}_0 + \tilde{m}_1 \tilde{g}_1, \qquad s = \frac{(1 - \beta_1)\,c}{2|d| + |c| + \epsilon / (s_m s_g)}
+\]</div>
+<div class="arithmatex">\[
+c _ {\text{rot}} = \frac{1 - s^2}{1 + s^2}, \qquad s _ {\text{rot}} = \frac{2s}{1 + s^2}, \qquad (m_0', m_1') = (m_0 c _ {\text{rot}} - m_1 s _ {\text{rot}},\; m_0 s _ {\text{rot}} + m_1 c _ {\text{rot}})
+\]</div>
+<p>Pair infinity-norm rescaling prevents intermediate overflow, and <span class="arithmatex">\(c _ {\text{rot}}^2 + s _ {\text{rot}}^2 = 1\)</span> preserves pair <span class="arithmatex">\(L_2\)</span> norm without trigonometric or square-root instructions (pairs with <span class="arithmatex">\(s_m = 0\)</span>, <span class="arithmatex">\(s_g = 0\)</span>, or non-finite <span class="arithmatex">\(\epsilon / (s_m s_g)\)</span> pass through unchanged).</p>
+<h3 id="15-cautious-masking-update-bounds-1-pass-ema-final-update">1.5 Cautious Masking, Update Bounds, 1-Pass EMA &amp; Final Update<a class="headerlink" href="#15-cautious-masking-update-bounds-1-pass-ema-final-update" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Cautious Update Condition</strong>: When <code>cautious=True</code>, updates apply only along aligned coordinates (<span class="arithmatex">\(u _ {\text{eff}, t} = u_t \odot \mathcal{M}_t\)</span>); otherwise <span class="arithmatex">\(u _ {\text{eff}, t} = u_t\)</span> and <span class="arithmatex">\(\gamma_t = 1.0\)</span>:</li>
 </ul>
@@ -2978,7 +3014,7 @@ R = \rho \cdot \max(\lVert p _ {\text{init}} \rVert_2, 1.0), \qquad r_t = \frac{
 \]</div>
 <p>Here <span class="arithmatex">\(\gamma _ {\text{eff}} = 1.0\)</span> when <code>cautious=False</code>, <span class="arithmatex">\(\gamma _ {\text{target}, t}\)</span> in 2-Pass mode (or <span class="arithmatex">\(t = 1\)</span>), and the updated <span class="arithmatex">\(\mathrm{sc}[3]_t\)</span> when computing the post-step radial target in 1-Pass mode (<span class="arithmatex">\(t &gt; 1\)</span>). The applied radial factor scales the step as <span class="arithmatex">\(s _ {\text{bounded}} = s_t \cdot \beta_t\)</span>, where <span class="arithmatex">\(\beta_t = \beta _ {\text{target}, t}\)</span> in 2-Pass mode (or <span class="arithmatex">\(t = 1\)</span>) and <span class="arithmatex">\(\beta_t = \mathrm{sc}[4] _ {t-1}\)</span> in 1-Pass mode for <span class="arithmatex">\(t &gt; 1\)</span>.</p>
 <ul>
-<li><strong>1-Pass EMA Schedule (<code>fused_single_pass=True</code>)</strong>: Step <span class="arithmatex">\(t = 1\)</span> runs a two-pass reduction so <span class="arithmatex">\(\gamma_1 = \gamma _ {\text{target}, 1}\)</span> and <span class="arithmatex">\(\beta_1 = \beta _ {\text{target}, 1}\)</span>. For <span class="arithmatex">\(t &gt; 1\)</span>, the kernel applies lagged scalars <span class="arithmatex">\(\mathrm{sc}[3] _ {t-1}\)</span> and <span class="arithmatex">\(\mathrm{sc}[4] _ {t-1}\)</span> in one pass, then updates the EMA accumulators (<span class="arithmatex">\(\alpha = 0.95\)</span> for <code>buffer=1</code>/<code>"T1"</code>, <span class="arithmatex">\(\alpha = 0.80\)</span> for <code>buffer=2</code>/<code>"T2"</code>). For the radial bound scale <span class="arithmatex">\(\mathrm{sc}[4]_t\)</span>, tightening steps (<span class="arithmatex">\(\beta _ {\text{target}, t} &lt; \mathrm{sc}[4] _ {t-1}\)</span>) use fast asymmetric decay <span class="arithmatex">\(\alpha _ {\text{eff}} = \min(\alpha, 0.10)\)</span> while relaxation steps use <span class="arithmatex">\(\alpha _ {\text{eff}} = \alpha\)</span>:</li>
+<li><strong>1-Pass EMA Schedule (<code>fused_single_pass=True</code>)</strong>: With <code>v2.1.0</code> defaults (<code>cautious=False</code> and <code>bound_type="coordinate"</code>), no global scalar reductions are needed, so the kernel runs an elementwise single-pass update directly from step <span class="arithmatex">\(t = 1\)</span> with zero EMA lag. When <code>cautious=True</code> or <code>bound_type="radial"</code> is enabled, step <span class="arithmatex">\(t = 1\)</span> runs a two-pass reduction so <span class="arithmatex">\(\gamma_1 = \gamma _ {\text{target}, 1}\)</span> and <span class="arithmatex">\(\beta_1 = \beta _ {\text{target}, 1}\)</span>; for <span class="arithmatex">\(t &gt; 1\)</span>, the kernel applies lagged scalars <span class="arithmatex">\(\mathrm{sc}[3] _ {t-1}\)</span> and <span class="arithmatex">\(\mathrm{sc}[4] _ {t-1}\)</span> in one pass, then updates the EMA accumulators (<span class="arithmatex">\(\alpha = 0.95\)</span> for <code>buffer=1</code>/<code>"T1"</code>, <span class="arithmatex">\(\alpha = 0.80\)</span> for <code>buffer=2</code>/<code>"T2"</code>). For the radial bound scale <span class="arithmatex">\(\mathrm{sc}[4]_t\)</span>, tightening steps (<span class="arithmatex">\(\beta _ {\text{target}, t} &lt; \mathrm{sc}[4] _ {t-1}\)</span>) use fast asymmetric decay <span class="arithmatex">\(\alpha _ {\text{eff}} = \min(\alpha, 0.10)\)</span> while relaxation steps use <span class="arithmatex">\(\alpha _ {\text{eff}} = \alpha\)</span>:</li>
 </ul>
 <div class="arithmatex">\[
 \mathrm{sc}[3]_t = \alpha\,\mathrm{sc}[3] _ {t-1} + (1 - \alpha)\,\gamma _ {\text{target}, t}, \qquad \mathrm{sc}[4]_t = \alpha _ {\text{eff}}\,\mathrm{sc}[4] _ {t-1} + (1 - \alpha _ {\text{eff}})\,\beta _ {\text{target}, t}
@@ -2987,10 +3023,10 @@ R = \rho \cdot \max(\lVert p _ {\text{init}} \rVert_2, 1.0), \qquad r_t = \frac{
 <li><strong>FP16 Safety Bound &amp; Decoupled / Cautious Weight Decay</strong>: When the parameter dtype is <code>Float16</code>, safety radius <span class="arithmatex">\(b _ {\text{safe}, i} = \max(0.01 \lvert p _ {\text{init}, i} \rvert, 1.5 \times 10^{-4})\)</span> is enforced. Under <code>BoundType::Coordinate</code>, it is folded into a single bounding pass via <span class="arithmatex">\(b _ {\text{eff}, i} = \min(b _ {\text{coord}, i}, b _ {\text{safe}, i})\)</span>; under <code>BoundType::Radial</code> and <code>BoundType::None</code>, it is applied directly to the scaled step using the active mode's bound (<code>apply_rational_bound</code> for T-Family or degree-<span class="arithmatex">\((13, 6)\)</span> minimax rational <span class="arithmatex">\(\tanh\)</span> otherwise). Decoupled weight decay then applies <span class="arithmatex">\(p_t = p _ {\text{init}} (1 - \eta\,\mathrm{wd}) - s _ {\text{bounded}}\)</span> (or only on coordinates where <span class="arithmatex">\(s _ {\text{bounded}, i} \cdot p _ {\text{init}, i} \ge 0\)</span> when <code>cautious_weight_decay=True</code>).</li>
 </ul>
 <hr />
-<h2 id="2-unbiased-bitwise-stochastic-rounding">2. Unbiased Bitwise Stochastic Rounding<a class="headerlink" href="#2-unbiased-bitwise-stochastic-rounding" title="Permanent link">&para;</a></h2>
-<p>When operating in BF16 or FP16 without FP32 master weights, standard Round-to-Nearest-Even (RNE) causes gradient stagnation under small updates <span class="arithmatex">\(\lvert \Delta w \rvert &lt; 2^{-8} \lvert w \rvert\)</span> (<code>BF16</code>) or <span class="arithmatex">\(\lvert \Delta w \rvert &lt; 2^{-11} \lvert w \rvert\)</span> (<code>FP16</code>). <code>luminav-core</code> implements bitwise stochastic rounding:</p>
+<h2 id="2-deterministic-bitwise-stochastic-rounding">2. Deterministic Bitwise Stochastic Rounding<a class="headerlink" href="#2-deterministic-bitwise-stochastic-rounding" title="Permanent link">&para;</a></h2>
+<p>When operating in BF16 or FP16 without FP32 master weights, standard Round-to-Nearest-Even (RNE) causes gradient stagnation under small updates <span class="arithmatex">\(\lvert \Delta w \rvert &lt; 2^{-8} \lvert w \rvert\)</span> (<code>BF16</code>) or <span class="arithmatex">\(\lvert \Delta w \rvert &lt; 2^{-11} \lvert w \rvert\)</span> (<code>FP16</code>). <code>luminav-core</code> implements deterministic, zero-mean bitwise stochastic rounding (unbiased in expectation over the random seed):</p>
 <div class="arithmatex">\[
-x_{\text{sr}} = \mathcal{Q}\left(x + \mathrm{Uniform}[0, 1) \cdot \Delta_{\text{ULP}}\right)
+x _ {\text{sr}} = \mathcal{Q}\left(x + \mathrm{Uniform}[0, 1) \cdot \Delta _ {\text{ULP}}\right)
 \]</div>
 <p>Generated using a 32-bit MurmurHash3-style spatial bit-avalanche finalizer (<code>fmix32</code> variant with <code>0x85EB_5A6B</code>, <code>_prng</code>) combined with 3D Weyl-Kronecker quasirandom step offsets (<code>_prng_weyl</code>) in <code>src/prng.rs</code>:</p>
 <ul>
@@ -3041,7 +3077,6 @@ x_{\text{sr}} = \mathcal{Q}\left(x + \mathrm{Uniform}[0, 1) \cdot \Delta_{\text{
 <li>S. Gupta, A. Agrawal, K. Gopalakrishnan, and P. Narayanan, "Deep learning with limited numerical precision," <em>ICML</em>, vol. 37, pp. 1737–1746, 2015.</li>
 <li>T. Yu <em>et al.</em>, "COLLAGE: Light-weight low-precision strategy for LLM training," <em>ICML</em>, vol. 235, pp. 57459–57479, 2024.</li>
 <li>K. Ozkara, T. Yu, and Y. Park, "Stochastic rounding for LLM training: Theory and practice," <em>AISTATS</em>, vol. 258, pp. 4402–4410, 2025.</li>
-<li>T. Dao <em>et al.</em>, "FlashAttention: Fast and memory-efficient exact attention with IO-awareness," <em>NeurIPS</em>, vol. 35, pp. 16344–16359, 2022.</li>
 </ul>
 
 

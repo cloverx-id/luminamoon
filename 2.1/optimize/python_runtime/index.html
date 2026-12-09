@@ -2863,7 +2863,7 @@
 <li><strong>Memory Budget Partitioning</strong>:
    Partitions each parameter bucket into contiguous chunks capped at <code>bucket_cap_mb</code> (default 500 MB). Single tensors exceeding the limit are placed in dedicated buckets.</li>
 <li><strong>Sequential In-Place Migration</strong>:
-   Transfers parameter data into the bucket slice-by-slice, releasing original storages (<code>del old_data</code>) and calling <code>gc.collect()</code> so peak transient initialization memory stays at or below <code>bucket_cap_mb</code> (default 500 MB).</li>
+   Transfers parameter data into the bucket slice-by-slice, releasing original storages (<code>del old_data</code>) and calling <code>gc.collect()</code> so peak transient initialization memory stays at or below <code>bucket_cap_mb</code> (default 500 MB) for multi-tensor buckets (or the size of a single tensor exceeding <code>bucket_cap_mb</code>).</li>
 </ol>
 <hr />
 <h2 id="6-triton-jit-pre-warmup-backendstritondispatcherpy">6. Triton JIT Pre-Warmup (<code>backends/triton/dispatcher.py</code>)<a class="headerlink" href="#6-triton-jit-pre-warmup-backendstritondispatcherpy" title="Permanent link">&para;</a></h2>

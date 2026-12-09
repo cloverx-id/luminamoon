@@ -2803,10 +2803,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#can-i-reuse-a-hashpinfilter-bin-file-across-rust-and-pure-python-wheels" class="md-nav__link">
+  <a href="#can-i-reuse-a-hashpinfilter-lmpn-file-across-rust-and-pure-python-wheels" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Can I reuse a <code>HashPinFilter</code> <code>.bin</code> file across Rust and pure-Python wheels?
+        Can I reuse a <code>HashPinFilter</code> <code>.lmpn</code> file across Rust and pure-Python wheels?
       </span>
     </span>
   </a>
@@ -2875,10 +2875,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#any-known-caveats-in-200-i-should-know-before-jumping-in" class="md-nav__link">
+  <a href="#any-known-caveats-in-210-i-should-know-before-jumping-in" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Any known caveats in <code>2.0.0</code> I should know before jumping in?
+        Any known caveats in <code>2.1.0</code> I should know before jumping in?
       </span>
     </span>
   </a>
@@ -3226,10 +3226,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#can-i-reuse-a-hashpinfilter-bin-file-across-rust-and-pure-python-wheels" class="md-nav__link">
+  <a href="#can-i-reuse-a-hashpinfilter-lmpn-file-across-rust-and-pure-python-wheels" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Can I reuse a <code>HashPinFilter</code> <code>.bin</code> file across Rust and pure-Python wheels?
+        Can I reuse a <code>HashPinFilter</code> <code>.lmpn</code> file across Rust and pure-Python wheels?
       </span>
     </span>
   </a>
@@ -3298,10 +3298,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#any-known-caveats-in-200-i-should-know-before-jumping-in" class="md-nav__link">
+  <a href="#any-known-caveats-in-210-i-should-know-before-jumping-in" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Any known caveats in <code>2.0.0</code> I should know before jumping in?
+        Any known caveats in <code>2.1.0</code> I should know before jumping in?
       </span>
     </span>
   </a>
@@ -3387,11 +3387,6 @@
 
 
 <h1 id="technical-qa">Technical Q&amp;A<a class="headerlink" href="#technical-qa" title="Permanent link">&para;</a></h1>
-<p align="center">
-  <img src="faq_tech_host.jpg" alt="Nihilux / Aha" width="220" style="border-radius: 14px;" /><br />
-  <sub><em>Image: Nihilux / Aha from Honkai: Star Rail</em></sub>
-</p>
-
 <p>Oh, look who came back for the technical cards... Alright then, let's lay everything out on the table: drop-in usage, <code>LuminaV</code>, <code>AutoTune</code>, <code>execution="auto"</code>, day-1 troubleshooting, <code>fsdp_sync</code>, <code>HashPinFilter</code>, and all the little traps that usually trip people up on run one. Plain talk, zero sales pitch, promise...</p>
 <p><em>(Looking for who built this, licensing, funding, or general project notes instead? Check the <a href="../">General Q&amp;A</a>.)</em></p>
 <p><strong>Quick Jump:</strong></p>
@@ -3462,7 +3457,7 @@
 </tr>
 </tbody>
 </table>
-<p>Under the hood, <code>buffer=2</code> uses two-step lookahead (<span class="arithmatex">\(\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}\)</span>) with degree-<span class="arithmatex">\((13, 6)\)</span> minimax rational <span class="arithmatex">\(\tanh\)</span>; <code>buffer=1</code> replaces <span class="arithmatex">\(v\)</span> via the Triangle Inequality plus a triangle-defect penalty <span class="arithmatex">\(\lambda \lvert g_t - m _ {t-1} \rvert\)</span> (<code>lam=0.3</code>); <code>buffer="T2"</code> blends <span class="arithmatex">\(0.5\lambda\lvert d_t \rvert + 0.5\lambda\sigma_t\)</span> (<span class="arithmatex">\(\sigma_t = \sqrt{\max(v_t, 0)/\hat{\beta} _ {2,t}}\)</span>) with rational bounds; and <code>buffer="T1"</code> pairs the Triangle-Defect envelope with rational bounds.</p>
+<p>Under the hood, <code>buffer=2</code> uses one-step convex lookahead (<span class="arithmatex">\(\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}\)</span>) with degree-<span class="arithmatex">\((13, 6)\)</span> minimax rational <span class="arithmatex">\(\tanh\)</span>; <code>buffer=1</code> replaces <span class="arithmatex">\(v\)</span> via the triangle-inequality upper envelope plus an <span class="arithmatex">\(L_1\)</span> gradient-momentum residual damping penalty <span class="arithmatex">\(\lambda \lvert g_t - m _ {t-1} \rvert\)</span> (<code>lam=0.3</code>); <code>buffer="T2"</code> blends <span class="arithmatex">\(0.5\lambda\lvert d_t \rvert + 0.5\lambda\sigma_t\)</span> (<span class="arithmatex">\(\sigma_t = \sqrt{\max(v_t, 0)/\hat{\beta} _ {2,t}}\)</span>) with rational bounds; and <code>buffer="T1"</code> pairs the triangle-inequality envelope with rational bounds.</p>
 <h3 id="how-does-master_weights-work-none-semi-full">How does <code>master_weights</code> work (<code>"none"</code>, <code>"semi"</code>, <code>"full"</code>)?<a class="headerlink" href="#how-does-master_weights-work-none-semi-full" title="Permanent link">&para;</a></h3>
 <p>Simple question: how much extra FP32 memory do you want to spend per 16-bit (<code>bfloat16</code>/<code>float16</code>) parameter?</p>
 <table>
@@ -3504,7 +3499,7 @@
 <p>Let's go through those three one by one:</p>
 <ul>
 <li><strong>Learning rate:</strong> <code>LuminaV</code> defaults to <code>lr=3.0e-4</code> and <code>weight_decay=8.0e-2</code>. Starting near your existing <code>AdamW</code> learning rate, or letting <code>AutoTune(model, loss_fn=...)</code> run a short probe, usually gets you into the right neighborhood, though the sweet spot still depends on model width, batch size, and schedule.</li>
-<li><strong>Gradient clipping:</strong> <code>bound=True</code> (<code>bound_type="coordinate"</code>, <code>bound_ratio=0.05</code>, <code>bound_floor=1e-2</code>) and <code>cautious=True</code> already cap per-step update sizes internally. Keeping <code>clip_grad_norm_</code> works in normal <code>opt.step()</code> loops if your script expects it, though it isn't required for basic spike protection (and global <code>clip_grad_norm_</code> cannot pair with <code>attach_in_backward(clear_grad=True)</code>).</li>
+<li><strong>Gradient clipping:</strong> <code>bound=True</code> (<code>bound_type="coordinate"</code>, <code>bound_ratio=0.05</code>, <code>bound_floor=1e-2</code>) already caps per-step update sizes internally (and you can also opt into <code>cautious=True</code> if you want sign-aligned masking—default changed to <code>False</code> in <code>v2.1.0</code>). Keeping <code>clip_grad_norm_</code> works in normal <code>opt.step()</code> loops if your script expects it, though it isn't required for basic spike protection (and global <code>clip_grad_norm_</code> cannot pair with <code>attach_in_backward(clear_grad=True)</code>).</li>
 <li><strong><code>GradScaler</code>:</strong> Skip it for <strong>BF16</strong> (its 8-bit exponent matches FP32 dynamic range across forward, backward, and optimizer). For <strong>FP16</strong> with <code>torch.amp.autocast("cuda", dtype=torch.float16)</code>, yes, keep <code>torch.amp.GradScaler("cuda")</code>. Bitwise-BF16 state protection only happens inside <code>optimizer.step()</code>, so <code>GradScaler</code> is still needed to prevent gradients from underflowing or overflowing during <code>loss.backward()</code>.</li>
 </ul>
 <h3 id="what-do-rtv-rpm-cautious_weight_decay-and-bound_type-do">What do <code>rtv</code>, <code>rpm</code>, <code>cautious_weight_decay</code>, and <code>bound_type</code> do?<a class="headerlink" href="#what-do-rtv-rpm-cautious_weight_decay-and-bound_type-do" title="Permanent link">&para;</a></h3>
@@ -3513,13 +3508,13 @@
 <li><strong><code>variance_type="rtv"</code></strong> (default <code>"standard"</code>): <em>Rational-Tempered Variance</em>, available on 2-buffer modes (<code>buffer=2</code> and <code>"T2"</code>). After step 1, it rationally damps isolated gradient-momentum residual spikes relative to <code>variance_temper</code> (default <code>3.0</code>) <span class="arithmatex">\(\times \max(\sigma _ {\text{prev}}, \lvert m _ {\text{prev}} \rvert)\)</span> so single outliers don't stall the denominator.</li>
 <li><strong><code>momentum_type="rpm"</code></strong> (default <code>"standard"</code>): <em>Rotational Pre-Conditioned Momentum</em>, an opt-in pairwise Cayley rotation applied on adjacent momentum coordinates.</li>
 <li><strong><code>cautious_weight_decay=True</code></strong> (default <code>False</code>): Applies decoupled weight decay only on coordinates where <code>step_val * param &gt;= 0.0</code>, skipping decay when the optimizer update moves a weight away from zero.</li>
-<li><strong><code>bound_type</code></strong> (default <code>"coordinate"</code>): <code>"coordinate"</code> bounds each element independently relative to parameter magnitude with floor radius <code>bound_floor=1e-2</code>; <code>"radial"</code> applies AGC-style relative clipping to the tensor <span class="arithmatex">\(L_2\)</span> norm without angular distortion.</li>
+<li><strong><code>bound_type</code></strong> (default <code>"coordinate"</code>): <code>"coordinate"</code> bounds each element independently (element-wise) relative to parameter magnitude with floor radius <code>bound_floor=1e-2</code>; <code>"radial"</code> applies AGC-inspired smooth per-tensor <span class="arithmatex">\(L_2\)</span>-norm relative update bounding without angular distortion.</li>
 </ul>
 <h3 id="how-do-fused_single_pass-fuse_tensors-and-prewarm_jit-affect-speed">How do <code>fused_single_pass</code>, <code>fuse_tensors</code>, and <code>prewarm_jit</code> affect speed?<a class="headerlink" href="#how-do-fused_single_pass-fuse_tensors-and-prewarm_jit-affect-speed" title="Permanent link">&para;</a></h3>
 <p>Short version: the defaults already turn on the safe speedups for you, except <code>fuse_tensors</code>, which is picky about model shape:</p>
 <ul>
-<li><strong><code>fused_single_pass=True</code> (default):</strong> Runs step 1 as two-pass to compute initial cautious/bound scalars, then from step 2 onward blends updates with internal EMA tracking of those scalars (<code>ema_decay="auto"</code> sets <code>0.95</code> for <code>buffer=1</code>/<code>"T1"</code> and <code>0.80</code> for <code>buffer=2</code>/<code>"T2"</code>; this tracks internal optimizer statistics, not Polyak model-weight EMA).</li>
-<li><strong><code>fuse_tensors=True</code> (default <code>False</code>):</strong> Packs compatible parameter groups into contiguous flat 1D buckets capped by <code>bucket_cap_mb=500.0</code>. Built for <strong>Vision/Image models</strong> (CNN, ViT, ConvNeXt) with many small fragmented layers, and <strong>not recommended for large LLMs or FSDP sharding</strong> (on FSDP2 <code>DTensor</code>, it skips coalescing and emits a warning). Setting a non-default <code>bucket_cap_mb</code> while <code>fuse_tensors=False</code> emits a <code>UserWarning</code>.</li>
+<li><strong><code>fused_single_pass=True</code> (default):</strong> With <code>v2.1.0</code> defaults (<code>cautious=False</code> and <code>bound_type="coordinate"</code>), no global scalar reductions are needed, so <code>LuminaV</code> runs an elementwise single-pass update directly from step 1 with zero EMA lag. When <code>cautious=True</code> or <code>bound_type="radial"</code> is enabled, it runs step 1 as two-pass to compute initial cautious/bound scalars, then from step 2 onward blends updates with internal EMA tracking of those scalars (<code>ema_decay="auto"</code> sets <code>0.95</code> for <code>buffer=1</code>/<code>"T1"</code> and <code>0.80</code> for <code>buffer=2</code>/<code>"T2"</code>; this tracks internal optimizer statistics, not Polyak model-weight EMA).</li>
+<li><strong><code>fuse_tensors=True</code> (default <code>False</code>):</strong> Packs compatible parameter groups into contiguous flat 1D buckets capped by <code>bucket_cap_mb=500.0</code> to improve DRAM/TLB memory locality on <strong>Vision/Image models</strong> (CNN, ViT, ConvNeXt) with many small fragmented layers (on GPU, updates still dispatch per-slice via the multi-tensor kernel). It is <strong>not recommended for large LLMs or FSDP sharding</strong> (on FSDP2 <code>DTensor</code>, it skips coalescing and emits a warning). Setting a non-default <code>bucket_cap_mb</code> while <code>fuse_tensors=False</code> emits a <code>UserWarning</code>.</li>
 <li><strong><code>prewarm_jit=True</code> (default):</strong> Pre-compiles active Triton kernels during <code>__init__</code> using tiny 64-element dummy buffers (<code>lr=0.0</code>) so JIT compilation happens up front instead of stalling step 1.</li>
 </ul>
 <hr />
@@ -3672,17 +3667,17 @@
 </span></code></pre></div>
 <p>To sanity-check any batch at runtime, call <code>verify_causal_label_alignment(batch.input_ids, batch.labels)</code>. It reports <code>"shifted"</code>, <code>"unshifted"</code>, <code>"double_shifted"</code>, <code>"ambiguous"</code>, <code>"empty"</code>, or <code>"unknown"</code>.</p>
 <h3 id="how-do-i-make-deterministic-streaming-trainval-splits-without-memmap">How do I make deterministic streaming train/val splits without <code>.memmap</code>?<a class="headerlink" href="#how-do-i-make-deterministic-streaming-trainval-splits-without-memmap" title="Permanent link">&para;</a></h3>
-<p>Use <code>HashPinFilter</code>. It stores 128-bit document hashes at 16 bytes per document in a compact <code>LMPN</code> <code>.bin</code> manifest:</p>
+<p>Use <code>HashPinFilter</code>. It stores 128-bit document hashes at 16 bytes per document in a compact <code>LMPN</code> <code>.lmpn</code> manifest:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">DataPipeline</span><span class="p">,</span> <span class="n">HashPinFilter</span>
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">val_pins</span> <span class="o">=</span> <span class="n">HashPinFilter</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">"record"</span><span class="p">,</span> <span class="n">max_docs</span><span class="o">=</span><span class="mi">256</span><span class="p">)</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">val_pins</span> <span class="o">=</span> <span class="n">HashPinFilter</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">"record"</span><span class="p">,</span> <span class="n">max_docs</span><span class="o">=</span><span class="mi">256</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="s2">"val_pins.lmpn"</span><span class="p">)</span>
 </span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">DataPipeline</span><span class="p">(</span><span class="n">stream</span><span class="p">,</span> <span class="n">tokenizer</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">batch_size</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">dedup</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">rank</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">world_size</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">filter_fn</span><span class="o">=</span><span class="n">val_pins</span><span class="p">):</span>
 </span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>    <span class="k">if</span> <span class="n">val_pins</span><span class="o">.</span><span class="n">is_complete</span><span class="p">:</span>
 </span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>        <span class="k">break</span>
-</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="n">val_pins</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="s2">"val_pins.bin"</span><span class="p">)</span>
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="n">val_pins</span><span class="o">.</span><span class="n">save</span><span class="p">()</span>
 </span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>
-</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="n">train_pins</span> <span class="o">=</span> <span class="n">HashPinFilter</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">"record"</span><span class="p">,</span> <span class="n">exclude_path</span><span class="o">=</span><span class="s2">"val_pins.bin"</span><span class="p">)</span>
-</span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a><span class="n">val_replay</span> <span class="o">=</span> <span class="n">HashPinFilter</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="s2">"val_pins.bin"</span><span class="p">)</span>  <span class="c1"># check val_replay.missing_count after replay</span>
+</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="n">train_pins</span> <span class="o">=</span> <span class="n">HashPinFilter</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">"record"</span><span class="p">,</span> <span class="n">exclude_path</span><span class="o">=</span><span class="s2">"val_pins.lmpn"</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="s2">"train_pins.lmpn"</span><span class="p">)</span>
+</span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a><span class="n">val_replay</span> <span class="o">=</span> <span class="n">HashPinFilter</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="s2">"val_pins.lmpn"</span><span class="p">)</span>  <span class="c1"># check val_replay.missing_count after replay</span>
 </span></code></pre></div>
 <p>Three tiny details that will save you a headache:</p>
 <ul>
@@ -3690,7 +3685,7 @@
 <li>Once <code>torch.distributed</code> is initialized (for example under <code>torchrun</code>), pass explicit <code>rank=0, world_size=1</code> when recording a global manifest on rank 0 so <code>DataPipeline</code> doesn't auto-shard the scan by <code>torch.distributed.get_world_size()</code>.</li>
 <li>Set <strong><code>drop_last=False</code></strong> when replaying a validation split. <code>HashPinFilter</code> commits hashes only for batches actually yielded, so <code>drop_last=True</code> will honestly count any dropped tail-batch document in <code>missing_count</code>.</li>
 </ul>
-<h3 id="can-i-reuse-a-hashpinfilter-bin-file-across-rust-and-pure-python-wheels">Can I reuse a <code>HashPinFilter</code> <code>.bin</code> file across Rust and pure-Python wheels?<a class="headerlink" href="#can-i-reuse-a-hashpinfilter-bin-file-across-rust-and-pure-python-wheels" title="Permanent link">&para;</a></h3>
+<h3 id="can-i-reuse-a-hashpinfilter-lmpn-file-across-rust-and-pure-python-wheels">Can I reuse a <code>HashPinFilter</code> <code>.lmpn</code> file across Rust and pure-Python wheels?<a class="headerlink" href="#can-i-reuse-a-hashpinfilter-lmpn-file-across-rust-and-pure-python-wheels" title="Permanent link">&para;</a></h3>
 <p>Nope, and it won't let you fail silently either. The Rust extension hashes documents with <strong><code>xxh3_128</code></strong> (<code>algo_id=1</code>), while the pure-Python fallback wheel (<code>py3-none-any</code>) uses <strong><code>blake2b_128</code></strong> (<code>algo_id=2</code>). Every <code>LMPN</code> manifest records <code>algo_id</code> in its 16-byte header, checks file size integrity first, and raises a clear <code>ValueError</code> if you load it under a different backend (check <code>pin_filter.hash_algorithm</code>).</p>
 <h3 id="what-is-the-difference-between-the-four-packing-modes">What is the difference between the four packing modes?<a class="headerlink" href="#what-is-the-difference-between-the-four-packing-modes" title="Permanent link">&para;</a></h3>
 <p>Pick based on whether you care more about zero padding waste or keeping long documents intact:</p>
@@ -3763,11 +3758,11 @@
 </ul>
 </li>
 </ul>
-<h3 id="any-known-caveats-in-200-i-should-know-before-jumping-in">Any known caveats in <code>2.0.0</code> I should know before jumping in?<a class="headerlink" href="#any-known-caveats-in-200-i-should-know-before-jumping-in" title="Permanent link">&para;</a></h3>
+<h3 id="any-known-caveats-in-210-i-should-know-before-jumping-in">Any known caveats in <code>2.1.0</code> I should know before jumping in?<a class="headerlink" href="#any-known-caveats-in-210-i-should-know-before-jumping-in" title="Permanent link">&para;</a></h3>
 <p>Always better to hear the rough edges up front:</p>
 <ul>
 <li><strong>Experimental modules:</strong> <code>luminamoon.experimental.*</code> remains opt-in research code and may change across minor releases without a deprecation window.</li>
-<li><strong>GPU test coverage:</strong> Internal <code>2.0.0</code> GPU testing has run on NVIDIA <strong>L4 (<code>sm_89</code>)</strong> and <strong>2x T4 (<code>sm_75</code>)</strong> (alongside Linux, Windows, and macOS CPU CI). Large multi-node clusters and non-NVIDIA datacenter GPUs haven't been benchmarked at scale internally.</li>
+<li><strong>GPU test coverage:</strong> Internal <code>2.0.x</code>/<code>2.1.0</code> GPU testing has run on NVIDIA <strong>L4 (<code>sm_89</code>)</strong> and <strong>2x T4 (<code>sm_75</code>)</strong> (alongside Linux, Windows, and macOS CPU CI). Large multi-node clusters and non-NVIDIA datacenter GPUs haven't been benchmarked at scale internally.</li>
 <li><strong>Python 3.10 deprecation notice:</strong> Importing <code>luminamoon</code> on Python 3.10 emits a <code>DeprecationWarning</code>. Python 3.10 remains supported through <code>2.0.x</code> and <code>2.1.x</code> (with a 6-month security-only bridge on <code>2.1.x</code>) and is scheduled to be dropped in <code>2.2.0</code>.</li>
 <li><strong>Internal checks vs published papers:</strong> Numbers listed in changelogs come from single-run or small-scale internal integration checks, not peer-reviewed multi-seed benchmarks.</li>
 </ul>
