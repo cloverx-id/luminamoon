@@ -162,8 +162,9 @@ def rewrite_links(
         return rel.with_suffix("")
 
     def _html_doc_href(target_doc: Path, is_dir_target: bool = False) -> str:
-        # Raw HTML <a href> is not rewritten under directory URLs.
-        src_dir = _docs_page_dir(current_doc_path)
+        # Zensical resolves relative HTML <a href> links from the source Markdown directory
+        # and automatically adjusts them for directory URLs (e.g. overview.md -> overview/index.html).
+        src_dir = current_doc_path.parent.relative_to(docs_root)
         dst_path = _docs_page_dir(target_doc) if target_doc.suffix.lower() == ".md" else target_doc.relative_to(docs_root)
         rel_link = os.path.relpath(dst_path, src_dir).replace("\\", "/")
         if target_doc.suffix.lower() == ".md" or is_dir_target:

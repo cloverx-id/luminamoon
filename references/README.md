@@ -192,7 +192,7 @@ To keep all documentation grounded in implemented code and formulas:
 
 ### 3.6 Data Engine: Filtering, Packing, and Checkpoints
 
-*Components: `DataPipeline`, `FusedPipeline`, `SequencePacker`, `StringTensor`, `StateTracker` · Compared works: Penedo et al. (2024), Ding et al. (2024), Kirsch & Mitzenmacher (2008), Neumann & Freitag (2020), Pedreira et al. (2022).*
+*Components: `DataPipeline`, `FusedPipeline`, `SequencePacker`, `StringTensor`, `StateTracker` · Compared works: Penedo et al. (2024), Ding et al. (2024), Broder (1997), Kirsch & Mitzenmacher (2008), Neumann & Freitag (2020), Pedreira et al. (2022).*
 
 - **Literature Baseline**:
     - **Penedo et al. (NeurIPS 2024, `FineWeb`)** showed LLM pretraining quality depends on heuristic document filtering combined with exact and MinHash deduplication, typically executed as multi-stage offline CPU cluster pipelines.
