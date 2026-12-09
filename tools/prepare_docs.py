@@ -4,6 +4,11 @@ import re
 import shutil
 from pathlib import Path
 
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10 stdlib does not include tomllib.
+    tomllib = None  # type: ignore[assignment]
+
 GITHUB_BLOB_BASE = "https://github.com/cloverx-id/luminamoon/blob/main/"
 GITHUB_TREE_BASE = "https://github.com/cloverx-id/luminamoon/tree/main/"
 
@@ -44,6 +49,48 @@ DISPLAYSTYLE_LINE_RE = re.compile(
 INLINE_GFM_MATH_RE = re.compile(r"\$`([^`\n]+)`\$")
 MARKDOWN_LINK_RE = re.compile(r"(?<!!)\[([^\]]+)\]\(([^)\s]+)\)")
 HTML_HREF_RE = re.compile(r'href="([^"\s]+)"')
+HOME_RELEASE_PILL_RE = re.compile(r"(<span\b[^>]*\bdata-release-pill\b[^>]*>)(.*?)(</span>)", re.DOTALL)
+VERSION_TOKEN_RE = re.compile(
+    r"^v?(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)(?:[-.]?(?P<pre>(?:a|b|rc|dev)\.?\d+)|(?:\.post\d+))?$"
+)
+
+
+def read_pyproject_version(repo_root: Path) -> str:
+    pyproject_text = (repo_root / "pyproject.toml").read_text(encoding="utf-8")
+    if tomllib is not None:
+        pyproject = tomllib.loads(pyproject_text)
+        return str(pyproject["project"]["version"]).strip()
+    match = re.search(r'^version\s*=\s*["\']([^"\']+)["\']', pyproject_text, re.MULTILINE)
+    if not match:
+        raise ValueError("Could not locate project version in pyproject.toml")
+    return match.group(1).strip()
+
+
+def format_release_pill(raw_version: str) -> str:
+    cleaned = raw_version.strip()
+    match = VERSION_TOKEN_RE.match(cleaned)
+    if not match:
+        raise ValueError(f"Unsupported version string for homepage release pill: {raw_version!r}")
+    ver = cleaned[1:] if cleaned.startswith("v") else cleaned
+    major = int(match.group("major"))
+    if match.group("pre") is not None:
+        return f"v{ver} &middot; Pre-Release (API {major}.0)"
+    return f"v{ver} &middot; Stable API {major}.0 Release"
+
+
+def sync_home_release_pill(repo_root: Path, docs_root: Path, raw_version: str | None = None) -> str | None:
+    home_html = docs_root / "overrides" / "home.html"
+    if not home_html.is_file():
+        return None
+    version = raw_version.strip() if raw_version else read_pyproject_version(repo_root)
+    pill_text = format_release_pill(version)
+    raw = home_html.read_text(encoding="utf-8")
+    updated, count = HOME_RELEASE_PILL_RE.subn(rf"\g<1>{pill_text}\g<3>", raw, count=1)
+    if count == 0:
+        raise ValueError(f"Could not locate <span data-release-pill> marker in {home_html}")
+    if updated != raw:
+        home_html.write_text(updated, encoding="utf-8")
+    return pill_text
 
 
 def normalize_gfm_math(content: str) -> str:
@@ -229,7 +276,7 @@ def _validate_staging_docs_dir(repo_root: Path, repo_docs_root: Path, raw_docs_r
         )
 
 
-def prepare_docs(repo_root: Path, docs_root: Path) -> None:
+def prepare_docs(repo_root: Path, docs_root: Path, *, raw_version: str | None = None) -> None:
     raw_docs_root = docs_root
     repo_root = repo_root.resolve()
     docs_root = docs_root.resolve()
@@ -263,16 +310,19 @@ def prepare_docs(repo_root: Path, docs_root: Path) -> None:
         updated = inject_search_frontmatter(updated, rel_posix)
         md_resolved.write_text(updated, encoding="utf-8")
 
+    sync_home_release_pill(repo_root, docs_root, raw_version=raw_version)
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Prepare Markdown files in docs/ for Zensical build.")
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--docs-dir", type=Path, default=None)
+    parser.add_argument("--raw-version", type=str, default=None)
     args = parser.parse_args()
 
     repo_root = args.repo_root.resolve()
     raw_docs_root = args.docs_dir if args.docs_dir is not None else (repo_root / "docs")
-    prepare_docs(repo_root, raw_docs_root)
+    prepare_docs(repo_root, raw_docs_root, raw_version=args.raw_version)
     print(f"Prepared docs directory: {raw_docs_root.resolve()}")
 
 

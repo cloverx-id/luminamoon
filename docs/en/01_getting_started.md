@@ -1,6 +1,6 @@
 # Getting Started
 
-Setup guide, system requirements, source compilation, hardware verification, and framework integration examples for **Lumina Moon `v2.0.0`** (**LuminaV Math `v2.0.0`**, **Ra-Family**, and **Data Engine**).
+Setup guide, system requirements, source compilation, hardware verification, and framework integration examples for **Lumina Moon `v2.1.0`** (**LuminaV Math `v2.0.0`**, **Ra-Family**, and **Data Engine**).
 
 ## System Requirements
 
