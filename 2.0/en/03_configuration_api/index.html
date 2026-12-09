@@ -4002,7 +4002,7 @@
 <td style="text-align: left;"><code>float</code></td>
 <td style="text-align: left;"><code>0.3</code></td>
 <td style="text-align: left;"><span class="arithmatex">\(\ge 0.0\)</span></td>
-<td style="text-align: left;">Triangle-defect penalty weight (<span class="arithmatex">\(\lambda\)</span>) on <span class="arithmatex">\(\lvert d_t \rvert = \lvert g_t - m _ {t-1} \rvert\)</span> in 1-Buffer TD-CLM (<code>buffer=1</code>) and Triangle Family (<code>buffer="T1"</code>, <code>"T2"</code>).</td>
+<td style="text-align: left;"><span class="arithmatex">\(L_1\)</span> gradient-momentum residual damping weight (<span class="arithmatex">\(\lambda\)</span>) on <span class="arithmatex">\(\lvert d_t \rvert = \lvert g_t - m _ {t-1} \rvert\)</span> in 1-Buffer Triangle-Damped CLM (<code>buffer=1</code>) and Triangle Family (<code>buffer="T1"</code>, <code>"T2"</code>).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>cautious</code></td>
@@ -4023,14 +4023,14 @@
 <td style="text-align: left;"><code>int \| str</code></td>
 <td style="text-align: left;"><code>2</code></td>
 <td style="text-align: left;"><code>2</code>, <code>1</code>, <code>"T2"</code>, <code>"T1"</code> (<code>"t2"</code>, <code>"t1"</code>)</td>
-<td style="text-align: left;">Momentum buffer mode: <code>2</code> (2-Buffer CLM), <code>1</code> (1-Buffer TD-CLM), <code>"T2"</code> (2-Buffer Triangle Family <code>tanh</code>-free), or <code>"T1"</code> (1-Buffer Triangle Family <code>tanh</code>-free).</td>
+<td style="text-align: left;">Momentum buffer mode: <code>2</code> (2-Buffer CLM), <code>1</code> (1-Buffer Triangle-Damped CLM / TD-CLM), <code>"T2"</code> (2-Buffer Triangle Family <code>tanh</code>-free), or <code>"T1"</code> (1-Buffer Triangle Family <code>tanh</code>-free).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>stochastic_rounding</code></td>
 <td style="text-align: left;"><code>bool</code></td>
 <td style="text-align: left;"><code>True</code></td>
 <td style="text-align: left;"><code>True</code>, <code>False</code></td>
-<td style="text-align: left;">Enables MurmurHash3 + 3D Weyl-Kronecker stochastic rounding for FP16/BF16 weights and states.</td>
+<td style="text-align: left;">Enables MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding for FP16/BF16 weights and states.</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>bound</code></td>
@@ -4044,7 +4044,7 @@
 <td style="text-align: left;"><code>str</code></td>
 <td style="text-align: left;"><code>"coordinate"</code></td>
 <td style="text-align: left;"><code>"coordinate"</code>, <code>"radial"</code></td>
-<td style="text-align: left;">Bounding mode: <code>"coordinate"</code> (per-element) or <code>"radial"</code> (tensor <span class="arithmatex">\(L_2\)</span> norm).</td>
+<td style="text-align: left;">Bounding mode: <code>"coordinate"</code> (element-wise / per-element) or <code>"radial"</code> (per-tensor <span class="arithmatex">\(L_2\)</span> norm).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>bound_ratio</code></td>
@@ -4121,7 +4121,7 @@
 <td style="text-align: left;"><code>int</code></td>
 <td style="text-align: left;"><code>1337</code></td>
 <td style="text-align: left;"><span class="arithmatex">\(0 \le \text{seed} \le 4294967295\)</span></td>
-<td style="text-align: left;">Base seed for deterministic MurmurHash3 + 3D Weyl-Kronecker stochastic rounding.</td>
+<td style="text-align: left;">Base seed for deterministic MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding.</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>tuning</code></td>
@@ -4206,7 +4206,7 @@
 <tr>
 <td style="text-align: left;"><code>seed</code></td>
 <td style="text-align: left;"><code>int</code></td>
-<td style="text-align: left;">Base deterministic seed used by MurmurHash3 + 3D Weyl-Kronecker stochastic rounding.</td>
+<td style="text-align: left;">Base deterministic seed used by MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding.</td>
 </tr>
 </tbody>
 </table>

@@ -1123,10 +1123,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#12-single-buffer-triangle-defect-convex-lookahead-momentum-buffer1-td-clm" class="md-nav__link">
+  <a href="#12-single-buffer-triangle-damped-convex-lookahead-momentum-buffer1-td-clm" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        1.2 Single-Buffer Triangle-Defect Convex Lookahead Momentum (<code>buffer=1</code> / TD-CLM)
+        1.2 Single-Buffer Triangle-Damped Convex Lookahead Momentum (<code>buffer=1</code> / TD-CLM)
       </span>
     </span>
   </a>
@@ -2701,10 +2701,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#12-single-buffer-triangle-defect-convex-lookahead-momentum-buffer1-td-clm" class="md-nav__link">
+  <a href="#12-single-buffer-triangle-damped-convex-lookahead-momentum-buffer1-td-clm" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        1.2 Single-Buffer Triangle-Defect Convex Lookahead Momentum (<code>buffer=1</code> / TD-CLM)
+        1.2 Single-Buffer Triangle-Damped Convex Lookahead Momentum (<code>buffer=1</code> / TD-CLM)
       </span>
     </span>
   </a>
@@ -2845,7 +2845,7 @@
 
 
 <h1 id="luminav-core-mathematical-foundations-state-invariants"><code>luminav-core</code>: Mathematical Foundations &amp; State Invariants<a class="headerlink" href="#luminav-core-mathematical-foundations-state-invariants" title="Permanent link">&para;</a></h1>
-<p><code>luminav-core</code> is the foundational dependency of the LuminaV optimizer workspace. It contains pure mathematical specifications, fixed-size parameter state buffers, precision conversions, and unbiased bitwise stochastic rounding routines without platform-specific SIMD or GPU code.</p>
+<p><code>luminav-core</code> is the foundational dependency of the LuminaV optimizer workspace. It contains pure mathematical specifications, fixed-size parameter state buffers, precision conversions, and deterministic, unbiased bitwise stochastic rounding routines (zero-mean rounding error in expectation over the random seed) without platform-specific SIMD or GPU code.</p>
 <hr />
 <h2 id="1-mathematical-formulations">1. Mathematical Formulations<a class="headerlink" href="#1-mathematical-formulations" title="Permanent link">&para;</a></h2>
 <p>For step <span class="arithmatex">\(t = \max(\mathrm{step}, 1)\)</span>, parameter vector <span class="arithmatex">\(p _ {\text{init}} \in \mathbb{R}^N\)</span>, and raw gradient <span class="arithmatex">\(g _ {\text{raw}} \in \mathbb{R}^N\)</span>, <code>luminav-core</code> sanitizes inputs and residuals before computing updates (<code>sanitize_gradient</code>, <code>clamp_defect</code>):</p>
@@ -2853,22 +2853,24 @@
 g_t = \begin{cases} \mathrm{clamp}(g _ {\text{raw}}, -10^{18}, 10^{18}) &amp; \text{if } \mathrm{isfinite}(g _ {\text{raw}}) \text{ and } \lvert g _ {\text{raw}} \rvert &lt; 10^{38} \\ 0 &amp; \text{otherwise} \end{cases}
 \]</div>
 <h3 id="11-dual-buffer-convex-lookahead-momentum-buffer2-clm">1.1 Dual-Buffer Convex Lookahead Momentum (<code>buffer=2</code> / CLM)<a class="headerlink" href="#11-dual-buffer-convex-lookahead-momentum-buffer2-clm" title="Permanent link">&para;</a></h3>
-<p>Dual-buffer mode tracks first-order momentum <span class="arithmatex">\(m_t\)</span>, convex lookahead numerator <span class="arithmatex">\(\tilde{m}_t\)</span>, and second-moment belief variance <span class="arithmatex">\(v_t\)</span> over the clamped gradient-momentum residual <span class="arithmatex">\(d_t^{(\text{B2})} = \mathrm{clamp}(g_t - m_t, -10^{18}, 10^{18})\)</span>:</p>
+<p>Dual-buffer mode tracks first-order momentum <span class="arithmatex">\(m_t\)</span>, one-step convex lookahead numerator <span class="arithmatex">\(\tilde{m}_t\)</span>, and second-moment gradient-momentum residual variance <span class="arithmatex">\(v_t\)</span> over the clamped residual <span class="arithmatex">\(d_t^{(\text{B2})} = \mathrm{clamp}(g_t - m_t, -10^{18}, 10^{18})\)</span>:</p>
 <div class="arithmatex">\[
 m_t = \beta_1 m _ {t-1} + (1 - \beta_1) g_t, \qquad \tilde{m}_t = \beta_1 m_t + (1 - \beta_1) g_t = \beta_1^2 m _ {t-1} + (1 - \beta_1^2) g_t
 \]</div>
 <div class="arithmatex">\[
 d_t^{(\text{B2})} = \mathrm{clamp}(g_t - m_t, -10^{18}, 10^{18}), \qquad v_t = \beta_2 v _ {t-1} + (1 - \beta_2) \left(d_t^{(\text{B2})}\right)^2
 \]</div>
-<p><em>(Under FP16 parameter/state containers, optimizer states are encoded as Bitwise-BF16 inside the 16-bit container, retaining an 8-bit exponent range without capping <span class="arithmatex">\(v_t\)</span> at <span class="arithmatex">\(65000.0\)</span>. When <code>variance_type="rtv"</code> is enabled on 2-buffer modes for <span class="arithmatex">\(t &gt; 1\)</span>, large residual magnitudes <span class="arithmatex">\(\lvert d_t\rvert\)</span> are rationally tempered relative to <code>variance_temper</code> <span class="arithmatex">\(\cdot \max(\sigma _ {\text{prev}}, \lvert m _ {\text{prev}}\rvert)\)</span> before updating <span class="arithmatex">\(v_t\)</span>.)</em></p>
-<p>Bias-corrected scaling and degree-<span class="arithmatex">\((13, 6)\)</span> minimax rational hyperbolic tangent projection (<code>tanh_pade_f32</code>):</p>
+<blockquote>
+<p><strong>Note</strong>: Under FP16 parameter/state containers, optimizer states are encoded as Bitwise-BF16 inside the 16-bit container, retaining an 8-bit exponent range without capping <span class="arithmatex">\(v_t\)</span> at <code>65000.0</code>. When <code>variance_type="rtv"</code> is enabled on 2-buffer modes for <span class="arithmatex">\(t &gt; 1\)</span>, large residual magnitudes <span class="arithmatex">\(\lvert d_t\rvert\)</span> are rationally tempered relative to <code>variance_temper</code> <span class="arithmatex">\(\cdot \max(\sigma _ {\text{prev}}, \lvert m _ {\text{prev}}\rvert)\)</span> before updating <span class="arithmatex">\(v_t\)</span>.</p>
+</blockquote>
+<p>Bias-corrected scaling and degree-(13, 6) minimax rational hyperbolic tangent projection (named <code>tanh_pade_f32</code> in <code>v2.0.x</code>; uses minimax rational coefficients, not Padé):</p>
 <div class="arithmatex">\[
 \hat{\beta} _ {1, t} = 1 - \beta_1^{t+1}, \qquad \hat{\beta} _ {2, t} = \max(1 - \beta_2^t, 10^{-15})
 \]</div>
 <div class="arithmatex">\[
 \sigma_t = \left(\frac{\hat{\beta} _ {1, t} \cdot \tau}{\sqrt{\hat{\beta} _ {2, t}}}\right) \sqrt{\max(v_t, 0)} + \epsilon _ {\text{eff}} \cdot \hat{\beta} _ {1, t} \cdot \tau, \qquad u_t^{(\text{B2})} = \tanh _ {\mathrm{rat}[13/6]}\left(\frac{\tilde{m}_t}{\max(\sigma_t, 10^{-12})}\right)
 \]</div>
-<p>In <code>tanh_pade_f32</code>, <span class="arithmatex">\(x\)</span> is clamped to <span class="arithmatex">\([-7.9988117, 7.9988117]\)</span> and evaluated via Horner's method as <span class="arithmatex">\(\frac{x P(x^2)}{Q(x^2)} = \frac{x \sum _ {k=0}^6 a_k x^{2k}}{\sum _ {k=0}^3 b_k x^{2k}}\)</span> using the following single-precision constants:</p>
+<p>In <code>tanh_pade_f32</code> (adapted from LLVM/MLIR <code>TanhApproximation</code> with coefficients originating from Eigen <code>generic_fast_tanh_float</code>; see <code>NOTICE</code>), <span class="arithmatex">\(x\)</span> is clamped to <span class="arithmatex">\([-7.9988117, 7.9988117]\)</span> and evaluated via Horner's method as <span class="arithmatex">\(\frac{x P(x^2)}{Q(x^2)} = \frac{x \sum _ {k=0}^6 a_k x^{2k}}{\sum _ {k=0}^3 b_k x^{2k}}\)</span> using the following single-precision constants:</p>
 <table>
 <thead>
 <tr>
@@ -2923,8 +2925,8 @@ d_t^{(\text{B2})} = \mathrm{clamp}(g_t - m_t, -10^{18}, 10^{18}), \qquad v_t = \
 </tr>
 </tbody>
 </table>
-<h3 id="12-single-buffer-triangle-defect-convex-lookahead-momentum-buffer1-td-clm">1.2 Single-Buffer Triangle-Defect Convex Lookahead Momentum (<code>buffer=1</code> / TD-CLM)<a class="headerlink" href="#12-single-buffer-triangle-defect-convex-lookahead-momentum-buffer1-td-clm" title="Permanent link">&para;</a></h3>
-<p>Single-buffer mode drops the second-order variance buffer <span class="arithmatex">\(v_t\)</span> (cutting optimizer state memory by 50%) and bounds the convex lookahead numerator <span class="arithmatex">\(\tilde{m}_t = w_1 m _ {t-1} + w_2 g_t\)</span> (<span class="arithmatex">\(w_1 + w_2 = 1\)</span>) via the <strong>Triangle Inequality</strong> <span class="arithmatex">\(\lvert w_1 m _ {t-1} + w_2 g_t \rvert \le w_1 \lvert m _ {t-1} \rvert + w_2 \lvert g_t \rvert\)</span> and the <strong>residual damping penalty</strong> <span class="arithmatex">\(\delta_t = \lambda \lvert d_t^{(\text{B1})} \rvert\)</span> over the gradient-momentum residual <span class="arithmatex">\(d_t^{(\text{B1})} = \mathrm{clamp}(g_t - m _ {t-1}, -10^{18}, 10^{18})\)</span>:</p>
+<h3 id="12-single-buffer-triangle-damped-convex-lookahead-momentum-buffer1-td-clm">1.2 Single-Buffer Triangle-Damped Convex Lookahead Momentum (<code>buffer=1</code> / TD-CLM)<a class="headerlink" href="#12-single-buffer-triangle-damped-convex-lookahead-momentum-buffer1-td-clm" title="Permanent link">&para;</a></h3>
+<p>Single-buffer mode (<code>TD-CLM</code>, formerly termed Triangle-Defect CLM) drops the second-order variance buffer <span class="arithmatex">\(v_t\)</span> (cutting optimizer state memory by 50%) and bounds the convex lookahead numerator <span class="arithmatex">\(\tilde{m}_t = w_1 m _ {t-1} + w_2 g_t\)</span> (<span class="arithmatex">\(w_1, w_2 \ge 0\)</span>, <span class="arithmatex">\(w_1 + w_2 = 1\)</span>) via the <strong>triangle-inequality upper bound on convex combinations</strong> <span class="arithmatex">\(\lvert w_1 m _ {t-1} + w_2 g_t \rvert \le w_1 \lvert m _ {t-1} \rvert + w_2 \lvert g_t \rvert\)</span> (Boyd &amp; Vandenberghe, 2004, Sec. 3.1.5 &amp; App. A.1.2–A.1.3) plus the <strong><span class="arithmatex">\(L_1\)</span> residual damping penalty</strong> <span class="arithmatex">\(\delta_t = \lambda \lvert d_t^{(\text{B1})} \rvert\)</span> over the gradient-momentum residual <span class="arithmatex">\(d_t^{(\text{B1})} = \mathrm{clamp}(g_t - m _ {t-1}, -10^{18}, 10^{18})\)</span>:</p>
 <div class="arithmatex">\[
 w_1 = \beta_1^2, \qquad w_2 = 1 - \beta_1^2, \qquad \tilde{m}_t = w_1 m _ {t-1} + w_2 g_t
 \]</div>
@@ -2939,7 +2941,7 @@ d_t^{(\text{B1})} = \mathrm{clamp}(g_t - m _ {t-1}, -10^{18}, 10^{18}), \qquad \
 - <em>Sign reversal</em> (<span class="arithmatex">\(g_t = -m _ {t-1}\)</span>, <span class="arithmatex">\(m _ {t-1} \ne 0\)</span>): <span class="arithmatex">\(\lvert d_t \rvert = 2\lvert m _ {t-1} \rvert\)</span>, so <span class="arithmatex">\(u _ {\text{rev}} = \frac{w_1 - w_2}{1 + 2\lambda} \mathrm{sgn}(m _ {t-1})\)</span>, yielding magnitude <span class="arithmatex">\(\lvert u _ {\text{rev}} \rvert = \frac{w_1 - w_2}{1 + 2\lambda}\)</span>.</p>
 <p>Equating the two magnitudes <span class="arithmatex">\(\lvert u _ {\text{spike}} \rvert = \lvert u _ {\text{rev}} \rvert\)</span>, i.e., <span class="arithmatex">\(\frac{w_2}{w_2 + \lambda} = \frac{w_1 - w_2}{1 + 2\lambda}\)</span> (with <span class="arithmatex">\(w_1 = 1 - w_2\)</span>), gives <span class="arithmatex">\(\lambda^* = \frac{2 w_2^2}{1 - 4 w_2} = \frac{2(1 - \beta_1^2)^2}{4\beta_1^2 - 3}\)</span>, which evaluates to <span class="arithmatex">\(\lambda^* \approx 0.3008\)</span> at <span class="arithmatex">\(\beta_1 = 0.9\)</span> (hence default <code>lam=0.3</code>).</p>
 <h3 id="13-triangle-family-t-family-buffert2-buffert1">1.3 Triangle Family (T-Family, <code>buffer="T2"</code> &amp; <code>buffer="T1"</code>)<a class="headerlink" href="#13-triangle-family-t-family-buffert2-buffert1" title="Permanent link">&para;</a></h3>
-<p>The <strong>Triangle Family (T-Family)</strong> modes use tanh-free rational envelopes in both the step direction and update bounds:</p>
+<p>The <strong>Triangle Family (T-Family)</strong> modes use the same triangle-inequality upper bound <span class="arithmatex">\(\lvert \tilde{m}_t \rvert = \lvert w_1 m _ {t-1} + w_2 g_t \rvert \le w_1 \lvert m _ {t-1} \rvert + w_2 \lvert g_t \rvert &lt; \mathcal{E}_t\)</span> (so adding non-negative damping terms preserves <span class="arithmatex">\(u_t \in (-1, 1)\)</span> algebraically) together with <code>tanh</code>-free rational update bounds:</p>
 <ul>
 <li><strong>Two-Buffer Triangle Family (<code>buffer="T2"</code>)</strong>: Uses the lagged residual <span class="arithmatex">\(d_t = \mathrm{clamp}(g_t - m _ {t-1}, -10^{18}, 10^{18})\)</span> (unlike <code>buffer=2</code>, which uses <span class="arithmatex">\(m_t\)</span>) to update <span class="arithmatex">\(v_t = \beta_2 v _ {t-1} + (1 - \beta_2) d_t^2\)</span> (stored with Bitwise-BF16 encoding inside 16-bit FP16 state containers so <span class="arithmatex">\(v_t\)</span> retains an 8-bit exponent range), with bias-corrected scale <span class="arithmatex">\(\sigma_t^{(\text{T2})} = \sqrt{\frac{\max(v_t, 0)}{\hat{\beta} _ {2, t}}}\)</span>:</li>
 </ul>
@@ -2984,13 +2986,13 @@ R = \rho \cdot \max(\lVert p _ {\text{init}} \rVert_2, 1.0), \qquad r_t = \frac{
 \mathrm{sc}[3]_t = \alpha\,\mathrm{sc}[3] _ {t-1} + (1 - \alpha)\,\gamma _ {\text{target}, t}, \qquad \mathrm{sc}[4]_t = \alpha _ {\text{eff}}\,\mathrm{sc}[4] _ {t-1} + (1 - \alpha _ {\text{eff}})\,\beta _ {\text{target}, t}
 \]</div>
 <ul>
-<li><strong>FP16 Safety Bound &amp; Decoupled / Cautious Weight Decay</strong>: When the parameter dtype is <code>Float16</code>, safety radius <span class="arithmatex">\(b _ {\text{safe}, i} = \max(0.01 \lvert p _ {\text{init}, i} \rvert, 1.5 \times 10^{-4})\)</span> is enforced. Under <code>BoundType::Coordinate</code>, it is folded into a single bounding pass via <span class="arithmatex">\(b _ {\text{eff}, i} = \min(b _ {\text{coord}, i}, b _ {\text{safe}, i})\)</span>; under <code>BoundType::Radial</code> and <code>BoundType::None</code>, it is applied directly to the scaled step using the active mode's bound (<code>apply_rational_bound</code> for T-Family or degree-<span class="arithmatex">\((13, 6)\)</span> minimax rational <span class="arithmatex">\(\tanh\)</span> otherwise). Decoupled weight decay then applies <span class="arithmatex">\(p_t = p _ {\text{init}} (1 - \eta\,\mathrm{wd}) - s _ {\text{bounded}}\)</span> (or only on coordinates where <span class="arithmatex">\(s _ {\text{bounded}, i} \cdot p _ {\text{init}, i} \ge 0\)</span> when <code>cautious_weight_decay=True</code>).</li>
+<li><strong>FP16 Safety Bound &amp; Decoupled / Cautious Weight Decay</strong>: When the parameter dtype is <code>Float16</code>, safety radius <span class="arithmatex">\(b _ {\text{safe}, i} = \max(0.01 \lvert p _ {\text{init}, i} \rvert, 1.5 \times 10^{-4})\)</span> is enforced. Under <code>BoundType::Coordinate</code>, it is folded into a single bounding pass via <span class="arithmatex">\(b _ {\text{eff}, i} = \min(b _ {\text{coord}, i}, b _ {\text{safe}, i})\)</span>; under <code>BoundType::Radial</code> and <code>BoundType::None</code>, it is applied directly to the scaled step using the active mode's bound (<code>apply_rational_bound</code> for T-Family or degree-(13, 6) minimax rational <span class="arithmatex">\(\tanh\)</span> otherwise). Decoupled weight decay then applies <span class="arithmatex">\(p_t = p _ {\text{init}} (1 - \eta\,\mathrm{wd}) - s _ {\text{bounded}}\)</span> (or only on coordinates where <span class="arithmatex">\(s _ {\text{bounded}, i} \cdot p _ {\text{init}, i} \ge 0\)</span> when <code>cautious_weight_decay=True</code>).</li>
 </ul>
 <hr />
 <h2 id="2-unbiased-bitwise-stochastic-rounding">2. Unbiased Bitwise Stochastic Rounding<a class="headerlink" href="#2-unbiased-bitwise-stochastic-rounding" title="Permanent link">&para;</a></h2>
-<p>When operating in BF16 or FP16 without FP32 master weights, standard Round-to-Nearest-Even (RNE) causes gradient stagnation under small updates <span class="arithmatex">\(\lvert \Delta w \rvert &lt; 2^{-8} \lvert w \rvert\)</span> (<code>BF16</code>) or <span class="arithmatex">\(\lvert \Delta w \rvert &lt; 2^{-11} \lvert w \rvert\)</span> (<code>FP16</code>). <code>luminav-core</code> implements bitwise stochastic rounding:</p>
+<p>When operating in BF16 or FP16 without FP32 master weights, standard Round-to-Nearest-Even (RNE) causes gradient stagnation under small updates <span class="arithmatex">\(\lvert \Delta w \rvert &lt; 2^{-8} \lvert w \rvert\)</span> (<code>BF16</code>) or <span class="arithmatex">\(\lvert \Delta w \rvert &lt; 2^{-11} \lvert w \rvert\)</span> (<code>FP16</code>). <code>luminav-core</code> implements deterministic, unbiased bitwise stochastic rounding (zero-mean rounding error in expectation over the random seed):</p>
 <div class="arithmatex">\[
-x_{\text{sr}} = \mathcal{Q}\left(x + \mathrm{Uniform}[0, 1) \cdot \Delta_{\text{ULP}}\right)
+x _ {\text{sr}} = \mathcal{Q}\left(x + \mathrm{Uniform}[0, 1) \cdot \Delta _ {\text{ULP}}\right)
 \]</div>
 <p>Generated using a 32-bit MurmurHash3-style spatial bit-avalanche finalizer (<code>fmix32</code> variant with <code>0x85EB_5A6B</code>, <code>_prng</code>) combined with 3D Weyl-Kronecker quasirandom step offsets (<code>_prng_weyl</code>) in <code>src/prng.rs</code>:</p>
 <ul>
@@ -3029,9 +3031,9 @@ x_{\text{sr}} = \mathcal{Q}\left(x + \mathrm{Uniform}[0, 1) \cdot \Delta_{\text{
 <hr />
 <h2 id="4-references">4. References<a class="headerlink" href="#4-references" title="Permanent link">&para;</a></h2>
 <ul>
-<li>L. Maligranda, "Some remarks on the triangle inequality for norms," <em>Banach J. Math. Anal.</em>, vol. 2, no. 2, pp. 31–41, 2008.</li>
+<li>S. Boyd and L. Vandenberghe, <em>Convex Optimization</em>, Cambridge University Press, 2004 (Sec. 2.1.4 p. 24, Sec. 3.1.5 p. 73, App. A.1.2–A.1.3 pp. 634–635).</li>
 <li>T. Dozat, "Incorporating Nesterov momentum into Adam," <em>ICLR Workshop</em>, pp. 1–4, 2016.</li>
-<li>M. R. Zhang, J. Lucas, G. E. Hinton, and J. Ba, "Lookahead optimizer: <span class="arithmatex">\(k\)</span> steps forward, 1 step back," <em>NeurIPS</em>, vol. 32, pp. 9593–9604, 2019.</li>
+<li>M. R. Zhang, J. Lucas, J. Ba, and G. E. Hinton, "Lookahead optimizer: <span class="arithmatex">\(k\)</span> steps forward, 1 step back," <em>NeurIPS</em>, vol. 32, pp. 9593–9604, 2019.</li>
 <li>J. Zhuang <em>et al.</em>, "AdaBelief optimizer: Adapting stepsizes by the belief in observed gradients," <em>NeurIPS</em>, vol. 33, pp. 18795–18806, 2020.</li>
 <li>S. Taniguchi <em>et al.</em>, "ADOPT: Modified Adam can converge with any <span class="arithmatex">\(\beta_2\)</span> with the optimal rate," <em>NeurIPS</em>, vol. 37, pp. 72438–72474, 2024.</li>
 <li>W. Jiang <em>et al.</em>, "Adaptive variance reduction for stochastic optimization under weaker assumptions," <em>NeurIPS</em>, vol. 37, pp. 22047–22080, 2024.</li>

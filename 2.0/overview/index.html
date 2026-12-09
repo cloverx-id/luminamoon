@@ -2984,8 +2984,8 @@
 <tr>
 <td style="text-align: left;"><strong>LuminaV Optimizer</strong></td>
 <td style="text-align: left;"><a href="../optimize/standalone_guide/"><code>optimizer/</code></a></td>
-<td style="text-align: left;"><code>Active</code> (<code>v2.0.0</code>)</td>
-<td style="text-align: left;">LuminaV v2.0.0 optimizer with CPU SIMD (AVX-512/AVX2/NEON), optional CubeCL GPU backend, Triton AOT (182 ELF64 GPU binaries) / JIT kernels, Triangle Family (<code>buffer="T1"</code>, <code>"T2"</code>), CWD, RTV, opt-in RPM (<code>momentum_type="rpm"</code>, pairwise Cayley rotation), configurable <code>bound_floor</code>, FSDP2/DTensor/HSDP sync, and MurmurHash3 + 3D Weyl-Kronecker stochastic rounding.</td>
+<td style="text-align: left;"><code>Active</code> (<code>v2.0.1</code> / Math <code>v2.0.0</code>)</td>
+<td style="text-align: left;">LuminaV v2.0.0 optimizer with CPU SIMD (AVX-512/AVX2/NEON), optional CubeCL GPU backend, Triton AOT (182 ELF64 GPU binaries) / JIT kernels, Dual-Buffer CLM, Single-Buffer Triangle-Damped CLM (<code>buffer=1</code>), Triangle Family (<code>buffer="T1"</code>, <code>"T2"</code>), CWD, RTV, opt-in RPM (<code>momentum_type="rpm"</code>, pairwise Cayley rotation), configurable <code>bound_floor</code>, FSDP2/DTensor/HSDP sync, and MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding.</td>
 <td style="text-align: left;"><a href="../optimize/standalone_guide/">Optimizer Guide</a></td>
 </tr>
 <tr>
@@ -3140,7 +3140,7 @@
 <td style="text-align: left;"><code>lam</code></td>
 <td style="text-align: left;"><code>float</code></td>
 <td style="text-align: left;"><code>0.3</code></td>
-<td style="text-align: left;">Residual damping penalty weight (λ) on <code>abs(d_t) = abs(g_t - m_{t-1})</code> in 1-Buffer TD-CLM (<code>buffer=1</code>) and Triangle Family (<code>buffer="T1"</code>, <code>"T2"</code>; split <code>0.5*lam*abs(d_t) + 0.5*lam*sigma_t</code> in <code>"T2"</code>).</td>
+<td style="text-align: left;">L1 residual damping weight (λ) on <code>abs(d_t) = abs(g_t - m_{t-1})</code> in 1-Buffer Triangle-Damped CLM (<code>buffer=1</code>) and Triangle Family (<code>buffer="T1"</code>, <code>"T2"</code>), paired with the triangle-inequality upper bound <code>abs(w1 * m_{t-1} + w2 * g_t) &lt;= w1 * abs(m_{t-1}) + w2 * abs(g_t)</code> (split <code>0.5 * lam * abs(d_t) + 0.5 * lam * sigma_t</code> in <code>"T2"</code>).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>cautious</code></td>
@@ -3158,13 +3158,13 @@
 <td style="text-align: left;"><code>buffer</code></td>
 <td style="text-align: left;"><code>int &#124; str</code></td>
 <td style="text-align: left;"><code>2</code></td>
-<td style="text-align: left;">State mode: <code>2</code> for 2-Buffer CLM, <code>1</code> for 1-Buffer TD-CLM, <code>"T2"</code> (<code>"t2"</code>) for 2-Buffer Triangle Family (<code>tanh</code>-free), or <code>"T1"</code> (<code>"t1"</code>) for 1-Buffer Triangle Family (<code>tanh</code>-free).</td>
+<td style="text-align: left;">State mode: <code>2</code> for 2-Buffer CLM, <code>1</code> for 1-Buffer Triangle-Damped CLM (<code>TD-CLM</code>, triangle-inequality upper bound + L1 residual damping, -50% state memory), <code>"T2"</code> (<code>"t2"</code>) for 2-Buffer Triangle Family (<code>tanh</code>-free), or <code>"T1"</code> (<code>"t1"</code>) for 1-Buffer Triangle Family (<code>tanh</code>-free, <code>sqrt</code>-free, -50% state memory).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>stochastic_rounding</code></td>
 <td style="text-align: left;"><code>bool</code></td>
 <td style="text-align: left;"><code>True</code></td>
-<td style="text-align: left;">Applies MurmurHash3 + 3D Weyl-Kronecker stochastic rounding when writing to <code>bfloat16</code> / <code>float16</code> weights and states.</td>
+<td style="text-align: left;">Applies MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding when writing to <code>bfloat16</code> / <code>float16</code> weights and states.</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>bound</code></td>
@@ -3176,7 +3176,7 @@
 <td style="text-align: left;"><code>bound_type</code></td>
 <td style="text-align: left;"><code>str</code></td>
 <td style="text-align: left;"><code>"coordinate"</code></td>
-<td style="text-align: left;">Bounding mode: <code>"coordinate"</code> (element-wise) or <code>"radial"</code> (global norm ratio).</td>
+<td style="text-align: left;">Bounding mode: <code>"coordinate"</code> (element-wise) or <code>"radial"</code> (per-tensor L2 norm).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>bound_ratio</code></td>
@@ -3242,7 +3242,7 @@
 <td style="text-align: left;"><code>seed</code></td>
 <td style="text-align: left;"><code>int</code></td>
 <td style="text-align: left;"><code>1337</code></td>
-<td style="text-align: left;">Base seed for deterministic MurmurHash3 + 3D Weyl-Kronecker stochastic rounding.</td>
+<td style="text-align: left;">Base seed for deterministic MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding.</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>tuning</code></td>
@@ -3270,7 +3270,7 @@
 <li>
 <p><strong>LuminaV Algorithm Math Version (<code>v2.0.0</code>)</strong>:</p>
 <ul>
-<li>Tracks the optimizer mathematical specification (Dual-Buffer CLM, Single-Buffer TD-CLM, Triangle Family <code>T1</code>/<code>T2</code>, CWD, RTV, RPM, and MurmurHash3 + 3D Weyl-Kronecker stochastic rounding).</li>
+<li>Tracks the optimizer mathematical specification (Dual-Buffer CLM, Single-Buffer TD-CLM, Triangle Family <code>T1</code>/<code>T2</code>, CWD, RTV, RPM, and MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding).</li>
 <li>Exposed read-only via <code>LuminaV.MATH_VERSION</code> and <code>LuminaV.get_math_version()</code>.</li>
 <li>See <a href="../changelogs/LUMINAV_ALGORITHM_CHANGELOG/"><code>changelogs/LUMINAV_ALGORITHM_CHANGELOG.md</code></a>.</li>
 </ul>
@@ -3377,7 +3377,7 @@
 <li><strong>Q&amp;A (FAQ)</strong>: <a href="../faq/"><code>docs/faq/</code></a></li>
 </ul>
 <h2 id="theoretical-references-citation">Theoretical References &amp; Citation<a class="headerlink" href="#theoretical-references-citation" title="Permanent link">&para;</a></h2>
-<p>Lumina Moon's algorithms are built upon published mathematical principles, including Maligranda's triangle inequality envelopes, rational neural networks, and decoupled weight decay.</p>
+<p>Lumina Moon's algorithms build upon published mathematical principles, including convex-combination norm bounds via the triangle inequality (Boyd &amp; Vandenberghe, 2004), rational neural networks, and decoupled weight decay.</p>
 <p>For the full component mapping, literature comparisons, and BibTeX entries, see <a href="../references/"><code>references/README.md</code></a> and <a href="https://github.com/cloverx-id/luminamoon/blob/main/references/bibliography.bib"><code>references/bibliography.bib</code></a>.</p>
 <p>To cite this repository in academic work:</p>
 <div class="language-bibtex highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="nc">@misc</span><span class="p">{</span><span class="nl">loomy2026</span><span class="p">,</span>

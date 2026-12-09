@@ -3387,11 +3387,6 @@
 
 
 <h1 id="technical-qa">Technical Q&amp;A<a class="headerlink" href="#technical-qa" title="Permanent link">&para;</a></h1>
-<p align="center">
-  <img src="faq_tech_host.jpg" alt="Nihilux / Aha" width="220" style="border-radius: 14px;" /><br />
-  <sub><em>Image: Nihilux / Aha from Honkai: Star Rail</em></sub>
-</p>
-
 <p>Oh, look who came back for the technical cards... Alright then, let's lay everything out on the table: drop-in usage, <code>LuminaV</code>, <code>AutoTune</code>, <code>execution="auto"</code>, day-1 troubleshooting, <code>fsdp_sync</code>, <code>HashPinFilter</code>, and all the little traps that usually trip people up on run one. Plain talk, zero sales pitch, promise...</p>
 <p><em>(Looking for who built this, licensing, funding, or general project notes instead? Check the <a href="../">General Q&amp;A</a>.)</em></p>
 <p><strong>Quick Jump:</strong></p>
@@ -3438,7 +3433,7 @@
 </tr>
 <tr>
 <td style="text-align: left;"><strong><code>buffer=1</code></strong></td>
-<td style="text-align: left;">Single-Buffer TD-CLM (Triangle-Defect CLM)</td>
+<td style="text-align: left;">Single-Buffer TD-CLM (Triangle-Damped CLM)</td>
 <td style="text-align: left;"><code>exp_avg</code> (<span class="arithmatex">\(m\)</span>) only</td>
 <td style="text-align: left;"><code>2 B/param</code> (-50%)</td>
 <td style="text-align: left;">Minimax rational <code>tanh</code> (no variance <code>sqrt</code>; coord bound uses <code>sqrt</code>)</td>
@@ -3462,7 +3457,7 @@
 </tr>
 </tbody>
 </table>
-<p>Under the hood, <code>buffer=2</code> uses two-step lookahead (<span class="arithmatex">\(\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}\)</span>) with degree-<span class="arithmatex">\((13, 6)\)</span> minimax rational <span class="arithmatex">\(\tanh\)</span>; <code>buffer=1</code> replaces <span class="arithmatex">\(v\)</span> via the Triangle Inequality plus a triangle-defect penalty <span class="arithmatex">\(\lambda \lvert g_t - m _ {t-1} \rvert\)</span> (<code>lam=0.3</code>); <code>buffer="T2"</code> blends <span class="arithmatex">\(0.5\lambda\lvert d_t \rvert + 0.5\lambda\sigma_t\)</span> (<span class="arithmatex">\(\sigma_t = \sqrt{\max(v_t, 0)/\hat{\beta} _ {2,t}}\)</span>) with rational bounds; and <code>buffer="T1"</code> pairs the Triangle-Defect envelope with rational bounds.</p>
+<p>Under the hood, <code>buffer=2</code> uses one-step convex lookahead (<span class="arithmatex">\(\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}\)</span>) with degree-(13, 6) minimax rational <span class="arithmatex">\(\tanh\)</span>; <code>buffer=1</code> replaces <span class="arithmatex">\(v\)</span> via the triangle-inequality upper bound plus an <span class="arithmatex">\(L_1\)</span> gradient-momentum residual damping penalty <span class="arithmatex">\(\lambda \lvert g_t - m _ {t-1} \rvert\)</span> (<code>lam=0.3</code>); <code>buffer="T2"</code> blends <span class="arithmatex">\(0.5\lambda\lvert d_t \rvert + 0.5\lambda\sigma_t\)</span> (<span class="arithmatex">\(\sigma_t = \sqrt{\max(v_t, 0)/\hat{\beta} _ {2,t}}\)</span>) with rational bounds; and <code>buffer="T1"</code> pairs the triangle-inequality envelope with rational bounds.</p>
 <h3 id="how-does-master_weights-work-none-semi-full">How does <code>master_weights</code> work (<code>"none"</code>, <code>"semi"</code>, <code>"full"</code>)?<a class="headerlink" href="#how-does-master_weights-work-none-semi-full" title="Permanent link">&para;</a></h3>
 <p>Simple question: how much extra FP32 memory do you want to spend per 16-bit (<code>bfloat16</code>/<code>float16</code>) parameter?</p>
 <table>
@@ -3481,7 +3476,7 @@
 <td style="text-align: left;">None</td>
 <td style="text-align: left;">16-bit (<code>Bitwise-BF16</code> for FP16)</td>
 <td style="text-align: left;"><code>2 B/p</code> vs <code>4 B/p</code></td>
-<td style="text-align: left;">Uses MurmurHash3 + 3D Weyl-Kronecker stochastic rounding so small updates don't stagnate</td>
+<td style="text-align: left;">Uses MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding so small updates don't stagnate</td>
 </tr>
 <tr>
 <td style="text-align: left;"><strong><code>"semi"</code></strong></td>
@@ -3634,7 +3629,7 @@
 <li><strong>Sharded <code>FSDP1</code> (<code>FlatParameter</code>), <code>FSDP2</code> (<code>DTensor</code>), and <code>HSDP</code>:</strong> Set <strong><code>fsdp_sync=True</code></strong>. Because each rank owns only a local shard, <code>fsdp_sync=True</code> batches global reduction scalars (<code>mask.sum()</code>, <span class="arithmatex">\(\lVert u \rVert_2^2\)</span>, <span class="arithmatex">\(\lVert \theta \rVert_2^2\)</span>), handles asymmetric <code>grad=None</code> / empty shards deterministically, and aligns global stochastic-rounding shard offsets across the mesh.</li>
 </ul>
 <h3 id="how-does-stochastic-rounding-stay-in-sync-across-ddp-and-fsdp2-ranks">How does Stochastic Rounding stay in sync across DDP and FSDP2 ranks?<a class="headerlink" href="#how-does-stochastic-rounding-stay-in-sync-across-ddp-and-fsdp2-ranks" title="Permanent link">&para;</a></h3>
-<p>Because it doesn't touch stateful <code>torch.rand</code> streams that can drift across ranks. <code>LuminaV</code> generates rounding noise from a <strong>stateless MurmurHash3 + 3D Weyl-Kronecker counter PRNG</strong> keyed by <code>(seed, step, param_index, global_element_offset)</code>:</p>
+<p>Because it doesn't touch stateful <code>torch.rand</code> streams that can drift across ranks. <code>LuminaV</code> generates rounding noise from a <strong>stateless MurmurHash3-style + 3D Weyl-Kronecker counter PRNG</strong> keyed by <code>(seed, step, param_index, global_element_offset)</code>:</p>
 <ul>
 <li>Under <strong>DDP</strong>, every rank computes identical element indices and lands on identical rounded 16-bit weights without broadcasting RNG state.</li>
 <li>Under <strong>FSDP2</strong>, <code>LuminaV</code> extracts each shard's global element offset so sharded <code>DTensor</code> updates match unsharded single-GPU stochastic rounding element-for-element.</li>
