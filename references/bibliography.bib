@@ -8,17 +8,15 @@
   note = {Loomy 2 repository}
 }
 
-@article{maligranda2008triangle,
-  title = {Some remarks on the triangle inequality for norms},
-  author = {Maligranda, Lech},
-  journal = {Banach Journal of Mathematical Analysis},
-  volume = {2},
-  number = {2},
-  pages = {31--41},
-  year = {2008},
-  publisher = {Springer Science and Business Media LLC},
-  doi = {10.15352/bjma/1240336290},
-  url = {https://doi.org/10.15352/bjma/1240336290}
+@book{boyd2004convex,
+  title = {Convex Optimization},
+  author = {Boyd, Stephen and Vandenberghe, Lieven},
+  year = {2004},
+  publisher = {Cambridge University Press},
+  address = {Cambridge, UK},
+  isbn = {978-0-521-83378-3},
+  doi = {10.1017/CBO9780511804441},
+  url = {https://web.stanford.edu/~boyd/cvxbook/}
 }
 
 @inproceedings{dozat2016nadam,
@@ -422,7 +420,7 @@
   pages = {912--926},
   year = {2026},
   doi = {10.48550/arXiv.2603.05451},
-  url = {https://arxiv.org/abs/2603.05451}
+  url = {https://proceedings.mlsys.org/paper_files/paper/2026/hash/ae8b0b5838ba510daff1198474e7b984-Abstract-Conference.html}
 }
 
 @inproceedings{goncalves2025adasplash,
@@ -444,7 +442,7 @@
   pages = {68174--68193},
   year = {2025},
   doi = {10.48550/arXiv.2411.09009},
-  url = {https://arxiv.org/abs/2411.09009}
+  url = {https://proceedings.iclr.cc/paper_files/paper/2025/hash/aa963ac256590bb7ad5fc26c68229a3a-Abstract-Conference.html}
 }
 
 @inproceedings{gale2023megablocks,
@@ -521,7 +519,7 @@
   pages = {3848--3860},
   year = {2023},
   doi = {10.14778/3611540.3611569},
-  url = {https://doi.org/10.14778/3611540.3611569}
+  url = {https://www.vldb.org/pvldb/vol16/p3848-huang.pdf}
 }
 
 @inproceedings{liang2025torchtitan,
@@ -543,7 +541,7 @@
   year = {2024},
   publisher = {Curran Associates, Inc.},
   doi = {10.52202/079017-2193},
-  url = {https://arxiv.org/abs/2407.08608}
+  url = {https://proceedings.neurips.cc/paper_files/paper/2024/hash/7ede97c3e082c6df10a8d6103a2eebd2-Abstract-Conference.html}
 }
 
 @article{wang2024alflb,
@@ -559,9 +557,10 @@
   title = {Stronger Normalization-Free {Transformers}},
   author = {Chen, Mingzhi and Lu, Taiming and Zhu, Jiachen and Sun, Mingjie and Liu, Zhuang},
   booktitle = {Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
+  pages = {27418--27428},
   year = {2026},
   doi = {10.48550/arXiv.2512.10938},
-  url = {https://arxiv.org/abs/2512.10938}
+  url = {https://openaccess.thecvf.com/content/CVPR2026/html/Chen_Stronger_Normalization-Free_Transformers_CVPR_2026_paper.html}
 }
 
 @inproceedings{nikdan2026eco,
@@ -573,7 +572,7 @@
   year = {2026},
   publisher = {PMLR},
   doi = {10.48550/arXiv.2601.22101},
-  url = {https://arxiv.org/abs/2601.22101}
+  url = {https://proceedings.mlr.press/v306/nikdan26a.html}
 }
 
 @inproceedings{topollai2026quant,
@@ -585,4 +584,42 @@
   publisher = {Association for Computational Linguistics},
   doi = {10.18653/2026.emnlp-main.2526},
   url = {https://aclanthology.org/2026.emnlp-main.2526/}
+}
+
+@inproceedings{tillet2019triton,
+  title = {{Triton}: An Intermediate Language and Compiler for Tiled Neural Network Computations},
+  author = {Tillet, Philippe and Kung, H. T. and Cox, David},
+  booktitle = {Proceedings of the 3rd ACM SIGPLAN International Workshop on Machine Learning and Programming Languages (MAPL)},
+  pages = {10--19},
+  year = {2019},
+  publisher = {ACM},
+  doi = {10.1145/3315508.3329973},
+  url = {https://doi.org/10.1145/3315508.3329973}
+}
+
+@inproceedings{broder1997resemblance,
+  title = {On the Resemblance and Containment of Documents},
+  author = {Broder, Andrei Z.},
+  booktitle = {Proceedings. Compression and Complexity of SEQUENCES 1997},
+  pages = {21--29},
+  year = {1997},
+  publisher = {IEEE},
+  doi = {10.1109/SEQUEN.1997.666900},
+  url = {https://doi.org/10.1109/SEQUEN.1997.666900}
+}
+
+@misc{appleby2016murmurhash3,
+  author = {Appleby, Austin},
+  title = {{SMHasher} and {MurmurHash3}},
+  year = {2016},
+  howpublished = {\url{https://github.com/aappleby/smhasher}},
+  note = {Public domain reference implementation (\texttt{fmix32} and \texttt{fmix64} finalizers)}
+}
+
+@misc{eigen_mlir_tanh,
+  author = {Guennebaud, Ga{\"e}l and Gonnet, Pedro and {LLVM/MLIR contributors}},
+  title = {Degree-(13, 6) Minimax Rational Approximation for Single-Precision Hyperbolic Tangent},
+  year = {2021},
+  howpublished = {\url{https://github.com/llvm/llvm-project/blob/main/mlir/lib/Dialect/Math/Transforms/PolynomialApproximation.cpp}},
+  note = {LLVM/MLIR \texttt{TanhApproximation} (Apache-2.0 WITH LLVM-exception); coefficients originating from Eigen \texttt{generic\_fast\_tanh\_float}}
 }

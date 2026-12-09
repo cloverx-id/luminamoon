@@ -2,7 +2,7 @@
 
 **Loomy 2 (`luminamoon`)** is a deep learning optimization, rational neural architecture, and dataset text processing library built in Rust (Edition 2024) with a Python C-extension bridge (`PyO3 0.30.1` `abi3-py310` & `abi3t`). It includes:
 
-1. **LuminaV Optimizer v2.0.0**: Low-precision numerical optimization library with host CPU SIMD (`AVX-512`, `AVX2`, `NEON`), optional CubeCL portable GPU compute (`wgpu`, Vulkan, Metal, CUDA, HIP, CPU), Triton JIT/AOT GPU kernels, CWD, RTV, configurable `bound_floor`, FSDP1/FSDP2 (`DTensor`)/HSDP sync, and MurmurHash3 + 3D Weyl-Kronecker stochastic rounding.
+1. **LuminaV Optimizer v2.0.0**: Low-precision numerical optimization library with host CPU SIMD (`AVX-512`, `AVX2`, `NEON`), optional CubeCL portable GPU compute (`wgpu`, Vulkan, Metal, CUDA, HIP, CPU), Triton JIT/AOT GPU kernels, CWD, RTV, configurable `bound_floor`, FSDP1/FSDP2 (`DTensor`)/HSDP sync, and MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding.
 2. **Lumina Moon Data Engine v2.0.0**: `DataPipeline` with document-isolated `SequencePacker` / `TokenBatch`, `AVX-512BW` / `AVX2` / `NEON` CPU SIMD text normalization, `StringTensor` (16-byte `StringView16`, Arrow PyCapsule `__arrow_c_array__`, and contiguous GPU buffers), heuristic Shannon quality filtering, two-stage `XXH3-128` (`LMWL v2` WAL) and double-hashed MinHash LSH (adapted from Kirsch-Mitzenmacher) deduplication, code-safe PII masking, `TokenRingBuffer`, and 256-byte `LMDL v2` Ping-Pong CRC32 checkpointing.
 3. **Ra-Family Neural Architecture v2.0.0**: Rational, `tanh`-free and square-root-free neural components (`RaNorm`, `RaBatchNorm2d`, `DynamicRaTanh`, `RaTanh`, `RaGELU`, `RaSwiGLU`, `RaGLU`, `ra_softmax`, `RaAttention`, `ra_attention`, `LinearCrossEntropy`, `linear_cross_entropy`, `RaMoE`).
 
@@ -26,6 +26,6 @@
 ## Overview
 
 - **Lazy Root Imports & Optional Dependencies**: The base wheel ships with `dependencies = []`, and `import luminamoon` only loads version metadata until a subpackage (`optimizer`, `nn`, or `data`) is accessed.
-- **Dual-Buffer CLM, Single-Buffer TD-CLM & Triangle Family**: Convex Lookahead Momentum (CLM), Triangle-Defect Convex Lookahead Momentum (TD-CLM), and `tanh`-free Triangle Family (`T1`/`T2`) with the Triangle Inequality Envelope and optional 50% optimizer state memory reduction.
+- **Dual-Buffer CLM, Single-Buffer TD-CLM & Triangle Family**: Convex Lookahead Momentum (CLM), Triangle-Damped Convex Lookahead Momentum (TD-CLM), and `tanh`-free Triangle Family (`T1`/`T2`) using the triangle-inequality upper bound and optional 50% optimizer state memory reduction.
 - **`DataPipeline`, Dual-Layout `StringTensor` & Resumable Checkpoints**: Document-isolated `SequencePacker`, 16-byte `StringView16` + Arrow PyCapsule & contiguous GPU buffers, parallel Rayon preprocessing (`FusedPipeline`), two-stage `XXH3-128` `LMWL v2` WAL deduplication, and 256-byte `LMDL v2` Ping-Pong CRC32 checkpoints.
 - **Free-Threaded Python Support**: Compatible with Python 3.10 through 3.15+ via CPython Stable ABI (`abi3` & `abi3t` / PEP 703) with `py.detach()` GIL release during Rust execution.

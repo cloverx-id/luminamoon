@@ -1,6 +1,6 @@
 # `luminav-core`: Mathematical Foundations & State Invariants
 
-`luminav-core` is the foundational dependency of the LuminaV optimizer workspace. It contains pure mathematical specifications, fixed-size parameter state buffers, precision conversions, and unbiased bitwise stochastic rounding routines without platform-specific SIMD or GPU code.
+`luminav-core` is the foundational dependency of the LuminaV optimizer workspace. It contains pure mathematical specifications, fixed-size parameter state buffers, precision conversions, and deterministic, unbiased bitwise stochastic rounding routines (zero-mean rounding error in expectation over the random seed) without platform-specific SIMD or GPU code.
 
 ---
 
@@ -8,13 +8,13 @@
 
 For step $t = \max(\mathrm{step}, 1)$, parameter vector $p _ {\text{init}} \in \mathbb{R}^N$, and raw gradient $g _ {\text{raw}} \in \mathbb{R}^N$, `luminav-core` sanitizes inputs and residuals before computing updates (`sanitize_gradient`, `clamp_defect`):
 
-$$
+```math
 g_t = \begin{cases} \mathrm{clamp}(g _ {\text{raw}}, -10^{18}, 10^{18}) & \text{if } \mathrm{isfinite}(g _ {\text{raw}}) \text{ and } \lvert g _ {\text{raw}} \rvert < 10^{38} \\ 0 & \text{otherwise} \end{cases}
-$$
+```
 
 ### 1.1 Dual-Buffer Convex Lookahead Momentum (`buffer=2` / CLM)
 
-Dual-buffer mode tracks first-order momentum $m_t$, convex lookahead numerator $\tilde{m}_t$, and second-moment belief variance $v_t$ over the clamped gradient-momentum residual $d_t^{(\text{B2})} = \mathrm{clamp}(g_t - m_t, -10^{18}, 10^{18})$:
+Dual-buffer mode tracks first-order momentum $m_t$, one-step convex lookahead numerator $\tilde{m}_t$, and second-moment gradient-momentum residual variance $v_t$ over the clamped residual $d_t^{(\text{B2})} = \mathrm{clamp}(g_t - m_t, -10^{18}, 10^{18})$:
 
 $$
 m_t = \beta_1 m _ {t-1} + (1 - \beta_1) g_t, \qquad \tilde{m}_t = \beta_1 m_t + (1 - \beta_1) g_t = \beta_1^2 m _ {t-1} + (1 - \beta_1^2) g_t
@@ -24,9 +24,9 @@ $$
 d_t^{(\text{B2})} = \mathrm{clamp}(g_t - m_t, -10^{18}, 10^{18}), \qquad v_t = \beta_2 v _ {t-1} + (1 - \beta_2) \left(d_t^{(\text{B2})}\right)^2
 $$
 
-*(Under FP16 parameter/state containers, optimizer states are encoded as Bitwise-BF16 inside the 16-bit container, retaining an 8-bit exponent range without capping $v_t$ at $65000.0$. When `variance_type="rtv"` is enabled on 2-buffer modes for $t > 1$, large residual magnitudes $\lvert d_t\rvert$ are rationally tempered relative to `variance_temper` $\cdot \max(\sigma _ {\text{prev}}, \lvert m _ {\text{prev}}\rvert)$ before updating $v_t$.)*
+> **Note**: Under FP16 parameter/state containers, optimizer states are encoded as Bitwise-BF16 inside the 16-bit container, retaining an 8-bit exponent range without capping $v_t$ at `65000.0`. When `variance_type="rtv"` is enabled on 2-buffer modes for $t > 1$, large residual magnitudes $\lvert d_t\rvert$ are rationally tempered relative to `variance_temper` $\cdot \max(\sigma _ {\text{prev}}, \lvert m _ {\text{prev}}\rvert)$ before updating $v_t$.
 
-Bias-corrected scaling and degree-$(13, 6)$ minimax rational hyperbolic tangent projection (`tanh_pade_f32`):
+Bias-corrected scaling and degree-(13, 6) minimax rational hyperbolic tangent projection (named `tanh_pade_f32` in `v2.0.x`; uses minimax rational coefficients, not Padé):
 
 $$
 \hat{\beta} _ {1, t} = 1 - \beta_1^{t+1}, \qquad \hat{\beta} _ {2, t} = \max(1 - \beta_2^t, 10^{-15})
@@ -36,7 +36,7 @@ $$
 \sigma_t = \left(\frac{\hat{\beta} _ {1, t} \cdot \tau}{\sqrt{\hat{\beta} _ {2, t}}}\right) \sqrt{\max(v_t, 0)} + \epsilon _ {\text{eff}} \cdot \hat{\beta} _ {1, t} \cdot \tau, \qquad u_t^{(\text{B2})} = \tanh _ {\mathrm{rat}[13/6]}\left(\frac{\tilde{m}_t}{\max(\sigma_t, 10^{-12})}\right)
 $$
 
-In `tanh_pade_f32`, $x$ is clamped to $[-7.9988117, 7.9988117]$ and evaluated via Horner's method as $\frac{x P(x^2)}{Q(x^2)} = \frac{x \sum _ {k=0}^6 a_k x^{2k}}{\sum _ {k=0}^3 b_k x^{2k}}$ using the following single-precision constants:
+In `tanh_pade_f32` (adapted from LLVM/MLIR `TanhApproximation` with coefficients originating from Eigen `generic_fast_tanh_float`; see `NOTICE`), $x$ is clamped to $[-7.9988117, 7.9988117]$ and evaluated via Horner's method as $\frac{x P(x^2)}{Q(x^2)} = \frac{x \sum _ {k=0}^6 a_k x^{2k}}{\sum _ {k=0}^3 b_k x^{2k}}$ using the following single-precision constants:
 
 | Numerator Coefficient | Value (`f32`) | Denominator Coefficient | Value (`f32`) |
 | :--- | :--- | :--- | :--- |
@@ -48,9 +48,9 @@ In `tanh_pade_f32`, $x$ is clamped to $[-7.9988117, 7.9988117]$ and evaluated vi
 | $a_5$ (`ALPHA_11`) | `2.000188e-13` | | |
 | $a_6$ (`ALPHA_13`) | `-2.7607684e-16` | | |
 
-### 1.2 Single-Buffer Triangle-Defect Convex Lookahead Momentum (`buffer=1` / TD-CLM)
+### 1.2 Single-Buffer Triangle-Damped Convex Lookahead Momentum (`buffer=1` / TD-CLM)
 
-Single-buffer mode drops the second-order variance buffer $v_t$ (cutting optimizer state memory by 50%) and bounds the convex lookahead numerator $\tilde{m}_t = w_1 m _ {t-1} + w_2 g_t$ ($w_1 + w_2 = 1$) via the **Triangle Inequality** $\lvert w_1 m _ {t-1} + w_2 g_t \rvert \le w_1 \lvert m _ {t-1} \rvert + w_2 \lvert g_t \rvert$ and the **residual damping penalty** $\delta_t = \lambda \lvert d_t^{(\text{B1})} \rvert$ over the gradient-momentum residual $d_t^{(\text{B1})} = \mathrm{clamp}(g_t - m _ {t-1}, -10^{18}, 10^{18})$:
+Single-buffer mode (`TD-CLM`, formerly termed Triangle-Defect CLM) drops the second-order variance buffer $v_t$ (cutting optimizer state memory by 50%) and bounds the convex lookahead numerator $\tilde{m}_t = w_1 m _ {t-1} + w_2 g_t$ ($w_1, w_2 \ge 0$, $w_1 + w_2 = 1$) via the **triangle-inequality upper bound on convex combinations** $\lvert w_1 m _ {t-1} + w_2 g_t \rvert \le w_1 \lvert m _ {t-1} \rvert + w_2 \lvert g_t \rvert$ (Boyd & Vandenberghe, 2004, Sec. 3.1.5 & App. A.1.2–A.1.3) plus the **$L_1$ residual damping penalty** $\delta_t = \lambda \lvert d_t^{(\text{B1})} \rvert$ over the gradient-momentum residual $d_t^{(\text{B1})} = \mathrm{clamp}(g_t - m _ {t-1}, -10^{18}, 10^{18})$:
 
 $$
 w_1 = \beta_1^2, \qquad w_2 = 1 - \beta_1^2, \qquad \tilde{m}_t = w_1 m _ {t-1} + w_2 g_t
@@ -72,7 +72,7 @@ Equating the two magnitudes $\lvert u _ {\text{spike}} \rvert = \lvert u _ {\tex
 
 ### 1.3 Triangle Family (T-Family, `buffer="T2"` & `buffer="T1"`)
 
-The **Triangle Family (T-Family)** modes use tanh-free rational envelopes in both the step direction and update bounds:
+The **Triangle Family (T-Family)** modes use the same triangle-inequality upper bound $\lvert \tilde{m}_t \rvert = \lvert w_1 m _ {t-1} + w_2 g_t \rvert \le w_1 \lvert m _ {t-1} \rvert + w_2 \lvert g_t \rvert < \mathcal{E}_t$ (so adding non-negative damping terms preserves $u_t \in (-1, 1)$ algebraically) together with `tanh`-free rational update bounds:
 
 - **Two-Buffer Triangle Family (`buffer="T2"`)**: Uses the lagged residual $d_t = \mathrm{clamp}(g_t - m _ {t-1}, -10^{18}, 10^{18})$ (unlike `buffer=2`, which uses $m_t$) to update $v_t = \beta_2 v _ {t-1} + (1 - \beta_2) d_t^2$ (stored with Bitwise-BF16 encoding inside 16-bit FP16 state containers so $v_t$ retains an 8-bit exponent range), with bias-corrected scale $\sigma_t^{(\text{T2})} = \sqrt{\frac{\max(v_t, 0)}{\hat{\beta} _ {2, t}}}$:
 
@@ -110,9 +110,9 @@ $$
 
 - **Radial ($L_2$-Norm) Bound (`bound_type="radial"`)** (T-Family guards $R$ with $\max(R, 10^{-12})$ and computes $\beta _ {\text{target}, t} = \frac{1 + r_t}{1 + r_t + r_t^2}$):
 
-$$
+```math
 R = \rho \cdot \max(\lVert p _ {\text{init}} \rVert_2, 1.0), \qquad r_t = \frac{\eta \cdot \gamma _ {\text{eff}} \lVert u _ {\text{eff}, t} \rVert_2}{R}, \qquad \beta _ {\text{target}, t} = \begin{cases} 1.0 & \text{if } r_t < 10^{-4} \\ \dfrac{\tanh _ {\mathrm{rat}[13/6]}(r_t)}{\max(r_t, 10^{-8})} & \text{otherwise} \end{cases}
-$$
+```
 
 Here $\gamma _ {\text{eff}} = 1.0$ when `cautious=False`, $\gamma _ {\text{target}, t}$ in 2-Pass mode (or $t = 1$), and the updated $\mathrm{sc}[3]_t$ when computing the post-step radial target in 1-Pass mode ($t > 1$). The applied radial factor scales the step as $s _ {\text{bounded}} = s_t \cdot \beta_t$, where $\beta_t = \beta _ {\text{target}, t}$ in 2-Pass mode (or $t = 1$) and $\beta_t = \mathrm{sc}[4] _ {t-1}$ in 1-Pass mode for $t > 1$.
 
@@ -122,16 +122,16 @@ $$
 \mathrm{sc}[3]_t = \alpha\,\mathrm{sc}[3] _ {t-1} + (1 - \alpha)\,\gamma _ {\text{target}, t}, \qquad \mathrm{sc}[4]_t = \alpha _ {\text{eff}}\,\mathrm{sc}[4] _ {t-1} + (1 - \alpha _ {\text{eff}})\,\beta _ {\text{target}, t}
 $$
 
-- **FP16 Safety Bound & Decoupled / Cautious Weight Decay**: When the parameter dtype is `Float16`, safety radius $b _ {\text{safe}, i} = \max(0.01 \lvert p _ {\text{init}, i} \rvert, 1.5 \times 10^{-4})$ is enforced. Under `BoundType::Coordinate`, it is folded into a single bounding pass via $b _ {\text{eff}, i} = \min(b _ {\text{coord}, i}, b _ {\text{safe}, i})$; under `BoundType::Radial` and `BoundType::None`, it is applied directly to the scaled step using the active mode's bound (`apply_rational_bound` for T-Family or degree-$(13, 6)$ minimax rational $\tanh$ otherwise). Decoupled weight decay then applies $p_t = p _ {\text{init}} (1 - \eta\,\mathrm{wd}) - s _ {\text{bounded}}$ (or only on coordinates where $s _ {\text{bounded}, i} \cdot p _ {\text{init}, i} \ge 0$ when `cautious_weight_decay=True`).
+- **FP16 Safety Bound & Decoupled / Cautious Weight Decay**: When the parameter dtype is `Float16`, safety radius $b _ {\text{safe}, i} = \max(0.01 \lvert p _ {\text{init}, i} \rvert, 1.5 \times 10^{-4})$ is enforced. Under `BoundType::Coordinate`, it is folded into a single bounding pass via $b _ {\text{eff}, i} = \min(b _ {\text{coord}, i}, b _ {\text{safe}, i})$; under `BoundType::Radial` and `BoundType::None`, it is applied directly to the scaled step using the active mode's bound (`apply_rational_bound` for T-Family or degree-(13, 6) minimax rational $\tanh$ otherwise). Decoupled weight decay then applies $p_t = p _ {\text{init}} (1 - \eta\,\mathrm{wd}) - s _ {\text{bounded}}$ (or only on coordinates where $s _ {\text{bounded}, i} \cdot p _ {\text{init}, i} \ge 0$ when `cautious_weight_decay=True`).
 
 ---
 
 ## 2. Unbiased Bitwise Stochastic Rounding
 
-When operating in BF16 or FP16 without FP32 master weights, standard Round-to-Nearest-Even (RNE) causes gradient stagnation under small updates $\lvert \Delta w \rvert < 2^{-8} \lvert w \rvert$ (`BF16`) or $\lvert \Delta w \rvert < 2^{-11} \lvert w \rvert$ (`FP16`). `luminav-core` implements bitwise stochastic rounding:
+When operating in BF16 or FP16 without FP32 master weights, standard Round-to-Nearest-Even (RNE) causes gradient stagnation under small updates $\lvert \Delta w \rvert < 2^{-8} \lvert w \rvert$ (`BF16`) or $\lvert \Delta w \rvert < 2^{-11} \lvert w \rvert$ (`FP16`). `luminav-core` implements deterministic, unbiased bitwise stochastic rounding (zero-mean rounding error in expectation over the random seed):
 
 $$
-x_{\text{sr}} = \mathcal{Q}\left(x + \mathrm{Uniform}[0, 1) \cdot \Delta_{\text{ULP}}\right)
+x _ {\text{sr}} = \mathcal{Q}\left(x + \mathrm{Uniform}[0, 1) \cdot \Delta _ {\text{ULP}}\right)
 $$
 
 Generated using a 32-bit MurmurHash3-style spatial bit-avalanche finalizer (`fmix32` variant with `0x85EB_5A6B`, `_prng`) combined with 3D Weyl-Kronecker quasirandom step offsets (`_prng_weyl`) in `src/prng.rs`:
@@ -175,9 +175,9 @@ pub struct ParamState {
 
 ## 4. References
 
-- L. Maligranda, "Some remarks on the triangle inequality for norms," *Banach J. Math. Anal.*, vol. 2, no. 2, pp. 31–41, 2008.
+- S. Boyd and L. Vandenberghe, *Convex Optimization*, Cambridge University Press, 2004 (Sec. 2.1.4 p. 24, Sec. 3.1.5 p. 73, App. A.1.2–A.1.3 pp. 634–635).
 - T. Dozat, "Incorporating Nesterov momentum into Adam," *ICLR Workshop*, pp. 1–4, 2016.
-- M. R. Zhang, J. Lucas, G. E. Hinton, and J. Ba, "Lookahead optimizer: $k$ steps forward, 1 step back," *NeurIPS*, vol. 32, pp. 9593–9604, 2019.
+- M. R. Zhang, J. Lucas, J. Ba, and G. E. Hinton, "Lookahead optimizer: $k$ steps forward, 1 step back," *NeurIPS*, vol. 32, pp. 9593–9604, 2019.
 - J. Zhuang *et al.*, "AdaBelief optimizer: Adapting stepsizes by the belief in observed gradients," *NeurIPS*, vol. 33, pp. 18795–18806, 2020.
 - S. Taniguchi *et al.*, "ADOPT: Modified Adam can converge with any $\beta_2$ with the optimal rate," *NeurIPS*, vol. 37, pp. 72438–72474, 2024.
 - W. Jiang *et al.*, "Adaptive variance reduction for stochastic optimization under weaker assumptions," *NeurIPS*, vol. 37, pp. 22047–22080, 2024.

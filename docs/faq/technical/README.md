@@ -1,10 +1,5 @@
 # Technical Q&A
 
-<p align="center">
-  <img src="faq_tech_host.jpg" alt="Nihilux / Aha" width="220" style="border-radius: 14px;" /><br />
-  <sub><em>Image: Nihilux / Aha from Honkai: Star Rail</em></sub>
-</p>
-
 Oh, look who came back for the technical cards... Alright then, let's lay everything out on the table: drop-in usage, `LuminaV`, `AutoTune`, `execution="auto"`, day-1 troubleshooting, `fsdp_sync`, `HashPinFilter`, and all the little traps that usually trip people up on run one. Plain talk, zero sales pitch, promise...
 
 *(Looking for who built this, licensing, funding, or general project notes instead? Check the [General Q&A](../README.md).)*
@@ -44,11 +39,11 @@ All four modes share `MATH_VERSION = "2.0.0"` (lowercase `"t2"`/`"t1"` are accep
 | Mode | Full Name | State Buffers | State VRAM (16-bit, `master_weights="none"`) | `tanh` / `sqrt` | Good Starting Point For |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **`buffer=2`** *(default)* | Dual-Buffer CLM (Convex Lookahead Momentum) | `exp_avg` ($m$), `exp_avg_sq` ($v$) | `4 B/param` | Minimax rational `tanh` + `sqrt` | General pre-training and baseline checks |
-| **`buffer=1`** | Single-Buffer TD-CLM (Triangle-Defect CLM) | `exp_avg` ($m$) only | `2 B/param` (-50%) | Minimax rational `tanh` (no variance `sqrt`; coord bound uses `sqrt`) | Memory-tight training and fine-tuning |
+| **`buffer=1`** | Single-Buffer TD-CLM (Triangle-Damped CLM) | `exp_avg` ($m$) only | `2 B/param` (-50%) | Minimax rational `tanh` (no variance `sqrt`; coord bound uses `sqrt`) | Memory-tight training and fine-tuning |
 | **`buffer="T2"`** | 2-Buffer Triangle Family | `exp_avg` ($m$), `exp_avg_sq` ($v$) | `4 B/param` | `tanh`-free (keeps `sqrt` on $v$) | `tanh`-free pre-training with wider rational bound headroom |
 | **`buffer="T1"`** | 1-Buffer Triangle Family | `exp_avg` ($m$) only | `2 B/param` (-50%) | `tanh`-free and `sqrt`-free | Single-buffer memory savings with rational bounds |
 
-Under the hood, `buffer=2` uses two-step lookahead ($\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}$) with degree-$(13, 6)$ minimax rational $\tanh$; `buffer=1` replaces $v$ via the Triangle Inequality plus a triangle-defect penalty $\lambda \lvert g_t - m _ {t-1} \rvert$ (`lam=0.3`); `buffer="T2"` blends $0.5\lambda\lvert d_t \rvert + 0.5\lambda\sigma_t$ ($\sigma_t = \sqrt{\max(v_t, 0)/\hat{\beta} _ {2,t}}$) with rational bounds; and `buffer="T1"` pairs the Triangle-Defect envelope with rational bounds.
+Under the hood, `buffer=2` uses one-step convex lookahead ($\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}$) with degree-(13, 6) minimax rational $\tanh$; `buffer=1` replaces $v$ via the triangle-inequality upper bound plus an $L_1$ gradient-momentum residual damping penalty $\lambda \lvert g_t - m _ {t-1} \rvert$ (`lam=0.3`); `buffer="T2"` blends $0.5\lambda\lvert d_t \rvert + 0.5\lambda\sigma_t$ ($\sigma_t = \sqrt{\max(v_t, 0)/\hat{\beta} _ {2,t}}$) with rational bounds; and `buffer="T1"` pairs the triangle-inequality envelope with rational bounds.
 
 ### How does `master_weights` work (`"none"`, `"semi"`, `"full"`)?
 
@@ -56,7 +51,7 @@ Simple question: how much extra FP32 memory do you want to spend per 16-bit (`bf
 
 | `master_weights` | Master Copy | Optimizer States | State + Master Bytes/Param (`1`/`"T1"` vs `2`/`"T2"`) | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **`"none"`** *(default)* | None | 16-bit (`Bitwise-BF16` for FP16) | `2 B/p` vs `4 B/p` | Uses MurmurHash3 + 3D Weyl-Kronecker stochastic rounding so small updates don't stagnate |
+| **`"none"`** *(default)* | None | 16-bit (`Bitwise-BF16` for FP16) | `2 B/p` vs `4 B/p` | Uses MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding so small updates don't stagnate |
 | **`"semi"`** | FP32 (`+4 B/p`) | 16-bit (`Bitwise-BF16` for FP16) | `6 B/p` vs `8 B/p` | Keeps FP32 master weights while saving state memory |
 | **`"full"`** | FP32 (`+4 B/p`) | FP32 (`4 B/p` or `8 B/p`) | `8 B/p` vs `12 B/p` | Closest to classic FP32-master mixed precision (12 B/p matches standard `AdamW`) |
 
@@ -189,7 +184,7 @@ Easy rule of thumb, so you don't mix these two up:
 
 ### How does Stochastic Rounding stay in sync across DDP and FSDP2 ranks?
 
-Because it doesn't touch stateful `torch.rand` streams that can drift across ranks. `LuminaV` generates rounding noise from a **stateless MurmurHash3 + 3D Weyl-Kronecker counter PRNG** keyed by `(seed, step, param_index, global_element_offset)`:
+Because it doesn't touch stateful `torch.rand` streams that can drift across ranks. `LuminaV` generates rounding noise from a **stateless MurmurHash3-style + 3D Weyl-Kronecker counter PRNG** keyed by `(seed, step, param_index, global_element_offset)`:
 
 - Under **DDP**, every rank computes identical element indices and lands on identical rounded 16-bit weights without broadcasting RNG state.
 - Under **FSDP2**, `LuminaV` extracts each shard's global element offset so sharded `DTensor` updates match unsharded single-GPU stochastic rounding element-for-element.
