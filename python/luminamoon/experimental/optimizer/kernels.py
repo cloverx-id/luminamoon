@@ -23,11 +23,11 @@ if is_triton_available():
         _triton_store_weight,
     )
 
-    @triton.jit(do_not_specialize=["sr_offset", "n_elements", "n_blocks"])
+    @triton.jit(do_not_specialize=["sr_seed_p", "weyl_p", "n_elements", "n_blocks"])
     def _triton_t2_l1_fp8_packed16_kernel(
         w_ptr, g_ptr, ms_ptr, m_exp_ptr, s_exp_ptr,
         n_elements, n_blocks,
-        lr, beta1, beta2, inv_bc1, inv_bc2, inv_bc2_prev, eps, wd, var_temper, sr_offset,
+        lr, beta1, beta2, inv_bc1, inv_bc2, inv_bc2_prev, eps, wd, var_temper, sr_seed_p, weyl_p,
         IS_STEP_ONE: tl.constexpr,
         USE_RTV: tl.constexpr,
         USE_BOUND: tl.constexpr,
@@ -123,13 +123,13 @@ if is_triton_available():
             w_val = w_val - lr_wd * w_val
 
         w_next = (w_val - lr_f * u).to(tl.float32)
-        _triton_store_weight(w_ptr, elem_idx, w_next, elem_mask, sr_offset, USE_BF16_SR, USE_FP16_SR)
+        _triton_store_weight(w_ptr, elem_idx, w_next, elem_mask, sr_seed_p, weyl_p, USE_BF16_SR, USE_FP16_SR)
 
-    @triton.jit(do_not_specialize=["sr_offset", "n_elements", "n_blocks"])
+    @triton.jit(do_not_specialize=["sr_seed_p", "weyl_p", "n_elements", "n_blocks"])
     def _triton_t2_l1_mix_fp8_fp4_kernel(
         w_ptr, g_ptr, m_u8_ptr, s_pack_ptr, m_exp_ptr, s_exp_ptr, s_tm_ptr,
         n_elements, n_blocks,
-        lr, beta1, beta2, inv_bc1, inv_bc2, inv_bc2_prev, eps, wd, var_temper, sr_offset,
+        lr, beta1, beta2, inv_bc1, inv_bc2, inv_bc2_prev, eps, wd, var_temper, sr_seed_p, weyl_p,
         IS_STEP_ONE: tl.constexpr,
         USE_RTV: tl.constexpr,
         USE_BOUND: tl.constexpr,
@@ -261,14 +261,14 @@ if is_triton_available():
 
         w0_next = (w0 - lr_f * u0).to(tl.float32)
         w1_next = (w1 - lr_f * u1).to(tl.float32)
-        _triton_store_weight(w_ptr, e0, w0_next, m0, sr_offset, USE_BF16_SR, USE_FP16_SR)
-        _triton_store_weight(w_ptr, e1, w1_next, m1, sr_offset, USE_BF16_SR, USE_FP16_SR)
+        _triton_store_weight(w_ptr, e0, w0_next, m0, sr_seed_p, weyl_p, USE_BF16_SR, USE_FP16_SR)
+        _triton_store_weight(w_ptr, e1, w1_next, m1, sr_seed_p, weyl_p, USE_BF16_SR, USE_FP16_SR)
 
-    @triton.jit(do_not_specialize=["sr_offset", "n_elements", "n_blocks"])
+    @triton.jit(do_not_specialize=["sr_seed_p", "weyl_p", "n_elements", "n_blocks"])
     def _triton_t2_l1_fp4_packed8_kernel(
         w_ptr, g_ptr, ms_u8_ptr, m_exp_ptr, s_exp_ptr,
         n_elements, n_blocks,
-        lr, beta1, beta2, inv_bc1, inv_bc2, inv_bc2_prev, eps, wd, var_temper, sr_offset,
+        lr, beta1, beta2, inv_bc1, inv_bc2, inv_bc2_prev, eps, wd, var_temper, sr_seed_p, weyl_p,
         IS_STEP_ONE: tl.constexpr,
         USE_RTV: tl.constexpr,
         USE_BOUND: tl.constexpr,
@@ -361,16 +361,18 @@ if is_triton_available():
             w_val = w_val - lr_wd * w_val
 
         w_next = (w_val - lr_f * u).to(tl.float32)
-        _triton_store_weight(w_ptr, elem_idx, w_next, elem_mask, sr_offset, USE_BF16_SR, USE_FP16_SR)
+        _triton_store_weight(w_ptr, elem_idx, w_next, elem_mask, sr_seed_p, weyl_p, USE_BF16_SR, USE_FP16_SR)
 
     _TRITON_FP8_PACKED16_KERNEL = _triton_t2_l1_fp8_packed16_kernel
     _TRITON_MIX_FP8_FP4_KERNEL = _triton_t2_l1_mix_fp8_fp4_kernel
     _TRITON_FP4_PACKED8_KERNEL = _triton_t2_l1_fp4_packed8_kernel
 
 
-def _derive_sr_offset_i32(step_num: int, sr_seed: int) -> int:
-    raw = ((int(step_num) * 1640531527) ^ (int(sr_seed) * 1779033703)) & 0xFFFFFFFF
-    return raw - 0x100000000 if raw >= 0x80000000 else raw
+def _derive_weyl_sr_i32(sr_seed: int, step_num: int) -> tuple[int, int]:
+    seed_p = (int(sr_seed) + 0x55555555) & 0x7FFFFFFF
+    raw_weyl = (max(int(step_num), 1) * 0x9E3779B9) & 0xFFFFFFFF
+    weyl_i32 = raw_weyl - 0x100000000 if raw_weyl >= 0x80000000 else raw_weyl
+    return seed_p, weyl_i32
 
 
 def _device_supports_native_fp8(device: torch.device) -> bool:
@@ -392,7 +394,11 @@ def _prepare_t2_l1_launch(
     use_fp16_sr: bool,
     sr_seed: int,
     s_step: int | None,
-) -> tuple[int, int, float, float, float, int, bool, bool, bool, int, int, tuple[int]]:
+) -> tuple[int, int, float, float, float, int, int, bool, bool, bool, int, int, tuple[int]]:
+    if not w.is_contiguous():
+        raise ValueError("Triton T2-L1 kernels require a contiguous weight tensor.")
+    if block_size not in (16, 32):
+        raise ValueError(f"Triton T2-L1 kernels require block_size in (16, 32), got {block_size}.")
     n_elements = int(w.numel())
     n_blocks = (n_elements + block_size - 1) // block_size
     eff_s_step = int(step_num) if s_step is None else int(s_step)
@@ -400,13 +406,13 @@ def _prepare_t2_l1_launch(
     inv_bc1 = float(1.0 / max(1.0 - (beta1 ** step_num), 1e-15))
     inv_bc2 = float(1.0 / max(1.0 - (beta2 ** eff_s_step), 1e-15))
     inv_bc2_prev = float(1.0 / max(1.0 - (beta2 ** max(eff_s_step - 1, 1)), 1e-15))
-    sr_off = _derive_sr_offset_i32(step_num, sr_seed)
+    seed_p, weyl_p = _derive_weyl_sr_i32(sr_seed, step_num)
     bf16_sr = bool(use_bf16_sr and w.dtype == torch.bfloat16)
     fp16_sr = bool(use_fp16_sr and w.dtype == torch.float16)
     bpp = 32 if block_size == 32 else 16
     warps = 8 if block_size == 32 else 4
     grid = ((n_blocks + bpp - 1) // bpp,)
-    return n_elements, n_blocks, inv_bc1, inv_bc2, inv_bc2_prev, sr_off, bf16_sr, fp16_sr, reset_s, bpp, warps, grid
+    return n_elements, n_blocks, inv_bc1, inv_bc2, inv_bc2_prev, seed_p, weyl_p, bf16_sr, fp16_sr, reset_s, bpp, warps, grid
 
 
 def is_triton_fp8_packed16_available() -> bool:
@@ -424,7 +430,7 @@ def launch_triton_fp8_packed16_step(
     """Launch the fused Triton FP8-packed16 T2-L1 optimizer step kernel on CUDA."""
     if _TRITON_FP8_PACKED16_KERNEL is None or not w.is_cuda:
         raise RuntimeError("Triton fp8_packed16 kernel requires CUDA and Triton.")
-    n_elements, n_blocks, inv_bc1, inv_bc2, inv_bc2_prev, sr_off, bf16_sr, fp16_sr, reset_s, bpp, warps, grid = (
+    n_elements, n_blocks, inv_bc1, inv_bc2, inv_bc2_prev, seed_p, weyl_p, bf16_sr, fp16_sr, reset_s, bpp, warps, grid = (
         _prepare_t2_l1_launch(
             w, beta1=beta1, beta2=beta2, step_num=step_num, block_size=block_size,
             use_bf16_sr=use_bf16_sr, use_fp16_sr=use_fp16_sr, sr_seed=sr_seed, s_step=s_step,
@@ -433,7 +439,7 @@ def launch_triton_fp8_packed16_step(
     _TRITON_FP8_PACKED16_KERNEL[grid](  # type: ignore[index]
         w, g.contiguous(), ms_i16, m_exp, s_exp, n_elements, n_blocks,
         float(lr), float(beta1), float(beta2), inv_bc1, inv_bc2, inv_bc2_prev,
-        float(eps), float(wd), float(var_temper), sr_off,
+        float(eps), float(wd), float(var_temper), seed_p, weyl_p,
         IS_STEP_ONE=(step_num == 1), USE_RTV=bool(use_rtv), USE_BOUND=bool(use_bound),
         USE_CAUTIOUS=bool(use_cautious), USE_CWD=bool(use_cwd),
         USE_NATIVE_FP8=_device_supports_native_fp8(w.device),
@@ -453,7 +459,7 @@ def launch_triton_mix_fp8_fp4_step(
     """Launch the fused Triton mixed FP8 momentum + FP4 tile-mean variance step kernel on CUDA."""
     if _TRITON_MIX_FP8_FP4_KERNEL is None or not w.is_cuda:
         raise RuntimeError("Triton mix_fp8_fp4 kernel requires CUDA and Triton.")
-    n_elements, n_blocks, inv_bc1, inv_bc2, inv_bc2_prev, sr_off, bf16_sr, fp16_sr, reset_s, bpp, warps, grid = (
+    n_elements, n_blocks, inv_bc1, inv_bc2, inv_bc2_prev, seed_p, weyl_p, bf16_sr, fp16_sr, reset_s, bpp, warps, grid = (
         _prepare_t2_l1_launch(
             w, beta1=beta1, beta2=beta2, step_num=step_num, block_size=block_size,
             use_bf16_sr=use_bf16_sr, use_fp16_sr=use_fp16_sr, sr_seed=sr_seed, s_step=s_step,
@@ -462,7 +468,7 @@ def launch_triton_mix_fp8_fp4_step(
     _TRITON_MIX_FP8_FP4_KERNEL[grid](  # type: ignore[index]
         w, g.contiguous(), m_u8, s_pack, m_exp, s_exp, s_tm, n_elements, n_blocks,
         float(lr), float(beta1), float(beta2), inv_bc1, inv_bc2, inv_bc2_prev,
-        float(eps), float(wd), float(var_temper), sr_off,
+        float(eps), float(wd), float(var_temper), seed_p, weyl_p,
         IS_STEP_ONE=(step_num == 1), USE_RTV=bool(use_rtv), USE_BOUND=bool(use_bound),
         USE_CAUTIOUS=bool(use_cautious), USE_CWD=bool(use_cwd),
         USE_NATIVE_FP8=_device_supports_native_fp8(w.device),
@@ -481,7 +487,7 @@ def launch_triton_fp4_packed8_step(
     """Launch the fused Triton FP4-packed8 T2-L1 optimizer step kernel on CUDA."""
     if _TRITON_FP4_PACKED8_KERNEL is None or not w.is_cuda:
         raise RuntimeError("Triton fp4_packed8 kernel requires CUDA and Triton.")
-    n_elements, n_blocks, inv_bc1, inv_bc2, inv_bc2_prev, sr_off, bf16_sr, fp16_sr, reset_s, bpp, warps, grid = (
+    n_elements, n_blocks, inv_bc1, inv_bc2, inv_bc2_prev, seed_p, weyl_p, bf16_sr, fp16_sr, reset_s, bpp, warps, grid = (
         _prepare_t2_l1_launch(
             w, beta1=beta1, beta2=beta2, step_num=step_num, block_size=block_size,
             use_bf16_sr=use_bf16_sr, use_fp16_sr=use_fp16_sr, sr_seed=sr_seed, s_step=s_step,
@@ -490,7 +496,7 @@ def launch_triton_fp4_packed8_step(
     _TRITON_FP4_PACKED8_KERNEL[grid](  # type: ignore[index]
         w, g.contiguous(), ms_u8, m_exp, s_exp, n_elements, n_blocks,
         float(lr), float(beta1), float(beta2), inv_bc1, inv_bc2, inv_bc2_prev,
-        float(eps), float(wd), float(var_temper), sr_off,
+        float(eps), float(wd), float(var_temper), seed_p, weyl_p,
         IS_STEP_ONE=(step_num == 1), USE_RTV=bool(use_rtv), USE_BOUND=bool(use_bound),
         USE_CAUTIOUS=bool(use_cautious), USE_CWD=bool(use_cwd),
         USE_BF16_SR=bf16_sr, USE_FP16_SR=fp16_sr,

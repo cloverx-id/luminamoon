@@ -1,6 +1,6 @@
 # Experimental Modules (`luminamoon.experimental`)
 
-`luminamoon.experimental` hosts opt-in, PyTorch-backed research modules for low-bit precision wrappers (FP4 / E8M0 / 2-bit LUT), Hadamard transforms, quaternion projections, experimental low-bit and spectral optimizers, and lossless BF16 compression.
+`luminamoon.experimental` hosts opt-in research modules for low-bit precision wrappers (FP4 / E8M0 / 2-bit LUT), Hadamard transforms, quaternion projections, rational `erf` normalization, experimental low-bit/spectral/v2.1 candidate optimizers, lossless BF16 compression, and adaptive text filtering. Experimental modules reuse production primitives (one-way `experimental -> production`) without changing stable production APIs.
 
 !!! warning "Stability & Warning Policy"
     Unlike the core `luminamoon` API (`2.x` compatibility policy with 5–8 minor-release deprecation windows), `luminamoon.experimental` is **unstable**. Signatures, defaults, and checkpoint formats may change across minor releases. Accessing experimental APIs emits a one-time `LuminaExperimentalWarning` unless `warn=False` is passed.
@@ -109,6 +109,18 @@ q_lin = QuaternionLinear(in_features=512, out_features=512)
 y_quat = q_lin(x)
 ```
 
+### 2.5 Rational Dynamic `erf` Normalization (`DynamicRaErf`, `ra_erf`)
+
+Normalization-free point-wise layer (`Derf`-style) backed by the Abramowitz & Stegun 7.1.27 rational approximation of $\mathrm{erf}(x)$ (zero `exp`, zero `erf`, zero `sqrt`, max absolute error $\le 5 \times 10^{-4}$, $C^1$ smooth at $x = 0$). Reuses shape validation and dtype casting helpers from production `DynamicRaTanh` and supports both PyTorch and NumPy inputs:
+
+```python
+from luminamoon.experimental.nn import DynamicRaErf, ra_erf
+
+y = ra_erf(x)
+norm = DynamicRaErf(normalized_shape=512, alpha_init=0.5, shift_init=0.0)
+out = norm(x)
+```
+
 ---
 
 ## 3. Experimental Optimizers & Schedulers (`luminamoon.experimental.optimizer`)
@@ -137,7 +149,7 @@ print("Optimizer state bytes:", opt.state_bytes())
 
 ### 3.2 Tiled Hybrid Spectral Optimizer (`LuminaVHybridSpectralExperimental`) & L1 Sphere Projection
 
-Applies tiled Newton-Schulz orthogonalization (`tiled_newton_schulz`) to 2D weight updates with optional L1-sphere projection (`L1SphereConstraint` / `project_l1_sphere`):
+Applies tiled Newton-Schulz orthogonalization (`tiled_newton_schulz`) to 2D weight updates with optional L1-sphere projection (`L1SphereConstraint` / `project_l1_sphere`). By default (`non_2d_backend="luminav"`), supported non-2D parameters (1D biases, normalization scales, and higher-rank tensors) are delegated to a managed production `LuminaV(buffer="t2")` instance exposed via `opt.aux_optimizer`; set `non_2d_backend="eager"` to keep non-2D updates on the pure-Python T2-L1 path:
 
 ```python
 from luminamoon.experimental.optimizer import (
@@ -153,6 +165,7 @@ opt = LuminaVHybridSpectralExperimental(
     ns_steps=5,
     cautious=True,
     l1_sphere_radius=None,
+    non_2d_backend="luminav",
 )
 ```
 
@@ -170,16 +183,41 @@ lr_scheduler.step()
 swd.step()
 ```
 
+### 3.4 Experimental `v2.1` Candidate Optimizer (`LuminaVExperimentalV21`)
+
+Tests candidate `v2.1` optimizer features on top of production Weyl stochastic rounding (`torch_ops._sr_quantize`) and rational step bounding (`torch_ops._rational_bound_torch`):
+
+- `cautious: bool | Literal["off", "full", "momentum"] = False`: adds `"momentum"` masking (discrete-time adaptation of continuous-time Liang et al., ICLR 2026 Eq. 5) alongside `"full"` (`True`) and `"off"` (`False`).
+- `beta2_state: Optional[float] = None`: decouples the momentum state decay horizon from `betas[0]` in `buffer="1"` (0 extra bytes). With `cautious=False, beta2_state=None, eco_feedback=False`, `buffer="1"` matches the production `LuminaV(buffer="t1")` $\beta_1^2$ lookahead, triangle-envelope denominator, and rational step bound; `buffer="t2"` uses a zero-sqrt L1-belief prototype.
+- `eco_feedback: bool = False` (`eco_alpha=0.25`): bounded zero-memory BF16/FP16 weight quantization error-feedback adaptation (inspired by ECO, `arXiv:2601.22101`).
+- `fp16_b_safe_ratio` / `fp16_b_safe_floor`: configurable pure-FP16 step-safety calibration.
+
+```python
+from luminamoon.experimental.optimizer import LuminaVExperimentalV21
+
+opt = LuminaVExperimentalV21(
+    model.parameters(),
+    lr=3e-4,
+    buffer="1",
+    cautious="momentum",
+    beta2_state=0.95,
+    eco_feedback=False,
+)
+```
+
 ---
 
 ## 4. Experimental Data Utilities (`luminamoon.experimental.data`)
 
 - **`F2LinearHashPartitioner(num_shards, *, seed=None)`**: Deterministic $\mathbb{F}_2$-linear shard assignment (`partition_one(key)` / `partition_batch(keys)`).
-- **`compress_bf16_lossless` / `decompress_bf16_lossless`**: Byte-plane lossless compression for BF16 tensors (`codec="zlib"` or `"rle"`) for smaller checkpoint transfers:
+- **`compress_bf16_lossless` / `decompress_bf16_lossless`**: Byte-plane lossless compression for BF16 tensors (`codec="zlib"` or `"rle"`) for smaller checkpoint transfers.
+- **`AdaptiveQualityFilter(predicates=None, *, quality_filter=None, reorder_every=256)`**: Cost-and-selectivity adaptive conjunction reordering (Velox Sec. 4.3.1 / 4.5.1) wrapping production `luminamoon.data.quality.QualityFilter` with drop-in `is_high_quality`, `filter_flags`, `filter_batch`, `__call__`, and `filter_stats()` methods:
 
 ```python
 import torch
+from luminamoon.data.quality import QualityFilter
 from luminamoon.experimental.data import (
+    AdaptiveQualityFilter,
     F2LinearHashPartitioner,
     compress_bf16_lossless,
     decompress_bf16_lossless,
@@ -192,4 +230,11 @@ w = torch.randn(256, 256, dtype=torch.bfloat16)
 blob = compress_bf16_lossless(w, level=3, codec="zlib")
 w_restored = decompress_bf16_lossless(blob)
 assert torch.equal(w, w_restored)
+
+af = AdaptiveQualityFilter(
+    predicates=[("no_spam", lambda s: not s.startswith("SPAM:"))],
+    quality_filter=QualityFilter(min_chars=16),
+    reorder_every=128,
+)
+kept = af(["SPAM: junk", "Clean technical documentation paragraph."])
 ```

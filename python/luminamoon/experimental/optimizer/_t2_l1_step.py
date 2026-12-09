@@ -6,6 +6,7 @@ from typing import Any, Callable, Dict, Optional, Tuple
 
 import torch
 
+from luminamoon.optimizer.torch_ops import _sr_quantize
 from .._quant_common import (
     _dequantize_e8m0,
     _dequantize_fp4_tile_mean,
@@ -151,7 +152,8 @@ def _step_fused_buckets(
         prev_s_step = int(blk.get("s_step", max(step_num - 1, 0)))
         s_step, _ = advance_s_step_fn(prev_s_step, step_num, mode, v_reset)
         blk["s_step"] = s_step
-        sr_seed = 1337 + g_idx * 1009 + blk_idx * 101
+        # Offset fused buckets away from per-parameter seeds so bucket fallback never collides.
+        sr_seed = 1337 + 500_009 + g_idx * 1009 + blk_idx * 101
         _step_triton_tensor(
             flat_w,
             flat_g,
@@ -381,37 +383,28 @@ def _persist_quantized_state(
     return m_eff, s_eff
 
 
-def _store_updated_param(p: torch.Tensor, w_next: torch.Tensor, *, use_sr: bool) -> None:
-    device = p.device
-    if p.dtype == torch.bfloat16 and use_sr:
-        bits = w_next.view(torch.int32)
-        abs_int = bits & 0x7FFFFFFF
-        is_nan = abs_int > 0x7F800000
-        rand16 = torch.randint(0, 65536, size=bits.shape, device=device, dtype=torch.int32)
-        rounded_abs = torch.clamp((abs_int + rand16) & -65536, max=0x7F7F0000)
-        sign_bit = bits & -2147483648
-        out_int = torch.where(is_nan, (bits | 0x00400000) & -65536, sign_bit | rounded_abs)
-        p.copy_(out_int.view(torch.float32).to(torch.bfloat16))
-    elif p.dtype == torch.float16 and use_sr:
-        bits = w_next.contiguous().view(torch.int32)
-        abs_int = bits & 0x7FFFFFFF
-        is_nan = abs_int > 0x7F800000
-        exp_f32 = (abs_int >> 23) & 0xFF
-        sub_shift = torch.clamp(113 - exp_f32, min=0, max=11)
-        total_shift = (13 + sub_shift).to(torch.int32)
-        mask_bits = ((torch.ones_like(total_shift) << total_shift) - 1).to(torch.int32)
-        raw_rand = torch.randint(0, 1 << 24, size=bits.shape, device=device, dtype=torch.int32)
-        noise = ((raw_rand >> (24 - total_shift)) & mask_bits).to(torch.int32)
-        thresh = raw_rand.to(torch.float32) * 3.552713678800501e-15
-        min_sub = torch.tensor(0x33800000, dtype=torch.int32, device=device)
-        zero_i32 = torch.zeros((), dtype=torch.int32, device=device)
-        sub_under = torch.where(abs_int.view(torch.float32) > thresh, min_sub, zero_i32)
-        rounded_abs = torch.where(exp_f32 < 103, sub_under, (abs_int + noise) & (~mask_bits))
-        rounded_abs = torch.clamp(rounded_abs, max=0x477FE000).to(torch.int32)
-        sign_bit = (bits & -2147483648).to(torch.int32)
-        out_int = torch.where(is_nan, (bits | 0x00400000).to(torch.int32), sign_bit | rounded_abs)
-        p.copy_(out_int.view(torch.float32).to(torch.float16))
-    elif p.dtype == torch.float16:
-        p.copy_(torch.clamp(w_next, -65504.0, 65504.0).to(torch.float16))
-    else:
-        p.copy_(w_next.to(p.dtype))
+def _derive_param_weyl_sr(g_idx: int, p_idx: int, step_num: int) -> Tuple[int, int]:
+    """Derive deterministic production Weyl (seed_p, step_offset) for a parameter step."""
+    base_seed = 1337 + g_idx * 1009 + p_idx * 10007
+    seed_p = (base_seed + 0x55555555) & 0x7FFFFFFF
+    weyl_p = (max(int(step_num), 1) * 0x9E3779B9) & 0xFFFFFFFF
+    return seed_p, weyl_p
+
+
+def _store_updated_param(
+    p: torch.Tensor,
+    w_next: torch.Tensor,
+    *,
+    use_sr: bool,
+    seed: int = 1337,
+    offset_base: int = 0,
+    step_offset: int = 0,
+) -> None:
+    _sr_quantize(
+        p,
+        w_next,
+        use_sr=use_sr,
+        seed=seed,
+        offset_base=offset_base,
+        step_offset=step_offset,
+    )

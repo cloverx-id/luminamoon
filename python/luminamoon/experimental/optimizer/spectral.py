@@ -1,11 +1,16 @@
 from __future__ import annotations
 
-from typing import Any, Callable, Iterable, Optional, Tuple
+import math
+from typing import Any, Callable, Dict, Iterable, List, Literal, Optional, Tuple
 
 import torch
 from torch.optim import Optimizer
 
+from luminamoon.optimizer import LuminaV
 from .._warnings import warn_experimental
+from ._t2_l1_step import _derive_param_weyl_sr, _store_updated_param
+
+Non2DBackend = Literal["luminav", "eager"]
 
 
 def tiled_newton_schulz(
@@ -104,7 +109,14 @@ class L1SphereConstraint:
 
 
 class LuminaVHybridSpectralExperimental(Optimizer):
-    """Experimental hybrid optimizer pairing T2-L1 with tiled HiMuon Newton-Schulz on 2D matrices."""
+    """Experimental hybrid optimizer pairing T2-L1 with tiled HiMuon Newton-Schulz on 2D matrices.
+
+    When ``non_2d_backend="luminav"`` (default), non-2D parameters (1D biases, norm weights,
+    or Conv/degenerate shapes that are supported by ``LuminaV``) are delegated to the
+    production ``LuminaV(buffer="t2")`` engine (Triton/SIMD/CubeCL, production trust-region
+    and cautious clamping semantics). Set ``non_2d_backend="eager"`` to run pure Python T2-L1
+    on non-2D tensors as well.
+    """
 
     def __init__(
         self,
@@ -118,8 +130,26 @@ class LuminaVHybridSpectralExperimental(Optimizer):
         ns_steps: int = 5,
         cautious: bool = True,
         l1_sphere_radius: Optional[float] = None,
+        stochastic_rounding: bool = False,
+        non_2d_backend: Non2DBackend = "luminav",
         warn: bool = True,
     ) -> None:
+        if lr < 0.0:
+            raise ValueError(f"Invalid learning rate: {lr}")
+        if not (0.0 <= betas[0] < 1.0 and 0.0 <= betas[1] < 1.0):
+            raise ValueError(f"Invalid betas: {betas}")
+        if eps <= 0.0:
+            raise ValueError(f"Invalid eps: {eps}")
+        if tile_size <= 0:
+            raise ValueError(f"tile_size must be positive, got {tile_size}.")
+        if ns_steps < 0:
+            raise ValueError(f"ns_steps must be non-negative, got {ns_steps}.")
+        if l1_sphere_radius is not None:
+            if isinstance(l1_sphere_radius, bool) or not math.isfinite(float(l1_sphere_radius)) or float(l1_sphere_radius) <= 0.0:
+                raise ValueError(f"l1_sphere_radius must be a finite positive float or None, got {l1_sphere_radius!r}.")
+            l1_sphere_radius = float(l1_sphere_radius)
+        if non_2d_backend not in ("luminav", "eager"):
+            raise ValueError(f"non_2d_backend must be 'luminav' or 'eager', got {non_2d_backend!r}.")
         warn_experimental("luminamoon.experimental.optimizer.LuminaVHybridSpectralExperimental", warn=warn, stacklevel=3)
         defaults = dict(
             lr=float(lr),
@@ -130,20 +160,148 @@ class LuminaVHybridSpectralExperimental(Optimizer):
             ns_steps=int(ns_steps),
             cautious=bool(cautious),
             l1_sphere_radius=l1_sphere_radius,
+            stochastic_rounding=bool(stochastic_rounding),
+            non_2d_backend=str(non_2d_backend),
         )
+        self._aux_luminav: Optional[LuminaV] = None
+        self._aux_param_ids: Tuple[Tuple[int, ...], ...] = ()
         super().__init__(params, defaults)
 
-    def load_state_dict(self, state_dict: dict[str, Any]) -> None:
-        super().load_state_dict(state_dict)
+    @property
+    def aux_optimizer(self) -> Optional[LuminaV]:
+        """Return the internal production ``LuminaV`` instance handling delegated non-2D params, if any."""
+        return self._aux_luminav
+
+    @staticmethod
+    def _is_spectral_2d(p: torch.Tensor) -> bool:
+        return p.ndim == 2 and min(p.shape) >= 2
+
+    @staticmethod
+    def _can_delegate_to_luminav(p: torch.Tensor) -> bool:
+        if p.dtype not in (torch.float32, torch.bfloat16, torch.float16):
+            return False
+        if p.device.type == "cpu" and not p.is_contiguous():
+            return False
+        return True
+
+    def add_param_group(self, param_group: Dict[str, Any]) -> None:
+        backend = param_group.get("non_2d_backend", self.defaults.get("non_2d_backend", "luminav"))
+        if backend not in ("luminav", "eager"):
+            raise ValueError(f"non_2d_backend must be 'luminav' or 'eager', got {backend!r}.")
+        l1_rad = param_group.get("l1_sphere_radius", self.defaults.get("l1_sphere_radius"))
+        if l1_rad is not None and (isinstance(l1_rad, bool) or not math.isfinite(float(l1_rad)) or float(l1_rad) <= 0.0):
+            raise ValueError(f"l1_sphere_radius must be a finite positive float or None, got {l1_rad!r}.")
+        super().add_param_group(param_group)
+
+    def _ensure_aux_luminav(self) -> Tuple[Optional[LuminaV], set[int]]:
+        aux_groups: List[Dict[str, Any]] = []
+        sig: List[Tuple[int, ...]] = []
+        delegated_ids: set[int] = set()
         for group in self.param_groups:
-            for p in group["params"]:
-                st = self.state.get(p)
-                if not st:
-                    continue
-                for k in ("m", "s"):
-                    buf = st.get(k)
+            backend = str(group.get("non_2d_backend", "luminav"))
+            if backend not in ("luminav", "eager"):
+                raise ValueError(f"non_2d_backend must be 'luminav' or 'eager', got {backend!r}.")
+            if backend != "luminav":
+                continue
+            non_2d = [
+                p for p in group["params"]
+                if (not self._is_spectral_2d(p)) and self._can_delegate_to_luminav(p)
+            ]
+            if not non_2d:
+                continue
+            sig.append(tuple(id(p) for p in non_2d))
+            delegated_ids.update(id(p) for p in non_2d)
+            aux_groups.append(
+                {
+                    "params": non_2d,
+                    "lr": float(group["lr"]),
+                    "betas": (float(group["betas"][0]), float(group["betas"][1])),
+                    "eps": float(group["eps"]),
+                    "weight_decay": float(group["weight_decay"]),
+                    "cautious": bool(group["cautious"]),
+                    "stochastic_rounding": bool(group.get("stochastic_rounding", False)),
+                }
+            )
+        if not aux_groups:
+            self._aux_luminav = None
+            self._aux_param_ids = ()
+            return None, delegated_ids
+
+        sig_tuple = tuple(sig)
+        if self._aux_luminav is None or self._aux_param_ids != sig_tuple:
+            old_state = dict(self._aux_luminav.state) if self._aux_luminav is not None else {}
+            new_aux = LuminaV(
+                aux_groups,
+                buffer="t2",
+                bound=True,
+                execution="auto",
+            )
+            if old_state:
+                for grp in aux_groups:
+                    for p in grp["params"]:
+                        if p in old_state:
+                            new_aux.state[p] = old_state[p]
+            self._aux_luminav = new_aux
+            self._aux_param_ids = sig_tuple
+        else:
+            for aux_g, src_g in zip(self._aux_luminav.param_groups, aux_groups):
+                aux_g["lr"] = src_g["lr"]
+                aux_g["betas"] = src_g["betas"]
+                aux_g["eps"] = src_g["eps"]
+                aux_g["weight_decay"] = src_g["weight_decay"]
+                aux_g["cautious"] = src_g["cautious"]
+                aux_g["stochastic_rounding"] = src_g["stochastic_rounding"]
+        return self._aux_luminav, delegated_ids
+
+    def state_dict(self) -> Dict[str, Any]:
+        sd = super().state_dict()
+        if self._aux_luminav is not None:
+            sd["_aux_luminav_state"] = self._aux_luminav.state_dict()
+        return sd
+
+    def load_state_dict(self, state_dict: Dict[str, Any]) -> None:
+        aux_saved = state_dict.get("_aux_luminav_state")
+        sd_clean = {k: v for k, v in state_dict.items() if k != "_aux_luminav_state"}
+        # Snapshot raw FP32 m/s before super().load_state_dict casts float state tensors to p.dtype.
+        raw_states = sd_clean.get("state", {})
+        saved_fp32: Dict[Any, Dict[str, torch.Tensor]] = {}
+        for k_id, st_dict in raw_states.items():
+            if not isinstance(st_dict, dict):
+                continue
+            kept = {
+                sk: sv.detach().clone()
+                for sk, sv in st_dict.items()
+                if sk in ("m", "s") and isinstance(sv, torch.Tensor)
+            }
+            if kept:
+                saved_fp32[k_id] = kept
+
+        super().load_state_dict(sd_clean)
+        param_ids = [p_id for grp in sd_clean.get("param_groups", []) for p_id in grp.get("params", [])]
+        params_flat = [p for grp in self.param_groups for p in grp.get("params", [])]
+        for group in self.param_groups:
+            group.setdefault("stochastic_rounding", self.defaults.get("stochastic_rounding", False))
+            group.setdefault("non_2d_backend", self.defaults.get("non_2d_backend", "luminav"))
+        for p_id, p in zip(param_ids, params_flat):
+            st = self.state.get(p)
+            if not isinstance(st, dict):
+                continue
+            raw_for_p = saved_fp32.get(p_id)
+            if raw_for_p:
+                for sk, sv in raw_for_p.items():
+                    st[sk] = sv.to(device=p.device, dtype=torch.float32, copy=True)
+            else:
+                for sk in ("m", "s"):
+                    buf = st.get(sk)
                     if isinstance(buf, torch.Tensor) and buf.dtype != torch.float32:
-                        st[k] = buf.to(device=p.device, dtype=torch.float32)
+                        st[sk] = buf.to(device=p.device, dtype=torch.float32)
+
+        self._aux_luminav = None
+        self._aux_param_ids = ()
+        if isinstance(aux_saved, dict):
+            aux_opt, _ = self._ensure_aux_luminav()
+            if aux_opt is not None:
+                aux_opt.load_state_dict(aux_saved)
 
     @torch.no_grad()
     def step(self, closure: Optional[Callable[[], float]] = None) -> Optional[float]:  # type: ignore[override]
@@ -152,7 +310,11 @@ class LuminaVHybridSpectralExperimental(Optimizer):
             with torch.enable_grad():
                 loss = closure()
 
-        for group in self.param_groups:
+        aux_opt, delegated_ids = self._ensure_aux_luminav()
+        if aux_opt is not None:
+            aux_opt.step()
+
+        for g_idx, group in enumerate(self.param_groups):
             lr = float(group["lr"])
             beta1, beta2 = group["betas"]
             eps = float(group["eps"])
@@ -160,11 +322,19 @@ class LuminaVHybridSpectralExperimental(Optimizer):
             tile_size = int(group["tile_size"])
             ns_steps = int(group["ns_steps"])
             use_cautious = bool(group["cautious"])
+            use_sr = bool(group.get("stochastic_rounding", False))
             l1_rad = group["l1_sphere_radius"]
 
-            for p in group["params"]:
+            for p_idx, p in enumerate(group["params"]):
                 if p.grad is None:
                     continue
+                if id(p) in delegated_ids:
+                    if l1_rad is not None and p.ndim >= 2:
+                        p.copy_(project_l1_sphere(p, radius=float(l1_rad)))
+                    continue
+                if p.grad.is_sparse:
+                    raise RuntimeError("LuminaVHybridSpectralExperimental does not support sparse gradients.")
+                is_2d = self._is_spectral_2d(p)
                 g = torch.nan_to_num(p.grad.detach().to(torch.float32), nan=0.0, posinf=0.0, neginf=0.0)
                 w = p.detach().to(torch.float32)
                 st = self.state[p]
@@ -190,7 +360,7 @@ class LuminaVHybridSpectralExperimental(Optimizer):
                 raw_u = m_hat / (s_hat + eps)
                 bounded_u = torch.where(torch.isinf(raw_u), raw_u.sign(), raw_u / (1.0 + raw_u.abs()))
 
-                if raw_u.ndim == 2 and min(raw_u.shape) >= 2:
+                if is_2d:
                     # Orthogonalize momentum directly so rotated ill-conditioned eigenspaces
                     # are not distorted by axis-aligned scaling, then match bounded L1 step magnitude.
                     u_ns = tiled_newton_schulz(m_hat, tile_size=tile_size, steps=ns_steps)
@@ -201,7 +371,7 @@ class LuminaVHybridSpectralExperimental(Optimizer):
                     u = bounded_u
 
                 if use_cautious:
-                    mask = (u * g > 0.0).to(torch.float32)
+                    mask = (((u > 0.0) & (g > 0.0)) | ((u < 0.0) & (g < 0.0))).to(torch.float32)
                     phi = mask.mean().clamp(min=1e-3)
                     u = u * (mask / phi)
 
@@ -210,7 +380,8 @@ class LuminaVHybridSpectralExperimental(Optimizer):
                 w_next = w - lr * u
                 if l1_rad is not None and w_next.ndim >= 2:
                     w_next = project_l1_sphere(w_next, radius=float(l1_rad))
-                p.copy_(w_next.to(p.dtype))
+                seed_p, weyl_p = _derive_param_weyl_sr(g_idx, p_idx, step_num)
+                _store_updated_param(p, w_next, use_sr=use_sr, seed=seed_p, step_offset=weyl_p)
 
         return loss
 
@@ -218,6 +389,7 @@ class LuminaVHybridSpectralExperimental(Optimizer):
 __all__ = [
     "L1SphereConstraint",
     "LuminaVHybridSpectralExperimental",
+    "Non2DBackend",
     "project_l1_sphere",
     "tiled_newton_schulz",
 ]

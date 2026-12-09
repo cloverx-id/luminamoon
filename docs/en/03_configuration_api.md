@@ -51,7 +51,7 @@ optimizer = LuminaV(
     momentum_type="standard",
     tau=0.8,
     lam=0.3,
-    cautious=True,
+    cautious=False,
     cautious_clamp_min=0.5,
     buffer=2,
     stochastic_rounding=True,
@@ -85,9 +85,9 @@ optimizer = LuminaV(
 | `variance_type` | `str` | `"standard"` | `"standard"`, `"rtv"` | 2-buffer variance update: standard L2 or Rational-Tempered Variance (RTV). |
 | `variance_temper` | `float` | `3.0` | $> 0.0$ | RTV outlier-tempering ratio relative to $\max(\sigma _ {\text{prev}}, \lvert m _ {\text{prev}}\rvert)$. |
 | `momentum_type` | `str` | `"standard"` | `"standard"`, `"rpm"` | Momentum update: standard EMA or opt-in pairwise Cayley rotation (RPM) on adjacent coordinates. |
-| `tau` | `float` | `0.8` | $> 0.0$ | Temperature parameter for Dual-Buffer Convex Lookahead Momentum (CLM) scaling. |
-| `lam` | `float` | `0.3` | $\ge 0.0$ | Triangle-defect penalty weight ($\lambda$) on $\lvert d_t \rvert = \lvert g_t - m _ {t-1} \rvert$ in 1-Buffer TD-CLM (`buffer=1`) and Triangle Family (`buffer="T1"`, `"T2"`). |
-| `cautious` | `bool` | `True` | `True`, `False` | Enables cautious masking (updates only applied when $u \cdot g > 0$). |
+| `tau` | `float` | `0.8` | $> 0.0$ | Temperature parameter for Dual-Buffer Convex Lookahead Momentum (CLM) scaling (default `0.8`; `2.0`–`3.0` is a useful opt-in range for high-LR LLM pretraining). |
+| `lam` | `float` | `0.3` | $\ge 0.0$ | Triangle-defect penalty weight ($\lambda$, practical tuning range `0.1`–`0.3`) on $\lvert d_t \rvert = \lvert g_t - m _ {t-1} \rvert$ in 1-Buffer TD-CLM (`buffer=1`) and Triangle Family (`buffer="T1"`, `"T2"`). |
+| `cautious` | `bool` | `False` | `True`, `False` | Enables opt-in cautious masking (updates only applied when $u \cdot g > 0$; default changed from `True` to `False` in `v2.1.0`, enabling a reduction-free elementwise single-pass path with `bound_type="coordinate"`; pass `cautious=True` to keep `v2.0.x` behavior). |
 | `cautious_clamp_min` | `float` | `0.5` | $0.0 < x \le 1.0$ | Floor clamp for cautious mask ratio to prevent over-amplification. |
 | `buffer` | `int \| str` | `2` | `2`, `1`, `"T2"`, `"T1"` (`"t2"`, `"t1"`) | Momentum buffer mode: `2` (2-Buffer CLM), `1` (1-Buffer TD-CLM), `"T2"` (2-Buffer Triangle Family `tanh`-free), or `"T1"` (1-Buffer Triangle Family `tanh`-free). |
 | `stochastic_rounding` | `bool` | `True` | `True`, `False` | Enables MurmurHash3 + 3D Weyl-Kronecker stochastic rounding for FP16/BF16 weights and states. |

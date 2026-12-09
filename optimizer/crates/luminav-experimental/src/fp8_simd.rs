@@ -1,6 +1,10 @@
 //! Fused T2-L1 `fp8_packed16` (2 x 8-bit sliced in `u16`) + RTV optimizer kernel
 //! with explicit 16-lane AVX-512F+BW ZMM dispatch and portable scalar fallback.
 
+use luminav_core::math::{apply_decoupled_weight_decay, sanitize_gradient};
+
+#[cfg(target_arch = "x86_64")]
+use crate::fp8_avx512_codec::{f32_to_fp8_zmm, fp8_to_f32_zmm};
 use crate::optimizer::{
     f32_to_fp8_e4m3, fp8_e4m3_to_f32, pack_2x_fp8_in_u16, unpack_2x_fp8_from_u16,
 };
@@ -42,7 +46,8 @@ fn extract_e8m0_exp(max_abs: f32) -> i8 {
         return 0;
     }
     let scaled = (max_abs * (1.0_f32 / 448.0_f32)).max(1e-38_f32);
-    (((scaled.to_bits() >> 23) as i32) - 126).clamp(-126, 127) as i8
+    // Clamp to [-126, 126] so both +exp and -exp stay inside normal FP32 exponent range.
+    (((scaled.to_bits() >> 23) as i32) - 126).clamp(-126, 126) as i8
 }
 
 /// Fused T2-L1 `fp8_packed16 + RTV` update on BF16 weights/grads (`u16` bits) and 16-bit packed state.
@@ -164,7 +169,7 @@ pub fn step_t2_l1_fp8_packed16_bf16_scalar(
 
         for j in 0..len {
             let idx = start + j;
-            let gi = bf16_to_f32(g_bf16[idx]);
+            let gi = sanitize_gradient(bf16_to_f32(g_bf16[idx]));
             g_buf[j] = gi;
             let (mp, sp) = if step == 1 {
                 (0.0_f32, 0.0_f32)
@@ -233,73 +238,15 @@ pub fn step_t2_l1_fp8_packed16_bf16_scalar(
             } else {
                 0.0_f32
             };
-            let mut wi = bf16_to_f32(w_bf16[idx]);
-            if cfg.wd != 0.0 && (!cfg.use_cwd || u * wi >= 0.0) {
-                wi -= cfg.lr * cfg.wd * wi;
-            }
+            let wi = apply_decoupled_weight_decay(
+                bf16_to_f32(w_bf16[idx]),
+                u,
+                cfg.lr * cfg.wd,
+                cfg.use_cwd,
+            );
             w_bf16[idx] = f32_to_bf16(wi - cfg.lr * u);
         }
     }
-}
-
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx512f,avx512bw")]
-unsafe fn fp8_to_f32_zmm(code: core::arch::x86_64::__m512i) -> core::arch::x86_64::__m512 {
-    use core::arch::x86_64::*;
-    let sign = _mm512_slli_epi32::<24>(_mm512_and_si512(code, _mm512_set1_epi32(0x80)));
-    let exp = _mm512_and_si512(_mm512_srli_epi32::<3>(code), _mm512_set1_epi32(0x0F));
-    let mant = _mm512_and_si512(code, _mm512_set1_epi32(0x07));
-
-    let norm_bits = _mm512_or_si512(
-        sign,
-        _mm512_or_si512(
-            _mm512_slli_epi32::<23>(_mm512_add_epi32(exp, _mm512_set1_epi32(120))),
-            _mm512_slli_epi32::<20>(mant),
-        ),
-    );
-    let norm_val = _mm512_castsi512_ps(norm_bits);
-
-    let sub_mag = _mm512_mul_ps(
-        _mm512_cvtepi32_ps(mant),
-        _mm512_set1_ps(1.0_f32 / 512.0_f32),
-    );
-    let sub_val = _mm512_castsi512_ps(_mm512_or_si512(sign, _mm512_castps_si512(sub_mag)));
-    let is_sub = _mm512_cmpeq_epi32_mask(exp, _mm512_setzero_si512());
-    let val = _mm512_mask_blend_ps(is_sub, norm_val, sub_val);
-    let is_nan = _mm512_cmpeq_epi32_mask(
-        _mm512_and_si512(code, _mm512_set1_epi32(0x7F)),
-        _mm512_set1_epi32(0x7F),
-    );
-    _mm512_mask_blend_ps(is_nan, val, _mm512_set1_ps(f32::NAN))
-}
-
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx512f,avx512bw")]
-unsafe fn f32_to_fp8_zmm(val: core::arch::x86_64::__m512) -> core::arch::x86_64::__m512i {
-    use core::arch::x86_64::*;
-    let bits = _mm512_castps_si512(val);
-    let sign = _mm512_and_si512(_mm512_srli_epi32::<24>(bits), _mm512_set1_epi32(0x80));
-    let abs_bits = _mm512_and_si512(bits, _mm512_set1_epi32(0x7FFF_FFFF));
-    let mag = _mm512_min_ps(_mm512_castsi512_ps(abs_bits), _mm512_set1_ps(448.0_f32));
-
-    // Normal path: round bit 19, shift bias 127 -> 7, clamp to 0x7E (448.0, never 0x7F NaN)
-    let mag_bits = _mm512_castps_si512(mag);
-    let rounded = _mm512_add_epi32(mag_bits, _mm512_set1_epi32(1 << 19));
-    let bias_floor = _mm512_set1_epi32(120 << 23);
-    let gt_floor = _mm512_cmpgt_epu32_mask(rounded, bias_floor);
-    let shifted = _mm512_maskz_srli_epi32::<20>(gt_floor, _mm512_sub_epi32(rounded, bias_floor));
-    let norm_code = _mm512_min_epu32(shifted, _mm512_set1_epi32(0x7E));
-
-    // Subnormal path: round(mag * 512), clamped to [0, 8]
-    let sub_q = _mm512_min_epu32(
-        _mm512_cvtps_epi32(_mm512_mul_ps(mag, _mm512_set1_ps(512.0_f32))),
-        _mm512_set1_epi32(8),
-    );
-    let is_sub = _mm512_cmp_ps_mask::<_CMP_LT_OQ>(mag, _mm512_set1_ps(1.0_f32 / 64.0_f32));
-    let code = _mm512_mask_blend_epi32(is_sub, norm_code, sub_q);
-    let encoded = _mm512_or_si512(sign, code);
-    let is_nan = _mm512_cmp_ps_mask::<_CMP_UNORD_Q>(val, val);
-    _mm512_mask_blend_epi32(is_nan, encoded, _mm512_set1_epi32(0x7F))
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -330,13 +277,22 @@ unsafe fn step_t2_l1_fp8_packed16_bf16_avx512(
     let v_inv_bc2 = _mm512_set1_ps(inv_bc2);
     let v_inv_bc2_prev = _mm512_set1_ps(inv_bc2_prev);
     let v_abs_mask = _mm512_set1_epi32(0x7FFF_FFFF);
+    let v_sign_mask = _mm512_set1_epi32(i32::MIN);
+    let v_one_bits = _mm512_set1_epi32(1.0_f32.to_bits() as i32);
     let v_0xff = _mm512_set1_epi32(0xFF);
     let v_bf16_round = _mm512_set1_epi32(0x7FFF);
+    let v_1e38 = _mm512_set1_ps(1.0e38_f32);
+    let v_1e37 = _mm512_set1_ps(1.0e37_f32);
+    let v_1e18 = _mm512_set1_ps(1.0e18_f32);
+    let v_neg_1e18 = _mm512_set1_ps(-1.0e18_f32);
+    let v_inf = _mm512_set1_ps(f32::INFINITY);
     let abs_zmm =
         |x: __m512| _mm512_castsi512_ps(_mm512_and_si512(_mm512_castps_si512(x), v_abs_mask));
     let rcp_nr = |x: __m512| {
         let r0 = _mm512_rcp14_ps(x);
-        _mm512_mul_ps(r0, _mm512_fnmadd_ps(x, r0, v_two))
+        let refined = _mm512_mul_ps(r0, _mm512_fnmadd_ps(x, r0, v_two));
+        let is_fin = _mm512_cmp_ps_mask::<_CMP_LT_OQ>(abs_zmm(x), v_inf);
+        _mm512_maskz_mov_ps(is_fin, refined)
     };
 
     let n_blocks = m_exp.len();
@@ -347,7 +303,13 @@ unsafe fn step_t2_l1_fp8_packed16_bf16_avx512(
         let ms_ptr = unsafe { ms_packed16.as_mut_ptr().add(base) as *mut __m256i };
 
         let g_u32 = _mm512_cvtepu16_epi32(unsafe { _mm256_loadu_si256(g_ptr) });
-        let g_val = _mm512_castsi512_ps(_mm512_slli_epi32::<16>(g_u32));
+        let g_raw = _mm512_castsi512_ps(_mm512_slli_epi32::<16>(g_u32));
+        // Match luminav_core::math::sanitize_gradient: zero NaN/Inf/|g|>=1e38, clamp to [-1e18, 1e18].
+        let g_valid = _mm512_cmp_ps_mask::<_CMP_LT_OQ>(abs_zmm(g_raw), v_1e38);
+        let g_val = _mm512_maskz_mov_ps(
+            g_valid,
+            _mm512_max_ps(_mm512_min_ps(g_raw, v_1e18), v_neg_1e18),
+        );
 
         let (m_prev, s_prev) = if step == 1 {
             (v_zero, v_zero)
@@ -372,8 +334,11 @@ unsafe fn step_t2_l1_fp8_packed16_bf16_avx512(
         let d_mem = if cfg.use_rtv && step > 1 {
             let scale_ref = _mm512_max_ps(_mm512_mul_ps(s_prev, v_inv_bc2_prev), abs_zmm(m_prev));
             let bnd = _mm512_fmadd_ps(v_temper, scale_ref, v_eps);
-            // Overflow-safe: bnd / (bnd + abs_d) <= 1.0 before multiplying by abs_d.
-            _mm512_mul_ps(abs_d, _mm512_mul_ps(bnd, rcp_nr(_mm512_add_ps(bnd, abs_d))))
+            // Overflow-safe: bnd / (bnd + abs_d) <= 1.0; saturate at bnd before VRCP14PS subnormal flush (>= 1e37).
+            let sum_bd = _mm512_add_ps(bnd, abs_d);
+            let sum_huge = _mm512_cmp_ps_mask::<_CMP_GE_OQ>(sum_bd, v_1e37);
+            let bounded = _mm512_mul_ps(abs_d, _mm512_mul_ps(bnd, rcp_nr(sum_bd)));
+            _mm512_mask_blend_ps(sum_huge, bounded, bnd)
         } else {
             abs_d
         };
@@ -395,7 +360,15 @@ unsafe fn step_t2_l1_fp8_packed16_bf16_avx512(
         let u_den = _mm512_fmadd_ps(_mm512_max_ps(s_new, v_zero), v_inv_bc2, v_eps);
         let raw_u = _mm512_mul_ps(_mm512_mul_ps(m_new, v_inv_bc1), rcp_nr(u_den));
         let mut u = if cfg.use_bound {
-            _mm512_mul_ps(raw_u, rcp_nr(_mm512_add_ps(v_one, abs_zmm(raw_u))))
+            let abs_ru = abs_zmm(raw_u);
+            // Saturate to sign(raw_u) before VRCP14PS subnormal flush (>= 1e37).
+            let is_huge = _mm512_cmp_ps_mask::<_CMP_GE_OQ>(abs_ru, v_1e37);
+            let sign_one = _mm512_castsi512_ps(_mm512_or_si512(
+                _mm512_and_si512(_mm512_castps_si512(raw_u), v_sign_mask),
+                v_one_bits,
+            ));
+            let bounded = _mm512_mul_ps(raw_u, rcp_nr(_mm512_add_ps(v_one, abs_ru)));
+            _mm512_mask_blend_ps(is_huge, bounded, sign_one)
         } else {
             raw_u
         };
@@ -412,8 +385,12 @@ unsafe fn step_t2_l1_fp8_packed16_bf16_avx512(
         if cfg.wd != 0.0 {
             let decayed = _mm512_fnmadd_ps(v_wd_lr, w_val, w_val);
             if cfg.use_cwd {
-                let wd_mask = _mm512_cmp_ps_mask::<_CMP_GE_OQ>(_mm512_mul_ps(u, w_val), v_zero);
-                w_val = _mm512_mask_blend_ps(wd_mask, w_val, decayed);
+                // Sign comparison avoids tiny opposite-sign product underflowing to -0.0 >= 0.0.
+                let both_ge = _mm512_cmp_ps_mask::<_CMP_GE_OQ>(u, v_zero)
+                    & _mm512_cmp_ps_mask::<_CMP_GE_OQ>(w_val, v_zero);
+                let both_le = _mm512_cmp_ps_mask::<_CMP_LE_OQ>(u, v_zero)
+                    & _mm512_cmp_ps_mask::<_CMP_LE_OQ>(w_val, v_zero);
+                w_val = _mm512_mask_blend_ps(both_ge | both_le, w_val, decayed);
             } else {
                 w_val = decayed;
             }

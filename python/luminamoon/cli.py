@@ -82,7 +82,7 @@ Constructor Signature:
       momentum_type="standard",
       tau=0.8,
       lam=0.3,
-      cautious=True,
+      cautious=False,
       cautious_clamp_min=0.5,
       buffer=2,
       stochastic_rounding=True,
@@ -115,7 +115,7 @@ Parameter Reference:
   momentum_type           MomentumType          "standard"     "standard" | "rpm"                               Momentum update: standard EMA or pairwise Cayley rotation (RPM).
   tau                     float                 0.8            Finite, > 0.0                                    CLM temperature scale factor (active when buffer=2).
   lam                     float                 0.3            Finite, >= 0.0                                   Triangle-defect penalty weight lambda (active on buffer=1, "t1", "t2").
-  cautious                bool                  True           True | False                                     Enable sign-aligned cautious masking and rescaling.
+  cautious                bool                  False          True | False                                     Enable sign-aligned cautious masking and rescaling.
   cautious_clamp_min      float                 0.5            (0.0, 1.0]                                       Lower clamp bound for mean mask ratio m_bar (caps cautious_scale <= 1/c).
   buffer                  BufferMode            2              2 | 1 | "t1" | "t2" (case-insensitive strings)   2=Dual CLM, 1=Single TD-CLM, "t1"=1-Buf Triangle, "t2"=2-Buf Triangle.
   stochastic_rounding     bool                  True           True | False                                     Enable MurmurHash3 + 3D Weyl-Kronecker SR for BF16/FP16.

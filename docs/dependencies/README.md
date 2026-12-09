@@ -1,6 +1,6 @@
 # Workspace Dependency & Compatibility Notes
 
-This directory documents version compatibility, API/ABI updates, security fixes, and source-code adaptations across the dependencies of the **Lumina Moon (`LuminaV v2.0.0` & `luminamoon v2.0.1`)** workspace.
+This directory documents version compatibility, API/ABI updates, security fixes, and source-code adaptations across the dependencies of the **Lumina Moon (`LuminaV v2.0.0` & `luminamoon v2.1.0`)** workspace.
 
 ---
 
