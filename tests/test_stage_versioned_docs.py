@@ -133,3 +133,25 @@ def test_stage_versioned_site_guards_overlap_and_links(tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="Refusing to write symlinked or junction"):
             mod.stage_versioned_site(site, link_pages, version_slot="2.0", title="2.0", is_stable=True)
         assert (victim / "keep.txt").exists()
+
+
+def test_prepare_docs_syncs_homepage_release_pill(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("prepare_docs", repo_root / "tools" / "prepare_docs.py")
+    assert spec is not None and spec.loader is not None
+    prep = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(prep)
+
+    fake_repo = tmp_path / "repo"
+    (fake_repo / "docs" / "overrides").mkdir(parents=True)
+    (fake_repo / "pyproject.toml").write_text('[project]\nname = "luminamoon"\nversion = "2.1.0"\n', encoding="utf-8")
+    home_file = fake_repo / "docs" / "overrides" / "home.html"
+    home_file.write_text('<span data-release-pill>v2.0.0 &middot; Stable API 2.0 Release</span>\n', encoding="utf-8")
+
+    pill_stable = prep.sync_home_release_pill(fake_repo, fake_repo / "docs")
+    assert pill_stable == "v2.1.0 &middot; Stable API 2.0 Release"
+    assert "v2.1.0 &middot; Stable API 2.0 Release" in home_file.read_text(encoding="utf-8")
+
+    pill_rc = prep.sync_home_release_pill(fake_repo, fake_repo / "docs", raw_version="v2.2.0rc1")
+    assert pill_rc == "v2.2.0rc1 &middot; Pre-Release (API 2.0)"
+    assert "v2.2.0rc1 &middot; Pre-Release (API 2.0)" in home_file.read_text(encoding="utf-8")
