@@ -3,7 +3,7 @@ use cubecl::prelude::*;
 use super::math::{
     apply_rpm_cube, coord_bound_cube, coord_bound_t2_cube, decoupled_weight_decay_cube,
     fp16_safety_bound_cube, fp16_safety_bound_t2_cube, quantize_value_weyl_cube, reduce_cube_sum,
-    sanitize_gradient_cube, tanh_pade_cube, temper_belief_defect_cube,
+    sanitize_gradient_cube, tanh_minimax_cube, temper_residual_cube,
 };
 
 #[cube(launch_unchecked)]
@@ -68,7 +68,7 @@ pub fn lumina_dual_buffer_stats_kernel(
             let diff = f32::clamp(g - m, -1.0e18_f32, 1.0e18_f32);
             let abs_d = f32::abs(diff);
             let d_mem = if comptime!(use_rtv) {
-                temper_belief_defect_cube(abs_d, v, m, inv_sqrt_bc2_prev, variance_temper, eps)
+                temper_residual_cube(abs_d, v, m, inv_sqrt_bc2_prev, variance_temper, eps)
             } else {
                 abs_d
             };
@@ -85,13 +85,13 @@ pub fn lumina_dual_buffer_stats_kernel(
             let diff = f32::clamp(g - m_new, -1.0e18_f32, 1.0e18_f32);
             let abs_d = f32::abs(diff);
             let d_mem = if comptime!(use_rtv) {
-                temper_belief_defect_cube(abs_d, v, m, inv_sqrt_bc2_prev, variance_temper, eps)
+                temper_residual_cube(abs_d, v, m, inv_sqrt_bc2_prev, variance_temper, eps)
             } else {
                 abs_d
             };
             let v_new = beta2 * v + one_minus_beta2 * (d_mem * d_mem);
             let sigma = f32::sqrt(f32::max(v_new, 0.0_f32)) * c1 + c2;
-            tanh_pade_cube(clm_m / f32::max(sigma, 1.0e-12_f32))
+            tanh_minimax_cube(clm_m / f32::max(sigma, 1.0e-12_f32))
         };
 
         let active = (u * g) > 0.0_f32;
@@ -218,7 +218,7 @@ pub fn lumina_dual_buffer_step_kernel(
             let diff = f32::clamp(g - m, -1.0e18_f32, 1.0e18_f32);
             let abs_d = f32::abs(diff);
             let d_mem = if comptime!(use_rtv) {
-                temper_belief_defect_cube(abs_d, v, m, inv_sqrt_bc2_prev, variance_temper, eps)
+                temper_residual_cube(abs_d, v, m, inv_sqrt_bc2_prev, variance_temper, eps)
             } else {
                 abs_d
             };
@@ -234,13 +234,16 @@ pub fn lumina_dual_buffer_step_kernel(
             let diff = f32::clamp(g - m_new, -1.0e18_f32, 1.0e18_f32);
             let abs_d = f32::abs(diff);
             let d_mem = if comptime!(use_rtv) {
-                temper_belief_defect_cube(abs_d, v, m, inv_sqrt_bc2_prev, variance_temper, eps)
+                temper_residual_cube(abs_d, v, m, inv_sqrt_bc2_prev, variance_temper, eps)
             } else {
                 abs_d
             };
             let v_val = beta2 * v + one_minus_beta2 * (d_mem * d_mem);
             let sigma = f32::sqrt(f32::max(v_val, 0.0_f32)) * c1 + c2;
-            (tanh_pade_cube(clm_m / f32::max(sigma, 1.0e-12_f32)), v_val)
+            (
+                tanh_minimax_cube(clm_m / f32::max(sigma, 1.0e-12_f32)),
+                v_val,
+            )
         };
 
         let active = (u * g) > 0.0_f32;

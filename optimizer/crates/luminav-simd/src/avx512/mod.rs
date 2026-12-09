@@ -267,10 +267,11 @@ pub unsafe fn quantize_avx512(
     }
 }
 
+// Degree-(13, 6) minimax rational approximation of tanh(x) (LLVM/MLIR / Eigen, see NOTICE).
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f,avx512dq,avx512bw,avx512vl,fma")]
 #[inline]
-pub unsafe fn tanh_pade_avx512(v_x_in: __m512) -> __m512 {
+pub unsafe fn tanh_minimax_avx512(v_x_in: __m512) -> __m512 {
     let v_clamp_hi = _mm512_set1_ps(7.998_811_7_f32);
     let v_clamp_lo = _mm512_set1_ps(-7.998_811_7_f32);
 
@@ -301,6 +302,14 @@ pub unsafe fn tanh_pade_avx512(v_x_in: __m512) -> __m512 {
     v_p = _mm512_fmadd_ps(v_p, v_x2, v_a1);
 
     _mm512_div_ps(_mm512_mul_ps(v_x, v_p), v_q)
+}
+
+#[deprecated(since = "2.2.0", note = "Renamed to `tanh_minimax_avx512`.")]
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f,avx512dq,avx512bw,avx512vl,fma")]
+#[inline]
+pub unsafe fn tanh_pade_avx512(v_x_in: __m512) -> __m512 {
+    unsafe { tanh_minimax_avx512(v_x_in) }
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -376,7 +385,7 @@ unsafe fn apply_coordinate_bound_avx512(
         v_bi = _mm512_min_ps(v_bi, v_bsafe);
     }
     let v_bi_safe = _mm512_max_ps(v_bi, _mm512_set1_ps(1.0e-12_f32));
-    _mm512_mul_ps(v_bi, tanh_pade_avx512(_mm512_div_ps(v_step, v_bi_safe)))
+    _mm512_mul_ps(v_bi, tanh_minimax_avx512(_mm512_div_ps(v_step, v_bi_safe)))
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -408,7 +417,7 @@ unsafe fn apply_fp16_safety_bound_avx512(v_step: __m512, v_p_init: __m512) -> __
     let v_scale = _mm512_set1_ps(0.01_f32);
     let v_min = _mm512_set1_ps(1.5e-4_f32);
     let v_bsafe = _mm512_max_ps(_mm512_mul_ps(_mm512_abs_ps(v_p_init), v_scale), v_min);
-    _mm512_mul_ps(v_bsafe, tanh_pade_avx512(_mm512_div_ps(v_step, v_bsafe)))
+    _mm512_mul_ps(v_bsafe, tanh_minimax_avx512(_mm512_div_ps(v_step, v_bsafe)))
 }
 
 #[cfg(target_arch = "x86_64")]

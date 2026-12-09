@@ -15,8 +15,8 @@ from ..torch_ops import (
     _decode_state_f32,
     _encode_state_from_f32,
     _sr_apply_step_val,
-    _tanh_pade_torch,
-    _temper_belief_defect_torch,
+    _tanh_minimax_torch,
+    _temper_residual_torch,
 )
 from .fsdp import (
     fallback_post_step_ema,
@@ -51,7 +51,7 @@ def _compute_update_chunk(
         diff = (g_clean - (m_f32 if opts.is_t2 else m_new)).clamp(-1e18, 1e18)
         abs_d = torch.abs(diff)
         d_mem = (
-            _temper_belief_defect_torch(
+            _temper_residual_torch(
                 abs_d, v_f32, m_f32, inv_sqrt_bc2_prev, opts.variance_temper, opts.eps
             )
             if use_rtv
@@ -74,7 +74,7 @@ def _compute_update_chunk(
         else:
             clm_m = m_new.mul(opts.beta1).add(g_clean, alpha=1.0 - opts.beta1)
             sigma = v_new.clamp_min(0.0).sqrt().mul(c1).add(c2)
-            u = _tanh_pade_torch(clm_m / sigma.clamp_min(1e-12))
+            u = _tanh_minimax_torch(clm_m / sigma.clamp_min(1e-12))
         return u, g_clean, m_new, v_new
 
     beta1_sq = opts.beta1 * opts.beta1

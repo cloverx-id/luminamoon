@@ -89,8 +89,8 @@ optimizer = LuminaV(
 | `lam` | `float` | `0.3` | $\ge 0.0$ | $L_1$ gradient-momentum residual damping weight ($\lambda$, practical tuning range `0.1`–`0.3`) on $\lvert d_t \rvert = \lvert g_t - m _ {t-1} \rvert$ in 1-Buffer TD-CLM (`buffer=1`) and Triangle Family (`buffer="T1"`, `"T2"`). |
 | `cautious` | `bool` | `False` | `True`, `False` | Enables opt-in cautious masking (updates only applied when $u \cdot g > 0$; default changed from `True` to `False` in `v2.1.0`, enabling a reduction-free elementwise single-pass path with `bound_type="coordinate"`; pass `cautious=True` to keep `v2.0.x` behavior). |
 | `cautious_clamp_min` | `float` | `0.5` | $0.0 < x \le 1.0$ | Floor clamp for cautious mask ratio to prevent over-amplification. |
-| `buffer` | `int \| str` | `2` | `2`, `1`, `"T2"`, `"T1"` (`"t2"`, `"t1"`) | Momentum buffer mode: `2` (2-Buffer CLM), `1` (1-Buffer TD-CLM), `"T2"` (2-Buffer Triangle Family `tanh`-free), or `"T1"` (1-Buffer Triangle Family `tanh`-free). |
-| `stochastic_rounding` | `bool` | `True` | `True`, `False` | Enables MurmurHash3 + 3D Weyl-Kronecker stochastic rounding for FP16/BF16 weights and states. |
+| `buffer` | `int \| str` | `2` | `2`, `1`, `"T2"`, `"T1"` (`"t2"`, `"t1"`) | Momentum buffer mode: `2` (2-Buffer CLM), `1` (1-Buffer Triangle-Damped CLM / TD-CLM), `"T2"` (2-Buffer Triangle Family `tanh`-free), or `"T1"` (1-Buffer Triangle Family `tanh`-free). |
+| `stochastic_rounding` | `bool` | `True` | `True`, `False` | Enables MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding for FP16/BF16 weights and states. |
 | `bound` | `bool` | `True` | `True`, `False` | Enables gradient step bounding. |
 | `bound_type` | `str` | `"coordinate"` | `"coordinate"`, `"radial"` | Bounding mode: `"coordinate"` (element-wise / per-element) or `"radial"` (per-tensor $L_2$ norm). |
 | `bound_ratio` | `float` | `0.05` | $> 0.0$ | Maximum update step ratio relative to parameter scale (to disable bounding, set `bound=False`). |
@@ -103,7 +103,7 @@ optimizer = LuminaV(
 | `prewarm_jit` | `bool` | `True` | `True`, `False` | Pre-compiles Triton launch kernels during initialization before the first training step. |
 | `ema_decay` | `float \| str \| None` | `"auto"` | `"auto"`, `None`, or float $(0.0, 1.0)$ | EMA tracking coefficient for mask and bounding. `"auto"` or `None` sets `0.95` (`buffer=1`, `"T1"`) or `0.80` (`buffer=2`, `"T2"`). |
 | `fsdp_sync` | `bool` | `False` | `True`, `False` | Synchronizes reduction statistics and global stochastic-rounding shard offsets across sharded parameter ranks (FSDP1, FSDP2/`DTensor`, HSDP). Leave `False` for replicated DDP models, where each rank already holds full parameters and stateless stochastic rounding stays identical across ranks without extra collectives. |
-| `seed` | `int` | `1337` | $0 \le \text{seed} \le 4294967295$ | Base seed for deterministic MurmurHash3 + 3D Weyl-Kronecker stochastic rounding. |
+| `seed` | `int` | `1337` | $0 \le \text{seed} \le 4294967295$ | Base seed for deterministic MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding. |
 | `tuning` | `AutoTune \| dict \| None` | `None` | `AutoTune(model[, loss_fn=...])`, dict, `None` | Overrides any omitted tunable hyperparameter in `LuminaV.defaults` (all 25 keys in `_TUNABLE_DEFAULT_MAP`) without overriding explicit user arguments, and saves resolved settings under `state_dict()["luminav_tuning"]`. |
 
 ### 3. `LuminaV` Public Attributes & Methods
@@ -124,7 +124,7 @@ optimizer = LuminaV(
 | `fuse_tensors` | `bool` | Whether parameter-group 1D tensor coalescing is enabled. |
 | `bucket_cap_mb` | `float` | Maximum capacity per coalesced buffer bucket in MB when `fuse_tensors=True`. |
 | `prewarm_jit` | `bool` | Whether Triton kernel pre-compilation ran at initialization. |
-| `seed` | `int` | Base deterministic seed used by MurmurHash3 + 3D Weyl-Kronecker stochastic rounding. |
+| `seed` | `int` | Base deterministic seed used by MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding. |
 
 #### Public Methods
 

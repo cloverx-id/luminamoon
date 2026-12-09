@@ -4,7 +4,7 @@ use crate::math::{
     apply_decoupled_weight_decay, apply_rpm_pair, apply_step_bounds, compute_bias_correction,
     compute_cautious_scale, compute_inv_sqrt_bc2_prev, compute_radial_bound_scale,
     compute_radial_bound_scale_from_norm_p, compute_slice_l2_norm_f64, reduce_sum_16,
-    sanitize_gradient, tanh_pade_f32, temper_belief_defect, update_post_step_ema_with_norm_p,
+    sanitize_gradient, tanh_minimax_f32, temper_residual, update_post_step_ema_with_norm_p,
 };
 use crate::prng::{
     derive_spatial_seeds, derive_variance_seed, derive_weyl_step_offsets, quantize_value_weyl,
@@ -98,7 +98,7 @@ pub fn single_step_dual_scalar(
             let diff = (g - m_new).clamp(-1.0e18_f32, 1.0e18_f32);
 
             let d_mem = if use_rtv {
-                temper_belief_defect(
+                temper_residual(
                     diff.abs(),
                     v,
                     m,
@@ -112,7 +112,7 @@ pub fn single_step_dual_scalar(
             let v_new = beta2.mul_add(v, one_minus_beta2 * (d_mem * d_mem));
 
             let sigma = v_new.max(0.0_f32).sqrt().mul_add(coeffs.c1, coeffs.c2);
-            let u = tanh_pade_f32(clm_m / sigma.max(1.0e-12_f32));
+            let u = tanh_minimax_f32(clm_m / sigma.max(1.0e-12_f32));
 
             view.exp_avg[idx] = quantize_value_weyl(
                 m_new,
@@ -224,7 +224,7 @@ pub fn single_step_dual_scalar(
                 let diff = (g - m_new).clamp(-1.0e18_f32, 1.0e18_f32);
 
                 let d_mem = if use_rtv {
-                    temper_belief_defect(
+                    temper_residual(
                         diff.abs(),
                         v,
                         m,
@@ -238,7 +238,7 @@ pub fn single_step_dual_scalar(
                 let v_new = beta2.mul_add(v, one_minus_beta2 * (d_mem * d_mem));
 
                 let sigma = v_new.max(0.0_f32).sqrt().mul_add(coeffs.c1, coeffs.c2);
-                let u = tanh_pade_f32(clm_m / sigma.max(1.0e-12_f32));
+                let u = tanh_minimax_f32(clm_m / sigma.max(1.0e-12_f32));
                 let mask_active = (u * g) > 0.0_f32;
                 let u_masked = if mask_active { u } else { 0.0_f32 };
 
@@ -397,7 +397,7 @@ pub fn single_step_dual_scalar(
                 let diff = (g - m_new).clamp(-1.0e18_f32, 1.0e18_f32);
 
                 let d_mem = if use_rtv {
-                    temper_belief_defect(
+                    temper_residual(
                         diff.abs(),
                         v,
                         m,
@@ -411,7 +411,7 @@ pub fn single_step_dual_scalar(
                 let v_new = beta2.mul_add(v, one_minus_beta2 * (d_mem * d_mem));
 
                 let sigma = v_new.max(0.0_f32).sqrt().mul_add(coeffs.c1, coeffs.c2);
-                let u = tanh_pade_f32(clm_m / sigma.max(1.0e-12_f32));
+                let u = tanh_minimax_f32(clm_m / sigma.max(1.0e-12_f32));
                 let mask_active = (u * g) > 0.0_f32;
                 let u_masked = if mask_active { u } else { 0.0_f32 };
 
@@ -518,7 +518,7 @@ pub fn single_step_dual_scalar(
             let diff = (g - m_new).clamp(-1.0e18_f32, 1.0e18_f32);
 
             let d_mem = if use_rtv {
-                temper_belief_defect(
+                temper_residual(
                     diff.abs(),
                     v,
                     m,
@@ -532,7 +532,7 @@ pub fn single_step_dual_scalar(
             let v_new = beta2.mul_add(v, one_minus_beta2 * (d_mem * d_mem));
 
             let sigma = v_new.max(0.0_f32).sqrt().mul_add(coeffs.c1, coeffs.c2);
-            let u = tanh_pade_f32(clm_m / sigma.max(1.0e-12_f32));
+            let u = tanh_minimax_f32(clm_m / sigma.max(1.0e-12_f32));
             let u_masked = if (u * g) > 0.0_f32 { u } else { 0.0_f32 };
 
             view.exp_avg[idx] = quantize_value_weyl(

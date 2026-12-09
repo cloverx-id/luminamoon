@@ -261,10 +261,11 @@ pub unsafe fn quantize_neon(
     }
 }
 
+// Degree-(13, 6) minimax rational approximation of tanh(x) (LLVM/MLIR / Eigen, see NOTICE).
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
 #[inline]
-pub unsafe fn tanh_pade_neon(v_x_in: float32x4_t) -> float32x4_t {
+pub unsafe fn tanh_minimax_neon(v_x_in: float32x4_t) -> float32x4_t {
     let v_x = vminq_f32(
         vdupq_n_f32(7.998_811_7_f32),
         vmaxq_f32(vdupq_n_f32(-7.998_811_7_f32), v_x_in),
@@ -290,6 +291,14 @@ pub unsafe fn tanh_pade_neon(v_x_in: float32x4_t) -> float32x4_t {
     v_p = vfmaq_f32(vdupq_n_f32(4.893_524_6e-3_f32), v_p, v_x2);
 
     vdivq_f32(vmulq_f32(v_x, v_p), v_q)
+}
+
+#[deprecated(since = "2.2.0", note = "Renamed to `tanh_minimax_neon`.")]
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "neon")]
+#[inline]
+pub unsafe fn tanh_pade_neon(v_x_in: float32x4_t) -> float32x4_t {
+    unsafe { tanh_minimax_neon(v_x_in) }
 }
 
 #[cfg(target_arch = "aarch64")]
@@ -366,7 +375,7 @@ pub(super) unsafe fn apply_coordinate_bound_neon(
         v_bi = vminq_f32(v_bi, v_bsafe);
     }
     let v_bi_safe = vmaxq_f32(v_bi, vdupq_n_f32(1.0e-12_f32));
-    vmulq_f32(v_bi, tanh_pade_neon(vdivq_f32(v_step, v_bi_safe)))
+    vmulq_f32(v_bi, tanh_minimax_neon(vdivq_f32(v_step, v_bi_safe)))
 }
 
 #[cfg(target_arch = "aarch64")]
@@ -402,7 +411,7 @@ pub(super) unsafe fn apply_fp16_safety_bound_neon(
         vmulq_f32(vabsq_f32(v_p_init), vdupq_n_f32(0.01_f32)),
         vdupq_n_f32(1.5e-4_f32),
     );
-    vmulq_f32(v_bsafe, tanh_pade_neon(vdivq_f32(v_step, v_bsafe)))
+    vmulq_f32(v_bsafe, tanh_minimax_neon(vdivq_f32(v_step, v_bsafe)))
 }
 
 #[cfg(target_arch = "aarch64")]

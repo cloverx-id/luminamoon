@@ -1,0 +1,23 @@
+Lumina Moon (Loomy 2)
+Copyright 2026 Silver Moon (cloverxion) and Lumina Moon (cloverx-id) Contributors
+
+This product includes software and numerical constants adapted from the following
+third-party projects:
+
+1. Degree-(13, 6) Minimax Rational tanh(x) Approximation
+   - Adapted from LLVM / MLIR `TanhApproximation`
+     (`mlir/lib/Dialect/Math/Transforms/PolynomialApproximation.cpp`),
+     part of the LLVM Project, licensed under the Apache License v2.0 with
+     LLVM Exceptions (https://llvm.org/LICENSE.txt).
+   - The underlying degree-(13, 6) minimax rational `tanhf` coefficients and
+     FMA clamp bound originate from Eigen (`generic_fast_tanh_float` in
+     `Eigen/src/Core/MathFunctionsImpl.h`, Pedro Gonnet and Gael Guennebaud).
+   - Used in `tanh_minimax_f32` and backend equivalents (`luminav-core`,
+     `luminav-simd`, `luminav-cubecl`, and `python/luminamoon/optimizer/`).
+
+2. MurmurHash3 Finalizers (`fmix64` and modified `fmix32`)
+   - Based on MurmurHash3 by Austin Appleby, placed in the public domain
+     (https://github.com/aappleby/smhasher).
+   - Used verbatim (`fmix64`) in `data/src/minhash.rs` and as a modified
+     `fmix32` variant (`0x85EB_5A6B`) in `optimizer/crates/luminav-core/src/prng.rs`
+     and its backend equivalents.

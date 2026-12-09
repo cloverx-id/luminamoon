@@ -12,8 +12,9 @@ pub fn sanitize_gradient_cube(g: f32) -> f32 {
     }
 }
 
+// Degree-(13, 6) minimax rational approximation of tanh(x) (LLVM/MLIR / Eigen, see NOTICE).
 #[cube]
-pub fn tanh_pade_cube(x_in: f32) -> f32 {
+pub fn tanh_minimax_cube(x_in: f32) -> f32 {
     let x = f32::clamp(x_in, -7.998_811_7_f32, 7.998_811_7_f32);
     let x2 = x * x;
 
@@ -44,7 +45,7 @@ pub fn rational_bound_cube(step_val: f32, bound: f32) -> f32 {
 }
 
 #[cube]
-pub fn temper_belief_defect_cube(
+pub fn temper_residual_cube(
     abs_d: f32,
     v_prev: f32,
     m_prev: f32,
@@ -102,7 +103,7 @@ pub fn coord_bound_cube(
         let b_safe = f32::max(f32::abs(p_init) * 0.01_f32, 1.5e-4_f32);
         b_i = f32::min(b_i, b_safe);
     }
-    b_i * tanh_pade_cube(step_val / f32::max(b_i, 1.0e-12_f32))
+    b_i * tanh_minimax_cube(step_val / f32::max(b_i, 1.0e-12_f32))
 }
 
 #[cube]
@@ -125,7 +126,7 @@ pub fn coord_bound_t2_cube(
 #[cube]
 pub fn fp16_safety_bound_cube(step_val: f32, p_init: f32) -> f32 {
     let b_safe = f32::max(f32::abs(p_init) * 0.01_f32, 1.5e-4_f32);
-    b_safe * tanh_pade_cube(step_val / b_safe)
+    b_safe * tanh_minimax_cube(step_val / b_safe)
 }
 
 #[cube]

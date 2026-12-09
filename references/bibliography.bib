@@ -8,17 +8,15 @@
   note = {Loomy 2 repository}
 }
 
-@article{maligranda2008triangle,
-  title = {Some remarks on the triangle inequality for norms},
-  author = {Maligranda, Lech},
-  journal = {Banach Journal of Mathematical Analysis},
-  volume = {2},
-  number = {2},
-  pages = {31--41},
-  year = {2008},
-  publisher = {Springer Science and Business Media LLC},
-  doi = {10.15352/bjma/1240336290},
-  url = {https://doi.org/10.15352/bjma/1240336290}
+@book{boyd2004convex,
+  title = {Convex Optimization},
+  author = {Boyd, Stephen and Vandenberghe, Lieven},
+  year = {2004},
+  publisher = {Cambridge University Press},
+  address = {Cambridge, UK},
+  isbn = {978-0-521-83378-3},
+  doi = {10.1017/CBO9780511804441},
+  url = {https://web.stanford.edu/~boyd/cvxbook/}
 }
 
 @inproceedings{dozat2016nadam,
@@ -608,4 +606,20 @@
   publisher = {IEEE},
   doi = {10.1109/SEQUEN.1997.666900},
   url = {https://doi.org/10.1109/SEQUEN.1997.666900}
+}
+
+@misc{appleby2016murmurhash3,
+  author = {Appleby, Austin},
+  title = {{SMHasher} and {MurmurHash3}},
+  year = {2016},
+  howpublished = {\url{https://github.com/aappleby/smhasher}},
+  note = {Public domain reference implementation (\texttt{fmix32} and \texttt{fmix64} finalizers)}
+}
+
+@misc{eigen_mlir_tanh,
+  author = {Guennebaud, Ga{\"e}l and Gonnet, Pedro and {LLVM/MLIR contributors}},
+  title = {Degree-(13, 6) Minimax Rational Approximation for Single-Precision Hyperbolic Tangent},
+  year = {2021},
+  howpublished = {\url{https://github.com/llvm/llvm-project/blob/main/mlir/lib/Dialect/Math/Transforms/PolynomialApproximation.cpp}},
+  note = {LLVM/MLIR \texttt{TanhApproximation} (Apache-2.0 WITH LLVM-exception); coefficients originating from Eigen \texttt{generic\_fast\_tanh\_float}}
 }

@@ -269,8 +269,8 @@ def prepare_fsdp_local_views(
     return loc_p, loc_g, loc_m, loc_v, loc_mp, shard_groups, shard_offsets
 
 
-def tanh_pade_f32(x_in: float) -> float:
-    if math.isnan(x_in):
+def tanh_minimax_f32(x_in: float) -> float:
+    if math.isnan(x_in):  # Degree-(13, 6) minimax rational tanh (LLVM/MLIR / Eigen; see NOTICE).
         return float("nan")
     x = max(min(x_in, 7.9988117), -7.9988117)
     x2 = x * x
@@ -303,7 +303,7 @@ def radial_scale_scalar(r: float, is_triangle: bool) -> float:
         return 0.0
     if r < 1e-4:
         return 1.0
-    return tanh_pade_f32(r) / max(r, 1e-8)
+    return tanh_minimax_f32(r) / max(r, 1e-8)
 
 
 def sync_fsdp_scratch(

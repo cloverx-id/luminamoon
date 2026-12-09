@@ -260,10 +260,10 @@ def run_smt_checks() -> bool:
         Or(u_zero_m * g_val < 0, delta_cautious * g_val < 0),
     )
 
-    # Pade [13/6] non-singularity & strict unit bound
-    s_pade = Solver()
-    s_pade.set("timeout", 30000)
-    x_p = Real("x_pade")
+    # Degree-(13, 6) minimax rational tanh non-singularity & strict unit bound
+    s_minimax = Solver()
+    s_minimax.set("timeout", 30000)
+    x_p = Real("x_minimax")
     x2 = x_p * x_p
     b0 = RealVal("0.0048935246")
     q_p = ((RealVal("0.0000011982584") * x2 + RealVal("0.00011853471")) * x2 + RealVal("0.0022684346")) * x2 + b0
@@ -272,8 +272,8 @@ def run_smt_checks() -> bool:
            + RealVal("-0.000000000086046720")) * x2 + RealVal("0.000000051222970")) * x2
          + RealVal("0.000014857224")) * x2 + RealVal("0.00063726193")
     ) * x2 + b0
-    res_pade_denom = _prove(s_pade, Or(q_p <= 0, q_p < b0))
-    res_pade_range = _prove(s_pade, x_p >= 0, x_p <= RealVal("7.9988117"), Or(p_p <= 0, x_p * p_p >= q_p))
+    res_minimax_denom = _prove(s_minimax, Or(q_p <= 0, q_p < b0))
+    res_minimax_range = _prove(s_minimax, x_p >= 0, x_p <= RealVal("7.9988117"), Or(p_p <= 0, x_p * p_p >= q_p))
 
     # v2.0.0 invariants: T2 envelope, T1/T2 rational bounds, bound_floor, RTV, CWD
     sigma_t2 = Real("sigma_t2")
@@ -322,8 +322,8 @@ def run_smt_checks() -> bool:
         ("10. Bias Correction Positivity t >= 1 (Q10)", res_bias_corr),
         ("11. Weight Decay Contraction in (0, 1] (Q11)", res_wd),
         ("12. Descent Direction Alignment >= 0 (Q12)", res_descent),
-        ("13. Pade [13/6] Denominator Positivity (Q13)", res_pade_denom),
-        ("14. Pade [13/6] Strict Unit Bound (Q14)", res_pade_range),
+        ("13. Minimax [13/6] Denominator Positivity (Q13)", res_minimax_denom),
+        ("14. Minimax [13/6] Strict Unit Bound (Q14)", res_minimax_range),
         ("15. T2 Triangle Envelope |u_t| < 1.0 (Q15)", res_t2_env),
         ("16. T1/T2 Rational Coordinate Bound (Q16)", res_rat_coord),
         ("17. T1/T2 Rational Radial Contraction (Q17)", res_rat_rad),
