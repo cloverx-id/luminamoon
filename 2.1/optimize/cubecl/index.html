@@ -2753,7 +2753,7 @@
 <ol>
 <li><strong>Optimizer Kernels (<code>src/engine_step.rs</code>, <code>src/kernels/</code>)</strong>:<ul>
 <li>Executes all four <code>LuminaV</code> buffer modes: Dual-Buffer CLM (<code>buffer=2</code>), Single-Buffer TD-CLM (<code>buffer=1</code>), and Triangle Family (<code>buffer="T1"</code>, <code>"T2"</code>).</li>
-<li>Supports Cautious Weight Decay (<code>cautious_weight_decay</code>), Rational-Tempered Variance (<code>variance_type="rtv"</code>), configurable <code>bound_floor</code>, and MurmurHash3 + 3D Weyl-Kronecker stochastic rounding (<code>FP32</code>, <code>BF16</code>, <code>FP16</code>).</li>
+<li>Supports Cautious Weight Decay (<code>cautious_weight_decay</code>), Rational-Tempered Variance (<code>variance_type="rtv"</code>), configurable <code>bound_floor</code>, and MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding (<code>FP32</code>, <code>BF16</code>, <code>FP16</code>).</li>
 </ul>
 </li>
 <li><strong>Ra-Family Neural Network Kernels (<code>src/engine_nn.rs</code>)</strong>:<ul>

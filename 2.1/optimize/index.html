@@ -2778,7 +2778,7 @@
 <tr>
 <td style="text-align: left;"><strong>Core Math</strong></td>
 <td style="text-align: left;"><code>luminav-core</code></td>
-<td style="text-align: left;">Analytical CLM/TD-CLM &amp; Triangle Family (<code>T1</code>/<code>T2</code>), CWD, RTV, opt-in pairwise Cayley RPM, <code>bound_floor</code>, MurmurHash3 + 3D Weyl-Kronecker PRNG</td>
+<td style="text-align: left;">Analytical CLM/TD-CLM &amp; Triangle Family (<code>T1</code>/<code>T2</code>), CWD, RTV, opt-in pairwise Cayley RPM, <code>bound_floor</code>, MurmurHash3-style + 3D Weyl-Kronecker PRNG</td>
 <td style="text-align: left;"><a href="core/">01. Core &amp; Math</a></td>
 </tr>
 <tr>
@@ -2832,7 +2832,7 @@
 </ul>
 </li>
 <li><strong>Low-Precision State Management</strong>:<ul>
-<li>Single-buffer TD-CLM (Triangle-Defect Convex Lookahead Momentum) combines the triangle inequality upper envelope with an <span class="arithmatex">\(L_1\)</span> gradient-momentum residual damping penalty <span class="arithmatex">\(\mathcal{E} _ t = \beta_1^2 \lvert m _ {t-1} \rvert + (1 - \beta_1^2) \lvert g_t \rvert + \lambda \lvert g_t - m _ {t-1} \rvert + \epsilon _ {\text{eff}}\)</span> to omit the second-moment accumulator buffer (<span class="arithmatex">\(v\)</span>), reducing optimizer state memory by 50% compared to two-buffer mode.</li>
+<li>Single-buffer TD-CLM (Triangle-Damped Convex Lookahead Momentum) combines the triangle-inequality upper bound (<span class="arithmatex">\(\lvert w_1 m _ {t-1} + w_2 g_t \rvert \le w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert\)</span>) with an <span class="arithmatex">\(L_1\)</span> gradient-momentum residual damping penalty <span class="arithmatex">\(\mathcal{E} _ t = \beta_1^2 \lvert m _ {t-1} \rvert + (1 - \beta_1^2) \lvert g_t \rvert + \lambda \lvert g_t - m _ {t-1} \rvert + \epsilon _ {\text{eff}}\)</span> to omit the second-moment accumulator buffer (<span class="arithmatex">\(v\)</span>), reducing optimizer state memory by 50% compared to two-buffer mode.</li>
 </ul>
 </li>
 <li><strong>GIL Release</strong>:<ul>
