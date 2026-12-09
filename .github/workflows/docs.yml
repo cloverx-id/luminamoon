@@ -48,7 +48,15 @@ jobs:
         run: python -m pip install "zensical==0.1.5"
 
       - name: Prepare Documentation Stage & Normalize Math/Links
-        run: python tools/prepare_docs.py
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          if [ "$REF_TYPE" = "tag" ]; then
+            python tools/prepare_docs.py --raw-version "$REF_NAME"
+          else
+            python tools/prepare_docs.py
+          fi
 
       - name: Build Static Documentation Site
         run: zensical build --clean --strict

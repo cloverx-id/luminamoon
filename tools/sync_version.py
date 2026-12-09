@@ -20,28 +20,46 @@ def _cargo_semver_to_pep440(ver: str) -> str:
     return re.sub(r"-(post|dev|a|b|rc)\.(\d+)$", _repl, ver)
 
 
+HOME_PILL_RE = re.compile(r"(<span\b[^>]*\bdata-release-pill\b[^>]*>)v([^<\s]+)(.*?)(</span>)", re.DOTALL)
+
+
+def _format_home_pill(ver: str) -> str:
+    major = ver.split(".", 1)[0]
+    if re.search(r"(?:a|b|rc|dev)\d+$", ver):
+        return f"v{ver} &middot; Pre-Release (API {major}.0)"
+    return f"v{ver} &middot; Stable API {major}.0 Release"
+
+
 def check_version() -> bool:
     root = Path(__file__).resolve().parent.parent
     pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
     cargo = (root / "Cargo.toml").read_text(encoding="utf-8")
     v_py = (root / "python" / "luminamoon" / "_version.py").read_text(encoding="utf-8")
+    home_path = root / "docs" / "overrides" / "home.html"
+    home_html = home_path.read_text(encoding="utf-8") if home_path.is_file() else ""
 
     m_py = re.search(r'version\s*=\s*["\']([^"\']+)["\']', pyproject)
     m_cg = re.search(r'\[workspace\.package\][^\[]*?version\s*=\s*["\']([^"\']+)["\']', cargo, re.DOTALL)
     m_vp = re.search(r'return\s+["\']([^"\']+)["\']', v_py)
+    m_hm = HOME_PILL_RE.search(home_html)
 
     v1 = m_py.group(1) if m_py else None
     v2 = m_cg.group(1) if m_cg else None
     v3 = m_vp.group(1) if m_vp else None
+    v4 = m_hm.group(2) if m_hm else None
 
     normalized_v2 = _cargo_semver_to_pep440(v2) if v2 else None
     legacy_dot_v2 = re.sub(r"-(post|dev|a|b|rc)\.(\d+)$", r".\1\2", v2) if v2 else None
 
-    if v1 and (v1 == normalized_v2 or v1 == legacy_dot_v2 or v1 == v2) and v1 == v3:
-        print(f"[sync_version] All versions in sync: {v1} (Cargo: {v2})")
+    home_ok = (not home_path.is_file()) or (v4 == v1)
+    if v1 and (v1 == normalized_v2 or v1 == legacy_dot_v2 or v1 == v2) and v1 == v3 and home_ok:
+        print(f"[sync_version] All versions in sync: {v1} (Cargo: {v2}, home.html: v{v4})")
         return True
     else:
-        print(f"[sync_version] Mismatch detected: pyproject={v1}, Cargo={v2}, _version.py={v3}", file=sys.stderr)
+        print(
+            f"[sync_version] Mismatch detected: pyproject={v1}, Cargo={v2}, _version.py={v3}, home.html={v4}",
+            file=sys.stderr,
+        )
         return False
 
 
@@ -106,6 +124,15 @@ def sync_version(tag_or_version: str) -> str:
         )
         version_py_path.write_text(updated_text, encoding="utf-8")
         print(f"[sync_version] Updated {version_py_path.name} fallback -> \"{ver}\"")
+
+    home_path = root / "docs" / "overrides" / "home.html"
+    if home_path.is_file():
+        text = home_path.read_text(encoding="utf-8")
+        pill = _format_home_pill(ver)
+        updated_text, count = HOME_PILL_RE.subn(rf"\g<1>{pill}\g<4>", text, count=1)
+        if count == 1:
+            home_path.write_text(updated_text, encoding="utf-8")
+            print(f"[sync_version] Updated {home_path.name} release pill -> \"{pill}\"")
 
     return ver
 

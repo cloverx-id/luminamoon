@@ -1,6 +1,6 @@
 # Practical Training & Data Recipes
 
-Copy-ready usage patterns for common training workflows in **Loomy 2 (`luminamoon` v2.0.0)**: skipping already-trained tokens on resume, preventing duplicate training across runs, masking prompt/padding tokens in SFT loss, long-context chunk continuation, and end-to-end training loops.
+Copy-ready usage patterns for common training workflows in **Loomy 2 (`luminamoon` v2.1.0)**: skipping already-trained tokens on resume, preventing duplicate training across runs, masking prompt/padding tokens in SFT loss, long-context chunk continuation, and end-to-end training loops.
 
 ---
 
