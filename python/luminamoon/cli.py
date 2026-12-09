@@ -114,12 +114,12 @@ Parameter Reference:
   variance_temper         float                 3.0            Finite, > 0.0                                    RTV tempering ratio vs max(sigma_prev, |m_prev|) when variance_type="rtv".
   momentum_type           MomentumType          "standard"     "standard" | "rpm"                               Momentum update: standard EMA or pairwise Cayley rotation (RPM).
   tau                     float                 0.8            Finite, > 0.0                                    CLM temperature scale factor (active when buffer=2).
-  lam                     float                 0.3            Finite, >= 0.0                                   Triangle-defect penalty weight lambda (active on buffer=1, "t1", "t2").
+  lam                     float                 0.3            Finite, >= 0.0                                   L1 residual damping weight lambda (active on buffer=1, "t1", "t2").
   cautious                bool                  True           True | False                                     Enable sign-aligned cautious masking and rescaling.
   cautious_clamp_min      float                 0.5            (0.0, 1.0]                                       Lower clamp bound for mean mask ratio m_bar (caps cautious_scale <= 1/c).
   buffer                  BufferMode            2              2 | 1 | "t1" | "t2" (case-insensitive strings)   2=Dual CLM, 1=Single TD-CLM, "t1"=1-Buf Triangle, "t2"=2-Buf Triangle.
-  stochastic_rounding     bool                  True           True | False                                     Enable MurmurHash3 + 3D Weyl-Kronecker SR for BF16/FP16.
-  bound                   bool                  True           True | False                                     Enable trust-region step bounding.
+  stochastic_rounding     bool                  True           True | False                                     Enable MurmurHash3-style + 3D Weyl-Kronecker SR for BF16/FP16.
+  bound                   bool                  True           True | False                                     Enable relative update bounding.
   bound_type              BoundType             "coordinate"   "coordinate" | "radial"                          Element-wise coordinate bound or tensor-norm radial bound.
   bound_ratio             float                 0.05           Finite, > 0.0                                    Maximum step ratio relative to weight magnitude/norm (rho).
   bound_floor             float                 1.0e-2         Finite, > 0.0                                    Coordinate bound floor radius f: rho*(|p|+f) or rho*sqrt(p^2+f^2).

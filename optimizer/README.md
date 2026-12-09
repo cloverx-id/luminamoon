@@ -1,10 +1,10 @@
-# LuminaV Optimizer v2.0.0 (luminamoon v2.0.0)
+# LuminaV Optimizer v2.0.0 (luminamoon v2.0.1)
 
 LuminaV is a numerical optimization library for low-precision training (BF16/FP16) without requiring FP32 master weights. Using MurmurHash3-style + 3D Weyl-Kronecker bitwise stochastic rounding, it supports hardware execution across CPU SIMD (AVX-512, AVX2, ARM64 NEON), CubeCL portable GPU compute (`wgpu`, Vulkan, Metal, CUDA, HIP), and Triton AOT/JIT GPU kernels, with buffer interoperability for NumPy and PyTorch.
 
 ## Features
 
-- **Contiguous Bucket Fusion & JIT Pre-Warmup**: Optionally coalesces parameter groups into 1D contiguous allocations (`fuse_tensors=True`) partitioned into bounded chunks (`bucket_cap_mb=500.0`) to reduce kernel launch overhead on models with many tensors, and pre-warms Triton JIT kernels during initialization (`prewarm_jit=True`).
+- **Contiguous Bucket Fusion & JIT Pre-Warmup**: Optionally coalesces parameter groups into 1D contiguous allocations (`fuse_tensors=True`) partitioned into bounded chunks (`bucket_cap_mb=500.0`) to improve memory/TLB locality on models with many small tensors (on GPU, updates still dispatch per-slice via the multi-tensor kernel), and pre-warms Triton JIT kernels during initialization (`prewarm_jit=True`).
 - **Opt-In In-Backward Stepping (`attach_in_backward`)**: For PyTorch >= 2.1 autograd models, `opt.attach_in_backward()` (`InBackwardController`) registers `Tensor.register_post_accumulate_grad_hook` callbacks to step each parameter as soon as its gradient finishes accumulating and clear `param.grad = None` when `clear_grad=True`, preserving `MATH_VERSION = "2.0.0"` update math.
 - **Dual-Buffer CLM, Single-Buffer TD-CLM & Triangle Family (T-Family, `T1` / `T2`)**: Implements **Convex Lookahead Momentum (CLM)** (`buffer=2`), **Triangle-Damped Convex Lookahead Momentum (TD-CLM)** (`buffer=1`), and the `tanh`-free **Triangle Family** (`buffer="T2"` 2-Buffer Triangle Family Mode and `buffer="T1"` 1-Buffer Triangle Family Mode using the triangle-inequality upper bound $\lvert w_1 m _ {t-1} + w_2 g_t \rvert \le w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert$, $L_1$ gradient-momentum residual damping penalty, and rational update bounds). Single-buffer modes (`1` and `"T1"`) reduce optimizer state memory by 50% compared to two-buffer modes (`2` and `"T2"`).
 - **Cautious Weight Decay, RTV & Configurable Bound Floor**: Supports optional `cautious_weight_decay=True`, Rational-Tempered Variance (`variance_type="rtv"`, `variance_temper=3.0`) for 2-buffer modes, and configurable coordinate `bound_floor=1e-2`.
@@ -25,14 +25,19 @@ The runtime dispatcher selects the execution backend based on tensor device, mem
 
 ```mermaid
 flowchart TD
-    PyTorch["PyTorch Tensors (FP32 / BF16 / FP16)"] --> FFI["LuminaV PyO3 abi3t FFI"]
+    PyGPU["PyTorch GPU Tensors (CUDA / ROCm / XPU / MPS)"] --> GPUDir["Python GPU Dispatcher (backends/gpu.py + FSDP Sync)"]
+    GPUDir --> TritonJIT["Triton JIT Multi-Tensor Kernels (CUDA / ROCm / XPU)"]
+    GPUDir --> Eager["PyTorch Eager Fallback (Any PyTorch Device)"]
+
+    PyCPU["PyTorch CPU Tensors (Host Memory)"] --> FFI["LuminaV PyO3 abi3t FFI (py.detach)"]
     NumPy["NumPy 2.x Arrays (Buffer Protocol)"] --> FFI
-    FFI --> Dispatcher["Hardware Capability Dispatcher"]
-    Dispatcher --> Triton["Triton AOT/JIT GPU (CUDA / ROCm)"]
+    FFI --> Dispatcher["Rust Hardware Capability Dispatcher (luminav-dispatch)"]
+    Dispatcher --> TritonAOT["Triton AOT ELF64 GPU (CUDA / ROCm, N >= 16,384, cautious=True)"]
     Dispatcher --> CubeCL["CubeCL Portable GPU (WGPU/Vulkan/Metal/CUDA/HIP, N >= 16,384)"]
-    Dispatcher --> SIMD["Rayon CPU SIMD (x86_64 / ARM64, N < 16,384)"]
+    Dispatcher --> SIMD["Rayon CPU SIMD (AVX-512 / AVX2 / NEON)"]
     Dispatcher --> Scalar["Reference Scalar Core (Fallback)"]
-    Triton & CubeCL & SIMD & Scalar --> Math["CLM, TD-CLM & Triangle Family (T1/T2) Update"]
+
+    TritonJIT & Eager & TritonAOT & CubeCL & SIMD & Scalar --> Math["CLM, TD-CLM & Triangle Family (T1/T2) Update (Math v2.0.0)"]
 ```
 
 ## Workspace Crate Structure
@@ -188,7 +193,7 @@ python optimizer/tests/test_end_to_end_training.py
 
 - **Convex Norm Bounds & Lookahead**: S. Boyd and L. Vandenberghe, *Convex Optimization*, Cambridge University Press, 2004 (Sec. 2.1.4, Sec. 3.1.5, App. A.1.2–A.1.3); T. Dozat, "Incorporating Nesterov momentum into Adam," *ICLR Workshop*, pp. 1–4, 2016; M. R. Zhang *et al.*, "Lookahead optimizer: k steps forward, 1 step back," *NeurIPS*, 2019.
 - **Gradient-Momentum Residual Variance, Variance Reduction & Decoupled Weight Decay**: J. Zhuang *et al.*, "AdaBelief optimizer: Adapting stepsizes by the belief in observed gradients," *NeurIPS*, 2020; S. Taniguchi *et al.*, "ADOPT: Modified Adam can converge with any β₂ with the optimal rate," *NeurIPS*, 2024; W. Jiang *et al.*, "Adaptive variance reduction for stochastic optimization under weaker assumptions," *NeurIPS*, 2024; I. Loshchilov and F. Hutter, "Decoupled weight decay regularization," *ICLR*, 2019.
-- **Cautious Alignment, CWD, Update Bounds & Distributed FSDP**: K. Liang *et al.*, "Cautious optimizers: Improving training with one line of code," *ICLR*, 2026; L. Chen *et al.*, "Cautious weight decay," *ICLR*, 2026 (`arXiv:2510.12402`); A. Brock *et al.*, "High-performance large-scale image recognition without normalization," *ICML*, 2021; T. Dao *et al.*, "FlashAttention: Fast and memory-efficient exact attention with IO-awareness," *NeurIPS*, 2022; Y. Zhao *et al.*, "PyTorch FSDP: Experiences on scaling fully sharded data parallel," *PVLDB*, 2023; W. Liang *et al.*, "TorchTitan: One-stop PyTorch native solution for production ready LLM pre-training," *ICLR*, 2025.
+- **Cautious Alignment, CWD, Update Bounds & Distributed FSDP**: K. Liang *et al.*, "Cautious optimizers: Improving training with one line of code," *ICLR*, 2026; L. Chen *et al.*, "Cautious weight decay," *ICLR*, 2026 (`arXiv:2510.12402`); A. Brock *et al.*, "High-performance large-scale image recognition without normalization," *ICML*, 2021; T. Dao *et al.*, "FlashAttention: Fast and memory-efficient exact attention with IO-awareness," *NeurIPS*, 2022; Y. Zhao *et al.*, "PyTorch FSDP: Experiences on scaling fully sharded data parallel," *PVLDB*, 2023; W. Liang *et al.*, "TorchTitan: One-stop PyTorch native solution for production ready LLM pretraining," *ICLR*, 2025.
 - **Stochastic Rounding & Low-Precision States**: S. Gupta *et al.*, "Deep learning with limited numerical precision," *ICML*, 2015; P. Zamirai *et al.*, "Revisiting BFloat16 training," *arXiv:2010.06192*, 2021; T. Yu *et al.*, "COLLAGE: Light-weight low-precision strategy for LLM training," *ICML*, 2024; K. Ozkara *et al.*, "Stochastic rounding for LLM training: Theory and practice," *AISTATS*, 2025.
 
 ## License

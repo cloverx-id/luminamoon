@@ -42,8 +42,8 @@ def build_standalone_luminav_py(math_version: str) -> str:
 """
 LuminaV v{math_version} (Loomy 2 / luminamoon):
 Low-Precision BF16/FP16 Deep Learning Optimizer with Dual-Buffer Convex Lookahead
-Momentum (CLM), Single-Buffer Triangle-Defect Convex Lookahead Momentum (TD-CLM),
-Rational Pade [13/6] Hyperbolic Bounding, and 3D Weyl-Kronecker Stochastic Rounding.
+Momentum (CLM), Single-Buffer Triangle-Damped Convex Lookahead Momentum (TD-CLM),
+Degree-(13, 6) Minimax Rational Hyperbolic Bounding, and 3D Weyl-Kronecker Stochastic Rounding.
 
 Official GitHub : https://github.com/cloverx-id/luminamoon
 Docs Portal     : https://cloverx-id.github.io/luminamoon/
@@ -78,8 +78,8 @@ def build_config_json(package_version: str, math_version: str) -> dict:
         "package_version": package_version,
         "description": (
             "Master-free, low-precision BF16/FP16 deep learning optimizer with Dual-Buffer Convex Lookahead Momentum (CLM), "
-            "Single-Buffer Triangle-Defect Convex Lookahead Momentum (TD-CLM) via the Triangle Inequality Envelope, "
-            "rational Pade [13/6] bounding, 3D Weyl-Kronecker stochastic rounding, and native Rust SIMD / CubeCL / Triton execution."
+            "Single-Buffer Triangle-Damped Convex Lookahead Momentum (TD-CLM) via the triangle-inequality upper bound, "
+            "degree-(13, 6) minimax rational bounding, 3D Weyl-Kronecker stochastic rounding, and Rust SIMD / CubeCL / Triton execution."
         ),
         "repository": "https://github.com/cloverx-id/luminamoon",
         "documentation": "https://cloverx-id.github.io/luminamoon/",
@@ -126,7 +126,7 @@ def build_config_json(package_version: str, math_version: str) -> dict:
                 "fused_single_pass": True,
                 "ema_decay": "auto",
                 "fsdp_sync": False,
-                "description": "Default Dual-Buffer Convex Lookahead Momentum (CLM) tracking m_t and innovation variance v_t with coordinate trust-region bounding.",
+                "description": "Default Dual-Buffer Convex Lookahead Momentum (CLM) tracking m_t and gradient-momentum residual variance v_t with coordinate (element-wise) update bounding.",
             },
             "single_buffer_td_clm": {
                 "buffer": 1,
@@ -142,7 +142,7 @@ def build_config_json(package_version: str, math_version: str) -> dict:
                 "fused_single_pass": True,
                 "ema_decay": "auto",
                 "fsdp_sync": False,
-                "description": "Single-Buffer Triangle-Defect Convex Lookahead Momentum (TD-CLM) using the Triangle Inequality Envelope.",
+                "description": "Single-Buffer Triangle-Damped Convex Lookahead Momentum (TD-CLM) using the triangle-inequality upper bound and L1 residual damping.",
             },
             "triangle_family_t2": {
                 "buffer": "T2",
@@ -158,7 +158,7 @@ def build_config_json(package_version: str, math_version: str) -> dict:
                 "fused_single_pass": True,
                 "ema_decay": "auto",
                 "fsdp_sync": False,
-                "description": "2-Buffer Triangle Family (T2) tanh-free mode with Triangle Inequality Envelope and rational update bounds.",
+                "description": "2-Buffer Triangle Family (T2) tanh-free mode with triangle-inequality upper bound, L1 residual damping, and rational update bounds.",
             },
             "triangle_family_t1": {
                 "buffer": "T1",
@@ -189,7 +189,7 @@ def build_config_json(package_version: str, math_version: str) -> dict:
                 "fused_single_pass": True,
                 "ema_decay": "auto",
                 "fsdp_sync": False,
-                "description": "Direction-preserving radial trust-region bounding (tanh(r)/r) preserving update angular geometry.",
+                "description": "Radial update bounding (tanh(r)/r) that preserves update angular geometry.",
             },
             "semi_hybrid_fp32_master": {
                 "buffer": 2,
@@ -228,7 +228,7 @@ def build_config_json(package_version: str, math_version: str) -> dict:
                 "master_weights": "none",
                 "fused_single_pass": True,
                 "fsdp_sync": True,
-                "description": "Distributed multi-GPU training mode under PyTorch FSDP or DeepSpeed ZeRO-3 with cross-rank collective scratch synchronization.",
+                "description": "Distributed multi-GPU training mode under PyTorch FSDP1, FSDP2 (DTensor), or HSDP with cross-rank collective scratch synchronization.",
             },
         },
     }
