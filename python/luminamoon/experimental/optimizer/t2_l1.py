@@ -9,6 +9,7 @@ from .._capabilities import resolve_auto_optimizer_mode
 from .._quant_common import pack_2x8_into_int16, unpack_int16_to_2x8
 from .._warnings import warn_experimental
 from ._t2_l1_step import (
+    _derive_param_weyl_sr,
     _persist_quantized_state,
     _reconstruct_prev_state,
     _step_fused_buckets,
@@ -414,7 +415,14 @@ class LuminaVL1Experimental(Optimizer):
                     else:
                         w = w - lr * wd * w
 
-                _store_updated_param(p, w - lr * u, use_sr=use_sr)
+                seed_p, weyl_p = _derive_param_weyl_sr(g_idx, p_idx, step_num)
+                _store_updated_param(
+                    p,
+                    w - lr * u,
+                    use_sr=use_sr,
+                    seed=seed_p,
+                    step_offset=weyl_p,
+                )
 
         return loss
 

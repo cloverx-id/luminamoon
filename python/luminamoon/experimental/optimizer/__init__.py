@@ -9,6 +9,7 @@ from .kernels import (
 from .spectral import (
     L1SphereConstraint,
     LuminaVHybridSpectralExperimental,
+    Non2DBackend,
     project_l1_sphere,
     tiled_newton_schulz,
 )
@@ -21,13 +22,22 @@ from .t2_l1 import (
     pack_2x8_into_int16,
     unpack_int16_to_2x8,
 )
+from .tdclm_v21 import (
+    CautiousOption,
+    LuminaVExperimentalV21,
+    V21BufferMode,
+)
 
 __all__ = [
+    "CautiousOption",
     "L1SphereConstraint",
+    "LuminaVExperimentalV21",
     "LuminaVHybridSpectralExperimental",
     "LuminaVL1Experimental",
+    "Non2DBackend",
     "ScaledWeightDecayScheduler",
     "StateMode",
+    "V21BufferMode",
     "VarianceMode",
     "apply_scaled_weight_decay",
     "is_triton_fp8_packed16_available",

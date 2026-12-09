@@ -95,7 +95,7 @@ pub(crate) fn parse_config(dict: &Bound<'_, PyDict>) -> PyResult<LuminaVConfig> 
         .get_item("cautious")?
         .map(|v| v.extract())
         .transpose()?
-        .unwrap_or(true);
+        .unwrap_or(false);
     let cautious_clamp_min: f32 = dict
         .get_item("cautious_clamp_min")?
         .map(|v| v.extract())

@@ -92,7 +92,7 @@ impl Default for LuminaVConfig {
             weight_decay: 8.0e-2,
             tau: 0.8,
             lam: 0.3,
-            cautious: true,
+            cautious: false,
             cautious_clamp_min: 0.5,
             cautious_weight_decay: false,
             buffer: BufferMode::Dual,

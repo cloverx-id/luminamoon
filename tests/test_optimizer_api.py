@@ -142,6 +142,17 @@ def test_optimizer_rust_files_respect_line_budget():
         assert lines <= limit, f"{rs_file.relative_to(crates_root)} has {lines} lines (limit {limit})"
 
 
+def test_v21_default_cautious_is_false():
+    p = torch.nn.Parameter(torch.ones(8, dtype=torch.float32))
+    opt_default = LuminaV([p], lr=1e-2)
+    assert opt_default.defaults["cautious"] is False
+    assert opt_default.param_groups[0]["cautious"] is False
+
+    opt_explicit = LuminaV([p], lr=1e-2, cautious=True)
+    assert opt_explicit.defaults["cautious"] is True
+    assert opt_explicit.param_groups[0]["cautious"] is True
+
+
 def test_empty_first_param_group_detects_torch_and_numpy_dict_grads():
     p_th = torch.nn.Parameter(torch.ones(8, dtype=torch.float32))
     p_th.grad = torch.ones(8, dtype=torch.float32)
