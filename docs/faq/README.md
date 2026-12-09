@@ -1,10 +1,5 @@
 # Q&A (FAQ)
 
-<p align="center">
-  <img src="faq_host.jpg" alt="Nihilux / Aha" width="220" style="border-radius: 14px;" /><br />
-  <sub><em>Image: Nihilux / Aha from Honkai: Star Rail</em></sub>
-</p>
-
 Ah, hm... so you actually clicked on the Q&A? Well, alright then, sit down..., take a breath..., and let's go through whatever you're wondering about **Loomy 2 (`luminamoon`)**. No stiff corporate speeches, promise...
 
 *(Looking for setup, `AutoTune`, `execution="auto"`, `fsdp_sync`, `HashPinFilter`, or troubleshooting answers instead? Head over to the [Technical Q&A](technical/README.md).)*
@@ -48,11 +43,11 @@ Simple: whenever you don't trust it... Really, there's no prize for forcing a ne
 Let's see... trying to remember the exact list here:
 
 - **Before `2.0` (`1.x`):** tested on NVIDIA **G4 (Blackwell)**, **A100**, **L4**, and **T4** GPUs.
-- **`2.0.0`:** tested on NVIDIA **2x T4** and **L4** GPUs (alongside Linux, Windows, and macOS CPU CI).
+- **`2.0.x` / `2.1.0`:** tested on NVIDIA **2x T4** and **L4** GPUs (alongside Linux, Windows, and macOS CPU CI).
 
 And what about bigger multi-node clusters? Haha, no... where on earth would I even get the money to rent a cluster that expensive? Maybe someday, if luck is feeling generous...
 
-### How stable is `2.0.0`, and why is `luminamoon.experimental` there?
+### How stable is the `2.x` series (`v2.1.0`), and why is `luminamoon.experimental` there?
 Starting with `2.0.0`, the public API across `LuminaV`, `luminamoon.nn`, `luminamoon.data`, and `luminamoon.cli` follows our `2.x` compatibility policy (`5–8` minor releases with a `DeprecationWarning` before any removal).
 
 As for `luminamoon.experimental`, it stays separate from the main modules, and it ships alongside the current releases mostly so testing is easier and faster without messing up the core API.

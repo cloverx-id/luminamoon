@@ -123,9 +123,9 @@ optimizer = LuminaV(
     lr=0.01,
     betas=(0.9, 0.999),
     weight_decay=0.01,
-    buffer=2,  # 2: Dual-Buffer CLM, 1: Single-Buffer TD-CLM
+    buffer=2,        # 2: Dual-Buffer CLM, 1: Single-Buffer TD-CLM
     bound=True,
-    cautious=True,
+    cautious=False,  # Default in v2.1.0; pass True for opt-in sign-aligned masking
 )
 
 # 3. Training loop with explicit gradients
@@ -134,7 +134,7 @@ for step in range(1, 11):
     grad_b = rng.standard_normal((10,), dtype=np.float32) * 0.1
 
     optimizer.step(grads=[grad_w, grad_b])
-    print(f"Step {step:02d} executed via Rust SIMD / CubeCL.")
+    print(f"Step {step:02d} executed via {optimizer.last_backend}.")
 ```
 
 ## Quickstart: PyTorch Integration
@@ -168,7 +168,7 @@ optimizer = LuminaV(
     buffer=2,               # 2 = Dual-Buffer CLM
     master_weights="full",  # Maintain FP32 master weights and states ("none", "semi", or "full")
     stochastic_rounding=True,
-    cautious=True,
+    cautious=False,  # Default in v2.1.0; pass True for opt-in sign-aligned masking
 )
 
 criterion = nn.MSELoss()
@@ -187,7 +187,7 @@ for step in range(1, 11):
 
 ## Quickstart: Lumina Moon Data Engine (`DataPipeline` & `StringTensor`)
 
-Use `DataPipeline` as the main v2.0 entrypoint for streaming curation, `XXH3-128` deduplication, document-isolated Best-Fit sequence packing (`TokenBatch`), and resumable checkpointing:
+Use `DataPipeline` as the main `v2.x` entrypoint for streaming curation, `XXH3-128` deduplication, document-isolated Best-Fit sequence packing (`TokenBatch`), and resumable checkpointing:
 
 ```python
 from luminamoon.data import DataPipeline, FusedPipeline
@@ -215,7 +215,13 @@ for batch in pipe:
     pipe.commit()  # Atomically persists consumed boundaries and O(delta) .dedup WAL
 
 # 2. Low-level fused SIMD preprocessing into StringTensor (Arrow PyCapsule + GPU buffers)
-fused = FusedPipeline(trim_whitespace=True, normalize_newlines=True, min_chars=10, min_entropy=2.0)
+fused = FusedPipeline(
+    trim_whitespace=True,
+    normalize_newlines=True,
+    filter_quality=True,
+    min_chars=10,
+    min_entropy=2.0,
+)
 tensor = fused([d["text"] for d in raw_docs])
 arrow_array = tensor.to_arrow()    # Exports via Arrow C-Data Interface (__arrow_c_array__)
 polars_series = tensor.to_polars() # Requires optional extra: pip install "luminamoon[data]"

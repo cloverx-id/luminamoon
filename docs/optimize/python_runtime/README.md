@@ -70,7 +70,7 @@ To prevent out-of-memory errors when coalescing large models:
 1. **Memory Budget Partitioning**:
    Partitions each parameter bucket into contiguous chunks capped at `bucket_cap_mb` (default 500 MB). Single tensors exceeding the limit are placed in dedicated buckets.
 2. **Sequential In-Place Migration**:
-   Transfers parameter data into the bucket slice-by-slice, releasing original storages (`del old_data`) and calling `gc.collect()` so peak transient initialization memory stays at or below `bucket_cap_mb` (default 500 MB).
+   Transfers parameter data into the bucket slice-by-slice, releasing original storages (`del old_data`) and calling `gc.collect()` so peak transient initialization memory stays at or below `bucket_cap_mb` (default 500 MB) for multi-tensor buckets (or the size of a single tensor exceeding `bucket_cap_mb`).
 
 ---
 

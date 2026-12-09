@@ -1,6 +1,6 @@
 # `luminav-core`: Mathematical Foundations & State Invariants
 
-`luminav-core` is the foundational dependency of the LuminaV optimizer workspace. It contains pure mathematical specifications, fixed-size parameter state buffers, precision conversions, and unbiased bitwise stochastic rounding routines without platform-specific SIMD or GPU code.
+`luminav-core` is the foundational dependency of the LuminaV optimizer workspace. It contains pure mathematical specifications, fixed-size parameter state buffers, precision conversions, and deterministic, zero-mean bitwise stochastic rounding routines (unbiased in expectation over the random seed) without platform-specific SIMD or GPU code.
 
 ---
 
@@ -14,7 +14,7 @@ $$
 
 ### 1.1 Dual-Buffer Convex Lookahead Momentum (`buffer=2` / CLM)
 
-Dual-buffer mode tracks first-order momentum $m_t$, convex lookahead numerator $\tilde{m}_t$, and second-moment belief variance $v_t$ over the clamped gradient-momentum residual $d_t^{(\text{B2})} = \mathrm{clamp}(g_t - m_t, -10^{18}, 10^{18})$:
+Dual-buffer mode tracks first-order momentum $m_t$, one-step convex lookahead numerator $\tilde{m}_t$, and second-moment gradient-momentum residual variance $v_t$ over the clamped residual $d_t^{(\text{B2})} = \mathrm{clamp}(g_t - m_t, -10^{18}, 10^{18})$:
 
 $$
 m_t = \beta_1 m _ {t-1} + (1 - \beta_1) g_t, \qquad \tilde{m}_t = \beta_1 m_t + (1 - \beta_1) g_t = \beta_1^2 m _ {t-1} + (1 - \beta_1^2) g_t
@@ -92,7 +92,25 @@ $$
 b_i = \rho \cdot (\lvert p _ {\text{init}, i} \rvert + f), \qquad s _ {\text{bounded}, i} = \frac{b_i (b_i + \lvert s_i \rvert) s_i}{b_i (b_i + \lvert s_i \rvert) + s_i^2}, \qquad \mathrm{scale} _ {\text{radial}} = \frac{1 + r}{1 + r + r^2}
 $$
 
-### 1.4 Cautious Masking, Update Bounds, 1-Pass EMA & Final Update
+### 1.4 Pairwise Cayley Rotational Pre-Conditioned Momentum (`momentum_type="rpm"`, Opt-In)
+
+When `momentum_type="rpm"` is enabled (supported across all four buffer modes with zero extra state buffers), adjacent pairs $(m _ {2k}, m _ {2k+1})$ of the previous momentum $m _ {t-1}$ are rotated toward the corresponding sanitized gradient pair $(g _ {2k}, g _ {2k+1})$ via an exact $\mathrm{SO}(2)$ Cayley transform (`apply_rpm_pair` in `src/math.rs`) before computing the lookahead and EMA updates (an unpaired trailing odd coordinate is left unchanged):
+
+$$
+s_m = \max(|m_0|, |m_1|), \quad s_g = \max(|g_0|, |g_1|), \quad \tilde{m} = \frac{m}{s_m}, \quad \tilde{g} = \frac{g}{s_g}
+$$
+
+$$
+c = \tilde{m}_0 \tilde{g}_1 - \tilde{m}_1 \tilde{g}_0, \qquad d = \tilde{m}_0 \tilde{g}_0 + \tilde{m}_1 \tilde{g}_1, \qquad s = \frac{(1 - \beta_1)\,c}{2|d| + |c| + \epsilon / (s_m s_g)}
+$$
+
+$$
+c _ {\text{rot}} = \frac{1 - s^2}{1 + s^2}, \qquad s _ {\text{rot}} = \frac{2s}{1 + s^2}, \qquad (m_0', m_1') = (m_0 c _ {\text{rot}} - m_1 s _ {\text{rot}},\; m_0 s _ {\text{rot}} + m_1 c _ {\text{rot}})
+$$
+
+Pair infinity-norm rescaling prevents intermediate overflow, and $c _ {\text{rot}}^2 + s _ {\text{rot}}^2 = 1$ preserves pair $L_2$ norm without trigonometric or square-root instructions (pairs with $s_m = 0$, $s_g = 0$, or non-finite $\epsilon / (s_m s_g)$ pass through unchanged).
+
+### 1.5 Cautious Masking, Update Bounds, 1-Pass EMA & Final Update
 
 - **Cautious Update Condition**: When `cautious=True`, updates apply only along aligned coordinates ($u _ {\text{eff}, t} = u_t \odot \mathcal{M}_t$); otherwise $u _ {\text{eff}, t} = u_t$ and $\gamma_t = 1.0$:
 
@@ -116,7 +134,7 @@ $$
 
 Here $\gamma _ {\text{eff}} = 1.0$ when `cautious=False`, $\gamma _ {\text{target}, t}$ in 2-Pass mode (or $t = 1$), and the updated $\mathrm{sc}[3]_t$ when computing the post-step radial target in 1-Pass mode ($t > 1$). The applied radial factor scales the step as $s _ {\text{bounded}} = s_t \cdot \beta_t$, where $\beta_t = \beta _ {\text{target}, t}$ in 2-Pass mode (or $t = 1$) and $\beta_t = \mathrm{sc}[4] _ {t-1}$ in 1-Pass mode for $t > 1$.
 
-- **1-Pass EMA Schedule (`fused_single_pass=True`)**: Step $t = 1$ runs a two-pass reduction so $\gamma_1 = \gamma _ {\text{target}, 1}$ and $\beta_1 = \beta _ {\text{target}, 1}$. For $t > 1$, the kernel applies lagged scalars $\mathrm{sc}[3] _ {t-1}$ and $\mathrm{sc}[4] _ {t-1}$ in one pass, then updates the EMA accumulators ($\alpha = 0.95$ for `buffer=1`/`"T1"`, $\alpha = 0.80$ for `buffer=2`/`"T2"`). For the radial bound scale $\mathrm{sc}[4]_t$, tightening steps ($\beta _ {\text{target}, t} < \mathrm{sc}[4] _ {t-1}$) use fast asymmetric decay $\alpha _ {\text{eff}} = \min(\alpha, 0.10)$ while relaxation steps use $\alpha _ {\text{eff}} = \alpha$:
+- **1-Pass EMA Schedule (`fused_single_pass=True`)**: With `v2.1.0` defaults (`cautious=False` and `bound_type="coordinate"`), no global scalar reductions are needed, so the kernel runs an elementwise single-pass update directly from step $t = 1$ with zero EMA lag. When `cautious=True` or `bound_type="radial"` is enabled, step $t = 1$ runs a two-pass reduction so $\gamma_1 = \gamma _ {\text{target}, 1}$ and $\beta_1 = \beta _ {\text{target}, 1}$; for $t > 1$, the kernel applies lagged scalars $\mathrm{sc}[3] _ {t-1}$ and $\mathrm{sc}[4] _ {t-1}$ in one pass, then updates the EMA accumulators ($\alpha = 0.95$ for `buffer=1`/`"T1"`, $\alpha = 0.80$ for `buffer=2`/`"T2"`). For the radial bound scale $\mathrm{sc}[4]_t$, tightening steps ($\beta _ {\text{target}, t} < \mathrm{sc}[4] _ {t-1}$) use fast asymmetric decay $\alpha _ {\text{eff}} = \min(\alpha, 0.10)$ while relaxation steps use $\alpha _ {\text{eff}} = \alpha$:
 
 $$
 \mathrm{sc}[3]_t = \alpha\,\mathrm{sc}[3] _ {t-1} + (1 - \alpha)\,\gamma _ {\text{target}, t}, \qquad \mathrm{sc}[4]_t = \alpha _ {\text{eff}}\,\mathrm{sc}[4] _ {t-1} + (1 - \alpha _ {\text{eff}})\,\beta _ {\text{target}, t}
@@ -126,12 +144,12 @@ $$
 
 ---
 
-## 2. Unbiased Bitwise Stochastic Rounding
+## 2. Deterministic Bitwise Stochastic Rounding
 
-When operating in BF16 or FP16 without FP32 master weights, standard Round-to-Nearest-Even (RNE) causes gradient stagnation under small updates $\lvert \Delta w \rvert < 2^{-8} \lvert w \rvert$ (`BF16`) or $\lvert \Delta w \rvert < 2^{-11} \lvert w \rvert$ (`FP16`). `luminav-core` implements bitwise stochastic rounding:
+When operating in BF16 or FP16 without FP32 master weights, standard Round-to-Nearest-Even (RNE) causes gradient stagnation under small updates $\lvert \Delta w \rvert < 2^{-8} \lvert w \rvert$ (`BF16`) or $\lvert \Delta w \rvert < 2^{-11} \lvert w \rvert$ (`FP16`). `luminav-core` implements deterministic, zero-mean bitwise stochastic rounding (unbiased in expectation over the random seed):
 
 $$
-x_{\text{sr}} = \mathcal{Q}\left(x + \mathrm{Uniform}[0, 1) \cdot \Delta_{\text{ULP}}\right)
+x _ {\text{sr}} = \mathcal{Q}\left(x + \mathrm{Uniform}[0, 1) \cdot \Delta _ {\text{ULP}}\right)
 $$
 
 Generated using a 32-bit MurmurHash3-style spatial bit-avalanche finalizer (`fmix32` variant with `0x85EB_5A6B`, `_prng`) combined with 3D Weyl-Kronecker quasirandom step offsets (`_prng_weyl`) in `src/prng.rs`:
@@ -187,4 +205,3 @@ pub struct ParamState {
 - S. Gupta, A. Agrawal, K. Gopalakrishnan, and P. Narayanan, "Deep learning with limited numerical precision," *ICML*, vol. 37, pp. 1737–1746, 2015.
 - T. Yu *et al.*, "COLLAGE: Light-weight low-precision strategy for LLM training," *ICML*, vol. 235, pp. 57459–57479, 2024.
 - K. Ozkara, T. Yu, and Y. Park, "Stochastic rounding for LLM training: Theory and practice," *AISTATS*, vol. 258, pp. 4402–4410, 2025.
-- T. Dao *et al.*, "FlashAttention: Fast and memory-efficient exact attention with IO-awareness," *NeurIPS*, vol. 35, pp. 16344–16359, 2022.
