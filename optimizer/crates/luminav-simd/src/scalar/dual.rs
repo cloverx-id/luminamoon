@@ -1,7 +1,7 @@
 use luminav_core::{
     BiasCorrectionCoeffs, BoundType, DTypeMode, LuminaVConfig, apply_rpm_pair,
-    derive_variance_seed, quantize_value_weyl, reduce_sum_16, sanitize_gradient, tanh_pade_f32,
-    temper_belief_defect,
+    derive_variance_seed, quantize_value_weyl, reduce_sum_16, sanitize_gradient, tanh_minimax_f32,
+    temper_residual,
 };
 
 use crate::common::{ChunkMetrics, DualChunkCtx, DualParams};
@@ -29,7 +29,7 @@ fn dual_compute_u_v(
     };
 
     let d_mem = if p.use_rtv {
-        temper_belief_defect(
+        temper_residual(
             diff.abs(),
             v,
             m,
@@ -50,7 +50,7 @@ fn dual_compute_u_v(
         clm_m / clm_env
     } else {
         let sigma = v_new.max(0.0_f32).sqrt().mul_add(coeffs.c1, coeffs.c2);
-        tanh_pade_f32(clm_m / sigma.max(1.0e-12_f32))
+        tanh_minimax_f32(clm_m / sigma.max(1.0e-12_f32))
     };
 
     (m_new, v_new, u)

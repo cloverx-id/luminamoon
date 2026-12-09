@@ -4,7 +4,7 @@ use crate::math::{
     apply_decoupled_weight_decay, apply_rpm_pair, apply_step_bounds, compute_cautious_scale,
     compute_inv_sqrt_bc2_prev, compute_radial_bound_scale_t2,
     compute_radial_bound_scale_t2_from_norm_p, compute_slice_l2_norm_f64, compute_t2_sigma_coeff,
-    reduce_sum_16, sanitize_gradient, temper_belief_defect, update_post_step_ema_with_norm_p,
+    reduce_sum_16, sanitize_gradient, temper_residual, update_post_step_ema_with_norm_p,
 };
 use crate::prng::{
     derive_spatial_seeds, derive_variance_seed, derive_weyl_step_offsets, quantize_value_weyl,
@@ -118,7 +118,7 @@ pub fn single_step_t2_scalar(
             let diff = (g - m).clamp(-1.0e18_f32, 1.0e18_f32);
 
             let d_mem = if use_rtv {
-                temper_belief_defect(
+                temper_residual(
                     diff.abs(),
                     v,
                     m,
@@ -236,7 +236,7 @@ pub fn single_step_t2_scalar(
                 let diff = (g - m).clamp(-1.0e18_f32, 1.0e18_f32);
 
                 let d_mem = if use_rtv {
-                    temper_belief_defect(
+                    temper_residual(
                         diff.abs(),
                         v,
                         m,
@@ -406,7 +406,7 @@ pub fn single_step_t2_scalar(
                 let diff = (g - m).clamp(-1.0e18_f32, 1.0e18_f32);
 
                 let d_mem = if use_rtv {
-                    temper_belief_defect(
+                    temper_residual(
                         diff.abs(),
                         v,
                         m,
@@ -519,7 +519,7 @@ pub fn single_step_t2_scalar(
             let diff = (g - m).clamp(-1.0e18_f32, 1.0e18_f32);
 
             let d_mem = if use_rtv {
-                temper_belief_defect(
+                temper_residual(
                     diff.abs(),
                     v,
                     m,

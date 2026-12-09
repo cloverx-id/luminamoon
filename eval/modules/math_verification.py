@@ -1,7 +1,7 @@
 try:
-    from .common import tanh_pade_f32
+    from .common import tanh_minimax_f32
 except (ImportError, ValueError):
-    from common import tanh_pade_f32
+    from common import tanh_minimax_f32
 
 import math
 import numpy as np
@@ -193,17 +193,17 @@ def test_sub_ulp_stagnation() -> tuple[bool, float, float]:
 def test_tanh_clamping():
     x_pos = np.linspace(0.0, 8.0, 250_000, dtype=np.float64)
     x = np.concatenate([-x_pos[::-1], x_pos])
-    pade_pos = np.array([tanh_pade_f32(xi) for xi in x_pos], dtype=np.float64)
-    pade_neg = np.array([tanh_pade_f32(-xi) for xi in x_pos], dtype=np.float64)
-    pade_outputs = np.concatenate([pade_neg[::-1], pade_pos])
+    minimax_pos = np.array([tanh_minimax_f32(xi) for xi in x_pos], dtype=np.float64)
+    minimax_neg = np.array([tanh_minimax_f32(-xi) for xi in x_pos], dtype=np.float64)
+    minimax_outputs = np.concatenate([minimax_neg[::-1], minimax_pos])
 
     exact_tanh = np.tanh(x)
-    max_err = float(np.max(np.abs(pade_outputs - exact_tanh)))
-    odd_sym_ok = float(np.max(np.abs(pade_neg + pade_pos))) == 0.0
-    nan_ok = math.isnan(tanh_pade_f32(float("nan")))
+    max_err = float(np.max(np.abs(minimax_outputs - exact_tanh)))
+    odd_sym_ok = float(np.max(np.abs(minimax_neg + minimax_pos))) == 0.0
+    nan_ok = math.isnan(tanh_minimax_f32(float("nan")))
 
     extreme_inputs = np.array([-1e10, -50.0, 50.0, 1e10], dtype=np.float64)
-    extreme_outputs = np.array([tanh_pade_f32(xi) for xi in extreme_inputs], dtype=np.float64)
+    extreme_outputs = np.array([tanh_minimax_f32(xi) for xi in extreme_inputs], dtype=np.float64)
     no_nan_inf = bool(not np.isnan(extreme_outputs).any() and not np.isinf(extreme_outputs).any())
 
     return (max_err < 1.5e-6) and odd_sym_ok and nan_ok and no_nan_inf, max_err
