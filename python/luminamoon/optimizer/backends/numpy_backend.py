@@ -22,7 +22,9 @@ def _is_fp16_array(arr: Any) -> bool:
     return "float16" in ds or ds in ("f2", "<f2", "=f2")
 
 
-def _tanh_pade_numpy(x_in: Any) -> Any:
+def _tanh_minimax_numpy(x_in: Any) -> Any:
+    # Degree-(13, 6) minimax rational tanh(x) on [-7.9988117, 7.9988117]
+    # (adapted from LLVM/MLIR TanhApproximation / Eigen generic_fast_tanh_float; see NOTICE).
     x = np.clip(np.asarray(x_in, dtype=np.float32), np.float32(-7.9988117), np.float32(7.9988117))
     x2 = x * x
     p = np.float32(-2.7607684e-16) * x2 + np.float32(2.000188e-13)
@@ -79,7 +81,7 @@ def _rational_bound_numpy(step_val: Any, bound: Any) -> Any:
     return np.copysign(mag, step_val).astype(np.float32, copy=False)
 
 
-def _temper_belief_defect_numpy(
+def _temper_residual_numpy(
     abs_d: Any,
     v_prev: Any,
     m_prev: Any,
@@ -94,7 +96,7 @@ def _temper_belief_defect_numpy(
 
 
 def _apply_rpm_numpy(m_f32: Any, g_f32: Any, beta1: float, eps: float) -> Any:
-    """Zero-gain geodesic SO(2) Rotary Phase Momentum on adjacent coordinate pairs."""
+    """Pairwise SO(2) Cayley Rotational Pre-Conditioned Momentum (RPM) on adjacent coordinate pairs."""
     flat_m = m_f32.reshape(-1)
     flat_g = g_f32.reshape(-1)
     n_even = flat_m.size & ~1
@@ -150,14 +152,14 @@ def _apply_numpy_bounds(
         if opts.is_triangle:
             step_val = _rational_bound_numpy(step_val, b_i)
         else:
-            step_val = b_i * _tanh_pade_numpy(step_val / np.maximum(b_i, 1e-12))
+            step_val = b_i * _tanh_minimax_numpy(step_val / np.maximum(b_i, 1e-12))
 
     if is_fp16 and opts.bound_mode != 2:
         b_safe = np.maximum(np.abs(p_init) * 0.01, 1.5e-4)
         if opts.is_triangle:
             step_val = _rational_bound_numpy(step_val, b_safe)
         else:
-            step_val = b_safe * _tanh_pade_numpy(step_val / b_safe)
+            step_val = b_safe * _tanh_minimax_numpy(step_val / b_safe)
     return step_val
 
 
@@ -215,7 +217,7 @@ def step_numpy_group(
             diff = np.clip(g_f32 - m_new, -1.0e18, 1.0e18)
             abs_d = np.abs(diff).astype(np.float32, copy=False)
             d_mem = (
-                _temper_belief_defect_numpy(
+                _temper_residual_numpy(
                     abs_d, sq_f32, m_f32, inv_sqrt_bc2_prev, opts.variance_temper, opts.eps
                 )
                 if use_rtv
@@ -224,7 +226,7 @@ def step_numpy_group(
             v_new = (opts.beta2 * sq_f32 + (1.0 - opts.beta2) * (d_mem * d_mem)).astype(np.float32)
             c1, c2 = opts.dual_coefficients(safe_step)
             sigma = np.sqrt(np.maximum(v_new, 0.0)) * c1 + c2
-            u = _tanh_pade_numpy(clm_m / np.maximum(sigma, 1e-12))
+            u = _tanh_minimax_numpy(clm_m / np.maximum(sigma, 1e-12))
             _quantize_state_numpy(m, m_new, opts.use_sr, seed_m, step_offset=weyl_m)
             _quantize_state_numpy(sq, v_new, opts.use_sr, seed_v, step_offset=weyl_v)
         elif opts.buffer == "t2":
@@ -236,18 +238,18 @@ def step_numpy_group(
             diff = np.clip(g_f32 - m_f32, -1.0e18, 1.0e18)
             abs_d = np.abs(diff).astype(np.float32, copy=False)
             d_mem = (
-                _temper_belief_defect_numpy(
+                _temper_residual_numpy(
                     abs_d, sq_f32, m_f32, inv_sqrt_bc2_prev, opts.variance_temper, opts.eps
                 )
                 if use_rtv
                 else abs_d
             )
             v_new = (opts.beta2 * sq_f32 + (1.0 - opts.beta2) * (d_mem * d_mem)).astype(np.float32)
-            c_sigma, c_defect = opts.dual_coefficients(safe_step)
+            c_sigma, c_residual = opts.dual_coefficients(safe_step)
             clm_env = (
                 beta1_sq * np.abs(m_f32)
                 + one_minus_beta1_sq * np.abs(g_f32)
-                + c_defect * abs_d
+                + c_residual * abs_d
                 + c_sigma * np.sqrt(np.maximum(v_new, 0.0))
                 + opts.eps
             )

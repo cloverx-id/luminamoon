@@ -19,7 +19,9 @@ def _get_device_context(dev: torch.device):
     return contextlib.nullcontext()
 
 
-def _tanh_pade_torch(x: Tensor) -> Tensor:
+def _tanh_minimax_torch(x: Tensor) -> Tensor:
+    # Degree-(13, 6) minimax rational tanh(x) on [-7.9988117, 7.9988117]
+    # (adapted from LLVM/MLIR TanhApproximation / Eigen generic_fast_tanh_float; see NOTICE).
     x_c = x.clamp(-7.9988117, 7.9988117)
     x2 = x_c * x_c
     p = -2.7607684e-16 * x2 + 2.000188e-13
@@ -84,7 +86,7 @@ def _rational_bound_torch(step_val: Tensor, bound: Tensor) -> Tensor:
     return torch.copysign(mag, step_val)
 
 
-def _temper_belief_defect_torch(
+def _temper_residual_torch(
     abs_d: Tensor,
     v_prev: Tensor,
     m_prev: Tensor,
@@ -98,7 +100,7 @@ def _temper_belief_defect_torch(
 
 
 def _apply_rpm_torch(m_f32: Tensor, g_clean: Tensor, beta1: float, eps: float) -> Tensor:
-    """Zero-gain geodesic SO(2) Rotary Phase Momentum on adjacent coordinate pairs."""
+    """Pairwise SO(2) Cayley Rotational Pre-Conditioned Momentum (RPM) on adjacent coordinate pairs."""
     n_even = m_f32.numel() & ~1
     if n_even == 0:
         return m_f32
@@ -157,14 +159,14 @@ def _apply_bound_scalar(
             if is_triangle:
                 step_val = _rational_bound_torch(step_val, b_i)
             else:
-                step_val = b_i * _tanh_pade_torch(step_val / torch.clamp_min(b_i, 1e-12))
+                step_val = b_i * _tanh_minimax_torch(step_val / torch.clamp_min(b_i, 1e-12))
 
     if is_fp16 and not is_coord:
         b_safe = torch.clamp_min(torch.abs(p_ref) * 0.01, 1.5e-4)
         if is_triangle:
             step_val = _rational_bound_torch(step_val, b_safe)
         else:
-            step_val = b_safe * _tanh_pade_torch(step_val / b_safe)
+            step_val = b_safe * _tanh_minimax_torch(step_val / b_safe)
     return step_val
 
 

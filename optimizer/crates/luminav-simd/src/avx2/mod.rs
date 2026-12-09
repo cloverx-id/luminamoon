@@ -282,10 +282,11 @@ pub unsafe fn quantize_avx2(
     }
 }
 
+// Degree-(13, 6) minimax rational approximation of tanh(x) (LLVM/MLIR / Eigen, see NOTICE).
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 #[inline]
-pub unsafe fn tanh_pade_avx2(v_x_in: __m256) -> __m256 {
+pub unsafe fn tanh_minimax_avx2(v_x_in: __m256) -> __m256 {
     let v_clamp_hi = _mm256_set1_ps(7.998_811_7_f32);
     let v_clamp_lo = _mm256_set1_ps(-7.998_811_7_f32);
 
@@ -316,6 +317,14 @@ pub unsafe fn tanh_pade_avx2(v_x_in: __m256) -> __m256 {
     v_p = _mm256_fmadd_ps(v_p, v_x2, v_a1);
 
     _mm256_div_ps(_mm256_mul_ps(v_x, v_p), v_q)
+}
+
+#[deprecated(since = "2.2.0", note = "Renamed to `tanh_minimax_avx2`.")]
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+#[inline]
+pub unsafe fn tanh_pade_avx2(v_x_in: __m256) -> __m256 {
+    unsafe { tanh_minimax_avx2(v_x_in) }
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -401,7 +410,7 @@ unsafe fn apply_coordinate_bound_avx2(
             v_bi = _mm256_min_ps(v_bi, v_bsafe);
         }
         let v_bi_safe = _mm256_max_ps(v_bi, _mm256_set1_ps(1.0e-12_f32));
-        _mm256_mul_ps(v_bi, tanh_pade_avx2(_mm256_div_ps(v_step, v_bi_safe)))
+        _mm256_mul_ps(v_bi, tanh_minimax_avx2(_mm256_div_ps(v_step, v_bi_safe)))
     }
 }
 
@@ -437,7 +446,7 @@ unsafe fn apply_fp16_safety_bound_avx2(v_step: __m256, v_p_init: __m256) -> __m2
         let v_scale = _mm256_set1_ps(0.01_f32);
         let v_min = _mm256_set1_ps(1.5e-4_f32);
         let v_bsafe = _mm256_max_ps(_mm256_mul_ps(abs_ps_avx2(v_p_init), v_scale), v_min);
-        _mm256_mul_ps(v_bsafe, tanh_pade_avx2(_mm256_div_ps(v_step, v_bsafe)))
+        _mm256_mul_ps(v_bsafe, tanh_minimax_avx2(_mm256_div_ps(v_step, v_bsafe)))
     }
 }
 

@@ -26,12 +26,12 @@ optimizer = LuminaV(model.parameters(), buffer="T1")
 | :--- | :--- | :--- | :--- | :--- |
 | **State Buffers** | `exp_avg` ($m$) and `exp_avg_sq` ($v$). | `exp_avg` ($m$) only. | `exp_avg` ($m$) and `exp_avg_sq` ($v$). | `exp_avg` ($m$) only. |
 | **Memory Footprint** | Same as AdamW ($2\times$ parameter size). | **50% state memory savings** ($1\times$ parameter size). | Same as AdamW ($2\times$ parameter size). | **50% state memory savings** ($1\times$ parameter size). |
-| **Scaling & Bounds** | $\sigma _ t = \sqrt{v_t}\cdot c_1 + c_2$ with one-step convex lookahead ($\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}$) and degree-$`(13, 6)`$ minimax rational $\tanh$ bounding. | Triangle-inequality upper envelope + $L_1$ residual damping $\mathcal{E} _ t = w_1 \lvert m _ {t-1}\rvert + w_2 \lvert g_t\rvert + \lambda\lvert d_t\rvert + \epsilon _ {\text{eff}}$ (`tanh`-free step direction; degree-$`(13, 6)`$ minimax rational $\tanh$ update bounding). | `tanh`-free envelope $\mathcal{E} _ t^{(\text{T2})} = w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert + 0.5\lambda\lvert d_t\rvert + 0.5\lambda\sigma_t + \epsilon _ {\text{eff}}$ and rational bounds. | `tanh`-free and `sqrt`-free triangle-inequality envelope $\mathcal{E} _ t^{(\text{T1})}$ and rational bounds. |
+| **Scaling & Bounds** | $\sigma _ t = \sqrt{v_t}\cdot c_1 + c_2$ with one-step convex lookahead ($\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}$) and degree-(13, 6) minimax rational $\tanh$ bounding. | Triangle-inequality upper bound ($\lvert w_1 m _ {t-1} + w_2 g_t\rvert \le w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert$) + $L_1$ residual damping $\mathcal{E} _ t = w_1 \lvert m _ {t-1}\rvert + w_2 \lvert g_t\rvert + \lambda\lvert d_t\rvert + \epsilon _ {\text{eff}}$ (`tanh`-free step direction; degree-(13, 6) minimax rational $\tanh$ update bounding). | Triangle-inequality upper bound + `tanh`-free envelope $\mathcal{E} _ t^{(\text{T2})} = w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert + 0.5\lambda\lvert d_t\rvert + 0.5\lambda\sigma_t + \epsilon _ {\text{eff}}$ and rational bounds. | Triangle-inequality upper bound + `tanh`-free and `sqrt`-free envelope $\mathcal{E} _ t^{(\text{T1})} = w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert + \lambda\lvert d_t\rvert + \epsilon _ {\text{eff}}$ and rational bounds. |
 | **Typical Use Case** | General pre-training (Transformers, ViT, CNN) with second-moment variance tracking. | Memory-constrained fine-tuning (LoRA/Full) and single-buffer training. | `tanh`-free 2-buffer pre-training with wider rational bound headroom. | `tanh`-free, `sqrt`-free single-buffer training on memory-constrained hardware. |
 
 ### Hyperparameter Behavior Notes
 
-- **Triangle-defect equilibrium ($\lambda^*$)**: The symmetric spike-reversal balance $\lambda^* = \frac{2(1 - \beta_1^2)^2}{4\beta_1^2 - 3}$ applies when $\beta_1 \in (\sqrt{3}/2, 1)$ (giving $\lambda^* \approx 0.3008$ at $\beta_1 = 0.9$). If you lower $\beta_1 \le \sqrt{3}/2 \approx 0.866$, tune `lam` manually because $w_1 \le 3 w_2$ changes the reversal balance.
+- **Residual-damping equilibrium ($\lambda^*$)**: By the triangle inequality on convex combinations ($\lvert w_1 m _ {t-1} + w_2 g_t \rvert \le w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert$, Boyd & Vandenberghe, 2004, Sec. 3.1.5), the step direction $u_t = \tilde{m}_t / \mathcal{E}_t$ stays strictly in $(-1, 1)$ for any $\lambda \ge 0$. The symmetric spike-reversal balance $\lambda^* = \frac{2(1 - \beta_1^2)^2}{4\beta_1^2 - 3}$ applies when $\beta_1 \in (\sqrt{3}/2, 1)$ (giving $\lambda^* \approx 0.3008$ at $\beta_1 = 0.9$). If you lower $\beta_1 \le \sqrt{3}/2 \approx 0.866$, tune `lam` manually because $w_1 \le 3 w_2$ changes the reversal balance.
 - **T1/T2 rational bound headroom**: Rational coordinate bounds $\frac{b(b+\lvert s\rvert)s}{b(b+\lvert s\rvert)+s^2}$ approach $\pm b$ more gradually than $\tanh$, leaving a wider soft margin around moderate step sizes.
 - **Cautious Weight Decay (`cautious_weight_decay=True`)**: Applies decoupled weight decay only on coordinates where `step_val * param >= 0.0`, skipping decay when the optimizer update moves a weight away from zero.
 - **Rational-Tempered Variance (`variance_type="rtv"`, `variance_temper=3.0`)**: Available for 2-buffer modes (`buffer=2` and `"T2"`). Damps isolated gradient-momentum residual spikes relative to $\max(\sigma _ {\text{prev}}, \lvert m _ {\text{prev}}\rvert)$ so single outliers do not stall the adaptive denominator.
@@ -64,10 +64,10 @@ optimizer = LuminaV(
 
 When parameters or momentum accumulators are stored in low precision, standard deterministic rounding (Round-to-Nearest-Even / RNE) can cause small gradient updates to round to zero (*gradient stagnation*).
 
-LuminaV uses 32-bit MurmurHash3 spatial hashing paired with 3D Weyl-Kronecker step offsets (`MATH_VERSION = "2.0.0"`), keeping spatial elements independent while bounding temporal rounding drift across parameter, momentum, and variance updates:
+LuminaV uses 32-bit MurmurHash3-style (`fmix32` variant, `0x85EB5A6B`) spatial hashing paired with 3D Weyl-Kronecker step offsets (`MATH_VERSION = "2.0.0"`), keeping spatial elements independent while bounding temporal rounding drift across parameter, momentum, and variance updates:
 
 - The probability of rounding up is proportional to the sub-representation fractional remainder.
-- Keeps per-element and cross-tensor noise uncorrelated (via MurmurHash3) while reducing step-to-step random walk drift (via 3D Weyl-Kronecker) without host-device synchronization.
+- Keeps per-element and cross-tensor noise uncorrelated (via MurmurHash3-style spatial hashing) while reducing step-to-step random walk drift (via 3D Weyl-Kronecker) without host-device synchronization.
 
 ### FP16 Training and `GradScaler` (Language and Vision Models)
 
@@ -135,7 +135,7 @@ optimizer = LuminaV(
 ### Bounding Modes: Coordinate vs Radial
 
 #### 1. Coordinate Bounding (`bound_type="coordinate"`, Element-Wise)
-Bounds each element independently using degree-$`(13, 6)`$ minimax rational hyperbolic tangent projection (`tanh_pade_f32` in `buffer=1, 2`) or rational update bounds (`buffer="T1", "T2"`), with configurable floor radius $f = \mathrm{bound} _ {\text{floor}}$ (default `1e-2`):
+Bounds each element independently using degree-(13, 6) minimax rational hyperbolic tangent projection (`tanh_minimax_f32` in `buffer=1, 2`) or rational update bounds (`buffer="T1", "T2"`), with configurable floor radius $f = \mathrm{bound} _ {\text{floor}}$ (default `1e-2`):
 
 $$
 b_i = \mathrm{bound} _ {\text{ratio}} \cdot \sqrt{\theta_i^2 + f^2}, \qquad s _ {\text{bounded}, i} = b_i \cdot \tanh _ {\mathrm{rat}[13/6]}\left(\frac{s_i}{b_i}\right)

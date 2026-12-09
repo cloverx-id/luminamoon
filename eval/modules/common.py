@@ -36,7 +36,9 @@ except ImportError:
         from luminav import LuminaV
 
 
-def tanh_pade_f32(x_in: float) -> float:
+def tanh_minimax_f32(x_in: float) -> float:
+    # Degree-(13, 6) minimax rational tanh(x) on [-7.9988117, 7.9988117]
+    # (adapted from LLVM/MLIR TanhApproximation / Eigen generic_fast_tanh_float; see NOTICE).
     val = float(x_in)
     if math.isnan(val):
         return float("nan")

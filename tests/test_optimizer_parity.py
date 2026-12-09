@@ -13,7 +13,7 @@ import torch
 
 import luminamoon.optimizer.luminav as lum_mod
 from luminamoon import LuminaV
-from luminamoon.optimizer.torch_ops import _prng_torch, _prng_weyl_torch, _sr_quantize, _tanh_pade_torch
+from luminamoon.optimizer.torch_ops import _prng_torch, _prng_weyl_torch, _sr_quantize, _tanh_minimax_torch
 from luminamoon.optimizer.validation import _prng_numpy, _prng_weyl_numpy, _quantize_numpy
 
 
@@ -44,9 +44,9 @@ def test_stochastic_rounding_preserves_nan_across_torch_and_numpy():
     assert np.isfinite(np_fp16[1]) and np.isfinite(np_fp16[2])
 
 
-def test_tanh_pade_matches_std_tanh():
+def test_tanh_minimax_matches_std_tanh():
     xs = torch.linspace(-10.0, 10.0, 4001, dtype=torch.float32)
-    err = (_tanh_pade_torch(xs) - torch.tanh(xs)).abs().max().item()
+    err = (_tanh_minimax_torch(xs) - torch.tanh(xs)).abs().max().item()
     assert err < 3.0e-7
 
 

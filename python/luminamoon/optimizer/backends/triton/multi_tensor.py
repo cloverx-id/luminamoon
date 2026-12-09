@@ -23,7 +23,7 @@ from .common import (
     _triton_apply_wd,
     _triton_radial_scale,
     _triton_tanh_fast,
-    _triton_temper_defect,
+    _triton_temper_residual,
     tl,
     triton,
 )
@@ -289,7 +289,7 @@ if HAS_TRITON:
                 diff = tl.maximum(tl.minimum(g - m, 1e18), -1e18)
                 abs_d = tl.abs(diff)
                 if use_rtv:
-                    d_mem = _triton_temper_defect(abs_d, v, m, inv_sqrt_bc2_prev, variance_temper, eps)
+                    d_mem = _triton_temper_residual(abs_d, v, m, inv_sqrt_bc2_prev, variance_temper, eps)
                 else:
                     d_mem = abs_d
                 v_new = beta2 * v + (1.0 - beta2) * (d_mem * d_mem)
@@ -307,7 +307,7 @@ if HAS_TRITON:
                 diff = tl.maximum(tl.minimum(g - m_new, 1e18), -1e18)
                 abs_d = tl.abs(diff)
                 if use_rtv:
-                    d_mem = _triton_temper_defect(abs_d, v, m, inv_sqrt_bc2_prev, variance_temper, eps)
+                    d_mem = _triton_temper_residual(abs_d, v, m, inv_sqrt_bc2_prev, variance_temper, eps)
                 else:
                     d_mem = abs_d
                 v_new = beta2 * v + (1.0 - beta2) * (d_mem * d_mem)

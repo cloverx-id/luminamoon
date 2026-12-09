@@ -27,7 +27,7 @@ use super::{
     apply_decoupled_weight_decay_avx512, apply_fp16_safety_bound_avx512,
     apply_fp16_safety_bound_t2_avx512, apply_rational_bound_avx512, apply_rpm_avx512,
     clamp_diff_avx512, offset_vector_avx512, quantize_avx512, reduce_add_ps_avx512,
-    sanitize_gradient_avx512, tanh_pade_avx512,
+    sanitize_gradient_avx512, tanh_minimax_avx512,
 };
 
 #[cfg(target_arch = "x86_64")]
@@ -131,7 +131,7 @@ unsafe fn compute_dual_u_avx512(
         let v_v_new = _mm512_fmadd_ps(c.beta2, v_v, _mm512_mul_ps(c.one_minus_beta2, v_diff_sq));
         let v_sigma = _mm512_fmadd_ps(_mm512_sqrt_ps(_mm512_max_ps(v_v_new, c.zero)), c.c1, c.c2);
         (
-            tanh_pade_avx512(_mm512_div_ps(v_clm_m, _mm512_max_ps(v_sigma, c.sigma_min))),
+            tanh_minimax_avx512(_mm512_div_ps(v_clm_m, _mm512_max_ps(v_sigma, c.sigma_min))),
             v_v_new,
         )
     };

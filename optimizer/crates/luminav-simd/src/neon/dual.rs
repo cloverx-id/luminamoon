@@ -25,7 +25,7 @@ use super::{
     apply_coordinate_bound_neon, apply_coordinate_bound_t2_neon, apply_decoupled_weight_decay_neon,
     apply_fp16_safety_bound_neon, apply_fp16_safety_bound_t2_neon, apply_rational_bound_neon,
     apply_rpm_neon, clamp_diff_neon, offset_vector_neon, quantize_neon, reduce_add_ps_neon_quad,
-    sanitize_gradient_neon, tanh_pade_neon,
+    sanitize_gradient_neon, tanh_minimax_neon,
 };
 
 #[cfg(target_arch = "aarch64")]
@@ -119,7 +119,7 @@ unsafe fn compute_dual_u_neon(
         let v_v_new = vfmaq_f32(vmulq_f32(c.one_minus_beta2, v_diff_sq), c.beta2, v_v);
         let v_sigma = vfmaq_f32(c.c2, vsqrtq_f32(vmaxq_f32(v_v_new, c.zero)), c.c1);
         (
-            tanh_pade_neon(vdivq_f32(v_clm_m, vmaxq_f32(v_sigma, c.sigma_min))),
+            tanh_minimax_neon(vdivq_f32(v_clm_m, vmaxq_f32(v_sigma, c.sigma_min))),
             v_v_new,
         )
     };

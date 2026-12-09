@@ -1,4 +1,6 @@
 use crate::config::{BoundType, DTypeMode, LuminaVConfig};
+#[allow(deprecated)]
+pub use crate::deprecated::{clamp_defect, tanh_pade_f32, temper_belief_defect};
 use crate::state::ScratchBuffer;
 
 #[inline]
@@ -11,7 +13,7 @@ pub fn sanitize_gradient(g: f32) -> f32 {
 }
 
 #[inline]
-pub fn clamp_defect(d: f32) -> f32 {
+pub fn clamp_residual(d: f32) -> f32 {
     d.clamp(-1.0e18_f32, 1.0e18_f32)
 }
 
@@ -77,7 +79,7 @@ pub fn compute_inv_sqrt_bc2_prev(step: u64, beta2: f32) -> f32 {
 }
 
 #[inline]
-pub fn temper_belief_defect(
+pub fn temper_residual(
     abs_d: f32,
     v_prev: f32,
     m_prev: f32,
@@ -145,8 +147,11 @@ pub fn apply_decoupled_weight_decay(
     }
 }
 
+// Degree-(13, 6) minimax rational approximation of tanh(x) on [-7.9988117, 7.9988117].
+// Adapted from LLVM/MLIR TanhApproximation (Apache-2.0 WITH LLVM-exception); coefficients
+// originate from Eigen's generic_fast_tanh_float (see NOTICE).
 #[inline]
-pub fn tanh_pade_f32(x_in: f32) -> f32 {
+pub fn tanh_minimax_f32(x_in: f32) -> f32 {
     if x_in.is_nan() {
         return f32::NAN;
     }
@@ -215,7 +220,7 @@ pub fn compute_radial_bound_scale(
     } else if r < 1.0e-4_f32 {
         1.0_f32
     } else {
-        tanh_pade_f32(r) / r.max(1.0e-8_f32)
+        tanh_minimax_f32(r) / r.max(1.0e-8_f32)
     }
 }
 
@@ -235,7 +240,7 @@ pub fn compute_radial_bound_scale_from_norm_p(
     } else if r < 1.0e-4_f64 {
         1.0_f32
     } else {
-        (f64::from(tanh_pade_f32(r as f32)) / r.max(1.0e-8_f64)) as f32
+        (f64::from(tanh_minimax_f32(r as f32)) / r.max(1.0e-8_f64)) as f32
     }
 }
 
@@ -297,7 +302,7 @@ pub fn apply_rational_bound(step_val: f32, bound: f32) -> f32 {
 #[inline]
 pub fn apply_coordinate_bound(step_val: f32, p_init: f32, bound_ratio: f32) -> f32 {
     let b_i = bound_ratio * p_init.abs().hypot(1.0e-2_f32);
-    b_i * tanh_pade_f32(step_val / b_i.max(1.0e-12_f32))
+    b_i * tanh_minimax_f32(step_val / b_i.max(1.0e-12_f32))
 }
 
 #[inline]
@@ -309,7 +314,7 @@ pub fn apply_coordinate_bound_t2(step_val: f32, p_init: f32, bound_ratio: f32) -
 #[inline]
 pub fn apply_fp16_safety_bound(step_val: f32, p_init: f32) -> f32 {
     let b_safe = (p_init.abs() * 0.01_f32).max(1.5e-4_f32);
-    b_safe * tanh_pade_f32(step_val / b_safe)
+    b_safe * tanh_minimax_f32(step_val / b_safe)
 }
 
 #[inline]
@@ -347,7 +352,7 @@ pub fn apply_step_bounds(
             if is_triangle {
                 apply_rational_bound(step_val, b_eff)
             } else {
-                b_eff * tanh_pade_f32(step_val / b_eff.max(1.0e-12_f32))
+                b_eff * tanh_minimax_f32(step_val / b_eff.max(1.0e-12_f32))
             }
         }
         BoundType::Radial | BoundType::None => {
@@ -360,7 +365,7 @@ pub fn apply_step_bounds(
                 if is_triangle {
                     apply_rational_bound(val, b_safe)
                 } else {
-                    b_safe * tanh_pade_f32(val / b_safe)
+                    b_safe * tanh_minimax_f32(val / b_safe)
                 }
             } else {
                 val

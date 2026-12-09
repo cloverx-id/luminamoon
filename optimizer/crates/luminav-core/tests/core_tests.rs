@@ -5,8 +5,8 @@ use luminav_core::config::{
 };
 use luminav_core::math::{
     apply_decoupled_weight_decay, apply_rational_bound, apply_rpm_pair, apply_step_bounds,
-    compute_bias_correction, compute_inv_sqrt_bc2_prev, sanitize_gradient, tanh_pade_f32,
-    temper_belief_defect, update_post_step_ema,
+    compute_bias_correction, compute_inv_sqrt_bc2_prev, sanitize_gradient, tanh_minimax_f32,
+    temper_residual, update_post_step_ema,
 };
 use luminav_core::prng::{
     _prng, derive_kernel_seeds, derive_spatial_seeds, derive_variance_seed,
@@ -101,11 +101,11 @@ fn test_stochastic_rounding_bf16_and_subnormal_fp16() {
 }
 
 #[test]
-fn test_tanh_pade_f32_precision_against_std_tanh() {
+fn test_tanh_minimax_f32_precision_against_std_tanh() {
     let mut max_abs_err = 0.0_f32;
     for i in -10_000..=10_000 {
         let x = (i as f32) * 0.001_f32;
-        let approx = tanh_pade_f32(x);
+        let approx = tanh_minimax_f32(x);
         let exact = x.tanh();
         let err = (approx - exact).abs();
         if err > max_abs_err {
@@ -116,10 +116,10 @@ fn test_tanh_pade_f32_precision_against_std_tanh() {
         max_abs_err <= 3.0e-7_f32,
         "max_abs_err {max_abs_err} exceeded threshold"
     );
-    assert_eq!(tanh_pade_f32(0.0_f32), 0.0_f32);
-    assert_eq!(tanh_pade_f32(25.0_f32), 1.0_f32);
-    assert_eq!(tanh_pade_f32(-25.0_f32), -1.0_f32);
-    assert!(tanh_pade_f32(f32::NAN).is_nan());
+    assert_eq!(tanh_minimax_f32(0.0_f32), 0.0_f32);
+    assert_eq!(tanh_minimax_f32(25.0_f32), 1.0_f32);
+    assert_eq!(tanh_minimax_f32(-25.0_f32), -1.0_f32);
+    assert!(tanh_minimax_f32(f32::NAN).is_nan());
 }
 
 #[test]
@@ -495,7 +495,7 @@ fn test_rational_bound_normalized_extreme_ranges_and_fp16_single_bound() {
         let expected = if is_triangle {
             apply_rational_bound(step_val, b_safe)
         } else {
-            b_safe * tanh_pade_f32(step_val / b_safe)
+            b_safe * tanh_minimax_f32(step_val / b_safe)
         };
         assert!(
             (got - expected).abs() < 1.0e-7,
@@ -561,7 +561,7 @@ fn test_v2_knobs_rtv_cwd_bound_floor_and_fast_brake_radial_ema() {
 
     // RTV tempering bounds spike defect relative to max(sigma_prev, |m_prev|).
     let inv_bc2 = compute_inv_sqrt_bc2_prev(10, 0.999);
-    let tempered = temper_belief_defect(50.0, 0.01, 0.5, inv_bc2, 3.0, 1.0e-8);
+    let tempered = temper_residual(50.0, 0.01, 0.5, inv_bc2, 3.0, 1.0e-8);
     assert!(
         tempered > 0.0 && tempered < 5.0,
         "RTV should bound spike defect, got {tempered}"

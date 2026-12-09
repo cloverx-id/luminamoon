@@ -195,7 +195,7 @@ if HAS_TRITON:
         return (mag_bits | sign_bit).to(tl.float32, bitcast=True)
 
     @triton.jit
-    def _triton_temper_defect(abs_d, v_prev, m_prev, inv_sqrt_bc2_prev, variance_temper, eps):
+    def _triton_temper_residual(abs_d, v_prev, m_prev, inv_sqrt_bc2_prev, variance_temper, eps):
         sigma_prev = tl.sqrt(tl.maximum(v_prev, 0.0)) * inv_sqrt_bc2_prev
         scale_ref = tl.maximum(sigma_prev, tl.abs(m_prev))
         return _triton_rational_bound(abs_d, variance_temper * scale_ref + eps)
@@ -344,7 +344,7 @@ else:
     _store_state_buffer: Any = None
     _triton_tanh_fast: Any = None
     _triton_rational_bound: Any = None
-    _triton_temper_defect: Any = None
+    _triton_temper_residual: Any = None
     _triton_apply_rpm: Any = None
     _triton_apply_wd: Any = None
     _triton_radial_scale: Any = None
