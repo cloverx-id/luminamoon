@@ -229,8 +229,13 @@ def test_fuse_tensors_zero_distortion_and_zero_grad_reclaim(buf, bound_type):
 def test_multi_tensor_triton_universal_ptx_compile():
     from luminamoon.optimizer.backends.triton import (
         HAS_TRITON,
+        _lumina_multi_tensor_step_flat_kernel,
         _lumina_multi_tensor_step_kernel,
         _lumina_post_step_ema_multi_kernel,
+    )
+    from luminamoon.optimizer.backends.triton.multi_tensor import (
+        _MULTI_TENSOR_BLOCK_SIZE,
+        _MULTI_TENSOR_NUM_WARPS,
     )
 
     if not HAS_TRITON:
@@ -250,6 +255,7 @@ def test_multi_tensor_triton_universal_ptx_compile():
         "bound_ratio": "fp32", "bound_floor": "fp32",
         "variance_temper": "fp32", "inv_sqrt_bc2_prev": "fp32", "step_i32": "i32",
     }
+    sig_flat = {k: v for k, v in sig.items() if k not in ("sc_ptrs_arr", "total_blocks")}
     # Universal compile matrix across Turing (sm_75), Ampere (sm_80), Ada (sm_89), and Hopper (sm_90).
     for sm, dt_mode in ((75, 2), (80, 1), (89, 1), (90, 1)):
         target = GPUTarget("cuda", sm, 32)
@@ -260,14 +266,29 @@ def test_multi_tensor_triton_universal_ptx_compile():
                 "use_sr": True, "cautious": True, "has_master": False,
                 "use_rtv": mode in (2, 3), "cautious_wd": True,
                 "use_rpm": mode in (0, 2),
-                "NEED_STATS": True, "BLOCK_SIZE": 2048,
+                "NEED_STATS": True, "BLOCK_SIZE": _MULTI_TENSOR_BLOCK_SIZE,
             }
             cc = triton.compile(
                 ASTSource(fn=_lumina_multi_tensor_step_kernel, signature=sig, constexprs=cexpr),
                 target=target,
-                options={"enable_fp_fusion": True},
+                options={"num_warps": _MULTI_TENSOR_NUM_WARPS, "enable_fp_fusion": True},
             )
             assert "ptx" in cc.asm and len(cc.asm["ptx"]) > 1000
+
+            cexpr_flat = {
+                "MODE": mode, "bound_mode": 2,
+                "dtype_mode": dt_mode, "state_dtype_mode": dt_mode,
+                "use_sr": True, "has_master": False,
+                "use_rtv": mode in (2, 3), "cautious_wd": True,
+                "use_rpm": mode in (0, 2),
+                "BLOCK_SIZE": _MULTI_TENSOR_BLOCK_SIZE,
+            }
+            cc_flat = triton.compile(
+                ASTSource(fn=_lumina_multi_tensor_step_flat_kernel, signature=sig_flat, constexprs=cexpr_flat),
+                target=target,
+                options={"num_warps": _MULTI_TENSOR_NUM_WARPS, "enable_fp_fusion": True},
+            )
+            assert "ptx" in cc_flat.asm and len(cc_flat.asm["ptx"]) > 1000
 
     sig_ema = {
         "sc_ptrs_arr": "*i64", "numels_arr": "*i64", "lr": "fp32",
@@ -284,6 +305,71 @@ def test_multi_tensor_triton_universal_ptx_compile():
             options={"enable_fp_fusion": True},
         )
         assert "ptx" in cc_ema.asm and len(cc_ema.asm["ptx"]) > 200
+
+
+def test_launch_multi_tensor_step_routes_flat_vs_persistent():
+    from unittest.mock import patch
+    from luminamoon.optimizer.config import StepOptions
+    from luminamoon.optimizer.backends.triton import multi_tensor
+
+    calls = []
+
+    class _Recorder:
+        def __init__(self, tag: str) -> None:
+            self.tag = tag
+
+        def __getitem__(self, grid):
+            def _invoke(*args, **kwargs):
+                calls.append((self.tag, grid, kwargs))
+            return _invoke
+
+    p_list = [torch.randn(600), torch.randn(100)]
+    g_list = [torch.randn(600), torch.randn(100)]
+    m_list = [torch.zeros(600), torch.zeros(100)]
+    v_list = [torch.zeros(600), torch.zeros(100)]
+    sc_list = [torch.zeros(6), torch.zeros(6)]
+
+    opts_flat = StepOptions.from_group(
+        LuminaV(p_list, lr=1e-3, cautious=False, bound=True, bound_type="coordinate", buffer=2).param_groups[0]
+    )
+    opts_ema = StepOptions.from_group(
+        LuminaV(p_list, lr=1e-3, cautious=True, bound=True, bound_type="coordinate", buffer=2).param_groups[0]
+    )
+    opts_radial = StepOptions.from_group(
+        LuminaV(p_list, lr=1e-3, cautious=False, bound=True, bound_type="radial", buffer=2).param_groups[0]
+    )
+
+    with patch.object(multi_tensor, "_lumina_multi_tensor_step_flat_kernel", _Recorder("flat")), \
+         patch.object(multi_tensor, "_lumina_multi_tensor_step_kernel", _Recorder("persistent")), \
+         patch.object(multi_tensor, "_lumina_post_step_ema_multi_kernel", _Recorder("ema")):
+        assert multi_tensor.launch_multi_tensor_step(
+            torch.device("cpu"), opts_flat, p_list, p_list, g_list, m_list, v_list, sc_list,
+            [0, 1], step=1, dt_mode=0, s_dt_mode=0, has_master=False, fused_ema=False,
+        )
+        assert multi_tensor.launch_multi_tensor_step(
+            torch.device("cpu"), opts_ema, p_list, p_list, g_list, m_list, v_list, sc_list,
+            [0, 1], step=2, dt_mode=0, s_dt_mode=0, has_master=False, fused_ema=True,
+        )
+        # Direct API callers passing fused_ema=False with cautious=True or radial bound must stay on persistent path.
+        assert multi_tensor.launch_multi_tensor_step(
+            torch.device("cpu"), opts_ema, p_list, p_list, g_list, m_list, v_list, sc_list,
+            [0, 1], step=3, dt_mode=0, s_dt_mode=0, has_master=False, fused_ema=False,
+        )
+        assert multi_tensor.launch_multi_tensor_step(
+            torch.device("cpu"), opts_radial, p_list, p_list, g_list, m_list, v_list, sc_list,
+            [0, 1], step=4, dt_mode=0, s_dt_mode=0, has_master=False, fused_ema=False,
+        )
+
+    assert calls[0][0] == "flat" and calls[0][1] == (3,)
+    assert calls[0][2]["BLOCK_SIZE"] == multi_tensor._MULTI_TENSOR_BLOCK_SIZE == 512
+    assert calls[0][2]["num_warps"] == multi_tensor._MULTI_TENSOR_NUM_WARPS == 4
+    assert calls[0][2]["enable_fp_fusion"] is True
+    assert calls[1][0] == "persistent"
+    assert calls[1][2]["NEED_STATS"] is True
+    assert calls[1][2]["BLOCK_SIZE"] == 512 and calls[1][2]["num_warps"] == 4
+    assert calls[2][0] == "ema" and calls[2][1] == (2,)
+    assert calls[3][0] == "persistent" and calls[3][2]["NEED_STATS"] is False and calls[3][2]["cautious"] is True
+    assert calls[4][0] == "persistent" and calls[4][2]["NEED_STATS"] is False and calls[4][2]["bound_mode"] == 1
 
 
 @pytest.mark.parametrize("buf", ["t1", "t2", 1, 2])

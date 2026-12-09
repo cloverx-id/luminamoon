@@ -72,10 +72,16 @@ def _make_contiguous(x: Any) -> Any:
     return x
 
 
+_NO_DTYPE = object()
+_TORCH_DTYPE_TYPE = type(torch.float32) if (HAS_TORCH and torch is not None) else None
+_SUPPORTED_TORCH_DTYPES = frozenset({torch.float32, torch.bfloat16, torch.float16}) if (HAS_TORCH and torch is not None) else frozenset()
+
+
 def _validate_supported_dtype(tensor: Any, name: str = "param") -> None:
-    if not hasattr(tensor, "dtype"):
+    dt = getattr(tensor, "dtype", _NO_DTYPE)
+    if dt is _NO_DTYPE or (dt.__class__ is _TORCH_DTYPE_TYPE and dt in _SUPPORTED_TORCH_DTYPES):
         return
-    dtype_str = str(tensor.dtype).lower()
+    dtype_str = str(dt).lower()
     if (
         "float32" in dtype_str
         or dtype_str in ("f4", "<f4", "=f4")

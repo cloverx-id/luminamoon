@@ -332,16 +332,8 @@ def resolve_auto_execution(opt: Any, group: Dict[str, Any]) -> Optional[Executio
 
     from .. import luminav as lum_mod
 
-    raw_params = list(group.get("params", []))
-    is_dist = bool(
-        HAS_TORCH and torch is not None and hasattr(torch, "distributed")
-        and torch.distributed.is_available() and torch.distributed.is_initialized()
-        and torch.distributed.get_world_size() > 1
-    )
-    rank = int(torch.distributed.get_rank()) if (is_dist and torch is not None) else 0
-    eligible = _eligible_auto_params(raw_params)
-
-    first = eligible[0] if eligible else None
+    raw_params = group.get("params", ())
+    first = next((p for p in raw_params if (p.numel() > 0 if (HAS_TORCH and torch is not None and isinstance(p, torch.Tensor)) else param_nbytes(p) > 0)), None)
     is_torch = HAS_TORCH and torch is not None and isinstance(first, torch.Tensor)
     dev_str = str(first.device) if is_torch and first is not None else "numpy-cpu"
     dev_type = first.device.type if is_torch and first is not None else "cpu"
@@ -360,6 +352,18 @@ def resolve_auto_execution(opt: Any, group: Dict[str, Any]) -> Optional[Executio
     resolved_map: Dict[Tuple[Any, ...], ExecutionMode] = opt._resolved_auto_exec
     if cache_key in resolved_map:
         return resolved_map[cache_key]
+
+    is_dist = bool(
+        HAS_TORCH and torch is not None and hasattr(torch, "distributed")
+        and torch.distributed.is_available() and torch.distributed.is_initialized()
+        and torch.distributed.get_world_size() > 1
+    )
+    rank = int(torch.distributed.get_rank()) if (is_dist and torch is not None) else 0
+    eligible = _eligible_auto_params(list(raw_params))
+    if eligible:
+        first = eligible[0]
+        is_torch = HAS_TORCH and torch is not None and isinstance(first, torch.Tensor)
+        dev_type = first.device.type if is_torch else "cpu"
 
     if is_dist and rank != 0:
         bcast = _broadcast_if_distributed(None)
@@ -430,16 +434,9 @@ def resolve_auto_execution(opt: Any, group: Dict[str, Any]) -> Optional[Executio
         opt.tuning_info["resolved_execution"] = winner
         opt.tuning_info["backend_benchmark"] = dict(res)
     else:
-        opt.tuning_info = {
-            "tuning_applied": False,
-            "resolved_execution": winner,
-            "backend_benchmark": dict(res),
-        }
+        opt.tuning_info = {"tuning_applied": False, "resolved_execution": winner, "backend_benchmark": dict(res)}
     win_ms = float(res["timings_ms"].get(res["winner_label"], 0.0))
-    logger.info(
-        "LuminaV [execution='auto']: selected '%s' (%.3f ms/step over %d steps, tail=%d).",
-        winner, win_ms, int(res["steps"]), int(res["measure_last"]),
-    )
+    logger.info("LuminaV [execution='auto']: selected '%s' (%.3f ms/step over %d steps, tail=%d).", winner, win_ms, int(res["steps"]), int(res["measure_last"]))
     if is_dist:
         _broadcast_if_distributed(res)
     return winner
