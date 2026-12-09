@@ -93,6 +93,7 @@ module-name = "luminamoon.optimizer._luminamoon_optimizer_rs"
 python-source = "python"
 include = [
     "LICENSE",
+    "NOTICE",
     { path = "optimizer/crates/luminav-cubecl/Cargo.toml", format = "sdist" },
     { path = "optimizer/crates/luminav-cubecl/src/**/*", format = "sdist" },
     { path = "optimizer/crates/luminav-experimental/Cargo.toml", format = "sdist" },
