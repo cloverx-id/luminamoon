@@ -1,0 +1,3879 @@
+
+
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Triangle Family), Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
+      
+      
+        <meta name="author" content="Silver Moon (@cloverxion) & Lumina Moon (@cloverx-id)">
+      
+      
+        <link rel="canonical" href="https://cloverx-id.github.io/luminamoon/faq/technical/">
+      
+      
+      
+      
+        <link rel="prev" href="../">
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/favicon.svg">
+      <meta name="generator" content="zensical-0.1.5">
+    
+    
+      
+        <title>Technical Q&A - Loomy 2 (luminamoon)</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.5cb9f1ba.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,500,500i,700,700i%7CJetBrains+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/home.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/nn_arch.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce(((e,t)=>(e<<5)-e+t.charCodeAt(0)),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+  
+
+
+  
+  
+
+<script id="__analytics">function __md_analytics(){function e(){dataLayer.push(arguments)}window.dataLayer=window.dataLayer||[],e("js",new Date),e("config","G-QLVX6R3S88"),document.addEventListener("DOMContentLoaded",(function(){document.forms.search&&document.forms.search.query.addEventListener("blur",(function(){this.value&&e("event","search",{search_term:this.value})}));document$.subscribe((function(){var t=document.forms.feedback;if(void 0!==t)for(var a of t.querySelectorAll("[type=submit]"))a.addEventListener("click",(function(a){a.preventDefault();var n=document.location.pathname,d=this.getAttribute("data-md-value");e("event","feedback",{page:n,data:d}),t.firstElementChild.disabled=!0;var r=t.querySelector(".md-feedback__note [data-md-value='"+d+"']");r&&(r.hidden=!1)})),t.hidden=!1})),location$.subscribe((function(t){e("config","G-QLVX6R3S88",{page_path:t.pathname})}))}));var t=document.createElement("script");t.async=!0,t.src="https://www.googletagmanager.com/gtag/js?id=G-QLVX6R3S88",document.getElementById("__analytics").insertAdjacentElement("afterEnd",t)}</script>
+  
+    <script>"undefined"!=typeof __md_analytics&&__md_analytics()</script>
+  
+
+    
+    
+
+<script>
+(function () {
+  var params = new URLSearchParams(window.location.search);
+  var isPreview = params.get("loader") === "preview";
+  if (window.__lmLoaderDone && !isPreview) {
+    document.documentElement.classList.add("lm-loader-skipped");
+  } else {
+    document.documentElement.classList.add("lm-loading");
+    // Inline failsafe: never trap visitors if external JS fails to load or throws.
+    window.__lmLoaderFailsafe = setTimeout(function () {
+      if (!window.__lmLoaderReady && !isPreview) {
+        document.documentElement.classList.remove("lm-loading");
+        document.documentElement.classList.add("lm-loader-skipped");
+      }
+    }, 5500);
+  }
+})();
+</script>
+<style>
+/* Inline SVG mask refs resolve cleanly against this document in WebKit/Safari */
+.lm-emblem-masked .lm-logo-petal-tl { mask: url(#lm-mask-tl); }
+.lm-emblem-masked .lm-logo-petal-tr { mask: url(#lm-mask-tr); }
+.lm-emblem-masked .lm-logo-petal-bl { mask: url(#lm-mask-bl); }
+.lm-emblem-masked .lm-logo-moon { mask: url(#lm-mask-br); }
+.lm-emblem-masked .lm-logo-star { mask: url(#lm-mask-x); }
+</style>
+<noscript><style>.lm-loader{display:none!important}</style></noscript>
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+<div class="lm-loader" id="lm-page-loader" role="status" aria-live="polite" aria-label="Loading Loomy 2 documentation">
+  <div class="lm-loader-backdrop" aria-hidden="true"></div>
+  <div class="lm-loader-stage" aria-hidden="true">
+
+    <!-- Act 1: Crescent Moon (brush-stroke reveal) + 4 constellation dots -->
+    <div class="lm-loader-act lm-loader-act--moon">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" shape-rendering="geometricPrecision">
+        <defs>
+          <mask id="lm-moon-brush-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--moon-main"
+              d="M 241.81 118.73 A 138.0 138.0 0 1 0 387.10 299.09"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="160"
+              stroke-linecap="butt"
+              pathLength="100"
+            />
+          </mask>
+        </defs>
+        <path
+          d="M 217.64 74.00 A 186.0 186.0 0 1 0 425.66 332.23 A 166.0 166.0 0 0 1 217.64 74.00 Z"
+          fill="currentColor"
+          mask="url(#lm-moon-brush-mask)"
+        />
+        <circle class="lm-dot lm-dot--m1" cx="352" cy="134" r="12"/>
+        <circle class="lm-dot lm-dot--m2" cx="408" cy="202" r="8"/>
+        <circle class="lm-dot lm-dot--m3" cx="366" cy="262" r="9"/>
+        <circle class="lm-dot lm-dot--m4" cx="304" cy="180" r="7"/>
+      </svg>
+    </div>
+
+    <!-- Act 2: Clover-Moon-X Emblem (5 Isolated Per-Part Brush Masks) + 4 Quadrant Dots -->
+    <div class="lm-loader-act lm-loader-act--emblem">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" shape-rendering="geometricPrecision">
+        <defs>
+          <mask id="lm-mask-tl" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--tl"
+              d="M 236 210 L 236 108 C 236 58, 178 36, 134 66 C 118 78, 112 96, 108 114 C 70 118, 42 156, 54 198 C 66 232, 106 238, 218 238"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="68"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              pathLength="100"
+            />
+          </mask>
+          <mask id="lm-mask-tr" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--tr"
+              d="M 276 210 L 276 108 C 276 58, 334 36, 378 66 C 394 78, 400 96, 404 114 C 442 118, 470 156, 458 198 C 446 232, 406 238, 294 238"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="68"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              pathLength="100"
+            />
+          </mask>
+          <mask id="lm-mask-bl" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--bl"
+              d="M 218 274 L 138 274 C 82 274, 42 308, 54 352 C 62 380, 82 394, 108 398 C 114 438, 152 470, 196 458 C 228 448, 236 410, 236 302"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="68"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              pathLength="100"
+            />
+          </mask>
+          <mask id="lm-mask-br" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--br"
+              d="M 338 274 C 414 282, 458 340, 444 406 C 428 456, 356 472, 304 432 C 282 414, 272 380, 274 342"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="102"
+              stroke-linecap="round"
+              pathLength="100"
+            />
+          </mask>
+          <mask id="lm-mask-x" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+            <path
+              class="lm-brush lm-brush--x1"
+              d="M 146 146 L 366 366"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="76"
+              stroke-linecap="round"
+              pathLength="100"
+            />
+            <path
+              class="lm-brush lm-brush--x2"
+              d="M 366 146 L 146 366"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="76"
+              stroke-linecap="round"
+              pathLength="100"
+            />
+          </mask>
+        </defs>
+        <g class="lm-emblem-masked">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="currentColor" aria-hidden="true">
+  <path class="lm-logo-petal-tl" d="M216.74,48.3c3.67,3,6.97,6.29,10.26,9.7c.74,.71,1.47,1.41,2.23,2.14c14.94,15.17,18.96,37.09,18.88,57.54c0,1.02,0,2.03,0,3.08c0,3.32,0,6.64-.01,9.97c0,2.31-.01,4.63-.01,6.95c0,6.07-.01,12.14-.02,18.22c-.01,6.2-.02,12.41-.02,18.62c-.01,12.16-.03,24.32-.05,36.48c-3.63-1.73-6.46-3.87-9.56-6.44c-.95-.78-1.9-1.56-2.88-2.37c-.85-.72-1.69-1.44-2.56-2.19c-.54-.46-1.08-.92-1.64-1.4c-2.45-2.88-1.76-6.8-1.73-10.42c0-.45,0-.45-.01-2.74c-.01-1.96-.01-3.93,0-5.89c.01-3.12,0-6.24-.02-9.37c-.04-8.87-.04-17.75-.04-26.62c0-5.44-.02-10.87-.05-16.3c-.01-3.05,.01-6.1,.02-9.15c-.03-18.76-3.3-35.06-16.6-49.31c-11.75-10.98-26.59-16.36-42.54-16.05C154.62,53.9,141.64,60.34,131,72c-2.38,3.19-4.26,6.43-6,10c-.39,.76-.78,1.51-1.18,2.29c-5.09,11.07-5.49,23.82-3.82,35.71c-.93-.1-1.86-.19-2.82-.29C99.44,118.17,84.02,121.38,70,133c-10.59,9.52-15.9,23.9-17.28,37.8c-.51,14.24,4.34,27.89,13.72,38.58c1.5,1.55,3.02,3.1,4.56,4.62c.54,.56,1.08,1.13,1.64,1.71c10.29,9.85,24.18,13.67,38.05,13.45c.92-.01,1.85-.01,2.8-.02c1.99-.01,3.98-.03,5.97-.05c4.23-.04,8.47-.04,12.71-.04c7.88-.01,15.75-.03,23.63-.12c5.5-.06,10.99-.07,16.49-.05c2.08,0,4.17-.02,6.25-.06c16.29-.29,16.29-.29,21.68,3.36c2.28,2.5,4.03,4.94,5.78,7.82c1,1.18,2.02,2.35,3.06,3.5C211,246,211,246,211,248c-13.32,.05-26.64,.08-39.95,.1c-6.19,.01-12.37,.03-18.56,.05c-5.98,.02-11.96,.03-17.93,.04c-2.28,0-4.55,.01-6.82,.02c-26.68,.12-50.06-2.49-70.4-21.81c-14.47-14.83-22.61-32.3-22.78-53.09c.34-20.45,8.24-37.71,22.13-52.5C69.09,108.86,84.41,103.34,101,100c.16-.94,.32-1.89,.48-2.86c3.69-20.29,12.83-36.68,29.32-49.28c25.59-17.05,60.76-18.35,85.94,.44Z"/>
+  <path class="lm-logo-petal-tr" d="M381.75,48.31c3.66,3,6.97,6.29,10.25,9.69c.66,.63,1.33,1.27,2.01,1.92C404.33,70.42,409.07,85.8,411,100c1.02,.23,2.03,.46,3.08,.7c21.61,5.05,39.91,14.45,52.3,33.68c10.45,18.08,13.62,38.03,8.58,58.35c-5.95,20.14-18.96,35.96-37.17,46.32c-13.81,7.32-28.09,9.12-43.47,9.06c-.51,0-.51,0-3.08,0c-3.32,0-6.64,0-9.97-.01c-2.31,0-4.63-.01-6.95-.01c-6.07,0-12.14-.01-18.22-.02c-6.2-.01-12.41-.02-18.62-.02c-12.16-.01-24.32-.03-36.48-.05c3.49-7.15,8.32-16.01,16.27-18.8c6.44-1.21,12.96-.88,19.48-.68c2.11,.01,4.21,.02,6.32,.01c5.52,.02,11.04,.11,16.56,.22c7.76,.14,15.53,.18,23.3,.22c4.13,.03,8.25,.08,12.38,.16c18.21,.29,33.85-2.65,47.56-15.71c10.7-12.15,16.57-26.48,16.41-42.75c-1.16-15.31-7.71-29.5-19.28-39.67c-14.79-10.66-30.12-13.06-48-11c.11-1.05,.21-2.11,.32-3.19c1.5-16.88-.83-32.13-12.06-45.56c-10.02-11.3-22.55-16.9-37.54-18.63c-15-.57-29.3,4.16-40.69,13.93C291.59,76.24,285.21,87.87,283,102c-.11,3.04-.06,6.07-.01,9.11c.01,1.89,.03,3.77,.05,5.66c.01,.99,.02,1.99,.04,3.02c.06,6.4,.06,12.81,.07,19.21c.01,5.62,.05,11.24,.13,16.86c.07,5.44,.09,10.89,.07,16.33c0,2.07,.03,4.14,.07,6.21c.36,16.98,.36,16.98-4.04,22.28c-2.85,2.85-6,5.12-9.38,7.32c-1.34,.99-2.67,1.99-4,3c-.66-.33-1.32-.66-2-1c.04-14.34,.1-28.69,.18-43.03c.04-6.66,.08-13.33,.09-19.99c.02-6.44,.05-12.87,.1-19.31c.01-2.45,.02-4.9,.02-7.34C264.41,96.69,267.57,77.22,284,59c.59-.68,1.18-1.37,1.79-2.07C295.1,46.83,306.97,40.76,320,37c.81-.24,1.63-.49,2.47-.74c19.77-4.95,42.99-.15,59.28,12.05Z"/>
+  <path class="lm-logo-star" d="M154,154c3.63,2.04,6.58,4.29,9.63,7.13c3.51,3.22,7.09,6.31,10.81,9.31c4.77,3.86,9.29,7.93,13.81,12.09c2.69,2.41,5.44,4.7,8.25,6.97c4.76,3.84,9.26,7.89,13.75,12.03c2.69,2.41,5.44,4.7,8.25,6.97c3.78,3.05,7.42,6.21,11,9.5c4.48,4.12,9.1,7.99,13.84,11.82c3.99,3.27,7.83,6.71,11.66,10.18c2.73-1.27,4.92-2.62,7.18-4.62c.59-.52,1.18-1.03,1.79-1.57c.63-.55,1.26-1.11,1.91-1.68c1.35-1.19,2.7-2.38,4.05-3.56c.68-.6,1.36-1.2,2.07-1.82c2.98-2.6,5.99-5.18,9-7.75c4.85-4.15,9.68-8.32,14.5-12.5c5.39-4.68,10.8-9.34,16.23-13.98c4.27-3.66,8.52-7.33,12.77-11.02c10.72-9.3,21.46-18.58,32.5-27.5c0,4.3-2.6,6.08-5.44,9c-4.71,4.96-9.13,10.05-13.42,15.39C336,181,333.78,183.5,331.5,186c-3.11,3.42-6.09,6.91-9,10.5c-3.61,4.46-7.38,8.73-11.25,12.97c-2.33,2.62-4.55,5.31-6.75,8.03c-3.61,4.46-7.39,8.73-11.25,12.97c-2.31,2.6-4.51,5.26-6.69,7.97c-4.63,5.73-9.55,11.15-14.56,16.56c1.56,3.68,3.84,6.17,6.56,9.06c3.47,3.74,6.8,7.53,10,11.5c2.89,3.58,5.84,7.04,8.94,10.44c3.92,4.3,7.59,8.76,11.25,13.28c2.89,3.5,5.95,6.84,9,10.19c2.31,2.6,4.51,5.26,6.69,7.97c3.86,4.77,7.93,9.29,12.09,13.81c3.19,3.55,6.16,7.25,9.15,10.96c3.94,4.75,8.13,9.26,12.32,13.79c-.33,.66-.66,1.32-1,2c-5.65-4.52-11.18-9.1-16.5-14c-4.47-4.11-9.09-7.97-13.82-11.79c-3.49-2.87-6.81-5.92-10.15-8.96c-2.6-2.31-5.26-4.51-7.97-6.69c-4.77-3.86-9.29-7.93-13.81-12.09c-2.69-2.41-5.44-4.7-8.25-6.97c-3.78-3.05-7.42-6.21-11-9.5c-14.53-13.34-14.53-13.34-20.5-16c-.33,.31-.33,.31-2.02,1.87c-4.73,4.35-9.48,8.6-14.48,12.63c-3.78,3.05-7.42,6.21-11,9.5c-4.45,4.09-9.05,7.92-13.75,11.72c-2.83,2.35-5.54,4.79-8.25,7.28c-4.47,4.11-9.09,7.97-13.82,11.79c-3.49,2.88-6.81,5.92-10.16,8.97c-2.57,2.29-5.21,4.46-7.89,6.62C167.5,347.32,161.75,352.63,156,358c-.66-.33-1.32-.66-2-1c4.52-5.65,9.1-11.18,14-16.5c4.11-4.47,7.97-9.09,11.79-13.82c2.17-2.63,4.41-5.16,6.71-7.68c3.11-3.42,6.09-6.91,9-10.5c3.61-4.46,7.38-8.73,11.25-12.97c2.33-2.62,4.55-5.31,6.75-8.03c2.91-3.59,5.89-7.08,9-10.5c6.14-6.75,11.81-13.87,17.5-21c-4.38-5.45-8.79-10.83-13.5-16c-3.92-4.3-7.59-8.76-11.25-13.28c-2.19-2.64-4.44-5.19-6.75-7.72c-3.92-4.3-7.59-8.76-11.25-13.28c-2.19-2.64-4.44-5.19-6.75-7.72c-3.92-4.3-7.59-8.76-11.25-13.28c-2.89-3.49-5.93-6.82-8.98-10.17c-3.17-3.57-6.15-7.28-9.13-11.01C159,161,159,161,156.23,158.3C154,156,154,156,154,154Z"/>
+  <path class="lm-logo-petal-bl" d="M117.68,263.89c.51,0,.51,0,3.08,0c3.32,0,6.64,0,9.97,.01c2.31,0,4.63,.01,6.95,.01c6.07,0,12.14,.01,18.22,.02c6.2,.01,12.41,.02,18.62,.02c12.16,.01,24.32,.03,36.48,.05c-3.49,7.15-8.32,16.01-16.27,18.8c-6.44,1.21-12.96,.88-19.48,.68c-2.11-.01-4.21-.02-6.32-.01c-5.52-.02-11.04-.11-16.56-.22c-7.76-.14-15.53-.18-23.3-.22c-4.13-.03-8.25-.08-12.38-.16c-18.21-.29-33.85,2.65-47.56,15.71c-10.84,12.31-16.54,26.66-16.34,43.14C53.75,356.7,59.87,369.9,71,380c9.07,6.91,18.19,10.88,29.44,12.31c.68,.09,1.36,.18,2.06,.27c5.91,.63,11.61,.1,17.5-.58c-.02,.63-.04,1.26-.06,1.91c-.68,23.57-.68,23.57,4.06,34.09c.42,.96,.85,1.92,1.29,2.91c6.45,13.08,17.32,20.69,30.46,26.25c13.87,4.52,29.57,2.53,42.5-3.74C212.15,445.7,221.63,435.1,227,420c1.76-6.29,2.26-12.15,2.13-18.66c-.02-1.9-.04-3.81-.06-5.71c-.01-1-.03-2-.04-3.02c-.06-5.33-.07-10.66-.08-15.99c-.03-6.76-.07-13.51-.17-20.27c-.08-5.48-.11-10.96-.09-16.45c-.01-2.08-.03-4.16-.08-6.23c-.39-17.06-.39-17.06,4.01-22.36c2.85-2.85,6-5.11,9.38-7.31c.75-.58,1.49-1.17,2.26-1.77C246,301,246,301,248,301c.05,13.32,.08,26.64,.1,39.95c.01,6.19,.03,12.37,.05,18.56c.02,5.98,.03,11.96,.04,17.93c0,2.28,.01,4.55,.02,6.82c.13,28.23-3.46,51.16-23.58,72.43c-15.12,14.47-34.14,20.86-54.75,20.73c-20.14-.56-37.79-9.58-51.57-24.11C108.1,440.99,102.9,426.72,101,411c-.99-.15-1.99-.29-3.01-.45c-20.74-3.31-37.09-12.79-50.22-29.36C42.63,373.94,39.5,366.51,37,358c-.25-.82-.49-1.63-.75-2.48C31.26,335.46,36.66,315.31,47,298c2.13-3.23,4.41-6.14,7-9c.57-.66,1.14-1.32,1.72-2c16.16-17.56,38.93-23.2,61.96-23.11Z"/>
+  <path class="lm-logo-moon" d="M373.46,263.87c27.68-.71,54.08,9.6,74.27,28.34c18.32,17.78,29.07,43.11,29.56,68.57c.2,28.2-8.18,55.03-27.29,76.22c-.68,.83-1.37,1.65-2.07,2.5C430.08,460.58,402.39,474.52,375,477c-26.63,1.42-52.87-4.8-73.38-22.6c-.87-.79-1.73-1.58-2.62-2.4c-.46-.42-.46-.42-2.8-2.56C281.81,435.71,271.87,418.26,267,399c-.21-.78-.43-1.56-.64-2.36c-3.52-14.67-2.49-29.87-.36-44.64c2.73,2.73,2.92,5.19,3.81,8.94C274.87,380.9,286.42,398,304,409c18.51,10.76,38.94,14.48,59.94,9.5c12.3-3.89,23.51-9.78,33.06-18.5c.3-.26,.3-.26,1.84-1.57c14.61-13.24,22.09-33.7,23.09-52.93c.7-21.73-7.12-41.68-21.93-57.5c-11.78-11.54-26.12-17.53-42-21c.33-.66,.66-1.32,1-2c4.76-.83,9.64-.88,14.46-1.13Z"/>
+</svg>
+        </g>
+        <circle class="lm-dot lm-dot--e1" cx="42" cy="42" r="10"/>
+        <circle class="lm-dot lm-dot--e2" cx="470" cy="42" r="10"/>
+        <circle class="lm-dot lm-dot--e3" cx="42" cy="470" r="10"/>
+        <circle class="lm-dot lm-dot--e4" cx="470" cy="470" r="10"/>
+      </svg>
+    </div>
+
+  </div>
+  <div class="lm-loader-meta" aria-hidden="true">
+    <span class="lm-loader-welcome">Welcome</span>
+    <span class="lm-loader-title">Loomy 2 <span class="lm-loader-sub">luminamoon</span></span>
+    <span class="lm-loader-dots-bar">
+      <span></span><span></span><span></span><span></span>
+    </span>
+  </div>
+</div>
+
+      
+
+  
+
+<header class="md-header md-header--shadow md-header--lifted" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Loomy 2 (luminamoon)" class="md-header__button md-logo" aria-label="Loomy 2 (luminamoon)" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Loomy 2 (luminamoon)
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Technical Q&A
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+          <span class="md-visually-hidden">Search</span>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/cloverx-id/luminamoon" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    cloverx-id/luminamoon
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+    
+      
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../en/" class="md-tabs__link">
+          
+  
+  User Guide
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../optimize/standalone_guide/" class="md-tabs__link">
+          
+  
+  Optimizer
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../nn/" class="md-tabs__link">
+          
+  
+  Ra-Family
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../dataloader/standalone_guide/" class="md-tabs__link">
+          
+  
+  Data Engine
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../datasets/" class="md-tabs__link">
+          
+  
+  Datasets
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../references/" class="md-tabs__link">
+          
+  
+  Resources
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
+          
+  
+  Q&A
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+    
+  
+</header>
+    
+
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Loomy 2 (luminamoon)" class="md-nav__button md-logo" aria-label="Loomy 2 (luminamoon)" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Loomy 2 (luminamoon)
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/cloverx-id/luminamoon" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    cloverx-id/luminamoon
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Home
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  User Guide
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  User Guide
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../en/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Overview
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Monorepo Overview
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../en/01_getting_started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  01. Getting Started
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../en/02_user_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  02. User Guide
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../en/03_configuration_api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  03. Configuration & API
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../en/04_architecture_and_hardware/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  04. Architecture & Hardware
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../en/05_training_recipes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  05. Training & Data Recipes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../en/06_experimental/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  06. Experimental Modules
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../en/07_migration_and_cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  07. Migration & CLI Reference
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Optimizer
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Optimizer
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../optimize/standalone_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Standalone Guide
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../optimize/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Developer Architecture Index
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../optimize/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  01. Core & Math (CLM / TD-CLM)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../optimize/simd/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  02. SIMD Vectorization
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../optimize/cubecl/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  03. CubeCL Portable GPU
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../optimize/triton_aot/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  04. Triton AOT & GPU Drivers
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../optimize/dispatch/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  05. Dispatch & Routing
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../optimize/python_ffi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  06. Python FFI & PyO3 Bridge
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../optimize/python_runtime/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  07. Python Runtime & GPU Mixin
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Ra-Family
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Ra-Family
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../nn/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Architecture Overview
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../nn/architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Interactive Architecture
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../nn/standalone_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Standalone Guide
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Data Engine
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_5">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Data Engine
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dataloader/standalone_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Standalone Guide
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dataloader/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Developer Architecture Index
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dataloader/coord_and_metadata/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  01. Stream Coordinates & Checkpoints
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dataloader/dedup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  02. Exact XXH3-128 Deduplication
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dataloader/simd_and_postprocess/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  03. SIMD Scanner & Post-Processing
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dataloader/sources_and_streaming/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  04. Quality Filtering & MinHash LSH
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dataloader/preram/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  05. StringTensor, Packing & Pipelines
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dataloader/multimodal_and_hf_hub/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  06. Columnar Serialization (Parquet / Arrow)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dataloader/python_ffi_and_runtime/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  07. Python FFI & Fused Pipelines
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Datasets
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_6">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Datasets
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../datasets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Overview & Hub Catalog
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../datasets/parallel_en_id_corpus/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Parallel EN-ID Corpus
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../datasets/indonesian_ktp_24k/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Indonesian KTP 24K (OCR)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../datasets/image_moderation_safety/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Visual Safety & Moderation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Resources
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_7">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Resources
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  References & Citations
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_7_2" id="__nav_7_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Verification & Security
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_7_2_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_7_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Verification & Security
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../lse_methodology/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Eval Methodology (v2.0.0)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Security Policy & Contacts
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../updates_and_security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Updates & Security Lifecycle
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dependencies/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Dependency Compatibility Index
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dependencies/01_rust_toolchain_and_simd/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  01. Rust Toolchain & SIMD
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dependencies/02_python_pyo3_and_maturin/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  02. Python PyO3 & Maturin
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dependencies/03_pytorch_and_triton_jit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  03. PyTorch & Triton JIT
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dependencies/04_cuda_and_rocm_hip_drivers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  04. CUDA & ROCm HIP Drivers
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dependencies/05_cubecl_portable_gpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  05. CubeCL Portable GPU
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dependencies/06_dataloader_crates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  06. Data Engine Crates
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_7_3" id="__nav_7_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Changelogs
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_7_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_7_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Changelogs
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../changelogs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Changelog Index
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../changelogs/LUMINAV_ALGORITHM_CHANGELOG/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  LuminaV Algorithm Changelog
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../changelogs/SOFTWARE_CHANGELOG/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Software Release Changelog
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Q&A
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_8">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Q&A
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  General Q&A
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Technical Q&A
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="././" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Technical Q&A
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#drop-in-buffer-modes-and-precision-luminav" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Drop-In, Buffer Modes, and Precision (<code>LuminaV</code>)
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Drop-In, Buffer Modes, and Precision (LuminaV)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-much-code-changes-and-can-i-switch-back-to-adamw-later" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How much code changes, and can I switch back to <code>AdamW</code> later?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#which-buffer-mode-should-i-pick-2-1-t2-or-t1" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Which <code>buffer</code> mode should I pick (<code>2</code>, <code>1</code>, <code>"T2"</code>, or <code>"T1"</code>)?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-does-master_weights-work-none-semi-full" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How does <code>master_weights</code> work (<code>"none"</code>, <code>"semi"</code>, <code>"full"</code>)?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#do-i-need-to-change-lr-clip-gradients-or-use-gradscaler" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Do I need to change LR, clip gradients, or use <code>GradScaler</code>?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-do-rtv-rpm-cautious_weight_decay-and-bound_type-do" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What do <code>rtv</code>, <code>rpm</code>, <code>cautious_weight_decay</code>, and <code>bound_type</code> do?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-do-fused_single_pass-fuse_tensors-and-prewarm_jit-affect-speed" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How do <code>fused_single_pass</code>, <code>fuse_tensors</code>, and <code>prewarm_jit</code> affect speed?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#autotune-executionauto-and-diagnostics" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>AutoTune</code>, <code>execution="auto"</code>, and Diagnostics
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="AutoTune, execution=&quot;auto&quot;, and Diagnostics">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-does-executionauto-pick-and-when-should-i-set-a-backend" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What does <code>execution="auto"</code> pick, and when should I set a backend?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-does-autotune-work-mode-1-vs-mode-2-and-is-it-safe" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How does <code>AutoTune</code> work (Mode 1 vs Mode 2), and is it safe?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#can-i-use-autotune-with-plain-torchoptimadamw-too" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Can I use <code>AutoTune</code> with plain <code>torch.optim.AdamW</code> too?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-do-i-check-which-backend-ran-or-set-up-triton" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How do I check which backend ran, or set up Triton?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#day-1-troubleshooting" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Day-1 Troubleshooting
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Day-1 Troubleshooting">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#something-looks-off-on-run-one-nan-slow-step-1-oom-or-flat-lora-what-do-i-check-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Something looks off on run one (NaN, slow step 1, OOM, or flat LoRA). What do I check first?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#memory-distributed-training-and-ecosystem" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Memory, Distributed Training, and Ecosystem
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Memory, Distributed Training, and Ecosystem">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-does-attach_in_backward-work-with-accumulation-and-schedulers" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How does <code>attach_in_backward()</code> work with accumulation and schedulers?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#why-does-fsdp_synctrue-warn-on-ddp-and-when-should-it-be-true" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Why does <code>fsdp_sync=True</code> warn on DDP, and when should it be <code>True</code>?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-does-stochastic-rounding-stay-in-sync-across-ddp-and-fsdp2-ranks" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How does Stochastic Rounding stay in sync across DDP and FSDP2 ranks?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#does-luminav-work-with-torchcompile-cuda-graphs-checkpoints-and-hf-trainer-accelerate" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Does <code>LuminaV</code> work with <code>torch.compile</code>, CUDA Graphs, checkpoints, and HF <code>Trainer</code> / <code>Accelerate</code>?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#why-does-deepspeed-zero-reject-luminav-by-default" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Why does DeepSpeed ZeRO reject <code>LuminaV</code> by default?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#data-engine-datapipeline-labels-and-hashpinfilter" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Data Engine (<code>DataPipeline</code>, Labels, and <code>HashPinFilter</code>)
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Data Engine (DataPipeline, Labels, and HashPinFilter)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#why-does-hugging-face-causal-lm-loss-look-wrong-with-datapipeline" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Why does Hugging Face causal LM loss look wrong with <code>DataPipeline</code>?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-do-i-make-deterministic-streaming-trainval-splits-without-memmap" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How do I make deterministic streaming train/val splits without <code>.memmap</code>?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#can-i-reuse-a-hashpinfilter-bin-file-across-rust-and-pure-python-wheels" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Can I reuse a <code>HashPinFilter</code> <code>.bin</code> file across Rust and pure-Python wheels?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-is-the-difference-between-the-four-packing-modes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What is the difference between the four packing modes?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#luminamoonnn-ra-family-and-hardware" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>luminamoon.nn</code> (Ra-Family) and Hardware
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="luminamoon.nn (Ra-Family) and Hardware">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#can-i-drop-just-one-luminamoonnn-layer-into-an-existing-pytorch-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Can I drop just one <code>luminamoon.nn</code> layer into an existing PyTorch model?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#why-avoid-exp-tanh-or-sqrt-and-whats-the-catch" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Why avoid <code>exp()</code>, <code>tanh</code>, or <code>sqrt()</code>, and what's the catch?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-works-on-linux-windows-macos-mps-amd-rocm-and-colab-t4" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What works on Linux, Windows, macOS (<code>MPS</code>), AMD <code>ROCm</code>, and Colab T4?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#any-known-caveats-in-200-i-should-know-before-jumping-in" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Any known caveats in <code>2.0.0</code> I should know before jumping in?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#drop-in-buffer-modes-and-precision-luminav" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Drop-In, Buffer Modes, and Precision (<code>LuminaV</code>)
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Drop-In, Buffer Modes, and Precision (LuminaV)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-much-code-changes-and-can-i-switch-back-to-adamw-later" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How much code changes, and can I switch back to <code>AdamW</code> later?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#which-buffer-mode-should-i-pick-2-1-t2-or-t1" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Which <code>buffer</code> mode should I pick (<code>2</code>, <code>1</code>, <code>"T2"</code>, or <code>"T1"</code>)?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-does-master_weights-work-none-semi-full" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How does <code>master_weights</code> work (<code>"none"</code>, <code>"semi"</code>, <code>"full"</code>)?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#do-i-need-to-change-lr-clip-gradients-or-use-gradscaler" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Do I need to change LR, clip gradients, or use <code>GradScaler</code>?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-do-rtv-rpm-cautious_weight_decay-and-bound_type-do" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What do <code>rtv</code>, <code>rpm</code>, <code>cautious_weight_decay</code>, and <code>bound_type</code> do?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-do-fused_single_pass-fuse_tensors-and-prewarm_jit-affect-speed" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How do <code>fused_single_pass</code>, <code>fuse_tensors</code>, and <code>prewarm_jit</code> affect speed?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#autotune-executionauto-and-diagnostics" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>AutoTune</code>, <code>execution="auto"</code>, and Diagnostics
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="AutoTune, execution=&quot;auto&quot;, and Diagnostics">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-does-executionauto-pick-and-when-should-i-set-a-backend" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What does <code>execution="auto"</code> pick, and when should I set a backend?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-does-autotune-work-mode-1-vs-mode-2-and-is-it-safe" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How does <code>AutoTune</code> work (Mode 1 vs Mode 2), and is it safe?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#can-i-use-autotune-with-plain-torchoptimadamw-too" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Can I use <code>AutoTune</code> with plain <code>torch.optim.AdamW</code> too?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-do-i-check-which-backend-ran-or-set-up-triton" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How do I check which backend ran, or set up Triton?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#day-1-troubleshooting" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Day-1 Troubleshooting
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Day-1 Troubleshooting">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#something-looks-off-on-run-one-nan-slow-step-1-oom-or-flat-lora-what-do-i-check-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Something looks off on run one (NaN, slow step 1, OOM, or flat LoRA). What do I check first?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#memory-distributed-training-and-ecosystem" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Memory, Distributed Training, and Ecosystem
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Memory, Distributed Training, and Ecosystem">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-does-attach_in_backward-work-with-accumulation-and-schedulers" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How does <code>attach_in_backward()</code> work with accumulation and schedulers?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#why-does-fsdp_synctrue-warn-on-ddp-and-when-should-it-be-true" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Why does <code>fsdp_sync=True</code> warn on DDP, and when should it be <code>True</code>?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-does-stochastic-rounding-stay-in-sync-across-ddp-and-fsdp2-ranks" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How does Stochastic Rounding stay in sync across DDP and FSDP2 ranks?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#does-luminav-work-with-torchcompile-cuda-graphs-checkpoints-and-hf-trainer-accelerate" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Does <code>LuminaV</code> work with <code>torch.compile</code>, CUDA Graphs, checkpoints, and HF <code>Trainer</code> / <code>Accelerate</code>?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#why-does-deepspeed-zero-reject-luminav-by-default" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Why does DeepSpeed ZeRO reject <code>LuminaV</code> by default?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#data-engine-datapipeline-labels-and-hashpinfilter" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Data Engine (<code>DataPipeline</code>, Labels, and <code>HashPinFilter</code>)
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Data Engine (DataPipeline, Labels, and HashPinFilter)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#why-does-hugging-face-causal-lm-loss-look-wrong-with-datapipeline" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Why does Hugging Face causal LM loss look wrong with <code>DataPipeline</code>?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-do-i-make-deterministic-streaming-trainval-splits-without-memmap" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How do I make deterministic streaming train/val splits without <code>.memmap</code>?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#can-i-reuse-a-hashpinfilter-bin-file-across-rust-and-pure-python-wheels" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Can I reuse a <code>HashPinFilter</code> <code>.bin</code> file across Rust and pure-Python wheels?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-is-the-difference-between-the-four-packing-modes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What is the difference between the four packing modes?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#luminamoonnn-ra-family-and-hardware" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>luminamoon.nn</code> (Ra-Family) and Hardware
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="luminamoon.nn (Ra-Family) and Hardware">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#can-i-drop-just-one-luminamoonnn-layer-into-an-existing-pytorch-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Can I drop just one <code>luminamoon.nn</code> layer into an existing PyTorch model?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#why-avoid-exp-tanh-or-sqrt-and-whats-the-catch" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Why avoid <code>exp()</code>, <code>tanh</code>, or <code>sqrt()</code>, and what's the catch?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-works-on-linux-windows-macos-mps-amd-rocm-and-colab-t4" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What works on Linux, Windows, macOS (<code>MPS</code>), AMD <code>ROCm</code>, and Colab T4?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#any-known-caveats-in-200-i-should-know-before-jumping-in" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Any known caveats in <code>2.0.0</code> I should know before jumping in?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+                
+
+
+
+  
+
+
+  <nav class="md-path" aria-label="Navigation" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href="../.." class="md-path__link">
+        
+  
+  <span class="md-ellipsis">
+    Home
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+    
+    
+    
+      <li class="md-path__item">
+        <a href="../" class="md-path__link">
+          
+  
+  <span class="md-ellipsis">
+    Q&A
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+  
+  
+
+
+<h1 id="technical-qa">Technical Q&amp;A<a class="headerlink" href="#technical-qa" title="Permanent link">&para;</a></h1>
+<p align="center">
+  <img src="faq_tech_host.jpg" alt="Nihilux / Aha" width="220" style="border-radius: 14px;" /><br />
+  <sub><em>Image: Nihilux / Aha from Honkai: Star Rail</em></sub>
+</p>
+
+<p>Oh, look who came back for the technical cards... Alright then, let's lay everything out on the table: drop-in usage, <code>LuminaV</code>, <code>AutoTune</code>, <code>execution="auto"</code>, day-1 troubleshooting, <code>fsdp_sync</code>, <code>HashPinFilter</code>, and all the little traps that usually trip people up on run one. Plain talk, zero sales pitch, promise...</p>
+<p><em>(Looking for who built this, licensing, funding, or general project notes instead? Check the <a href="../">General Q&amp;A</a>.)</em></p>
+<p><strong>Quick Jump:</strong></p>
+<ul>
+<li><a href="#drop-in-buffer-modes-and-precision-luminav">Drop-In, Buffer Modes, and Precision (<code>LuminaV</code>)</a></li>
+<li><a href="#autotune-executionauto-and-diagnostics"><code>AutoTune</code>, <code>execution="auto"</code>, and Diagnostics</a></li>
+<li><a href="#day-1-troubleshooting">Day-1 Troubleshooting</a></li>
+<li><a href="#memory-distributed-training-and-ecosystem">Memory, Distributed Training, and Ecosystem</a></li>
+<li><a href="#data-engine-datapipeline-labels-and-hashpinfilter">Data Engine (<code>DataPipeline</code>, Labels, and <code>HashPinFilter</code>)</a></li>
+<li><a href="#luminamoonnn-ra-family-and-hardware"><code>luminamoon.nn</code> (Ra-Family) and Hardware</a></li>
+</ul>
+<hr />
+<h2 id="drop-in-buffer-modes-and-precision-luminav">Drop-In, Buffer Modes, and Precision (<code>LuminaV</code>)<a class="headerlink" href="#drop-in-buffer-modes-and-precision-luminav" title="Permanent link">&para;</a></h2>
+<h3 id="how-much-code-changes-and-can-i-switch-back-to-adamw-later">How much code changes, and can I switch back to <code>AdamW</code> later?<a class="headerlink" href="#how-much-code-changes-and-can-i-switch-back-to-adamw-later" title="Permanent link">&para;</a></h3>
+<p>Usually just one line for the optimizer constructor, and there is zero model lock-in:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon</span><span class="w"> </span><span class="kn">import</span> <span class="n">LuminaV</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="c1"># Drop-in replacement for torch.optim.AdamW</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">opt</span> <span class="o">=</span> <span class="n">LuminaV</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">parameters</span><span class="p">(),</span> <span class="n">lr</span><span class="o">=</span><span class="mf">3e-4</span><span class="p">,</span> <span class="n">weight_decay</span><span class="o">=</span><span class="mf">0.08</span><span class="p">)</span>
+</span></code></pre></div>
+<p>Your model weights stay standard PyTorch tensors. Any <code>model.state_dict()</code> or Hugging Face checkpoint saved during a <code>LuminaV</code> run loads directly into vLLM, Hugging Face, or a plain <code>AdamW</code> training loop without needing <code>luminamoon</code> installed. Standard <code>param_groups</code> (such as <code>weight_decay=0.0</code> on norms and biases) and standard <code>torch.optim.lr_scheduler</code> classes work the same way as <code>AdamW</code>.</p>
+<h3 id="which-buffer-mode-should-i-pick-2-1-t2-or-t1">Which <code>buffer</code> mode should I pick (<code>2</code>, <code>1</code>, <code>"T2"</code>, or <code>"T1"</code>)?<a class="headerlink" href="#which-buffer-mode-should-i-pick-2-1-t2-or-t1" title="Permanent link">&para;</a></h3>
+<p>Honestly? Start with the default <strong><code>buffer=2</code></strong> (or <strong><code>buffer="T2"</code></strong> if you want rational bounds), check how your loss curve compares against your usual baseline, and only switch to <strong><code>buffer=1</code></strong> or <strong><code>"T1"</code></strong> when optimizer state VRAM starts pinching.</p>
+<p>All four modes share <code>MATH_VERSION = "2.0.0"</code> (lowercase <code>"t2"</code>/<code>"t1"</code> are accepted too):</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Mode</th>
+<th style="text-align: left;">Full Name</th>
+<th style="text-align: left;">State Buffers</th>
+<th style="text-align: left;">State VRAM (16-bit, <code>master_weights="none"</code>)</th>
+<th style="text-align: left;"><code>tanh</code> / <code>sqrt</code></th>
+<th style="text-align: left;">Good Starting Point For</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>buffer=2</code></strong> <em>(default)</em></td>
+<td style="text-align: left;">Dual-Buffer CLM (Convex Lookahead Momentum)</td>
+<td style="text-align: left;"><code>exp_avg</code> (<span class="arithmatex">\(m\)</span>), <code>exp_avg_sq</code> (<span class="arithmatex">\(v\)</span>)</td>
+<td style="text-align: left;"><code>4 B/param</code></td>
+<td style="text-align: left;">Minimax rational <code>tanh</code> + <code>sqrt</code></td>
+<td style="text-align: left;">General pre-training and baseline checks</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>buffer=1</code></strong></td>
+<td style="text-align: left;">Single-Buffer TD-CLM (Triangle-Defect CLM)</td>
+<td style="text-align: left;"><code>exp_avg</code> (<span class="arithmatex">\(m\)</span>) only</td>
+<td style="text-align: left;"><code>2 B/param</code> (-50%)</td>
+<td style="text-align: left;">Minimax rational <code>tanh</code> (no variance <code>sqrt</code>; coord bound uses <code>sqrt</code>)</td>
+<td style="text-align: left;">Memory-tight training and fine-tuning</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>buffer="T2"</code></strong></td>
+<td style="text-align: left;">2-Buffer Triangle Family</td>
+<td style="text-align: left;"><code>exp_avg</code> (<span class="arithmatex">\(m\)</span>), <code>exp_avg_sq</code> (<span class="arithmatex">\(v\)</span>)</td>
+<td style="text-align: left;"><code>4 B/param</code></td>
+<td style="text-align: left;"><code>tanh</code>-free (keeps <code>sqrt</code> on <span class="arithmatex">\(v\)</span>)</td>
+<td style="text-align: left;"><code>tanh</code>-free pre-training with wider rational bound headroom</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>buffer="T1"</code></strong></td>
+<td style="text-align: left;">1-Buffer Triangle Family</td>
+<td style="text-align: left;"><code>exp_avg</code> (<span class="arithmatex">\(m\)</span>) only</td>
+<td style="text-align: left;"><code>2 B/param</code> (-50%)</td>
+<td style="text-align: left;"><code>tanh</code>-free and <code>sqrt</code>-free</td>
+<td style="text-align: left;">Single-buffer memory savings with rational bounds</td>
+</tr>
+</tbody>
+</table>
+<p>Under the hood, <code>buffer=2</code> uses two-step lookahead (<span class="arithmatex">\(\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}\)</span>) with degree-<span class="arithmatex">\((13, 6)\)</span> minimax rational <span class="arithmatex">\(\tanh\)</span>; <code>buffer=1</code> replaces <span class="arithmatex">\(v\)</span> via the Triangle Inequality plus a triangle-defect penalty <span class="arithmatex">\(\lambda \lvert g_t - m _ {t-1} \rvert\)</span> (<code>lam=0.3</code>); <code>buffer="T2"</code> blends <span class="arithmatex">\(0.5\lambda\lvert d_t \rvert + 0.5\lambda\sigma_t\)</span> (<span class="arithmatex">\(\sigma_t = \sqrt{\max(v_t, 0)/\hat{\beta} _ {2,t}}\)</span>) with rational bounds; and <code>buffer="T1"</code> pairs the Triangle-Defect envelope with rational bounds.</p>
+<h3 id="how-does-master_weights-work-none-semi-full">How does <code>master_weights</code> work (<code>"none"</code>, <code>"semi"</code>, <code>"full"</code>)?<a class="headerlink" href="#how-does-master_weights-work-none-semi-full" title="Permanent link">&para;</a></h3>
+<p>Simple question: how much extra FP32 memory do you want to spend per 16-bit (<code>bfloat16</code>/<code>float16</code>) parameter?</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;"><code>master_weights</code></th>
+<th style="text-align: left;">Master Copy</th>
+<th style="text-align: left;">Optimizer States</th>
+<th style="text-align: left;">State + Master Bytes/Param (<code>1</code>/<code>"T1"</code> vs <code>2</code>/<code>"T2"</code>)</th>
+<th style="text-align: left;">Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>"none"</code></strong> <em>(default)</em></td>
+<td style="text-align: left;">None</td>
+<td style="text-align: left;">16-bit (<code>Bitwise-BF16</code> for FP16)</td>
+<td style="text-align: left;"><code>2 B/p</code> vs <code>4 B/p</code></td>
+<td style="text-align: left;">Uses MurmurHash3 + 3D Weyl-Kronecker stochastic rounding so small updates don't stagnate</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>"semi"</code></strong></td>
+<td style="text-align: left;">FP32 (<code>+4 B/p</code>)</td>
+<td style="text-align: left;">16-bit (<code>Bitwise-BF16</code> for FP16)</td>
+<td style="text-align: left;"><code>6 B/p</code> vs <code>8 B/p</code></td>
+<td style="text-align: left;">Keeps FP32 master weights while saving state memory</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>"full"</code></strong></td>
+<td style="text-align: left;">FP32 (<code>+4 B/p</code>)</td>
+<td style="text-align: left;">FP32 (<code>4 B/p</code> or <code>8 B/p</code>)</td>
+<td style="text-align: left;"><code>8 B/p</code> vs <code>12 B/p</code></td>
+<td style="text-align: left;">Closest to classic FP32-master mixed precision (12 B/p matches standard <code>AdamW</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>For <code>float16</code> parameters under <code>"none"</code> or <code>"semi"</code>, <code>LuminaV</code> stores optimizer states using <strong>Bitwise-BF16</strong> bit patterns inside the existing 16-bit containers so they keep an 8-bit exponent range without extra memory.</p>
+<h3 id="do-i-need-to-change-lr-clip-gradients-or-use-gradscaler">Do I need to change LR, clip gradients, or use <code>GradScaler</code>?<a class="headerlink" href="#do-i-need-to-change-lr-clip-gradients-or-use-gradscaler" title="Permanent link">&para;</a></h3>
+<p>Let's go through those three one by one:</p>
+<ul>
+<li><strong>Learning rate:</strong> <code>LuminaV</code> defaults to <code>lr=3.0e-4</code> and <code>weight_decay=8.0e-2</code>. Starting near your existing <code>AdamW</code> learning rate, or letting <code>AutoTune(model, loss_fn=...)</code> run a short probe, usually gets you into the right neighborhood, though the sweet spot still depends on model width, batch size, and schedule.</li>
+<li><strong>Gradient clipping:</strong> <code>bound=True</code> (<code>bound_type="coordinate"</code>, <code>bound_ratio=0.05</code>, <code>bound_floor=1e-2</code>) and <code>cautious=True</code> already cap per-step update sizes internally. Keeping <code>clip_grad_norm_</code> works in normal <code>opt.step()</code> loops if your script expects it, though it isn't required for basic spike protection (and global <code>clip_grad_norm_</code> cannot pair with <code>attach_in_backward(clear_grad=True)</code>).</li>
+<li><strong><code>GradScaler</code>:</strong> Skip it for <strong>BF16</strong> (its 8-bit exponent matches FP32 dynamic range across forward, backward, and optimizer). For <strong>FP16</strong> with <code>torch.amp.autocast("cuda", dtype=torch.float16)</code>, yes, keep <code>torch.amp.GradScaler("cuda")</code>. Bitwise-BF16 state protection only happens inside <code>optimizer.step()</code>, so <code>GradScaler</code> is still needed to prevent gradients from underflowing or overflowing during <code>loss.backward()</code>.</li>
+</ul>
+<h3 id="what-do-rtv-rpm-cautious_weight_decay-and-bound_type-do">What do <code>rtv</code>, <code>rpm</code>, <code>cautious_weight_decay</code>, and <code>bound_type</code> do?<a class="headerlink" href="#what-do-rtv-rpm-cautious_weight_decay-and-bound_type-do" title="Permanent link">&para;</a></h3>
+<p>All of these are opt-in knobs; leave them on defaults unless you want their specific behavior:</p>
+<ul>
+<li><strong><code>variance_type="rtv"</code></strong> (default <code>"standard"</code>): <em>Rational-Tempered Variance</em>, available on 2-buffer modes (<code>buffer=2</code> and <code>"T2"</code>). After step 1, it rationally damps isolated gradient-momentum residual spikes relative to <code>variance_temper</code> (default <code>3.0</code>) <span class="arithmatex">\(\times \max(\sigma _ {\text{prev}}, \lvert m _ {\text{prev}} \rvert)\)</span> so single outliers don't stall the denominator.</li>
+<li><strong><code>momentum_type="rpm"</code></strong> (default <code>"standard"</code>): <em>Rotational Pre-Conditioned Momentum</em>, an opt-in pairwise Cayley rotation applied on adjacent momentum coordinates.</li>
+<li><strong><code>cautious_weight_decay=True</code></strong> (default <code>False</code>): Applies decoupled weight decay only on coordinates where <code>step_val * param &gt;= 0.0</code>, skipping decay when the optimizer update moves a weight away from zero.</li>
+<li><strong><code>bound_type</code></strong> (default <code>"coordinate"</code>): <code>"coordinate"</code> bounds each element independently relative to parameter magnitude with floor radius <code>bound_floor=1e-2</code>; <code>"radial"</code> applies AGC-style relative clipping to the tensor <span class="arithmatex">\(L_2\)</span> norm without angular distortion.</li>
+</ul>
+<h3 id="how-do-fused_single_pass-fuse_tensors-and-prewarm_jit-affect-speed">How do <code>fused_single_pass</code>, <code>fuse_tensors</code>, and <code>prewarm_jit</code> affect speed?<a class="headerlink" href="#how-do-fused_single_pass-fuse_tensors-and-prewarm_jit-affect-speed" title="Permanent link">&para;</a></h3>
+<p>Short version: the defaults already turn on the safe speedups for you, except <code>fuse_tensors</code>, which is picky about model shape:</p>
+<ul>
+<li><strong><code>fused_single_pass=True</code> (default):</strong> Runs step 1 as two-pass to compute initial cautious/bound scalars, then from step 2 onward blends updates with internal EMA tracking of those scalars (<code>ema_decay="auto"</code> sets <code>0.95</code> for <code>buffer=1</code>/<code>"T1"</code> and <code>0.80</code> for <code>buffer=2</code>/<code>"T2"</code>; this tracks internal optimizer statistics, not Polyak model-weight EMA).</li>
+<li><strong><code>fuse_tensors=True</code> (default <code>False</code>):</strong> Packs compatible parameter groups into contiguous flat 1D buckets capped by <code>bucket_cap_mb=500.0</code>. Built for <strong>Vision/Image models</strong> (CNN, ViT, ConvNeXt) with many small fragmented layers, and <strong>not recommended for large LLMs or FSDP sharding</strong> (on FSDP2 <code>DTensor</code>, it skips coalescing and emits a warning). Setting a non-default <code>bucket_cap_mb</code> while <code>fuse_tensors=False</code> emits a <code>UserWarning</code>.</li>
+<li><strong><code>prewarm_jit=True</code> (default):</strong> Pre-compiles active Triton kernels during <code>__init__</code> using tiny 64-element dummy buffers (<code>lr=0.0</code>) so JIT compilation happens up front instead of stalling step 1.</li>
+</ul>
+<hr />
+<h2 id="autotune-executionauto-and-diagnostics"><code>AutoTune</code>, <code>execution="auto"</code>, and Diagnostics<a class="headerlink" href="#autotune-executionauto-and-diagnostics" title="Permanent link">&para;</a></h2>
+<h3 id="what-does-executionauto-pick-and-when-should-i-set-a-backend">What does <code>execution="auto"</code> pick, and when should I set a backend?<a class="headerlink" href="#what-does-executionauto-pick-and-when-should-i-set-a-backend" title="Permanent link">&para;</a></h3>
+<p>Leave <code>execution="auto"</code> unless you're benchmarking or pinning a kernel on purpose. <code>LuminaV</code> accepts <code>("auto", "triton", "cubecl", "simd", "eager", "scalar")</code>:</p>
+<ul>
+<li>
+<p><strong><code>execution="auto"</code> (default):</strong> On the first step (unless already resolved via <code>AutoTune</code>), <code>LuminaV</code> micro-benchmarks available working backends on your model's shapes and device, caches the winner, and routes to the fastest verified path:</p>
+<ul>
+<li>On <strong>CUDA / XPU tensors</strong>: probes Triton JIT with a 16-element micro-kernel, uses fused Triton kernels when available, and falls back to PyTorch <code>eager</code> if Triton isn't usable.</li>
+<li>On <strong>CPU / NumPy tensors</strong>: uses the Rust extension when installed, offloading large host tensors (<code>&gt;= 16,384</code> elements by default) to Triton AOT or CubeCL if available, otherwise running Rust SIMD (<code>AVX-512</code> / <code>AVX2+FMA</code> / <code>ARM64 NEON</code>), and falling back to PyTorch <code>eager</code> or NumPy on the pure-Python wheel.</li>
+<li>On <code>load_state_dict()</code>, host-local <code>execution="auto"</code> resolution resets automatically so checkpoints moved to different hardware re-benchmark on the new device.</li>
+</ul>
+</li>
+<li>
+<p><strong>Explicit backends (<code>"triton"</code>, <code>"cubecl"</code>, <code>"simd"</code>, <code>"eager"</code>, <code>"scalar"</code>):</strong></p>
+<ul>
+<li><code>"triton"</code> and <code>"cubecl"</code> fail fast with a <code>RuntimeError</code> and OS-specific install hints when unavailable (the one exception is <code>execution="triton"</code> under <code>torch.use_deterministic_algorithms(True)</code>, which logs a warning and routes to <code>"eager"</code>).</li>
+<li><code>"simd"</code> and <code>"scalar"</code> do not raise <code>RuntimeError</code>: they log a notice and fall back to <code>"eager"</code> on PyTorch GPU tensors, or to <code>"eager"</code> / <code>"numpy"</code> on the pure-Python wheel.</li>
+</ul>
+</li>
+</ul>
+<h3 id="how-does-autotune-work-mode-1-vs-mode-2-and-is-it-safe">How does <code>AutoTune</code> work (Mode 1 vs Mode 2), and is it safe?<a class="headerlink" href="#how-does-autotune-work-mode-1-vs-mode-2-and-is-it-safe" title="Permanent link">&para;</a></h3>
+<p>Hmm... think of <code>AutoTune</code> (<code>from luminamoon import AutoTune</code>) as handling the pre-flight setup before step 1:</p>
+<ul>
+<li><strong>Mode 1 (<code>AutoTune(model)</code>):</strong> Profiles parameter shapes, dtypes, and free VRAM (<code>memory_priority="balanced"</code>) to suggest starting hyperparameters (<code>[prior]</code>), then runs a cached backend micro-benchmark (<code>steps=7</code>, timing only the last <code>measure_last=2</code>) to pick <code>execution</code> and <code>fuse_tensors</code> before step 1.</li>
+<li><strong>Mode 2 (<code>AutoTune(model, loss_fn=...)</code>):</strong> Adds short trial steps across candidate LR multipliers (<code>lr_multipliers=(0.25, 0.5, 1.0, 2.0, 4.0)</code>) against your real <code>loss_fn</code> to pick an empirical learning rate and variance mode (<code>[empirical]</code>). If free VRAM is too low to snapshot safely, it skips the empirical probe and logs the reason in <code>tune.notes</code>.</li>
+</ul>
+<p>And no, it won't leave dirty fingerprints on your model. Mode 2 snapshots and restores parameters, module buffers (such as <code>BatchNorm</code> running stats), gradients, <code>training</code> mode, and CPU/CUDA RNG states before returning. Any keyword arguments you pass explicitly to <code>AutoTune(...)</code> or <code>LuminaV(..., tuning=tune)</code> always override tuned suggestions, and effective settings are saved under <code>opt.state_dict()["luminav_tuning"]</code> (<code>weights_only=True</code>-safe).</p>
+<h3 id="can-i-use-autotune-with-plain-torchoptimadamw-too">Can I use <code>AutoTune</code> with plain <code>torch.optim.AdamW</code> too?<a class="headerlink" href="#can-i-use-autotune-with-plain-torchoptimadamw-too" title="Permanent link">&para;</a></h3>
+<p>Yep! Pass <code>optimizer_cls=torch.optim.AdamW</code> (or <code>SGD</code>, etc.) and construct through <code>tune.build(...)</code> or <code>tune.for_optimizer(cls)</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon</span><span class="w"> </span><span class="kn">import</span> <span class="n">AutoTune</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="n">tune</span> <span class="o">=</span> <span class="n">AutoTune</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">loss_fn</span><span class="o">=</span><span class="n">loss_fn</span><span class="p">,</span> <span class="n">optimizer_cls</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">optim</span><span class="o">.</span><span class="n">AdamW</span><span class="p">)</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="n">opt</span> <span class="o">=</span> <span class="n">tune</span><span class="o">.</span><span class="n">build</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">optim</span><span class="o">.</span><span class="n">AdamW</span><span class="p">,</span> <span class="n">model</span><span class="o">.</span><span class="n">parameters</span><span class="p">())</span>
+</span></code></pre></div>
+<p>Any <code>LuminaV</code>-only keys are filtered out automatically when constructing an external PyTorch optimizer.</p>
+<h3 id="how-do-i-check-which-backend-ran-or-set-up-triton">How do I check which backend ran, or set up Triton?<a class="headerlink" href="#how-do-i-check-which-backend-ran-or-set-up-triton" title="Permanent link">&para;</a></h3>
+<p>No need to guess in the dark, you can inspect everything from Python or your terminal:</p>
+<ul>
+<li><strong>In Python:</strong> Read <code>opt.last_backend</code>, <code>opt.resolved_execution</code>, <code>opt.tuning_info</code>, and <code>opt.benchmark_results</code>, or call <code>LuminaV.detect_hardware()</code> and <code>LuminaV.probe_backends()</code>.</li>
+<li><strong>From your terminal:</strong> Run <code>luminamoon doctor</code> (or <code>luminamoon doctor --benchmark</code>) to probe PyTorch, Triton JIT (running a live 16-element kernel), Rust SIMD ISA, Triton AOT, CubeCL, NumPy, and Data Engine SIMD in one pass.</li>
+<li><strong>Installing Triton:</strong> Run <code>luminamoon setup triton</code> (supports <code>--dry-run</code> / <code>--yes</code>) or <code>pip install "luminamoon[gpu]"</code>. On Windows, upstream <code>triton</code> doesn't ship official wheels, so <code>luminamoon</code> recommends <code>triton-windows</code> paired with Visual Studio C++ Build Tools (<code>cl.exe</code>).</li>
+</ul>
+<hr />
+<h2 id="day-1-troubleshooting">Day-1 Troubleshooting<a class="headerlink" href="#day-1-troubleshooting" title="Permanent link">&para;</a></h2>
+<h3 id="something-looks-off-on-run-one-nan-slow-step-1-oom-or-flat-lora-what-do-i-check-first">Something looks off on run one (NaN, slow step 1, OOM, or flat LoRA). What do I check first?<a class="headerlink" href="#something-looks-off-on-run-one-nan-slow-step-1-oom-or-flat-lora-what-do-i-check-first" title="Permanent link">&para;</a></h3>
+<p>Here's the quick symptom-to-fix table before you spend an hour staring at logs:</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Symptom</th>
+<th style="text-align: left;">First Thing to Check</th>
+<th style="text-align: left;">Quick Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Loss is <code>NaN</code> or explodes</strong></td>
+<td style="text-align: left;">Training in <code>float16</code> without <code>GradScaler</code>, HF label double-shift, or LR too aggressive</td>
+<td style="text-align: left;">Enable <code>torch.amp.GradScaler("cuda")</code> for FP16; verify labels with <code>verify_causal_label_alignment()</code>; try <code>variance_type="rtv"</code> or <code>master_weights="semi"</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>__init__</code> or step 1 pauses 15 to 60s</strong></td>
+<td style="text-align: left;">First-time Triton JIT compile (<code>prewarm_jit=True</code> in <code>__init__</code>) plus <code>execution="auto"</code> step-1 micro-benchmark</td>
+<td style="text-align: left;">Normal on cold cache; later steps and runs hit Triton's disk cache. Pass <code>tuning=AutoTune(model)</code> or explicit <code>execution="triton"</code> to skip the step-1 benchmark</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Step time is slower than <code>AdamW</code></strong></td>
+<td style="text-align: left;"><code>execution="auto"</code> fell back to <code>"eager"</code> (missing Triton, Windows without <code>triton-windows</code>, or <code>torch.use_deterministic_algorithms(True)</code>)</td>
+<td style="text-align: left;">Print <code>opt.last_backend</code> and run <code>luminamoon doctor</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Still OOM even with <code>buffer=1</code></strong></td>
+<td style="text-align: left;">Activations/logits dominate VRAM, <code>AutoTune(loss_fn=...)</code> snapshot is tight, or <code>fuse_tensors=True</code> on an LLM</td>
+<td style="text-align: left;">Turn off <code>fuse_tensors</code> on LLMs, try <code>opt.attach_in_backward(clear_grad=True)</code>, or use chunked <code>LinearCrossEntropy</code> for large vocabularies</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>LoRA / zero-init adapter learns slowly</strong></td>
+<td style="text-align: left;">Zero-initialized weights (like LoRA <span class="arithmatex">\(B = 0\)</span>) start inside coordinate <code>bound_floor=1e-2</code></td>
+<td style="text-align: left;">Raise <code>bound_floor</code> or put adapter params in a param group with <code>bound=False</code></td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="memory-distributed-training-and-ecosystem">Memory, Distributed Training, and Ecosystem<a class="headerlink" href="#memory-distributed-training-and-ecosystem" title="Permanent link">&para;</a></h2>
+<h3 id="how-does-attach_in_backward-work-with-accumulation-and-schedulers">How does <code>attach_in_backward()</code> work with accumulation and schedulers?<a class="headerlink" href="#how-does-attach_in_backward-work-with-accumulation-and-schedulers" title="Permanent link">&para;</a></h3>
+<p>Instead of holding every gradient in VRAM until <code>loss.backward()</code> finishes, <code>attach_in_backward()</code> updates each leaf parameter and frees <code>param.grad = None</code> the moment its gradient is ready (PyTorch &gt;= 2.1, identical <code>MATH_VERSION = "2.0.0"</code> math):</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">ctrl</span> <span class="o">=</span> <span class="n">opt</span><span class="o">.</span><span class="n">attach_in_backward</span><span class="p">(</span><span class="n">clear_grad</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="k">try</span><span class="p">:</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>    <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">accum_steps</span> <span class="o">-</span> <span class="mi">1</span><span class="p">):</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>        <span class="k">with</span> <span class="n">ctrl</span><span class="o">.</span><span class="n">accumulate</span><span class="p">():</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>            <span class="p">(</span><span class="n">loss_fn</span><span class="p">()</span> <span class="o">/</span> <span class="n">accum_steps</span><span class="p">)</span><span class="o">.</span><span class="n">backward</span><span class="p">()</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>    <span class="p">(</span><span class="n">loss_fn</span><span class="p">()</span> <span class="o">/</span> <span class="n">accum_steps</span><span class="p">)</span><span class="o">.</span><span class="n">backward</span><span class="p">()</span>  <span class="c1"># hooks update &amp; clear grads here</span>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>    <span class="n">ctrl</span><span class="o">.</span><span class="n">finish_step</span><span class="p">()</span>
+</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>    <span class="n">scheduler</span><span class="o">.</span><span class="n">step</span><span class="p">()</span>
+</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="k">finally</span><span class="p">:</span>
+</span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>    <span class="n">ctrl</span><span class="o">.</span><span class="n">detach</span><span class="p">()</span>
+</span></code></pre></div>
+<p>A few small rules to keep in mind:</p>
+<ul>
+<li><strong>Don't replace <code>ctrl.finish_step()</code> with <code>opt.step()</code>:</strong> With <code>clear_grad=True</code>, <code>opt.step()</code> is a silent no-op because gradients were already cleared; with <code>clear_grad=False</code>, <code>opt.step()</code> applies a second update and emits a double-step <code>UserWarning</code>.</li>
+<li><strong>Dynamic parameter changes:</strong> Call <code>ctrl.refresh()</code> after <code>opt.add_param_group(...)</code> or unfreezing parameters (<code>requires_grad_(True)</code>).</li>
+<li><strong>Global clipping &amp; notice:</strong> Global <code>clip_grad_norm_</code> needs all gradients alive at once and doesn't pair with <code>clear_grad=True</code> (use <code>bound=True</code>, <code>cautious=True</code>, or <code>variance_type="rtv"</code> instead). Pass <code>warn=False</code> or set <code>LUMINAMOON_SUPPRESS_WARNINGS=1</code> to silence the one-time reminder.</li>
+</ul>
+<h3 id="why-does-fsdp_synctrue-warn-on-ddp-and-when-should-it-be-true">Why does <code>fsdp_sync=True</code> warn on DDP, and when should it be <code>True</code>?<a class="headerlink" href="#why-does-fsdp_synctrue-warn-on-ddp-and-when-should-it-be-true" title="Permanent link">&para;</a></h3>
+<p>Easy rule of thumb, so you don't mix these two up:</p>
+<ul>
+<li><strong>Standard replicated <code>DDP</code> (<code>DistributedDataParallel</code>):</strong> Keep <strong><code>fsdp_sync=False</code> (default)</strong>. Every rank already holds full parameters and averaged gradients after backward, so extra per-tensor scalar all-reduces add unnecessary collective overhead. Enabling <code>fsdp_sync=True</code> on plain (non-sharded) tensors with <code>world_size &gt; 1</code> emits a one-time <code>UserWarning</code> (silence with <code>LUMINAMOON_SUPPRESS_WARNINGS=1</code> if intentionally using FSDP1 <code>use_orig_params=True</code>).</li>
+<li><strong>Sharded <code>FSDP1</code> (<code>FlatParameter</code>), <code>FSDP2</code> (<code>DTensor</code>), and <code>HSDP</code>:</strong> Set <strong><code>fsdp_sync=True</code></strong>. Because each rank owns only a local shard, <code>fsdp_sync=True</code> batches global reduction scalars (<code>mask.sum()</code>, <span class="arithmatex">\(\lVert u \rVert_2^2\)</span>, <span class="arithmatex">\(\lVert \theta \rVert_2^2\)</span>), handles asymmetric <code>grad=None</code> / empty shards deterministically, and aligns global stochastic-rounding shard offsets across the mesh.</li>
+</ul>
+<h3 id="how-does-stochastic-rounding-stay-in-sync-across-ddp-and-fsdp2-ranks">How does Stochastic Rounding stay in sync across DDP and FSDP2 ranks?<a class="headerlink" href="#how-does-stochastic-rounding-stay-in-sync-across-ddp-and-fsdp2-ranks" title="Permanent link">&para;</a></h3>
+<p>Because it doesn't touch stateful <code>torch.rand</code> streams that can drift across ranks. <code>LuminaV</code> generates rounding noise from a <strong>stateless MurmurHash3 + 3D Weyl-Kronecker counter PRNG</strong> keyed by <code>(seed, step, param_index, global_element_offset)</code>:</p>
+<ul>
+<li>Under <strong>DDP</strong>, every rank computes identical element indices and lands on identical rounded 16-bit weights without broadcasting RNG state.</li>
+<li>Under <strong>FSDP2</strong>, <code>LuminaV</code> extracts each shard's global element offset so sharded <code>DTensor</code> updates match unsharded single-GPU stochastic rounding element-for-element.</li>
+</ul>
+<h3 id="does-luminav-work-with-torchcompile-cuda-graphs-checkpoints-and-hf-trainer-accelerate">Does <code>LuminaV</code> work with <code>torch.compile</code>, CUDA Graphs, checkpoints, and HF <code>Trainer</code> / <code>Accelerate</code>?<a class="headerlink" href="#does-luminav-work-with-torchcompile-cuda-graphs-checkpoints-and-hf-trainer-accelerate" title="Permanent link">&para;</a></h3>
+<p>Yes across the board, with the usual sharp edges already guarded:</p>
+<ul>
+<li><strong><code>torch.compile</code> &amp; CUDA Graphs:</strong> Supported across <code>LuminaV</code> and <code>luminamoon.nn</code> (including <code>ReversibleDKDStack</code> and <code>fullgraph=True</code> on core NN modules), and <code>LuminaV</code> guards multi-tensor host-pointer packing during CUDA Graph capture.</li>
+<li><strong>Checkpoints (<code>state_dict()</code>):</strong> <code>weights_only=True</code>-safe, strips transient hardware staging buffers automatically, preserves FP16 Bitwise-BF16 state tags, resets single-pass scratchpad accumulators, converts state containers when you update <code>buffer</code> or <code>master_weights</code> in <code>param_groups</code> (inside <code>state_dict</code> before load, or on <code>opt.param_groups</code> after load), and resumes bit-for-bit optimizer trajectories on the same hardware and backend across FP32, BF16, and FP16.</li>
+<li><strong>Ecosystem harnesses (<code>Accelerate</code>, HF <code>Trainer</code>, <code>PEFT</code>/LoRA, DeepSpeed ZeRO):</strong> Because <code>LuminaV</code> subclasses <code>torch.optim.Optimizer</code>, you can pass it directly to Hugging Face <code>Accelerate</code>, <code>Trainer(..., optimizers=(opt, scheduler))</code>, or DeepSpeed ZeRO Stage 1, 2, and 3 (verified on 2x T4 with DeepSpeed 0.20.2). For <code>PEFT</code>/LoRA adapters with zero-initialized weights, remember the <code>bound_floor</code> tip above.</li>
+</ul>
+<h3 id="why-does-deepspeed-zero-reject-luminav-by-default">Why does DeepSpeed ZeRO reject <code>LuminaV</code> by default?<a class="headerlink" href="#why-does-deepspeed-zero-reject-luminav-by-default" title="Permanent link">&para;</a></h3>
+<p>DeepSpeed restricts ZeRO to its built-in optimizer whitelist (<code>Adam</code>, <code>AdamW</code>, <code>SGD</code>, etc.) unless you explicitly allow custom <code>torch.optim.Optimizer</code> subclasses in your DeepSpeed config:</p>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="p">{</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="nt">"zero_optimization"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"stage"</span><span class="p">:</span><span class="w"> </span><span class="mi">2</span><span class="w"> </span><span class="p">},</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">  </span><span class="nt">"zero_allow_untested_optimizer"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="p">}</span>
+</span></code></pre></div>
+<ul>
+<li><strong>ZeRO Stage 1, 2, and 3 (GPU):</strong> Set <code>"zero_allow_untested_optimizer": true</code> and leave <code>fsdp_sync=False</code> on <code>LuminaV</code>.</li>
+<li><strong>ZeRO-Offload (CPU):</strong> DeepSpeed also requires <code>"zero_force_ds_cpu_optimizer": false</code> for custom CPU optimizers and warns about slower offload performance compared to <code>DeepSpeedCPUAdam</code>; prefer GPU ZeRO Stage 1–3 or PyTorch FSDP2 for <code>LuminaV</code>.</li>
+</ul>
+<hr />
+<h2 id="data-engine-datapipeline-labels-and-hashpinfilter">Data Engine (<code>DataPipeline</code>, Labels, and <code>HashPinFilter</code>)<a class="headerlink" href="#data-engine-datapipeline-labels-and-hashpinfilter" title="Permanent link">&para;</a></h2>
+<h3 id="why-does-hugging-face-causal-lm-loss-look-wrong-with-datapipeline">Why does Hugging Face causal LM loss look wrong with <code>DataPipeline</code>?<a class="headerlink" href="#why-does-hugging-face-causal-lm-loss-look-wrong-with-datapipeline" title="Permanent link">&para;</a></h3>
+<p>Aha, classic trap, and definitely worth catching at step 0!</p>
+<p>By default, <code>DataPipeline</code> and <code>SequencePacker</code> set <strong><code>shift_labels=True</code></strong>: <code>batch.labels[:, t]</code> is already <code>input_ids[:, t + 1]</code> (with <code>ignore_index=-100</code> at packed document boundaries), which lines up directly with custom cross-entropy loops like <code>LinearCrossEntropy(hidden, batch.labels)</code>.</p>
+<p>Hugging Face causal LM models (<code>AutoModelForCausalLM(...)(input_ids=..., labels=...)</code>) shift labels <strong>internally</strong> (<code>logits[:, :-1]</code> vs <code>labels[:, 1:]</code>). Handing them pre-shifted labels triggers a <strong>double shift</strong> (predicting token <span class="arithmatex">\(t + 2\)</span> from position <span class="arithmatex">\(t\)</span>).</p>
+<p>Two painless fixes:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="c1"># Option 1 (simplest for HF, and preferred for mode="continue" with overlap &gt;= 1)</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="n">pipe</span> <span class="o">=</span> <span class="n">DataPipeline</span><span class="p">(</span><span class="n">stream</span><span class="p">,</span> <span class="n">tokenizer</span><span class="o">=</span><span class="n">tok</span><span class="p">,</span> <span class="n">batch_size</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">seq_len</span><span class="o">=</span><span class="mi">1024</span><span class="p">,</span> <span class="n">shift_labels</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="c1"># Option 2 (convert an already-shifted batch; returns input_ids, attention_mask, position_ids, labels)</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">hf_inputs</span> <span class="o">=</span> <span class="n">batch</span><span class="o">.</span><span class="n">as_hf_inputs</span><span class="p">()</span>
+</span></code></pre></div>
+<p>To sanity-check any batch at runtime, call <code>verify_causal_label_alignment(batch.input_ids, batch.labels)</code>. It reports <code>"shifted"</code>, <code>"unshifted"</code>, <code>"double_shifted"</code>, <code>"ambiguous"</code>, <code>"empty"</code>, or <code>"unknown"</code>.</p>
+<h3 id="how-do-i-make-deterministic-streaming-trainval-splits-without-memmap">How do I make deterministic streaming train/val splits without <code>.memmap</code>?<a class="headerlink" href="#how-do-i-make-deterministic-streaming-trainval-splits-without-memmap" title="Permanent link">&para;</a></h3>
+<p>Use <code>HashPinFilter</code>. It stores 128-bit document hashes at 16 bytes per document in a compact <code>LMPN</code> <code>.bin</code> manifest:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">DataPipeline</span><span class="p">,</span> <span class="n">HashPinFilter</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">val_pins</span> <span class="o">=</span> <span class="n">HashPinFilter</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">"record"</span><span class="p">,</span> <span class="n">max_docs</span><span class="o">=</span><span class="mi">256</span><span class="p">)</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">DataPipeline</span><span class="p">(</span><span class="n">stream</span><span class="p">,</span> <span class="n">tokenizer</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">batch_size</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">dedup</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">rank</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">world_size</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">filter_fn</span><span class="o">=</span><span class="n">val_pins</span><span class="p">):</span>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>    <span class="k">if</span> <span class="n">val_pins</span><span class="o">.</span><span class="n">is_complete</span><span class="p">:</span>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>        <span class="k">break</span>
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="n">val_pins</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="s2">"val_pins.bin"</span><span class="p">)</span>
+</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>
+</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="n">train_pins</span> <span class="o">=</span> <span class="n">HashPinFilter</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">"record"</span><span class="p">,</span> <span class="n">exclude_path</span><span class="o">=</span><span class="s2">"val_pins.bin"</span><span class="p">)</span>
+</span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a><span class="n">val_replay</span> <span class="o">=</span> <span class="n">HashPinFilter</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="s2">"val_pins.bin"</span><span class="p">)</span>  <span class="c1"># check val_replay.missing_count after replay</span>
+</span></code></pre></div>
+<p>Three tiny details that will save you a headache:</p>
+<ul>
+<li>Keep the <strong>same <code>clean</code> and <code>mask_pii</code> settings</strong> across record and replay runs, because <code>DataPipeline</code> runs <code>filter_fn</code> on text after cleaning and PII masking.</li>
+<li>Once <code>torch.distributed</code> is initialized (for example under <code>torchrun</code>), pass explicit <code>rank=0, world_size=1</code> when recording a global manifest on rank 0 so <code>DataPipeline</code> doesn't auto-shard the scan by <code>torch.distributed.get_world_size()</code>.</li>
+<li>Set <strong><code>drop_last=False</code></strong> when replaying a validation split. <code>HashPinFilter</code> commits hashes only for batches actually yielded, so <code>drop_last=True</code> will honestly count any dropped tail-batch document in <code>missing_count</code>.</li>
+</ul>
+<h3 id="can-i-reuse-a-hashpinfilter-bin-file-across-rust-and-pure-python-wheels">Can I reuse a <code>HashPinFilter</code> <code>.bin</code> file across Rust and pure-Python wheels?<a class="headerlink" href="#can-i-reuse-a-hashpinfilter-bin-file-across-rust-and-pure-python-wheels" title="Permanent link">&para;</a></h3>
+<p>Nope, and it won't let you fail silently either. The Rust extension hashes documents with <strong><code>xxh3_128</code></strong> (<code>algo_id=1</code>), while the pure-Python fallback wheel (<code>py3-none-any</code>) uses <strong><code>blake2b_128</code></strong> (<code>algo_id=2</code>). Every <code>LMPN</code> manifest records <code>algo_id</code> in its 16-byte header, checks file size integrity first, and raises a clear <code>ValueError</code> if you load it under a different backend (check <code>pin_filter.hash_algorithm</code>).</p>
+<h3 id="what-is-the-difference-between-the-four-packing-modes">What is the difference between the four packing modes?<a class="headerlink" href="#what-is-the-difference-between-the-four-packing-modes" title="Permanent link">&para;</a></h3>
+<p>Pick based on whether you care more about zero padding waste or keeping long documents intact:</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Mode</th>
+<th style="text-align: left;">Document Handling</th>
+<th style="text-align: left;">Padding Waste</th>
+<th style="text-align: left;">Key Detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>"best_fit"</code></strong> <em>(default)</em></td>
+<td style="text-align: left;">Packs whole documents (up to <code>pack_window=64</code>)</td>
+<td style="text-align: left;">Low</td>
+<td style="text-align: left;">Preserves document boundaries via <code>doc_ids</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>"concat"</code></strong></td>
+<td style="text-align: left;">Streams tokens continuously across documents</td>
+<td style="text-align: left;">Minimal</td>
+<td style="text-align: left;">Highest token utilization</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>"pad"</code></strong></td>
+<td style="text-align: left;">One document per sequence, padded to <code>seq_len</code></td>
+<td style="text-align: left;">Higher</td>
+<td style="text-align: left;">Simplest per-document batching</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>"continue"</code></strong></td>
+<td style="text-align: left;">Splits long documents across consecutive batches along persistent lanes</td>
+<td style="text-align: left;">Low</td>
+<td style="text-align: left;">Supports <code>overlap</code>, <code>position_mode</code> (<code>"global"</code> / <code>"chunk_local"</code>), and <code>cont_token_id</code>; overlap targets are auto-masked to <code>-100</code> in <code>labels</code> (plus optional per-document <code>loss_mask</code> input for SFT)</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="luminamoonnn-ra-family-and-hardware"><code>luminamoon.nn</code> (Ra-Family) and Hardware<a class="headerlink" href="#luminamoonnn-ra-family-and-hardware" title="Permanent link">&para;</a></h2>
+<h3 id="can-i-drop-just-one-luminamoonnn-layer-into-an-existing-pytorch-model">Can I drop just one <code>luminamoon.nn</code> layer into an existing PyTorch model?<a class="headerlink" href="#can-i-drop-just-one-luminamoonnn-layer-into-an-existing-pytorch-model" title="Permanent link">&para;</a></h3>
+<p>Of course! You don't have to adopt the whole stack:</p>
+<ul>
+<li><strong>Core Ra-Family (PyTorch + lightweight <code>StandaloneModule</code> / NumPy fallback):</strong> <code>RaNorm</code>, <code>RaBatchNorm2d</code>, <code>DynamicRaTanh</code>, <code>RaTanh</code>, <code>RaGELU</code>, <code>RaSwiGLU</code>, <code>RaGLU</code>, <code>RaAttention</code>, <code>RaMoE</code>, and <code>LinearCrossEntropy</code>.</li>
+<li><strong>Extended modules (PyTorch-only):</strong> <code>QRoPE</code>, <code>LatentKVAttention</code>, <code>SlotCrossAttention</code>, <code>ReversibleDKDBlock</code>/<code>ReversibleDKDStack</code>, and <code>CausalMemoryTap</code>.</li>
+</ul>
+<p>Swap in just <code>RaNorm</code> for <code>nn.RMSNorm</code>, or just chunked <code>LinearCrossEntropy</code> for full-vocab cross-entropy, with no all-or-nothing commitment required.</p>
+<h3 id="why-avoid-exp-tanh-or-sqrt-and-whats-the-catch">Why avoid <code>exp()</code>, <code>tanh</code>, or <code>sqrt()</code>, and what's the catch?<a class="headerlink" href="#why-avoid-exp-tanh-or-sqrt-and-whats-the-catch" title="Permanent link">&para;</a></h3>
+<p>Short version: GPUs fly through fused multiply-adds (<code>FMA</code>), while special math functions (<code>MUFU</code>: <code>exp</code>, <code>tanh</code>, <code>sqrt</code>) run much slower and can create sharp numerical extremes in 16-bit precision.</p>
+<p>The <code>luminamoon.nn</code> modules (<code>RaNorm</code>, <code>ra_softmax</code>, <code>RaSwiGLU</code>, <code>RaTanh</code>) and Triangle Family optimizer modes (<code>"T2"</code> <code>tanh</code>-free; <code>"T1"</code> <code>tanh</code>-free and <code>sqrt</code>-free) rely on bounded algebraic ratios, compact support in <code>ra_softmax</code> (<span class="arithmatex">\(\Delta &lt; 1 / \mathrm{scale}\)</span>), and cancellation-free backward formulas.</p>
+<p>And the honest catch:</p>
+<ul>
+<li>Because rational activations and attention have slightly different curvature and tail behavior than <code>exp</code>-based layers, you cannot swap pretrained <code>softmax</code>/<code>RMSNorm</code>/<code>SiLU</code> weights zero-shot without finetuning or training from scratch.</li>
+<li>Whether it ends up faster depends on your sequence length, vocabulary size, and whether Triton/cuBLAS kernels are active on your GPU; always profile on your own shapes.</li>
+</ul>
+<h3 id="what-works-on-linux-windows-macos-mps-amd-rocm-and-colab-t4">What works on Linux, Windows, macOS (<code>MPS</code>), AMD <code>ROCm</code>, and Colab T4?<a class="headerlink" href="#what-works-on-linux-windows-macos-mps-amd-rocm-and-colab-t4" title="Permanent link">&para;</a></h3>
+<p>Most setups work straight from a prebuilt wheel; building from source is only needed for optional Cargo features:</p>
+<ul>
+<li><strong>Linux CUDA (<code>sm_75+</code>):</strong> Prebuilt <code>manylinux</code> wheels (Python <code>3.10</code> to <code>3.15+</code>, with Linux CI also testing free-threaded <code>3.14t</code>/<code>3.15t</code>) + Triton JIT (<code>pip install "luminamoon[gpu]"</code>). On <strong>Colab / Kaggle T4 (<code>sm_75</code>)</strong>, use <code>torch.float16</code> + <code>master_weights="none"</code> (or <code>"semi"</code>) for pure FP16, or <code>torch.amp.autocast("cuda", dtype=torch.float16)</code> + <code>torch.amp.GradScaler("cuda")</code> for AMP FP32 weights.</li>
+<li><strong>Windows (<code>win_amd64</code>):</strong> Prebuilt wheel runs out of the box on CPU (Rust SIMD) and CUDA (PyTorch <code>eager</code>) even without Visual Studio C++ Build Tools; install <code>triton-windows</code> + MSVC <code>cl.exe</code> when you want fused Triton GPU kernels.</li>
+<li><strong>macOS Apple Silicon (<code>macosx_11_0_arm64</code>):</strong> Prebuilt wheel runs CPU tensors via Rust ARM64 <code>NEON</code>, and PyTorch <code>MPS</code> tensors via PyTorch <code>eager</code> on Metal (Triton JIT targets CUDA/XPU).</li>
+<li><strong>AMD <code>ROCm</code>:</strong> PyTorch ROCm GPU tensors route through Triton JIT (when available) or PyTorch <code>eager</code>, while host-backed Rust Triton AOT includes 5 ROCm targets (<code>gfx908..gfx1103</code>).</li>
+<li><strong>Universal fallback wheel (<code>py3-none-any</code>):</strong> Pure-Python fallback when no platform wheel matches your machine (PyTorch <code>eager</code> / NumPy and <code>blake2b_128</code> hashing).</li>
+<li>
+<p><strong>Opt-in Cargo features (source build only):</strong></p>
+<ul>
+<li><code>--features cubecl</code> (<code>cubecl-wgpu</code>, <code>cubecl-cuda</code>, <code>cubecl-hip</code>, <code>cubecl-metal</code>, <code>cubecl-vulkan</code>, <code>cubecl-cpu</code>): Kept opt-in so the default wheel doesn't triple in size.</li>
+<li><code>--features experimental</code>: Enables experimental Rust kernels alongside <code>luminamoon.experimental.*</code> (which emits a one-time <code>LuminaExperimentalWarning</code>, silenceable via <code>warn=False</code>, <code>LUMINAMOON_SUPPRESS_EXPERIMENTAL_WARNINGS=1</code>, or <code>LUMINAMOON_SUPPRESS_WARNINGS=1</code>).</li>
+</ul>
+</li>
+</ul>
+<h3 id="any-known-caveats-in-200-i-should-know-before-jumping-in">Any known caveats in <code>2.0.0</code> I should know before jumping in?<a class="headerlink" href="#any-known-caveats-in-200-i-should-know-before-jumping-in" title="Permanent link">&para;</a></h3>
+<p>Always better to hear the rough edges up front:</p>
+<ul>
+<li><strong>Experimental modules:</strong> <code>luminamoon.experimental.*</code> remains opt-in research code and may change across minor releases without a deprecation window.</li>
+<li><strong>GPU test coverage:</strong> Internal <code>2.0.0</code> GPU testing has run on NVIDIA <strong>L4 (<code>sm_89</code>)</strong> and <strong>2x T4 (<code>sm_75</code>)</strong> (alongside Linux, Windows, and macOS CPU CI). Large multi-node clusters and non-NVIDIA datacenter GPUs haven't been benchmarked at scale internally.</li>
+<li><strong>Python 3.10 deprecation notice:</strong> Importing <code>luminamoon</code> on Python 3.10 emits a <code>DeprecationWarning</code>. Python 3.10 remains supported through <code>2.0.x</code> and <code>2.1.x</code> (with a 6-month security-only bridge on <code>2.1.x</code>) and is scheduled to be dropped in <code>2.2.0</code>.</li>
+<li><strong>Internal checks vs published papers:</strong> Numbers listed in changelogs come from single-run or small-scale internal integration checks, not peer-reviewed multi-seed benchmarks.</li>
+</ul>
+<hr />
+<p>Still scratching your head or hit something weird? Run <code>luminamoon doctor</code>, peek at the <a href="../../en/02_user_guide/">User Guide</a> and <a href="../../en/03_configuration_api/">Configuration &amp; API Reference</a>, or drop by <a href="https://github.com/cloverx-id/luminamoon/issues">GitHub Issues</a> / <a href="https://github.com/cloverx-id/luminamoon/discussions">Discussions</a>...</p>
+
+
+
+
+
+
+
+
+
+
+
+  
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-circle-arrow-up" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4M12 16V8"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../" class="md-footer__link md-footer__link--prev" aria-label="Previous: General Q&amp;A">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                General Q&A
+              </div>
+            </div>
+          </a>
+        
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      
+<div class="md-progress" data-md-component="progress" role="progressbar" aria-label="Loading"></div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["navigation.instant","navigation.instant.progress","navigation.tabs","navigation.tabs.sticky","navigation.tracking","navigation.path","navigation.top","navigation.footer","toc.follow","search.highlight","content.code.copy","content.code.annotate","content.tabs.link","content.tooltips"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":{"alias":true,"default":"latest","provider":"mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.ef37db6d.min.js"></script>
+      
+      
+        <script src="../../javascripts/mathjax.js"></script>
+      
+        <script src="../../javascripts/home.js"></script>
+      
+        <script src="../../javascripts/nn_arch.js"></script>
+      
+        <script src="https://unpkg.com/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+      
+    
+  </body>
+</html>
