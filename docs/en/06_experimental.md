@@ -1,6 +1,6 @@
 # Experimental Modules (`luminamoon.experimental`)
 
-`luminamoon.experimental` hosts opt-in research modules for low-bit precision wrappers (FP4 / E8M0 / 2-bit LUT), Hadamard transforms, quaternion projections, rational `erf` normalization, experimental low-bit/spectral/v2.1 candidate optimizers, lossless BF16 compression, and adaptive text filtering. Experimental modules reuse production primitives (one-way `experimental -> production`) without changing stable production APIs.
+`luminamoon.experimental` hosts opt-in research modules for low-bit precision wrappers (FP4 / E8M0 / 2-bit LUT), Hadamard transforms, quaternion projections, rational `erf` normalization, experimental low-bit, spectral, and `v2.2+` candidate optimizers, lossless BF16 compression, and adaptive text filtering. Experimental modules reuse production primitives (one-way `experimental -> production`) without changing stable production APIs.
 
 !!! warning "Stability & Warning Policy"
     Unlike the core `luminamoon` API (`2.x` compatibility policy with 5–8 minor-release deprecation windows), `luminamoon.experimental` is **unstable**. Signatures, defaults, and checkpoint formats may change across minor releases. Accessing experimental APIs emits a one-time `LuminaExperimentalWarning` unless `warn=False` is passed.
@@ -183,13 +183,13 @@ lr_scheduler.step()
 swd.step()
 ```
 
-### 3.4 Experimental `v2.1` Candidate Optimizer (`LuminaVExperimentalV21`)
+### 3.4 Candidate Optimizer Prototype (`LuminaVExperimentalV21`)
 
-Tests candidate `v2.1` optimizer features on top of production Weyl stochastic rounding (`torch_ops._sr_quantize`) and rational step bounding (`torch_ops._rational_bound_torch`):
+Tests candidate optimizer features for future `v2.2+` evaluation (without committing to promotion in a specific release) on top of production Weyl stochastic rounding (`torch_ops._sr_quantize`) and rational step bounding (`torch_ops._rational_bound_torch`):
 
 - `cautious: bool | Literal["off", "full", "momentum"] = False`: adds `"momentum"` masking (discrete-time adaptation of continuous-time Liang et al., ICLR 2026 Eq. 5) alongside `"full"` (`True`) and `"off"` (`False`).
-- `beta2_state: Optional[float] = None`: decouples the momentum state decay horizon from `betas[0]` in `buffer="1"` (0 extra bytes). With `cautious=False, beta2_state=None, eco_feedback=False`, `buffer="1"` matches the production `LuminaV(buffer="t1")` $\beta_1^2$ lookahead, triangle-envelope denominator, and rational step bound; `buffer="t2"` uses a zero-sqrt L1-belief prototype.
-- `eco_feedback: bool = False` (`eco_alpha=0.25`): bounded zero-memory BF16/FP16 weight quantization error-feedback adaptation (inspired by ECO, `arXiv:2601.22101`).
+- `beta2_state: Optional[float] = None`: decouples the momentum state decay horizon from `betas[0]` in `buffer="1"` (0 extra bytes). With `cautious=False, beta2_state=None, eco_feedback=False`, `buffer="1"` matches the production `LuminaV(buffer="t1")` $\beta_1^2$ lookahead, triangle-envelope denominator, and rational step bound; `buffer="t2"` uses a zero-sqrt L1 gradient-momentum residual prototype.
+- `eco_feedback: bool = False` (`eco_alpha=0.25`): bounded zero-memory BF16/FP16 weight quantization error-feedback adaptation (inspired by ECO, Nikdan et al., ICML 2026).
 - `fp16_b_safe_ratio` / `fp16_b_safe_floor`: configurable pure-FP16 step-safety calibration.
 
 ```python

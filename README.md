@@ -20,7 +20,7 @@ Written in Rust and Python, it includes:
 
 | Project / Component | Path | Status | Description | Documentation |
 | :--- | :--- | :--- | :--- | :--- |
-| **LuminaV Optimizer** | [`optimizer/`](optimizer/README.md) | `Active` (`v2.0.0`) | LuminaV v2.0.0 optimizer with CPU SIMD (AVX-512/AVX2/NEON), optional CubeCL GPU backend, Triton AOT (182 ELF64 GPU binaries) / JIT kernels, Triangle Family (`buffer="T1"`, `"T2"`), CWD, RTV, opt-in RPM (`momentum_type="rpm"`, pairwise Cayley rotation), configurable `bound_floor`, FSDP2/DTensor/HSDP sync, and MurmurHash3 + 3D Weyl-Kronecker stochastic rounding. | [Optimizer Guide](optimizer/README.md) |
+| **LuminaV Optimizer** | [`optimizer/`](optimizer/README.md) | `Active` (`v2.1.0` / Math `v2.0.0`) | LuminaV v2.0.0 optimizer with CPU SIMD (AVX-512/AVX2/NEON), optional CubeCL GPU backend, Triton AOT (182 ELF64 GPU binaries) / JIT kernels, Triangle Family (`buffer="T1"`, `"T2"`), CWD, RTV, opt-in RPM (`momentum_type="rpm"`, pairwise Cayley rotation), configurable `bound_floor`, FSDP2/DTensor/HSDP sync, and MurmurHash3 + 3D Weyl-Kronecker stochastic rounding. | [Optimizer Guide](optimizer/README.md) |
 | **Lumina Moon Data Engine** | [`data/`](data/README.md) | `Active` (`v2.1.0`) | Data pipeline and text preprocessing library: `DataPipeline`, `TokenBatch`, `SequencePacker`, AVX-512/AVX2/NEON SIMD normalization, `StringTensor` (Arrow PyCapsule + GPU buffers), Shannon entropy filtering, XXH3-128 WAL & MinHash LSH deduplication, PII masking, `TokenRingBuffer`, and 256B `LMDL v2` Ping-Pong checkpoint recovery. | [Data Engine Guide](data/README.md) |
 | **LSE-Methodology (`v2.0.0`)** | [`eval/`](eval/README.md) | `Active` | Lumina Moon Standard Evaluation Methodology across optimizer, neural layers, data engine, runtime packaging, and experimental low-bit modules: Z3 SMT, numerical parity, three-tier distributed (`fake`/`gloo`/`nccl`), hash/kernel/data checks, and empirical protocols. | [Eval Methodology](eval/README.md) |
 | **Changelogs** | [`changelogs/`](changelogs/README.md) | `Active` | Version histories separating Software Package releases (`v1.0.0`–`v2.1.0`) and LuminaV Algorithm Math versions (`v1.0.0`–`v2.0.0`). | [Changelogs](changelogs/README.md) |
@@ -93,13 +93,13 @@ All default values below are defined in `luminamoon.optimizer.constants` and pri
 | `buffer` | <code>int &#124; str</code> | `2` | State mode: `2` for 2-Buffer CLM, `1` for 1-Buffer TD-CLM, `"T2"` (`"t2"`) for 2-Buffer Triangle Family (`tanh`-free), or `"T1"` (`"t1"`) for 1-Buffer Triangle Family (`tanh`-free). |
 | `stochastic_rounding` | `bool` | `True` | Applies MurmurHash3 + 3D Weyl-Kronecker stochastic rounding when writing to `bfloat16` / `float16` weights and states. |
 | `bound` | `bool` | `True` | Enables adaptive update bounding. |
-| `bound_type` | `str` | `"coordinate"` | Bounding mode: `"coordinate"` (element-wise) or `"radial"` (global norm ratio). |
+| `bound_type` | `str` | `"coordinate"` | Bounding mode: `"coordinate"` (element-wise) or `"radial"` (per-tensor L2 norm). |
 | `bound_ratio` | `float` | `0.05` | Maximum update magnitude relative to parameter scale. |
 | `bound_floor` | `float` | `1e-2` | Coordinate bound floor radius `f`: `rho * (abs(p) + f)` (`"T1"`, `"T2"`) or `rho * sqrt(p^2 + f^2)` (`1`, `2`). |
 | `master_weights` | `str` | `"none"` | Mixed-precision master weight mode for `bfloat16`/`float16`: `"none"`, `"semi"`, or `"full"`. |
 | `execution` | `str` | `"auto"` | Hardware backend: `"auto"`, `"triton"`, `"cubecl"`, `"simd"`, `"eager"`, or `"scalar"`. |
 | `fused_single_pass` | `bool` | `True` | Fuses parameter update and scalar reduction statistics into a single kernel pass. |
-| `fuse_tensors` | `bool` | `False` | Coalesces parameters into contiguous 1D memory buffers to reduce kernel launch latency on fragmented architectures (e.g. Vision models / ViT). Not recommended for large LLMs or distributed FSDP training. |
+| `fuse_tensors` | `bool` | `False` | Coalesces parameters into contiguous 1D memory buffers to improve memory/TLB locality on fragmented architectures (e.g. Vision models / ViT); on GPU, updates still dispatch per-slice via the multi-tensor kernel. Not recommended for large LLMs or distributed FSDP training. |
 | `bucket_cap_mb` | `float` | `500.0` | Maximum memory capacity per contiguous bucket chunk in megabytes when `fuse_tensors=True`. Partitions large models into bounded chunks. Emits a `UserWarning` if set to a non-default value (`!= 500.0`) or overridden in a param group while `fuse_tensors=False`. |
 | `prewarm_jit` | `bool` | `True` | Pre-compiles Triton GPU kernels on 64-element dummy buffers (`lr=0.0`) during initialization to avoid first-step JIT compilation delay. |
 | `ema_decay` | <code>str &#124; float &#124; None</code> | `"auto"` | EMA decay for lagged cautious/radial scalars (`"auto"` or `None` resolves to `0.80` for `buffer=2`/`"T2"` and `0.95` for `buffer=1`/`"T1"`). |
@@ -159,7 +159,7 @@ raw_data = [
 ]
 my_tokenizer = lambda text: [ord(ch) % 256 for ch in text]
 
-# v2.0 streaming pipeline: clean, quality-filter, XXH3-128 dedup, pack, and checkpoint
+# v2.x streaming pipeline: clean, quality-filter, XXH3-128 dedup, pack, and checkpoint
 pipe = DataPipeline(
     source=raw_data,
     tokenizer=my_tokenizer,
@@ -241,7 +241,7 @@ For contributors working on **Loomy 2 (`luminamoon`)**:
 
 ## Theoretical References & Citation
 
-Lumina Moon's algorithms are built upon published mathematical principles, including Maligranda's triangle inequality envelopes, rational neural networks, and decoupled weight decay.
+Lumina Moon's algorithms build upon published mathematical principles, including triangle inequality refinements (Maligranda, 2008), rational neural networks, and decoupled weight decay.
 
 For the full component mapping, literature comparisons, and BibTeX entries, see [`references/README.md`](references/README.md) and [`references/bibliography.bib`](references/bibliography.bib).
 

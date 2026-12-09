@@ -7,7 +7,7 @@ hide:
 
 # Architecture Explorer (`luminamoon.nn`)
 
-Interactive blueprints of the `luminamoon` v2.0 architecture, end-to-end training loop (`luminamoon.data` + `luminamoon.nn` + `luminamoon.optimizer`), and copy-ready PyTorch training recipes. Click any block to open its pinned explanation panel on the right.
+Interactive blueprints of the `luminamoon` v2.1 architecture, end-to-end training loop (`luminamoon.data` + `luminamoon.nn` + `luminamoon.optimizer`), and copy-ready PyTorch training recipes. Click any block to open its pinned explanation panel on the right.
 
 <div class="nn-arch-shell" data-nn-arch>
   <div class="nn-arch-nav">
@@ -42,7 +42,7 @@ Interactive blueprints of the `luminamoon` v2.0 architecture, end-to-end trainin
       <div class="nn-canvas-col">
         <div class="nn-canvas-pane">
           <div class="nn-svg-wrap">
-            <svg class="nn-svg-diagram" data-pipeline-svg viewBox="0 0 760 1156" role="img" aria-label="Input-to-output luminamoon v2.0 architecture schematic">
+            <svg class="nn-svg-diagram" data-pipeline-svg viewBox="0 0 760 1156" role="img" aria-label="Input-to-output luminamoon v2.1 architecture schematic">
               <defs>
                 <marker id="nn-arr-core" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                   <path d="M 0 1.4 L 9 5 L 0 8.6 z" class="nn-arrow-core"></path>
