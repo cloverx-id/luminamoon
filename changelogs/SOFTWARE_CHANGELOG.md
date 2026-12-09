@@ -12,6 +12,22 @@ For the mathematical and kernel evolution of the **LuminaV Optimizer** specifica
 
 ---
 
+## [2.1.1] - 2026-12-10
+
+Patch release for the `2.1.x` line improving Triton multi-tensor GPU occupancy and reducing per-step Python/CUDA host overhead without changing `LuminaV.MATH_VERSION` (`2.0.0`), public API signatures, defaults, or numerical parity.
+
+### Changed
+- **Triton Multi-Tensor Occupancy & Flat Dispatch (`python/luminamoon/optimizer/backends/triton/{multi_tensor,multi_tensor_kernels,__init__}.py`, `tests/test_optimizer_parity.py`)**:
+  * Added a one-block-per-CTA multi-tensor Triton kernel (`_lumina_multi_tensor_step_flat_kernel`) for parameter groups that do not require per-tensor EMA reductions (`not fused_ema and not opts.needs_ema_sync`, covering default `cautious=False` with `bound_type="coordinate"` or `bound=False`), reducing `sm_89` BF16 register usage from 110 (`CLM B2`) and 80 (`TD-CLM B1`) to 40 registers per thread.
+  * Updated the persistent multi-tensor kernel configuration from `BLOCK_SIZE=2048` (`8` warps) to `512` (`4` warps), hoisted per-tensor PRNG seed and Weyl offset derivations outside the inner block loop, raised the persistent grid cap to `8x` SM count, and moved multi-tensor Triton kernel definitions into `multi_tensor_kernels.py`.
+  * Extended offline PTX compilation tests across `sm_75`, `sm_80`, `sm_89`, and `sm_90`, and added routing tests covering flat versus persistent dispatch.
+- **Per-Step Host & Scratch Reset Overhead (`python/luminamoon/optimizer/{state,validation}.py`, `python/luminamoon/optimizer/backends/autotune.py`)**:
+  * Tracked EMA-active parameter IDs on the optimizer so `ensure_param_state` resets `scratch[3:4]` and `scratch[4:5]` only when toggling off cautious or radial modes, avoiding up to $2N$ per-step `fill_` launches during steady-state non-cautious, non-radial steps (e.g., 544 `fill_` launches per step on `SmolLM2-135M`).
+  * Checked the resolved auto-execution cache before scanning all parameters in `resolve_auto_execution`, and added a fast Torch dtype set check in `_validate_supported_dtype` while preserving `ValueError` validation for malformed dtype attributes.
+  * In internal single-GPU NVIDIA L4 microbenchmarks on `SmolLM2-135M` (`134.5M` params, `BF16`, `cautious=False`, `bound_type="coordinate"`), median `opt.step()` time moved from `16.58 ms` to `9.12 ms` (`TD-CLM B1`) and from `19.06 ms` to `11.95 ms` (`CLM B2`).
+
+---
+
 ## [2.1.0] - 2026-12-09
 
 Minor release updating the default `cautious` setting in `LuminaV` from `True` to `False`, expanding one-way production primitive reuse across `luminamoon.experimental`, and adding three opt-in `v2.1` research modules without changing `LuminaV.MATH_VERSION` (`2.0.0`) or existing `2.0` public signatures.
