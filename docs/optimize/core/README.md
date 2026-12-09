@@ -195,7 +195,7 @@ pub struct ParamState {
 
 - S. Boyd and L. Vandenberghe, *Convex Optimization*, Cambridge University Press, 2004 (Sec. 2.1.4 p. 24, Sec. 3.1.5 p. 73, App. A.1.2–A.1.3 pp. 634–635).
 - T. Dozat, "Incorporating Nesterov momentum into Adam," *ICLR Workshop*, pp. 1–4, 2016.
-- M. R. Zhang, J. Lucas, G. E. Hinton, and J. Ba, "Lookahead optimizer: $k$ steps forward, 1 step back," *NeurIPS*, vol. 32, pp. 9593–9604, 2019.
+- M. R. Zhang, J. Lucas, J. Ba, and G. E. Hinton, "Lookahead optimizer: $k$ steps forward, 1 step back," *NeurIPS*, vol. 32, pp. 9593–9604, 2019.
 - J. Zhuang *et al.*, "AdaBelief optimizer: Adapting stepsizes by the belief in observed gradients," *NeurIPS*, vol. 33, pp. 18795–18806, 2020.
 - S. Taniguchi *et al.*, "ADOPT: Modified Adam can converge with any $\beta_2$ with the optimal rate," *NeurIPS*, vol. 37, pp. 72438–72474, 2024.
 - W. Jiang *et al.*, "Adaptive variance reduction for stochastic optimization under weaker assumptions," *NeurIPS*, vol. 37, pp. 22047–22080, 2024.

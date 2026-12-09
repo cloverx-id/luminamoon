@@ -272,7 +272,7 @@ def recommend_hyperparameters(
     raw_lr = arch_base_lr * width_scale * depth_scale * buf_scale
     lr_prior = round_sig(min(max(raw_lr, 3.0e-5), 5.0e-3), sig=2)
 
-    # 4. Weight decay, cautious WD, betas, variance tempering, and trust-region bounds
+    # 4. Weight decay, cautious WD, betas, variance tempering, and relative update bounds
     if profile.architecture in ("transformer", "vit"):
         weight_decay = 1.0e-1
         cautious_wd = True

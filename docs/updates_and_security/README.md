@@ -71,7 +71,7 @@ Starting with `v2.0.0`, the GitHub Pages documentation site publishes versioned 
 
 | Version Line | Bug Fixes | Security Updates | Lifecycle Window |
 | :--- | :--- | :--- | :--- |
-| **Latest active `2.x` minor** (currently `2.0.x`) | Yes | Yes (All severities) | Active until superseded by the next `2.x` minor. |
+| **Latest active `2.x` minor** (currently `2.1.x`) | Yes | Yes (All severities) | Active until superseded by the next `2.x` minor. |
 | **Runtime transition bridge** *(last `2.x` minor supporting a dropped Python version)* | No (after next minor) | Yes (**Critical / High only**) | Supported for **3–6 months** after the next `2.x` minor drops that Python version (exact EOL date announced in the release notes), then EOL. |
 | **Other older `2.x` minors** | No | No | Unsupported once a newer `2.x` minor is available; users should upgrade to the latest `2.x` minor and check release notes for any documented default or runtime updates. |
 | **Final `2.x` minor (future `3.0.0` transition)** | No (after `3.0.0`) | Yes (**Critical / High only**) | Supported for **6–12 months** after a future `3.0.0` major release (exact EOL date announced in the release notes), then EOL. |

@@ -328,13 +328,13 @@ def test_weight_decay():
 
 
 def run_math_verification() -> bool:
-    print("\nStage I.2 - I.4: Calculus, Pade [13/6], and Bitwise Precision Verification")
+    print("\nStage I.2 - I.4: Calculus, Minimax [13/6], and Bitwise Precision Verification")
 
     p1, b_max, p_tost = test_rounding()
     print(f"1. Stochastic rounding & TOST (S4)  : {'PASSED' if p1 else 'FAILED'} | Max bias: {b_max:.2e}, TOST p: {p_tost:.2e}")
 
     p2, max_err_tanh = test_tanh_clamping()
-    print(f"2. Pade [13/6] tanh & symmetry (S3) : {'PASSED' if p2 else 'FAILED'} | Max error: {max_err_tanh:.2e}")
+    print(f"2. Minimax [13/6] tanh & symmetry (S3) : {'PASSED' if p2 else 'FAILED'} | Max error: {max_err_tanh:.2e}")
 
     p3, diff_cont, _ = test_radial_boundary()
     print(f"3. Radial boundary continuity (S2)  : {'PASSED' if p3 else 'FAILED'} | Step jump: {diff_cont:.2e}")

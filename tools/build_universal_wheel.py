@@ -191,6 +191,7 @@ def _generate_metadata(
 
     lines.extend([
         "License-File: LICENSE",
+        "License-File: NOTICE",
         f"Summary: {description}",
         f"Author: {author_header}",
         f"Author-email: {email_header}",
@@ -234,6 +235,8 @@ def build_universal_wheel(root_dir: Path, out_dir: Path) -> Path:
 
     license_path = root_dir / "LICENSE"
     license_bytes = license_path.read_bytes() if license_path.exists() else b""
+    notice_path = root_dir / "NOTICE"
+    notice_bytes = notice_path.read_bytes() if notice_path.exists() else b""
 
     out_dir.mkdir(parents=True, exist_ok=True)
     wheel_filename = f"{name}-{version}-py3-none-any.whl"
@@ -285,11 +288,15 @@ def build_universal_wheel(root_dir: Path, out_dir: Path) -> Path:
             zf.writestr(ep_arc, entry_points_bytes)
             record_entries.append(f"{ep_arc},sha256={_sha256_b64(entry_points_bytes)},{len(entry_points_bytes)}")
 
-        # 4. Dist-info LICENSE
+        # 4. Dist-info LICENSE & NOTICE
         if license_bytes:
             lic_arc = f"{dist_info}/licenses/LICENSE"
             zf.writestr(lic_arc, license_bytes)
             record_entries.append(f"{lic_arc},sha256={_sha256_b64(license_bytes)},{len(license_bytes)}")
+        if notice_bytes:
+            notice_arc = f"{dist_info}/licenses/NOTICE"
+            zf.writestr(notice_arc, notice_bytes)
+            record_entries.append(f"{notice_arc},sha256={_sha256_b64(notice_bytes)},{len(notice_bytes)}")
 
         # 5. Dist-info RECORD
         record_arc = f"{dist_info}/RECORD"

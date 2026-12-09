@@ -513,7 +513,7 @@ in_bwd.detach()
 
 - Always shard `loss_fn` with `fully_shard(loss_fn)` (or make it a submodule of `model` before `fully_shard(model)`) so its `weight` gradients reduce across ranks rather than diverging silently.
 - If you want full cross-rank `fsdp_sync=True` statistics reduction every step instead of in-backward stepping, omit `opt.attach_in_backward(...)` and run the standard `loss.backward(); opt.step(); opt.zero_grad(set_to_none=True)` loop.
-- When using `LuminaV` with `bound=True` (the default), external `clip_grad_norm_` is normally unnecessary because trust-region bounding limits per-step updates internally.
+- When using `LuminaV` with `bound=True` (the default), external `clip_grad_norm_` is normally unnecessary because relative update bounding limits per-step updates internally.
 - When `fsdp_sync=True` is enabled on non-FSDP replicated DDP (plain tensors without `DTensor`/`FlatParameter`), `LuminaV` emits a one-time warning reminding you to keep `fsdp_sync=False` for standard DDP.
 
 ---
