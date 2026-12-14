@@ -8,11 +8,11 @@ from .dual import (
     _lumina_dual_pass2_kernel,
     _lumina_dual_single_pass_kernel,
 )
-from .multi_tensor import (
+from .multi_tensor import launch_multi_tensor_step
+from .multi_tensor_kernels import (
     _lumina_multi_tensor_step_flat_kernel,
     _lumina_multi_tensor_step_kernel,
     _lumina_post_step_ema_multi_kernel,
-    launch_multi_tensor_step,
 )
 from .tdclm import (
     _lumina_tdclm_pass1_kernel,

@@ -121,7 +121,9 @@ def _launch_triton_h16(x: torch.Tensor) -> torch.Tensor:
     n_blocks = x_contig.numel() // 16
     block_pairs = 128
     grid = ((n_blocks + block_pairs - 1) // block_pairs,)
-    _TRITON_H16_KERNEL[grid](x_contig, y, n_blocks, BLOCK_PAIRS=block_pairs)  # type: ignore[index]
+    _TRITON_H16_KERNEL[grid](  # type: ignore[index]
+        x_contig, y, n_blocks, BLOCK_PAIRS=block_pairs, enable_fp_fusion=True,  # type: ignore[call-arg]
+    )
     return y
 
 

@@ -130,7 +130,7 @@ def test_flash_ra_attn_swizzle_ptx_compilation() -> None:
         "BLOCK_M": 64,
         "BLOCK_N": 64,
     }
-    c_fwd = tc(ASTSource(fn=_flash_ra_attn_fwd_kernel.fn, signature=fwd_sig, constexprs=fwd_ce), target=target)
+    c_fwd = tc(ASTSource(fn=_flash_ra_attn_fwd_kernel.fn, signature=fwd_sig, constexprs=fwd_ce), target=target, options={"enable_fp_fusion": True})
     assert len(c_fwd.asm["ptx"]) > 400
 
     dq_sig = {
@@ -189,7 +189,7 @@ def test_flash_ra_attn_swizzle_ptx_compilation() -> None:
         "BLOCK_M": 64,
         "BLOCK_N": 64,
     }
-    c_dq = tc(ASTSource(fn=_flash_ra_attn_bwd_dq_kernel.fn, signature=dq_sig, constexprs=bwd_ce), target=target)
+    c_dq = tc(ASTSource(fn=_flash_ra_attn_bwd_dq_kernel.fn, signature=dq_sig, constexprs=bwd_ce), target=target, options={"enable_fp_fusion": True})
     assert len(c_dq.asm["ptx"]) > 400
 
     dkdv_sig = dict(dq_sig)
@@ -206,5 +206,5 @@ def test_flash_ra_attn_swizzle_ptx_compilation() -> None:
         "H_Q", "N_Q", "N_K", "hub_size", "q_offset", "n_q_blk", "n_k_blk", "N_Q_BUCKET", "N_K_BUCKET",
     ]
     dkdv_ordered = {k: dkdv_sig[k] for k in dkdv_order}
-    c_dkdv = tc(ASTSource(fn=_flash_ra_attn_bwd_dkdv_kernel.fn, signature=dkdv_ordered, constexprs=bwd_ce), target=target)
+    c_dkdv = tc(ASTSource(fn=_flash_ra_attn_bwd_dkdv_kernel.fn, signature=dkdv_ordered, constexprs=bwd_ce), target=target, options={"enable_fp_fusion": True})
     assert len(c_dkdv.asm["ptx"]) > 400
