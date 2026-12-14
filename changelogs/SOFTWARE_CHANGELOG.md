@@ -12,6 +12,26 @@ For the mathematical and kernel evolution of the **LuminaV Optimizer** specifica
 
 ---
 
+## [2.1.2] - 2026-12-14
+
+Patch release for the `2.1.x` line making distributed `execution="auto"` resolution rank-local, adding direct CPU checkpoint export (`state_dict(to_cpu=True)`) with FSDP2 `DTensor` reload support, and updating Triton 3.9/3.10 FP fusion flags without changing `LuminaV.MATH_VERSION` (`2.0.0`), defaults, or numerical parity.
+
+### Fixed
+- **Local Per-Rank `execution="auto"` & Distributed Benchmark Guards (`python/luminamoon/optimizer/backends/autotune.py`, `python/luminamoon/optimizer/{luminav,in_backward}.py`, `tests/test_autotune.py`, `tests/test_core_module_regressions.py`)**:
+  * Removed the implicit default-group `dist.broadcast_object_list()` call from `resolve_auto_execution()` so rank-local optimizers and asymmetric pipeline or shard groups do not trigger unexpected NCCL collectives while `torch.distributed` is initialized.
+  * Checked per-group resolved gradients in `LuminaV.step()` so empty `grads` containers (`{}` or `[None]`) do not trigger auto-execution benchmarking on inactive groups, and removed the stale `is_dist_auto` forced auto-resolve branch in `in_backward.py`.
+  * Included `cautious` and `fused_single_pass` in auto-execution and `benchmark_backends()` cache keys, routed `DTensor` inputs in `benchmark_backends()` to `strategy="budgeted"`, and broadcast rank-0 exceptions during `benchmark_backends(..., distributed_sync=True)` so non-zero ranks fail fast instead of hanging.
+- **Triton 3.9/3.10 FP Fusion Flags & Private Re-Export Imports (`python/luminamoon/experimental/{nn,optimizer}/kernels.py`, `python/luminamoon/optimizer/backends/triton/__init__.py`, `tests/test_{low_precision_stability,nn_qrope_2d_positions,nn_rafa_schedule}.py`)**:
+  * Passed `enable_fp_fusion=True` explicitly in the remaining experimental Triton H16 and T2-L1 kernel launches and offline PTX compile tests, silencing Triton 3.9's `TRITON_DEFAULT_FP_FUSION` default-change warning ahead of Triton 3.10.
+  * Imported the three private multi-tensor Triton kernels in `optimizer/backends/triton/__init__.py` directly from `.multi_tensor_kernels` to resolve Pyright private-import errors when `torch` is installed.
+
+### Added
+- **Direct CPU State Export & `DTensor` Reload (`python/luminamoon/optimizer/{luminav,state}.py`, `tests/test_autotune.py`)**:
+  * Added keyword-only `to_cpu: bool = False` to `LuminaV.state_dict()` and `export_state_dict()`. When `to_cpu=True`, Torch state tensors and cleaned scratch buffers are copied directly to detached CPU buffers (`detach().to("cpu", copy=True)`, unwrapping `DTensor` local shards when present) without cloning full optimizer state on GPU first.
+  * Added `DTensor` local shard-shape validation and `from_local(...)` re-wrapping on reload inside `import_state_dict()` and `ensure_param_state()`, plus local unwrapping during FP16 Bitwise-BF16 state dtype conversion.
+
+---
+
 ## [2.1.1] - 2026-12-10
 
 Patch release for the `2.1.x` line improving Triton multi-tensor GPU occupancy and reducing per-step Python/CUDA host overhead without changing `LuminaV.MATH_VERSION` (`2.0.0`), public API signatures, defaults, or numerical parity.
