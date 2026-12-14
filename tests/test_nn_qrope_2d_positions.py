@@ -158,7 +158,7 @@ class TestQRoPE2DPositionIds:
             },
             constexprs={"SIGN": 1.0, "BLOCK_Q": 16, "ROWS_PER_CTA": 16},
         )
-        assert len(triton.compile(src_single, target=target).asm["ptx"]) > 0
+        assert len(triton.compile(src_single, target=target, options={"enable_fp_fusion": True}).asm["ptx"]) > 0
 
         src_qk = ASTSource(
             fn=pos_k._qrope_spin4_qk_kernel,
@@ -172,4 +172,4 @@ class TestQRoPE2DPositionIds:
             },
             constexprs={"SIGN": 1.0, "BLOCK_Q": 16, "ROWS_PER_CTA": 16},
         )
-        assert len(triton.compile(src_qk, target=target).asm["ptx"]) > 0
+        assert len(triton.compile(src_qk, target=target, options={"enable_fp_fusion": True}).asm["ptx"]) > 0

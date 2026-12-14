@@ -303,8 +303,8 @@ class LuminaV(OptimizerBase, metaclass=_LuminaVMeta):
                 pass
         return info
 
-    def state_dict(self) -> Dict[str, Any]:
-        return export_state_dict(self, super().state_dict)
+    def state_dict(self, *, to_cpu: bool = False) -> Dict[str, Any]:
+        return export_state_dict(self, super().state_dict, to_cpu=to_cpu)
 
     def load_state_dict(self, state_dict: Dict[str, Any]) -> None:
         import_state_dict(self, state_dict, super().load_state_dict)
@@ -350,15 +350,20 @@ class LuminaV(OptimizerBase, metaclass=_LuminaVMeta):
             if group.get("_validated_sig") != compute_group_sig(group):
                 validate_and_normalize_group(group)
 
-            has_active_grad = grads is not None or any(getattr(p, "grad", None) is not None for p in group["params"])
-            is_dist_auto = bool(
-                str(group.get("execution", "auto")) == "auto" and HAS_TORCH and torch is not None
-                and hasattr(torch, "distributed") and torch.distributed.is_available()
-                and torch.distributed.is_initialized() and torch.distributed.get_world_size() > 1
-            )
-            # In distributed execution='auto', every rank enters resolve_auto_execution together
-            # so rank-skewed None gradients (e.g. sparse MoE shards) do not deadlock broadcasts.
-            self._active_auto_exec = resolve_auto_execution(self, group) if (has_active_grad or is_dist_auto) else None
+            group_params = group["params"]
+            raw_grads: List[Any] = []
+            for idx, p in enumerate(group_params):
+                g = grads[group_param_offset + idx] if (isinstance(grads, (list, tuple)) and group_param_offset + idx < len(grads)) else None
+                if g is None and isinstance(grads, dict):
+                    try:
+                        g = grads.get(p)
+                    except TypeError:
+                        g = grads.get(id(p))
+                raw_grads.append(getattr(p, "grad", None) if g is None else g)
+            has_active_grad = any(g is not None for g in raw_grads)
+            # Resolve execution='auto' locally without hidden global collectives so rank-local
+            # optimizers and asymmetric shard/pipeline groups cannot deadlock or corrupt NCCL.
+            self._active_auto_exec = resolve_auto_execution(self, group) if has_active_grad else None
             try:
                 buf_count, fsdp_sync = group["buffer"], bool(group["fsdp_sync"])
                 if (
@@ -366,23 +371,13 @@ class LuminaV(OptimizerBase, metaclass=_LuminaVMeta):
                     and step_gpu_group is not None
                     and step_fused_buckets(self, group, grads, _luminamoon_rs, step_gpu_group, group_param_offset=group_param_offset)
                 ):
-                    group_param_offset += len(group["params"])
+                    group_param_offset += len(group_params)
                     continue
 
                 cpu_batch: List[Tuple[Any, Any, Any, Any, Any, Any, int, int]] = []
                 gpu_batch: List[Tuple[Any, Any, Any, Any, Any, Any, int, int]] = []
                 cpu_steps: List[Tuple[Dict[str, Any], int]] = []
                 gpu_steps: List[Tuple[Dict[str, Any], int]] = []
-                group_params = group["params"]
-                raw_grads: List[Any] = []
-                for idx, p in enumerate(group_params):
-                    g = grads[group_param_offset + idx] if (isinstance(grads, (list, tuple)) and group_param_offset + idx < len(grads)) else None
-                    if g is None and isinstance(grads, dict):
-                        try:
-                            g = grads.get(p)
-                        except TypeError:
-                            g = grads.get(id(p))
-                    raw_grads.append(getattr(p, "grad", None) if g is None else g)
                 global_active: Optional[List[bool]] = None
                 global_steps: Optional[List[int]] = None
                 if self._is_torch_mode and fsdp_sync and group_params and HAS_TORCH and torch is not None:

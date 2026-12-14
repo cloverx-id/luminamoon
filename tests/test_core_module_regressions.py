@@ -367,10 +367,16 @@ def test_distributed_collective_guards_for_auto_exec_and_lr_probe() -> None:
         patch("torch.distributed.is_available", return_value=True),
         patch("torch.distributed.is_initialized", return_value=True),
         patch("torch.distributed.get_world_size", return_value=2),
-        patch("luminamoon.optimizer.luminav.resolve_auto_execution", return_value="eager") as mock_resolve,
+        patch("torch.distributed.get_rank", return_value=0),
+        patch("torch.distributed.broadcast_object_list", side_effect=AssertionError("unexpected collective")),
     ):
+        # Empty-grad step must skip auto-benchmarking and emit no global collective
         opt.step()
-        assert mock_resolve.call_count == 1
+        assert opt._resolved_auto_exec == {}
+        # Active-grad step must resolve locally without invoking broadcast_object_list
+        p.grad = torch.full_like(p, 0.05)
+        opt.step()
+        assert opt.last_backend is not None
 
     model = nn.Linear(4, 2)
     profile = ModelProfile(

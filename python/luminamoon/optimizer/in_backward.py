@@ -104,8 +104,7 @@ def _step_single_param(
         if cached is not None and cached[0] == cur_sig and cached[1] == cur_det:
             exec_for_step = cached[2]
         elif _is_distributed_multi_rank():
-            # Never invoke collective broadcast_object_list inside an asynchronous
-            # per-parameter backward hook where ranks can have asymmetric active grads.
+            # Avoid running a 6-step local auto-execution benchmark mid-backward in multi-rank runs.
             exec_for_step = "eager" if cur_det else None
             resolved_cache[id(group)] = (cur_sig, cur_det, exec_for_step)
         else:
@@ -264,7 +263,7 @@ class InBackwardController:
             ctrl_ref = weakref.ref(self)
             opt_ref = self._optimizer_ref
             cur_det = _is_deterministic()
-            is_dist_auto = _is_distributed_multi_rank()
+            is_dist_multi = _is_distributed_multi_rank()
 
             try:
                 group_param_offset = 0
@@ -278,7 +277,7 @@ class InBackwardController:
                             isinstance(p, torch.Tensor) and p.requires_grad and p.is_leaf
                             for p in group.get("params", [])
                         )
-                        if has_trainable or is_dist_auto:
+                        if has_trainable:
                             resolved = resolve_auto_execution(opt, group)
                             self._resolved_group_exec[id(group)] = (group.get("_validated_sig"), cur_det, resolved)
 
@@ -347,7 +346,7 @@ class InBackwardController:
                 )
             if (
                 self._warn and not self._warned_ddp and not _warnings_suppressed()
-                and is_dist_auto and has_non_dtensor
+                and is_dist_multi and has_non_dtensor
                 and not any(bool(g.get("fsdp_sync", False)) for g in opt.param_groups)
             ):
                 self._warned_ddp = True

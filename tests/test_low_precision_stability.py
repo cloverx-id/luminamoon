@@ -244,7 +244,7 @@ class TestPeriodicSecondMomentReset:
                     "BLK": 32, "BLOCKS_PER_PROG": 32, "RESET_S": reset_s,
                 },
             )
-            assert len(triton.compile(src_fp8, target=target).asm["ptx"]) > 0
+            assert len(triton.compile(src_fp8, target=target, options={"enable_fp_fusion": True}).asm["ptx"]) > 0
 
             src_mix = ASTSource(
                 fn=opt_k._TRITON_MIX_FP8_FP4_KERNEL,
@@ -264,7 +264,7 @@ class TestPeriodicSecondMomentReset:
                     "PAIRS_PER_BLK": 16, "BLOCKS_PER_PROG": 32, "RESET_S": reset_s,
                 },
             )
-            assert len(triton.compile(src_mix, target=target).asm["ptx"]) > 0
+            assert len(triton.compile(src_mix, target=target, options={"enable_fp_fusion": True}).asm["ptx"]) > 0
 
             src_fp4 = ASTSource(
                 fn=opt_k._TRITON_FP4_PACKED8_KERNEL,
@@ -283,7 +283,7 @@ class TestPeriodicSecondMomentReset:
                     "BLK": 32, "BLOCKS_PER_PROG": 32, "RESET_S": reset_s,
                 },
             )
-            assert len(triton.compile(src_fp4, target=target).asm["ptx"]) > 0
+            assert len(triton.compile(src_fp4, target=target, options={"enable_fp_fusion": True}).asm["ptx"]) > 0
 
 
 class TestDynamicRaTanh:

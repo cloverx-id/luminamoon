@@ -958,6 +958,156 @@ def test_autotune_edge_case_regressions_partial_vkw_schedulers_generators_and_ha
     assert t_single_lr.sources["lr"] == "empirical"
 
 
+def test_execution_auto_local_resolution_and_state_dict_to_cpu(tmp_path: Path) -> None:
+    from unittest.mock import patch
+
+    reset_autotune_cache()
+    # 1. Both rank 0 and rank 1 resolve execution='auto' locally with zero global collectives
+    for mock_rank in (0, 1):
+        p = nn.Parameter(torch.randn(32, 32))
+        p.grad = torch.full_like(p, 0.05)
+        opt = LuminaV([p], lr=1e-2, execution="auto")
+        with (
+            patch("torch.distributed.is_available", return_value=True),
+            patch("torch.distributed.is_initialized", return_value=True),
+            patch("torch.distributed.get_world_size", return_value=2),
+            patch("torch.distributed.get_rank", return_value=mock_rank),
+            patch("torch.distributed.broadcast_object_list", side_effect=AssertionError("unexpected collective")),
+        ):
+            opt.step()
+        assert opt.last_backend is not None
+
+    # 2. state_dict(to_cpu=True) exports detached CPU tensors and roundtrips with weights_only=True
+    p_cpu = nn.Parameter(torch.randn(16, 16))
+    p_cpu.grad = torch.full_like(p_cpu, 0.1)
+    opt_sd = LuminaV([p_cpu], lr=1e-2, buffer=2, execution="eager")
+    opt_sd.step()
+    sd_cpu = opt_sd.state_dict(to_cpu=True)
+    entry = sd_cpu["state"][0]
+    assert entry["exp_avg"].device.type == "cpu"
+    assert entry["exp_avg_sq"].device.type == "cpu"
+    assert entry["scratch"].device.type == "cpu"
+    # Mutating exported CPU copy must not mutate live optimizer buffers
+    orig_m = opt_sd.state[p_cpu]["exp_avg"].detach().clone()
+    entry["exp_avg"].zero_()
+    assert torch.equal(opt_sd.state[p_cpu]["exp_avg"], orig_m)
+
+    sd_clean = opt_sd.state_dict(to_cpu=True)
+    ckpt_file = tmp_path / "opt_to_cpu.pt"
+    torch.save(sd_clean, ckpt_file)
+    loaded = torch.load(ckpt_file, weights_only=True)
+    p_reloaded = nn.Parameter(p_cpu.detach().clone())
+    opt_reloaded = LuminaV([p_reloaded], lr=1e-2, buffer=2, execution="eager")
+    opt_reloaded.load_state_dict(loaded)
+    assert torch.equal(opt_reloaded.state[p_reloaded]["exp_avg"], orig_m)
+
+    # 3. Standalone NumPy mode also accepts state_dict(to_cpu=True)
+    arr = np.ones(16, dtype=np.float32)
+    opt_np = LuminaV([arr], lr=1e-2)
+    opt_np.step(grads=[np.full_like(arr, 0.05)])
+    sd_np = opt_np.state_dict(to_cpu=True)
+    assert isinstance(sd_np["state"][0]["exp_avg"], np.ndarray)
+
+    # 4. FP16 Bitwise-BF16 state + master_weights='semi' roundtrip with to_cpu=True
+    p_fp16 = nn.Parameter(torch.randn(16, 16, dtype=torch.float16))
+    p_fp16.grad = torch.full_like(p_fp16, 0.05)
+    opt_fp16 = LuminaV([p_fp16], lr=1e-2, buffer=2, master_weights="semi", execution="eager")
+    opt_fp16.step()
+    sd_fp16 = opt_fp16.state_dict(to_cpu=True)
+    assert sd_fp16["state"][0]["_fp16_state_format"] == "bf16_bits"
+    assert sd_fp16["state"][0]["master_param"].dtype == torch.float32
+    assert sd_fp16["state"][0]["exp_avg"].dtype == torch.float16
+    fp16_ckpt = tmp_path / "opt_fp16_to_cpu.pt"
+    torch.save(sd_fp16, fp16_ckpt)
+    loaded_fp16 = torch.load(fp16_ckpt, weights_only=True)
+    p_fp16_reload = nn.Parameter(p_fp16.detach().clone())
+    opt_fp16_reload = LuminaV([p_fp16_reload], lr=1e-2, buffer=2, master_weights="semi", execution="eager")
+    opt_fp16_reload.load_state_dict(loaded_fp16)
+    assert torch.equal(opt_fp16_reload.state[p_fp16_reload]["exp_avg"].view(torch.int16), opt_fp16.state[p_fp16]["exp_avg"].view(torch.int16))
+    assert torch.equal(opt_fp16_reload.state[p_fp16_reload]["master_param"], opt_fp16.state[p_fp16]["master_param"])
+
+    # 5. fuse_tensors=True slice views stay detached on to_cpu=True
+    p_f1, p_f2 = nn.Parameter(torch.randn(8, 8)), nn.Parameter(torch.randn(8, 8))
+    p_f1.grad, p_f2.grad = torch.full_like(p_f1, 0.1), torch.full_like(p_f2, 0.1)
+    opt_fused = LuminaV([p_f1, p_f2], lr=1e-2, buffer=2, fuse_tensors=True, execution="eager")
+    opt_fused.step()
+    sd_fused = opt_fused.state_dict(to_cpu=True)
+    orig_f1_m = opt_fused.state[p_f1]["exp_avg"].detach().clone()
+    sd_fused["state"][0]["exp_avg"].zero_()
+    assert torch.equal(opt_fused.state[p_f1]["exp_avg"], orig_f1_m)
+
+    # 6. Empty grads dict/list must not trigger resolve_auto_execution()
+    p_idle = nn.Parameter(torch.randn(8, 8))
+    opt_idle = LuminaV([p_idle], lr=1e-2, execution="auto")
+    with patch("luminamoon.optimizer.luminav.resolve_auto_execution", side_effect=AssertionError("should not benchmark inactive group")):
+        opt_idle.step(grads={})
+        opt_idle.step(grads=[None])
+
+    # 7. Mock DTensor roundtrip re-wraps plain CPU state and rejects mismatched shard shape
+    class _FakeDTensor(torch.Tensor):
+        device_mesh: Any = ("mesh", 2)
+        placements: Any = ("Shard(0)",)
+
+        @staticmethod
+        def __new__(cls, local_t: torch.Tensor):
+            return torch.Tensor._make_subclass(cls, local_t.detach(), require_grad=False)
+
+        def to_local(self) -> torch.Tensor:
+            return self.as_subclass(torch.Tensor)
+
+        @classmethod
+        def from_local(cls, local_t: torch.Tensor, device_mesh: Any, placements: Any, **kwargs: Any) -> "_FakeDTensor":
+            out = cls(local_t)
+            out.device_mesh = device_mesh
+            out.placements = placements
+            return out
+
+    p_dt = nn.Parameter(_FakeDTensor(torch.randn(4, 8)))
+    opt_dt = LuminaV([p_dt], lr=1e-2, buffer=2, execution="eager")
+    opt_dt.state[p_dt] = {
+        "step": 2,
+        "buf_count": 2,
+        "scratch": torch.tensor([0.0, 0.0, 0.0, 1.0, 1.0, 0.0], dtype=torch.float32),
+        "exp_avg": _FakeDTensor(torch.full((4, 8), 0.25)),
+        "exp_avg_sq": _FakeDTensor(torch.full((4, 8), 0.5)),
+    }
+    sd_dt_cpu = opt_dt.state_dict(to_cpu=True)
+    assert type(sd_dt_cpu["state"][0]["exp_avg"]) is torch.Tensor
+    opt_dt_reload = LuminaV([p_dt], lr=1e-2, buffer=2, execution="eager")
+    opt_dt_reload.load_state_dict(sd_dt_cpu)
+    assert isinstance(opt_dt_reload.state[p_dt]["exp_avg"], _FakeDTensor)
+    assert isinstance(opt_dt_reload.state[p_dt]["exp_avg_sq"], _FakeDTensor)
+    assert torch.equal(opt_dt_reload.state[p_dt]["exp_avg"].to_local(), torch.full((4, 8), 0.25))
+
+    bad_sd = opt_dt.state_dict(to_cpu=True)
+    bad_sd["state"][0]["exp_avg"] = torch.zeros(2, 8)
+    with pytest.raises(ValueError, match="local shard shape"):
+        opt_dt_reload.load_state_dict(bad_sd)
+
+    # 8. benchmark_backends propagates rank-0 errors to non-zero ranks instead of hanging
+    def _fake_bcast_err(obj_list, src=0):
+        obj_list[0] = {"__error__": "RuntimeError: rank0 failed"}
+
+    with (
+        patch("torch.distributed.is_available", return_value=True),
+        patch("torch.distributed.is_initialized", return_value=True),
+        patch("torch.distributed.get_world_size", return_value=2),
+        patch("torch.distributed.get_rank", return_value=1),
+        patch("torch.distributed.broadcast_object_list", side_effect=_fake_bcast_err),
+    ):
+        with pytest.raises(RuntimeError, match="rank0 failed"):
+            LuminaV.benchmark_backends([nn.Parameter(torch.randn(8, 8))], distributed_sync=True)
+
+    # 9. benchmark_backends cache key distinguishes cautious=False vs cautious=True
+    from luminamoon.optimizer.backends import autotune as _ab
+
+    reset_autotune_cache()
+    p_caut = [nn.Parameter(torch.randn(16, 16))]
+    LuminaV.benchmark_backends(p_caut, steps=3, measure_last=1, use_cache=True, distributed_sync=False, cautious=False)
+    LuminaV.benchmark_backends(p_caut, steps=3, measure_last=1, use_cache=True, distributed_sync=False, cautious=True)
+    assert len(_ab._AUTOTUNE_CACHE) == 2
+
+
 def test_autotune_new_modules_respect_line_budget() -> None:
     for rel, lim in (
         ("luminamoon/optimizer/_model_profile.py", 450),
