@@ -113,7 +113,7 @@ if fuzzy.is_unique("A document with slight punctuation differences."):
 from luminamoon.data import PIIMasker
 
 masker = PIIMasker(mask_emails=True, mask_ips=True, mask_api_keys=True)
-safe_text = masker.mask("Contact support@lumi.ai with key Bearer sk-1234567890abcdef1234567890abcdef")
+safe_text = masker.mask("Contact support@example.com with key Bearer sk-1234567890abcdef1234567890abcdef")
 # Result: "Contact [EMAIL] with key [API_KEY]"
 ```
 
