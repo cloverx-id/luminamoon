@@ -187,7 +187,7 @@ Easy rule of thumb, so you don't mix these two up:
 Because it doesn't touch stateful `torch.rand` streams that can drift across ranks. `LuminaV` generates rounding noise from a **stateless MurmurHash3-style + 3D Weyl-Kronecker counter PRNG** keyed by `(seed, step, param_index, global_element_offset)`:
 
 - Under **DDP**, every rank computes identical element indices and lands on identical rounded 16-bit weights without broadcasting RNG state.
-- Under **FSDP2**, `LuminaV` extracts each shard's global element offset so sharded `DTensor` updates match unsharded single-GPU stochastic rounding element-for-element.
+- Under **FSDP2**, `LuminaV` extracts each shard's global element offset so `Shard(0)` (`fully_shard` default) `DTensor` updates match unsharded single-GPU stochastic rounding element-for-element (`Shard(-1)` on 2D/3D tensors uses disjoint per-rank PRNG streams rather than 1-GPU flat-index parity).
 
 ### Does `LuminaV` work with `torch.compile`, CUDA Graphs, checkpoints, and HF `Trainer` / `Accelerate`?
 
@@ -301,7 +301,7 @@ And the honest catch:
 
 Most setups work straight from a prebuilt wheel; building from source is only needed for optional Cargo features:
 
-- **Linux CUDA (`sm_75+`):** Prebuilt `manylinux` wheels (Python `3.10` to `3.15+`, with Linux CI also testing free-threaded `3.14t`/`3.15t`) + Triton JIT (`pip install "luminamoon[gpu]"`). On **Colab / Kaggle T4 (`sm_75`)**, use `torch.float16` + `master_weights="none"` (or `"semi"`) for pure FP16, or `torch.amp.autocast("cuda", dtype=torch.float16)` + `torch.amp.GradScaler("cuda")` for AMP FP32 weights.
+- **Linux CUDA (`sm_75+`):** Prebuilt `manylinux` wheels (Python `3.10` to `3.15+`, with Linux CI also testing free-threaded `3.14t`/`3.15t`) + Triton JIT (`pip install "luminamoon[gpu]"`). On **Colab / Kaggle T4 (`sm_75`)**, pair `torch.float16` (`master_weights="none"` or `"semi"`) or `torch.amp.autocast("cuda", dtype=torch.float16)` with `torch.amp.GradScaler("cuda")` so layer gradients do not underflow during `loss.backward()`.
 - **Windows (`win_amd64`):** Prebuilt wheel runs out of the box on CPU (Rust SIMD) and CUDA (PyTorch `eager`) even without Visual Studio C++ Build Tools; install `triton-windows` + MSVC `cl.exe` when you want fused Triton GPU kernels.
 - **macOS Apple Silicon (`macosx_11_0_arm64`):** Prebuilt wheel runs CPU tensors via Rust ARM64 `NEON`, and PyTorch `MPS` tensors via PyTorch `eager` on Metal (Triton JIT targets CUDA/XPU).
 - **AMD `ROCm`:** PyTorch ROCm GPU tensors route through Triton JIT (when available) or PyTorch `eager`, while host-backed Rust Triton AOT includes 5 ROCm targets (`gfx908..gfx1103`).
@@ -311,12 +311,12 @@ Most setups work straight from a prebuilt wheel; building from source is only ne
     - `--features cubecl` (`cubecl-wgpu`, `cubecl-cuda`, `cubecl-hip`, `cubecl-metal`, `cubecl-vulkan`, `cubecl-cpu`): Kept opt-in so the default wheel doesn't triple in size.
     - `--features experimental`: Enables experimental Rust kernels alongside `luminamoon.experimental.*` (which emits a one-time `LuminaExperimentalWarning`, silenceable via `warn=False`, `LUMINAMOON_SUPPRESS_EXPERIMENTAL_WARNINGS=1`, or `LUMINAMOON_SUPPRESS_WARNINGS=1`).
 
-### Any known caveats in `2.1.0` I should know before jumping in?
+### Any known caveats in `2.1.1` I should know before jumping in?
 
 Always better to hear the rough edges up front:
 
 - **Experimental modules:** `luminamoon.experimental.*` remains opt-in research code and may change across minor releases without a deprecation window.
-- **GPU test coverage:** Internal `2.0.x`/`2.1.0` GPU testing has run on NVIDIA **L4 (`sm_89`)** and **2x T4 (`sm_75`)** (alongside Linux, Windows, and macOS CPU CI). Large multi-node clusters and non-NVIDIA datacenter GPUs haven't been benchmarked at scale internally.
+- **GPU test coverage:** Internal `2.0.x`/`2.1.x` GPU testing has run on NVIDIA **L4 (`sm_89`)** and **2x T4 (`sm_75`)** (alongside Linux, Windows, and macOS CPU CI). Large multi-node clusters and non-NVIDIA datacenter GPUs haven't been benchmarked at scale internally.
 - **Python 3.10 deprecation notice:** Importing `luminamoon` on Python 3.10 emits a `DeprecationWarning`. Python 3.10 remains supported through `2.0.x` and `2.1.x` (with a 6-month security-only bridge on `2.1.x`) and is scheduled to be dropped in `2.2.0`.
 - **Internal checks vs published papers:** Numbers listed in changelogs come from single-run or small-scale internal integration checks, not peer-reviewed multi-seed benchmarks.
 

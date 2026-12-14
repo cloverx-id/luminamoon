@@ -1,4 +1,4 @@
-# Lumina Moon Data Engine v2.1.0
+# Lumina Moon Data Engine v2.1.1
 
 Lumina Moon Data (`luminamoon.data`) provides text cleaning, SIMD normalization, heuristic quality filtering, exact and fuzzy deduplication, and crash-resilient checkpointing for Python and Rust data pipelines, including PyTorch, Hugging Face datasets, Ray, and WebDataset.
 
@@ -27,7 +27,7 @@ flowchart TD
 
 | Module | Core Responsibility | Underlying Implementation |
 | :--- | :--- | :--- |
-| **`luminamoon.data.loader`**, **`packing`** | `DataPipeline`, packed `TokenBatch` (`causal_doc_mask()`, `as_xy()`, `.to()`), and `SequencePacker` (`best_fit`, `concat`, `pad`). | `loader.py`, `_sources.py`, `packing.py` |
+| **`luminamoon.data.loader`**, **`packing`** | `DataPipeline`, packed `TokenBatch` (`causal_doc_mask()`, `as_xy()`, `.to()`), and `SequencePacker` (`best_fit`, `concat`, `pad`, `continue`). | `loader.py`, `_sources.py`, `packing.py` |
 | **`luminamoon.data.cleaner`** | Whitespace trimming, SIMD newline normalization (`\r\n` $\rightarrow$ `\n`), byte length boundaries, and JSON path extraction. | `simd_cpu.rs`, `postprocess.rs` (Rayon parallel multi-threading, AVX-512BW, AVX2, NEON) |
 | **`luminamoon.data.quality`** | Shannon Character Entropy, trigram repetition detector, and visible symbol ratio (`symbols / visible`) filtering (`QualityFilter.for_pretraining()`). | `quality.rs` (Parallel Rayon heuristic quality filter) |
 | **`luminamoon.data.dedup`** | Stateful 128-bit exact hashing and deduplication with $O(\Delta)$ append-only `LMWL v2` WAL persistence (`LMWP v2` in pure-Python `BLAKE2b-128` fallback). | `dedup.rs` (`xxh3_128` + `IdentityBuildHasher` SwissTable) |
@@ -113,7 +113,7 @@ if fuzzy.is_unique("A document with slight punctuation differences."):
 from luminamoon.data import PIIMasker
 
 masker = PIIMasker(mask_emails=True, mask_ips=True, mask_api_keys=True)
-safe_text = masker.mask("Contact support@lumi.ai with key Bearer sk-1234567890abcdef1234567890abcdef")
+safe_text = masker.mask("Contact support@example.com with key Bearer sk-1234567890abcdef1234567890abcdef")
 # Result: "Contact [EMAIL] with key [API_KEY]"
 ```
 
