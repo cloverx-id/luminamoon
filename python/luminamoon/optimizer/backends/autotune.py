@@ -196,7 +196,8 @@ def benchmark_backends(
         )
         if resolved_strategy == "full" and any((not _is_contiguous(p)) or is_dtensor(p) for p in flat):
             resolved_strategy = "budgeted"
-        hw = lum_mod.LuminaV.detect_hardware()
+        is_accel = device is not None and device.type in ("cuda", "xpu")
+        hw = {} if is_accel else lum_mod.LuminaV.detect_hardware()
         has_rust = lum_mod._luminamoon_rs is not None
         specs = _candidate_specs(
             flat, has_rust=has_rust, hw=hw, deterministic=deterministic,
@@ -373,7 +374,7 @@ def resolve_auto_execution(opt: Any, group: Dict[str, Any]) -> Optional[Executio
     is_torch = HAS_TORCH and torch is not None and isinstance(first, torch.Tensor)
     dev_type = first.device.type if is_torch else "cpu"
 
-    hw = lum_mod.LuminaV.detect_hardware()
+    hw = {} if dev_type in ("cuda", "xpu") else lum_mod.LuminaV.detect_hardware()
     specs = _candidate_specs(
         eligible, has_rust=has_rust, hw=hw, deterministic=deterministic,
         tune_fuse_tensors=False, explicit_candidates=None,

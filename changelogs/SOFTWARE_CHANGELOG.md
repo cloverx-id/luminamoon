@@ -12,6 +12,22 @@ For the mathematical and kernel evolution of the **LuminaV Optimizer** specifica
 
 ---
 
+## [2.1.3] - 2026-12-15
+
+Patch release for the `2.1.x` line fixing multi-GPU CUDA context overwriting in the Rust `CudaDriver` probe/execution path, adding scoped device restoration for `HipDriver`, and avoiding unnecessary Rust GPU driver probing on explicit CPU and PyTorch accelerator paths (such as DeepSpeed ZeRO CPU-Offload) without changing `LuminaV.MATH_VERSION` (`2.0.0`), public API signatures, defaults, or numerical parity.
+
+### Fixed
+- **Multi-GPU CUDA & HIP Context/Device Isolation (`optimizer/crates/luminav-triton-aot/src/{cuda_context,cuda_driver,hip_context,hip_driver,lib}.rs`)**:
+  * Updated `CudaDriver::probe()` to inspect the calling thread's active CUDA context/device (`cuCtxGetCurrent` / `cuCtxGetDevice`, and sole active primary context via `cuDevicePrimaryCtxGetState`, falling back to ordinal `0` when no active context device is resolved) and deferred `cuDevicePrimaryCtxRetain` until the first GPU operation so hardware probing creates zero CUDA contexts and allocates zero VRAM on any rank.
+  * Added an RAII `ScopedCudaContext` guard around `CudaDriver` memory, transfer, kernel launch, and module-unload operations (requiring `cuCtxGetCurrent` and gating free/unload calls on successful context entry) so the caller thread's prior CUDA context is restored on exit.
+  * Added an analogous RAII `ScopedHipDevice` guard around `HipDriver` operations so multi-GPU ROCm ranks keep their active HIP device binding, along with Rust unit tests covering CUDA and HIP device selection, restoration, and error paths.
+- **Skip Unnecessary Rust GPU Probing & Scope Triton Probe Context (`python/luminamoon/optimizer/backends/{probe,autotune}.py`, `tests/test_core_module_regressions.py`)**:
+  * Updated `dispatch_cpu_batch()` to call `detect_hardware()` only when the Rust extension is active and `execution` is `"cubecl"`, non-deterministic `"triton"`, or unresolved `"auto"`, avoiding unnecessary GPU driver probing on explicit `"simd"`, `"scalar"`, and `"eager"` CPU steps (including DeepSpeed ZeRO CPU-Offload).
+  * Skipped `detect_hardware()` in `resolve_auto_execution()` and `benchmark_backends()` when optimizing PyTorch CUDA/XPU tensors (whose candidate specs do not use Rust host hardware metadata), and scoped `probe_triton_runtime()` kernel execution inside `_get_device_context(target_dev)`.
+  * Added regression tests verifying that explicit CPU modes and CUDA `execution="auto"` do not invoke `detect_hardware()`, and that `detect_hardware()` preserves the active CUDA device on multi-GPU hosts.
+
+---
+
 ## [2.1.2] - 2026-12-14
 
 Patch release for the `2.1.x` line making distributed `execution="auto"` resolution rank-local, adding direct CPU checkpoint export (`state_dict(to_cpu=True)`) with FSDP2 `DTensor` reload support, and updating Triton 3.9/3.10 FP fusion flags without changing `LuminaV.MATH_VERSION` (`2.0.0`), defaults, or numerical parity.
