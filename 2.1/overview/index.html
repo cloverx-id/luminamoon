@@ -3140,7 +3140,7 @@
 <td style="text-align: left;"><code>lam</code></td>
 <td style="text-align: left;"><code>float</code></td>
 <td style="text-align: left;"><code>0.3</code></td>
-<td style="text-align: left;">L1 residual damping weight (λ, practical range <code>0.1</code>–<code>0.3</code>) on <code>&#124;dₜ&#124; = &#124;gₜ − mₜ₋₁&#124;</code> in 1-Buffer Triangle-Damped CLM (<code>buffer=1</code>) and Triangle Family (<code>buffer="T1"</code>, <code>"T2"</code>), paired with the triangle-inequality upper bound <code>&#124;w₁mₜ₋₁ + w₂gₜ&#124; ≤ w₁&#124;mₜ₋₁&#124; + w₂&#124;gₜ&#124;</code> (split <code>0.5λ&#124;dₜ&#124; + 0.5λσₜ</code> in <code>"T2"</code>).</td>
+<td style="text-align: left;">L1 residual damping weight (λ, practical range <code>0.1</code>–<code>0.3</code>) on <code>abs(d_t) = abs(g_t - m_{t-1})</code> in 1-Buffer Triangle-Damped CLM (<code>buffer=1</code>) and Triangle Family (<code>buffer="T1"</code>, <code>"T2"</code>), paired with the triangle-inequality upper bound <code>abs(w1 * m_{t-1} + w2 * g_t) &lt;= w1 * abs(m_{t-1}) + w2 * abs(g_t)</code> (split <code>0.5 * lam * abs(d_t) + 0.5 * lam * sigma_t</code> in <code>"T2"</code>).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>cautious</code></td>
