@@ -2967,7 +2967,7 @@
 
 
 <h1 id="getting-started">Getting Started<a class="headerlink" href="#getting-started" title="Permanent link">&para;</a></h1>
-<p>Setup guide, system requirements, source compilation, hardware verification, and framework integration examples for <strong>Lumina Moon <code>v2.1.0</code></strong> (<strong>LuminaV Math <code>v2.0.0</code></strong>, <strong>Ra-Family</strong>, and <strong>Data Engine</strong>).</p>
+<p>Setup guide, system requirements, source compilation, hardware verification, and framework integration examples for <strong>Lumina Moon <code>v2.1.1</code></strong> (<strong>LuminaV Math <code>v2.0.0</code></strong>, <strong>Ra-Family</strong>, and <strong>Data Engine</strong>).</p>
 <h2 id="system-requirements">System Requirements<a class="headerlink" href="#system-requirements" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Python</strong>: Version 3.10 or later (compatible with Python 3.10 through 3.15+, including free-threaded builds). Python 3.10 support is deprecated and scheduled to end in <code>2.2.0</code> (supported through <code>2.0.x</code> and <code>2.1.x</code>).</li>
@@ -3072,7 +3072,7 @@
 </span><span id="__span-5-14"><a id="__codelineno-5-14" name="__codelineno-5-14" href="#__codelineno-5-14"></a>    <span class="n">weight_decay</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span>
 </span><span id="__span-5-15"><a id="__codelineno-5-15" name="__codelineno-5-15" href="#__codelineno-5-15"></a>    <span class="n">buffer</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>        <span class="c1"># 2: Dual-Buffer CLM, 1: Single-Buffer TD-CLM</span>
 </span><span id="__span-5-16"><a id="__codelineno-5-16" name="__codelineno-5-16" href="#__codelineno-5-16"></a>    <span class="n">bound</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-</span><span id="__span-5-17"><a id="__codelineno-5-17" name="__codelineno-5-17" href="#__codelineno-5-17"></a>    <span class="n">cautious</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>  <span class="c1"># Default in v2.1.0; pass True for opt-in sign-aligned masking</span>
+</span><span id="__span-5-17"><a id="__codelineno-5-17" name="__codelineno-5-17" href="#__codelineno-5-17"></a>    <span class="n">cautious</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>  <span class="c1"># Default since v2.1.0; pass True for opt-in sign-aligned masking</span>
 </span><span id="__span-5-18"><a id="__codelineno-5-18" name="__codelineno-5-18" href="#__codelineno-5-18"></a><span class="p">)</span>
 </span><span id="__span-5-19"><a id="__codelineno-5-19" name="__codelineno-5-19" href="#__codelineno-5-19"></a>
 </span><span id="__span-5-20"><a id="__codelineno-5-20" name="__codelineno-5-20" href="#__codelineno-5-20"></a><span class="c1"># 3. Training loop with explicit gradients</span>
@@ -3111,7 +3111,7 @@
 </span><span id="__span-6-24"><a id="__codelineno-6-24" name="__codelineno-6-24" href="#__codelineno-6-24"></a>    <span class="n">buffer</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>               <span class="c1"># 2 = Dual-Buffer CLM</span>
 </span><span id="__span-6-25"><a id="__codelineno-6-25" name="__codelineno-6-25" href="#__codelineno-6-25"></a>    <span class="n">master_weights</span><span class="o">=</span><span class="s2">"full"</span><span class="p">,</span>  <span class="c1"># Maintain FP32 master weights and states ("none", "semi", or "full")</span>
 </span><span id="__span-6-26"><a id="__codelineno-6-26" name="__codelineno-6-26" href="#__codelineno-6-26"></a>    <span class="n">stochastic_rounding</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-</span><span id="__span-6-27"><a id="__codelineno-6-27" name="__codelineno-6-27" href="#__codelineno-6-27"></a>    <span class="n">cautious</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>  <span class="c1"># Default in v2.1.0; pass True for opt-in sign-aligned masking</span>
+</span><span id="__span-6-27"><a id="__codelineno-6-27" name="__codelineno-6-27" href="#__codelineno-6-27"></a>    <span class="n">cautious</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>  <span class="c1"># Default since v2.1.0; pass True for opt-in sign-aligned masking</span>
 </span><span id="__span-6-28"><a id="__codelineno-6-28" name="__codelineno-6-28" href="#__codelineno-6-28"></a><span class="p">)</span>
 </span><span id="__span-6-29"><a id="__codelineno-6-29" name="__codelineno-6-29" href="#__codelineno-6-29"></a>
 </span><span id="__span-6-30"><a id="__codelineno-6-30" name="__codelineno-6-30" href="#__codelineno-6-30"></a><span class="n">criterion</span> <span class="o">=</span> <span class="n">nn</span><span class="o">.</span><span class="n">MSELoss</span><span class="p">()</span>

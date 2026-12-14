@@ -2954,7 +2954,7 @@
   
 
 
-<h1 id="lumina-moon-data-engine-v210">Lumina Moon Data Engine v2.1.0<a class="headerlink" href="#lumina-moon-data-engine-v210" title="Permanent link">&para;</a></h1>
+<h1 id="lumina-moon-data-engine-v211">Lumina Moon Data Engine v2.1.1<a class="headerlink" href="#lumina-moon-data-engine-v211" title="Permanent link">&para;</a></h1>
 <p>Lumina Moon Data (<code>luminamoon.data</code>) provides text cleaning, SIMD normalization, heuristic quality filtering, exact and fuzzy deduplication, and crash-resilient checkpointing for Python and Rust data pipelines, including PyTorch, Hugging Face datasets, Ray, and WebDataset.</p>
 <hr />
 <h2 id="1-modular-architecture-responsibilities">1. Modular Architecture &amp; Responsibilities<a class="headerlink" href="#1-modular-architecture-responsibilities" title="Permanent link">&para;</a></h2>
@@ -2982,7 +2982,7 @@
 <tbody>
 <tr>
 <td style="text-align: left;"><strong><code>luminamoon.data.loader</code></strong>, <strong><code>packing</code></strong></td>
-<td style="text-align: left;"><code>DataPipeline</code>, packed <code>TokenBatch</code> (<code>causal_doc_mask()</code>, <code>as_xy()</code>, <code>.to()</code>), and <code>SequencePacker</code> (<code>best_fit</code>, <code>concat</code>, <code>pad</code>).</td>
+<td style="text-align: left;"><code>DataPipeline</code>, packed <code>TokenBatch</code> (<code>causal_doc_mask()</code>, <code>as_xy()</code>, <code>.to()</code>), and <code>SequencePacker</code> (<code>best_fit</code>, <code>concat</code>, <code>pad</code>, <code>continue</code>).</td>
 <td style="text-align: left;"><code>loader.py</code>, <code>_sources.py</code>, <code>packing.py</code></td>
 </tr>
 <tr>
@@ -3096,7 +3096,7 @@
 <div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">PIIMasker</span>
 </span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
 </span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="n">masker</span> <span class="o">=</span> <span class="n">PIIMasker</span><span class="p">(</span><span class="n">mask_emails</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">mask_ips</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">mask_api_keys</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="n">safe_text</span> <span class="o">=</span> <span class="n">masker</span><span class="o">.</span><span class="n">mask</span><span class="p">(</span><span class="s2">"Contact support@lumi.ai with key Bearer sk-1234567890abcdef1234567890abcdef"</span><span class="p">)</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="n">safe_text</span> <span class="o">=</span> <span class="n">masker</span><span class="o">.</span><span class="n">mask</span><span class="p">(</span><span class="s2">"Contact support@example.com with key Bearer sk-1234567890abcdef1234567890abcdef"</span><span class="p">)</span>
 </span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="c1"># Result: "Contact [EMAIL] with key [API_KEY]"</span>
 </span></code></pre></div>
 <h3 id="35-dual-layout-stringtensor-cpu-stringview-gpu-buffers">3.5. Dual-Layout StringTensor (CPU StringView &amp; GPU Buffers)<a class="headerlink" href="#35-dual-layout-stringtensor-cpu-stringview-gpu-buffers" title="Permanent link">&para;</a></h3>

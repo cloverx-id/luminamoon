@@ -3248,15 +3248,15 @@
 <td style="text-align: left;"><code>exp_avg</code> (<span class="arithmatex">\(m\)</span>) only.</td>
 </tr>
 <tr>
-<td style="text-align: left;"><strong>Memory Footprint</strong></td>
-<td style="text-align: left;">Same as AdamW (<span class="arithmatex">\(2\times\)</span> parameter size).</td>
-<td style="text-align: left;"><strong>50% state memory savings</strong> (<span class="arithmatex">\(1\times\)</span> parameter size).</td>
-<td style="text-align: left;">Same as AdamW (<span class="arithmatex">\(2\times\)</span> parameter size).</td>
-<td style="text-align: left;"><strong>50% state memory savings</strong> (<span class="arithmatex">\(1\times\)</span> parameter size).</td>
+<td style="text-align: left;"><strong>Memory Footprint (BF16, <code>master_weights="none"</code>)</strong></td>
+<td style="text-align: left;"><code>4 B/p</code> state / <code>6 B/p</code> total static (<code>-66.7%</code> state+MW vs FP32-master AdamW <code>12 B/p</code> state+MW / <code>14 B/p</code> total).</td>
+<td style="text-align: left;"><code>2 B/p</code> state / <code>4 B/p</code> total static (<code>-50%</code> state vs 2-buffer BF16; <code>-83.3%</code> vs FP32-master AdamW).</td>
+<td style="text-align: left;"><code>4 B/p</code> state / <code>6 B/p</code> total static (<code>-66.7%</code> state+MW vs FP32-master AdamW).</td>
+<td style="text-align: left;"><code>2 B/p</code> state / <code>4 B/p</code> total static (<code>-50%</code> state vs 2-buffer BF16; <code>-83.3%</code> vs FP32-master AdamW).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><strong>Scaling &amp; Bounds</strong></td>
-<td style="text-align: left;"><span class="arithmatex">\(\sigma _ t = \sqrt{v_t}\cdot c_1 + c_2\)</span> with one-step convex lookahead (<span class="arithmatex">\(\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}\)</span>) and degree-(13, 6) minimax rational <span class="arithmatex">\(\tanh\)</span> bounding.</td>
+<td style="text-align: left;"><span class="arithmatex">\(\sigma _ t = \max(\sqrt{v_t}\cdot c_1 + c_2, 10^{-12})\)</span> with one-step convex lookahead (<span class="arithmatex">\(\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}\)</span>) and degree-(13, 6) minimax rational <span class="arithmatex">\(\tanh\)</span> bounding.</td>
 <td style="text-align: left;">Triangle-inequality upper bound (<span class="arithmatex">\(\lvert w_1 m _ {t-1} + w_2 g_t\rvert \le w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert\)</span>) + <span class="arithmatex">\(L_1\)</span> residual damping <span class="arithmatex">\(\mathcal{E} _ t = w_1 \lvert m _ {t-1}\rvert + w_2 \lvert g_t\rvert + \lambda\lvert d_t\rvert + \epsilon _ {\text{eff}}\)</span> (<code>tanh</code>-free step direction; degree-(13, 6) minimax rational <span class="arithmatex">\(\tanh\)</span> update bounding).</td>
 <td style="text-align: left;">Triangle-inequality upper bound + <code>tanh</code>-free envelope <span class="arithmatex">\(\mathcal{E} _ t^{(\text{T2})} = w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert + 0.5\lambda\lvert d_t\rvert + 0.5\lambda\sigma_t + \epsilon _ {\text{eff}}\)</span> and rational bounds.</td>
 <td style="text-align: left;">Triangle-inequality upper bound + <code>tanh</code>-free and <code>sqrt</code>-free envelope <span class="arithmatex">\(\mathcal{E} _ t^{(\text{T1})} = w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert + \lambda\lvert d_t\rvert + \epsilon _ {\text{eff}}\)</span> and rational bounds.</td>
@@ -3370,7 +3370,7 @@ R = \mathrm{bound} _ {\text{ratio}} \cdot \max(\lVert \theta \rVert_2, 1.0), \qq
 <div class="arithmatex">\[
 \mathrm{mask}_i = \mathbb{I}(u_i \cdot g_i &gt; 0), \qquad \bar{m} = \max\left(\mathrm{clamp} _ {\text{min}}, \frac{1}{N}\sum _ {i=1}^N \mathrm{mask}_i\right), \qquad u _ {\text{eff}, i} = u_i \cdot \mathrm{mask}_i, \qquad \gamma = \frac{1}{\bar{m}}
 \]</div>
-<p>Dynamic scaling <span class="arithmatex">\(\gamma = \frac{1}{\bar{m}}\)</span> maintains effective update magnitude when a fraction of parameters is masked out.</p>
+<p>Dynamic scaling <span class="arithmatex">\(\gamma = \frac{1}{\bar{m}}\)</span> maintains effective update magnitude when a fraction of parameters is masked out. Note that on sparse-embedding language models, full-update masking can discard useful momentum and amplify gradient noise, which is why <code>cautious</code> defaults to <code>False</code> since <code>v2.1.0</code> (and leaves the default coordinate path completely free of global reductions and EMA lag).</p>
 <hr />
 <h2 id="5-fused-single-pass-execution">5. Fused Single-Pass Execution<a class="headerlink" href="#5-fused-single-pass-execution" title="Permanent link">&para;</a></h2>
 <p>By default, <code>fused_single_pass=True</code> is enabled:</p>
@@ -3445,15 +3445,15 @@ R = \mathrm{bound} _ {\text{ratio}} \cdot \max(\lVert \theta \rVert_2, 1.0), \qq
 </span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>    <span class="n">model</span><span class="o">.</span><span class="n">parameters</span><span class="p">(),</span>
 </span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>    <span class="n">lr</span><span class="o">=</span><span class="mf">3e-4</span><span class="p">,</span>
 </span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>    <span class="n">fsdp_sync</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>  <span class="c1"># Synchronizes reduction scalars and SR shard offsets across sharded ranks</span>
-</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>    <span class="n">cautious</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>    <span class="n">cautious</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>   <span class="c1"># Opt-in mode that uses cross-rank scalar sync (default is False)</span>
 </span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>    <span class="n">bound</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>    <span class="n">bound_type</span><span class="o">=</span><span class="s2">"radial"</span><span class="p">,</span>
+</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>    <span class="n">bound_type</span><span class="o">=</span><span class="s2">"radial"</span><span class="p">,</span>  <span class="c1"># Opt-in mode that uses cross-rank scalar sync (default is "coordinate")</span>
 </span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a><span class="p">)</span>
 </span></code></pre></div>
 <p>When <code>fsdp_sync=True</code>:</p>
 <ul>
-<li>Global reductions for <code>mask.sum()</code>, <span class="arithmatex">\(\lVert u\rVert_2^2\)</span>, and <span class="arithmatex">\(\lVert\theta\rVert_2^2\)</span> are batched into a single collective <code>all_reduce</code> over the active process group (including <code>DTensor</code> sharding meshes under FSDP2 and HSDP).</li>
-<li>Global flat-element shard offsets keep stateless stochastic rounding aligned across sharded ranks.</li>
+<li>Global reductions for <code>mask.sum()</code>, <span class="arithmatex">\(\lVert u\rVert_2^2\)</span>, and <span class="arithmatex">\(\lVert\theta\rVert_2^2\)</span> are batched into a single collective <code>all_reduce</code> over the active process group when <code>cautious=True</code> or <code>bound_type="radial"</code> (under default <code>cautious=False</code> + <code>bound_type="coordinate"</code>, no statistics <code>all_reduce</code> runs; only 1x per-group metadata <code>all_reduce(MAX)</code> runs in <code>opt.step()</code> to guard asymmetric <code>None</code> gradients).</li>
+<li>Local analytic <code>DTensor</code> shard offsets keep stateless stochastic rounding bit-identical to 1-GPU execution under <code>Shard(0)</code> (<code>fully_shard</code> default / <code>FlatParameter</code>); <code>Shard(-1)</code> on 2D/3D tensors produces valid disjoint per-rank PRNG streams rather than 1-GPU flat-index parity.</li>
 <li>Empty shards across ranks are handled deterministically without stalling collective barriers.</li>
 <li>If <code>fuse_tensors=True</code> is combined with <code>DTensor</code> parameters, LuminaV skips bucket coalescing for those sharded tensors and emits a warning.</li>
 </ul>

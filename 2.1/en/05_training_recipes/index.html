@@ -1041,10 +1041,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#5-end-to-end-fsdp2-torchcompile-attach_in_backward-loop" class="md-nav__link">
+  <a href="#5-end-to-end-fsdp2-torchcompile-and-attach_in_backward-loop" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        5. End-to-End FSDP2 + <code>torch.compile</code> + <code>attach_in_backward</code> Loop
+        5. End-to-End FSDP2, <code>torch.compile</code>, and <code>attach_in_backward</code> Loop
       </span>
     </span>
   </a>
@@ -2872,10 +2872,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#5-end-to-end-fsdp2-torchcompile-attach_in_backward-loop" class="md-nav__link">
+  <a href="#5-end-to-end-fsdp2-torchcompile-and-attach_in_backward-loop" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        5. End-to-End FSDP2 + <code>torch.compile</code> + <code>attach_in_backward</code> Loop
+        5. End-to-End FSDP2, <code>torch.compile</code>, and <code>attach_in_backward</code> Loop
       </span>
     </span>
   </a>
@@ -2967,7 +2967,7 @@
 
 
 <h1 id="practical-training-data-recipes">Practical Training &amp; Data Recipes<a class="headerlink" href="#practical-training-data-recipes" title="Permanent link">&para;</a></h1>
-<p>Copy-ready usage patterns for common training workflows in <strong>Loomy 2 (<code>luminamoon</code> v2.1.0)</strong>: skipping already-trained tokens on resume, preventing duplicate training across runs, masking prompt/padding tokens in SFT loss, long-context chunk continuation, and end-to-end training loops.</p>
+<p>Copy-ready usage patterns for common training workflows in <strong>Loomy 2 (<code>luminamoon</code> v2.1.1)</strong>: skipping already-trained tokens on resume, preventing duplicate training across runs, masking prompt/padding tokens in SFT loss, long-context chunk continuation, and end-to-end training loops.</p>
 <hr />
 <h2 id="1-skip-already-trained-tokens-on-crash-or-resume">1. Skip Already-Trained Tokens on Crash or Resume<a class="headerlink" href="#1-skip-already-trained-tokens-on-crash-or-resume" title="Permanent link">&para;</a></h2>
 <p>When a training run stops mid-epoch, you do not want to re-train on tokens already processed before the last saved step. <code>DataPipeline</code> tracks committed source cursors, out-of-order Best-Fit packed document indices, and deduplication WAL counts so resuming skips every committed batch automatically.</p>
@@ -3378,7 +3378,7 @@
 </span><span id="__span-8-53"><a id="__codelineno-8-53" name="__codelineno-8-53" href="#__codelineno-8-53"></a>            <span class="n">lane_histories</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">=</span> <span class="n">lane_histories</span><span class="p">[</span><span class="n">i</span><span class="p">][</span><span class="o">-</span><span class="n">max_history</span><span class="p">:]</span>
 </span></code></pre></div>
 <hr />
-<h2 id="5-end-to-end-fsdp2-torchcompile-attach_in_backward-loop">5. End-to-End FSDP2 + <code>torch.compile</code> + <code>attach_in_backward</code> Loop<a class="headerlink" href="#5-end-to-end-fsdp2-torchcompile-attach_in_backward-loop" title="Permanent link">&para;</a></h2>
+<h2 id="5-end-to-end-fsdp2-torchcompile-and-attach_in_backward-loop">5. End-to-End FSDP2, <code>torch.compile</code>, and <code>attach_in_backward</code> Loop<a class="headerlink" href="#5-end-to-end-fsdp2-torchcompile-and-attach_in_backward-loop" title="Permanent link">&para;</a></h2>
 <p>Combining <code>DataPipeline</code>, <code>LinearCrossEntropy</code>, <code>LuminaV</code>, PyTorch FSDP2 (<code>fully_shard</code>), and <code>attach_in_backward</code> to step parameters and free gradients layer-by-layer during the backward pass:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
 </span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">torch.distributed.fsdp</span><span class="w"> </span><span class="kn">import</span> <span class="n">fully_shard</span>

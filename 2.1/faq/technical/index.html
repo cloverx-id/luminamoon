@@ -2875,10 +2875,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#any-known-caveats-in-210-i-should-know-before-jumping-in" class="md-nav__link">
+  <a href="#any-known-caveats-in-211-i-should-know-before-jumping-in" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Any known caveats in <code>2.1.0</code> I should know before jumping in?
+        Any known caveats in <code>2.1.1</code> I should know before jumping in?
       </span>
     </span>
   </a>
@@ -3298,10 +3298,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#any-known-caveats-in-210-i-should-know-before-jumping-in" class="md-nav__link">
+  <a href="#any-known-caveats-in-211-i-should-know-before-jumping-in" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Any known caveats in <code>2.1.0</code> I should know before jumping in?
+        Any known caveats in <code>2.1.1</code> I should know before jumping in?
       </span>
     </span>
   </a>
@@ -3632,7 +3632,7 @@
 <p>Because it doesn't touch stateful <code>torch.rand</code> streams that can drift across ranks. <code>LuminaV</code> generates rounding noise from a <strong>stateless MurmurHash3-style + 3D Weyl-Kronecker counter PRNG</strong> keyed by <code>(seed, step, param_index, global_element_offset)</code>:</p>
 <ul>
 <li>Under <strong>DDP</strong>, every rank computes identical element indices and lands on identical rounded 16-bit weights without broadcasting RNG state.</li>
-<li>Under <strong>FSDP2</strong>, <code>LuminaV</code> extracts each shard's global element offset so sharded <code>DTensor</code> updates match unsharded single-GPU stochastic rounding element-for-element.</li>
+<li>Under <strong>FSDP2</strong>, <code>LuminaV</code> extracts each shard's global element offset so <code>Shard(0)</code> (<code>fully_shard</code> default) <code>DTensor</code> updates match unsharded single-GPU stochastic rounding element-for-element (<code>Shard(-1)</code> on 2D/3D tensors uses disjoint per-rank PRNG streams rather than 1-GPU flat-index parity).</li>
 </ul>
 <h3 id="does-luminav-work-with-torchcompile-cuda-graphs-checkpoints-and-hf-trainer-accelerate">Does <code>LuminaV</code> work with <code>torch.compile</code>, CUDA Graphs, checkpoints, and HF <code>Trainer</code> / <code>Accelerate</code>?<a class="headerlink" href="#does-luminav-work-with-torchcompile-cuda-graphs-checkpoints-and-hf-trainer-accelerate" title="Permanent link">&para;</a></h3>
 <p>Yes across the board, with the usual sharp edges already guarded:</p>
@@ -3745,7 +3745,7 @@
 <h3 id="what-works-on-linux-windows-macos-mps-amd-rocm-and-colab-t4">What works on Linux, Windows, macOS (<code>MPS</code>), AMD <code>ROCm</code>, and Colab T4?<a class="headerlink" href="#what-works-on-linux-windows-macos-mps-amd-rocm-and-colab-t4" title="Permanent link">&para;</a></h3>
 <p>Most setups work straight from a prebuilt wheel; building from source is only needed for optional Cargo features:</p>
 <ul>
-<li><strong>Linux CUDA (<code>sm_75+</code>):</strong> Prebuilt <code>manylinux</code> wheels (Python <code>3.10</code> to <code>3.15+</code>, with Linux CI also testing free-threaded <code>3.14t</code>/<code>3.15t</code>) + Triton JIT (<code>pip install "luminamoon[gpu]"</code>). On <strong>Colab / Kaggle T4 (<code>sm_75</code>)</strong>, use <code>torch.float16</code> + <code>master_weights="none"</code> (or <code>"semi"</code>) for pure FP16, or <code>torch.amp.autocast("cuda", dtype=torch.float16)</code> + <code>torch.amp.GradScaler("cuda")</code> for AMP FP32 weights.</li>
+<li><strong>Linux CUDA (<code>sm_75+</code>):</strong> Prebuilt <code>manylinux</code> wheels (Python <code>3.10</code> to <code>3.15+</code>, with Linux CI also testing free-threaded <code>3.14t</code>/<code>3.15t</code>) + Triton JIT (<code>pip install "luminamoon[gpu]"</code>). On <strong>Colab / Kaggle T4 (<code>sm_75</code>)</strong>, pair <code>torch.float16</code> (<code>master_weights="none"</code> or <code>"semi"</code>) or <code>torch.amp.autocast("cuda", dtype=torch.float16)</code> with <code>torch.amp.GradScaler("cuda")</code> so layer gradients do not underflow during <code>loss.backward()</code>.</li>
 <li><strong>Windows (<code>win_amd64</code>):</strong> Prebuilt wheel runs out of the box on CPU (Rust SIMD) and CUDA (PyTorch <code>eager</code>) even without Visual Studio C++ Build Tools; install <code>triton-windows</code> + MSVC <code>cl.exe</code> when you want fused Triton GPU kernels.</li>
 <li><strong>macOS Apple Silicon (<code>macosx_11_0_arm64</code>):</strong> Prebuilt wheel runs CPU tensors via Rust ARM64 <code>NEON</code>, and PyTorch <code>MPS</code> tensors via PyTorch <code>eager</code> on Metal (Triton JIT targets CUDA/XPU).</li>
 <li><strong>AMD <code>ROCm</code>:</strong> PyTorch ROCm GPU tensors route through Triton JIT (when available) or PyTorch <code>eager</code>, while host-backed Rust Triton AOT includes 5 ROCm targets (<code>gfx908..gfx1103</code>).</li>
@@ -3758,11 +3758,11 @@
 </ul>
 </li>
 </ul>
-<h3 id="any-known-caveats-in-210-i-should-know-before-jumping-in">Any known caveats in <code>2.1.0</code> I should know before jumping in?<a class="headerlink" href="#any-known-caveats-in-210-i-should-know-before-jumping-in" title="Permanent link">&para;</a></h3>
+<h3 id="any-known-caveats-in-211-i-should-know-before-jumping-in">Any known caveats in <code>2.1.1</code> I should know before jumping in?<a class="headerlink" href="#any-known-caveats-in-211-i-should-know-before-jumping-in" title="Permanent link">&para;</a></h3>
 <p>Always better to hear the rough edges up front:</p>
 <ul>
 <li><strong>Experimental modules:</strong> <code>luminamoon.experimental.*</code> remains opt-in research code and may change across minor releases without a deprecation window.</li>
-<li><strong>GPU test coverage:</strong> Internal <code>2.0.x</code>/<code>2.1.0</code> GPU testing has run on NVIDIA <strong>L4 (<code>sm_89</code>)</strong> and <strong>2x T4 (<code>sm_75</code>)</strong> (alongside Linux, Windows, and macOS CPU CI). Large multi-node clusters and non-NVIDIA datacenter GPUs haven't been benchmarked at scale internally.</li>
+<li><strong>GPU test coverage:</strong> Internal <code>2.0.x</code>/<code>2.1.x</code> GPU testing has run on NVIDIA <strong>L4 (<code>sm_89</code>)</strong> and <strong>2x T4 (<code>sm_75</code>)</strong> (alongside Linux, Windows, and macOS CPU CI). Large multi-node clusters and non-NVIDIA datacenter GPUs haven't been benchmarked at scale internally.</li>
 <li><strong>Python 3.10 deprecation notice:</strong> Importing <code>luminamoon</code> on Python 3.10 emits a <code>DeprecationWarning</code>. Python 3.10 remains supported through <code>2.0.x</code> and <code>2.1.x</code> (with a 6-month security-only bridge on <code>2.1.x</code>) and is scheduled to be dropped in <code>2.2.0</code>.</li>
 <li><strong>Internal checks vs published papers:</strong> Numbers listed in changelogs come from single-run or small-scale internal integration checks, not peer-reviewed multi-seed benchmarks.</li>
 </ul>

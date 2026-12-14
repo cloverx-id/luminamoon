@@ -3995,7 +3995,7 @@
 <td style="text-align: left;"><code>float</code></td>
 <td style="text-align: left;"><code>0.8</code></td>
 <td style="text-align: left;"><span class="arithmatex">\(&gt; 0.0\)</span></td>
-<td style="text-align: left;">Temperature parameter for Dual-Buffer Convex Lookahead Momentum (CLM) scaling (default <code>0.8</code>; <code>2.0</code>–<code>3.0</code> is a useful opt-in range for high-LR LLM pretraining).</td>
+<td style="text-align: left;">Temperature parameter for Dual-Buffer Convex Lookahead Momentum (CLM) scaling (default <code>0.8</code>; <code>2.0</code>–<code>3.0</code> is a useful opt-in range for high-LR LLM pretraining; note: raising <code>lr</code> alongside <code>tau</code> also scales effective decoupled weight decay <code>lr * weight_decay</code> unless <code>weight_decay</code> is scaled down proportionally).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>lam</code></td>
@@ -4079,7 +4079,7 @@
 <td style="text-align: left;"><code>bool</code></td>
 <td style="text-align: left;"><code>True</code></td>
 <td style="text-align: left;"><code>True</code>, <code>False</code></td>
-<td style="text-align: left;">Blends parameter update and EMA tracking into a single kernel pass.</td>
+<td style="text-align: left;">Active only when <code>cautious=True</code> or <code>bound_type="radial"</code> (<code>needs_ema_sync=True</code>): fuses parameter updates with lagged EMA scalar tracking for <code>t &gt; 1</code>. Default <code>cautious=False</code> + <code>bound_type="coordinate"</code> runs an elementwise single-pass update with zero EMA lag.</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>fuse_tensors</code></td>

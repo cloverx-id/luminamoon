@@ -2828,7 +2828,7 @@
 </ul>
 </li>
 <li><strong>Deterministic Stochastic Rounding</strong>:<ul>
-<li>Every parameter uses spatial seeds derived via <code>derive_spatial_seeds(base_seed, param_idx)</code> and <code>derive_variance_seed(seed_m)</code> paired with 3D Weyl-Kronecker step offsets (<code>derive_weyl_step_offsets(step)</code>), keeping results reproducible across threads and backends.</li>
+<li>Every parameter uses spatial seeds derived via <code>derive_spatial_seeds(base_seed, param_idx)</code> and <code>derive_variance_seed(seed_m)</code> paired with 3D Weyl-Kronecker step offsets (<code>derive_weyl_step_offsets(step)</code>), keeping results deterministic per backend (<code>0.0</code> bit-exact across Rust Scalar, AVX-512 SIMD, and CubeCL CUDA on 16-bit modes, and <code>&lt;= 1 ULP</code> across Triton, PyTorch Eager, and NumPy due to FMA vs non-FMA rounding).</li>
 </ul>
 </li>
 <li><strong>Low-Precision State Management</strong>:<ul>

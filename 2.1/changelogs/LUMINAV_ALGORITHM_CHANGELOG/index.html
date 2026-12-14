@@ -4080,8 +4080,8 @@
 <h2 id="200-2026-11-24">[2.0.0] - 2026-11-24<a class="headerlink" href="#200-2026-11-24" title="Permanent link">&para;</a></h2>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong>32-Bit MurmurHash3 + 3D Weyl-Kronecker Stochastic Rounding</strong>:</li>
-<li>Combines 32-bit MurmurHash3 spatial hashing across <code>(idx, seed)</code> with 3D Weyl-Kronecker step offsets (<code>WEYL_C_PHI = 0x9E3779B9</code>, <code>WEYL_C_SQRT2 = 0x6A09E667</code>, <code>WEYL_C_SQRT3 = 0xBB67AE85</code>) using independent salts (<code>seed_p</code>, <code>seed_m</code>, <code>seed_v</code>).</li>
+<li><strong>32-Bit MurmurHash3-style + 3D Weyl-Kronecker Stochastic Rounding</strong>:</li>
+<li>Combines 32-bit MurmurHash3-style (<code>fmix32</code> variant) spatial hashing across <code>(idx, seed)</code> with 3D Weyl-Kronecker step offsets (<code>WEYL_C_PHI = 0x9E3779B9</code>, <code>WEYL_C_SQRT2 = 0x6A09E667</code>, <code>WEYL_C_SQRT3 = 0xBB67AE85</code>) using independent salts (<code>seed_p</code>, <code>seed_m</code>, <code>seed_v</code>).</li>
 <li>Uses unsigned logical right shifts across all 6 backends (<code>PyTorch</code>, <code>Triton JIT</code>, <code>Triton AOT</code>, <code>CubeCL</code>, <code>Rust SIMD</code>, and <code>Scalar</code>), keeping identical PRNG outputs across <code>u32</code> and signed <code>i32</code> runtimes.</li>
 <li><strong>Cautious Weight Decay (<code>cautious_weight_decay=False</code>)</strong>:</li>
 <li>Applies decoupled weight decay selectively on coordinates where the update step aligns with the parameter sign (<code>step_val * param &gt;= 0.0</code>), reducing shrinkage on parameters moving away from zero.</li>
@@ -4091,6 +4091,7 @@
 <li>
 <p>Adds an opt-in pairwise Cayley rotation (no extra optimizer state) applied to adjacent momentum coordinates <span class="arithmatex">\((m _ {2k}, m _ {2k+1})\)</span> before the EMA update across all four buffer modes (<code>1</code>, <code>2</code>, <code>"T1"</code>, <code>"T2"</code>) on PyTorch eager, Triton JIT, CubeCL, Rust SIMD, Scalar, and NumPy backends (precompiled Triton AOT binaries target <code>momentum_type="standard"</code>, and an unpaired trailing coordinate is left unchanged):</p>
 <div class="arithmatex">\[c = m _ 0 g _ 1 - m _ 1 g _ 0, \qquad d = m _ 0 g _ 0 + m _ 1 g _ 1, \qquad s = (1 - \beta _ 1)\frac{c}{2\lvert d \rvert + \lvert c \rvert + \epsilon}\]</div>
+<p><em>(Since <code>2.0.0rc2</code>, the implementation rescales each pair by its infinity norms <span class="arithmatex">\(s_m = \max(|m_0|, |m_1|)\)</span> and <span class="arithmatex">\(s_g = \max(|g_0|, |g_1|)\)</span> with <span class="arithmatex">\(\epsilon / (s_m s_g)\)</span> to prevent <code>float32</code> overflow on large magnitudes; see <code>docs/optimize/core/README.md</code>.)</em></p>
 <div class="arithmatex">\[c _ {\text{rot}} = \frac{1 - s^2}{1 + s^2}, \qquad s _ {\text{rot}} = \frac{2s}{1 + s^2}, \qquad (m _ 0^{\text{rot}}, m _ 1^{\text{rot}}) = (m _ 0 c _ {\text{rot}} - m _ 1 s _ {\text{rot}},\; m _ 0 s _ {\text{rot}} + m _ 1 c _ {\text{rot}})\]</div>
 </li>
 <li>
