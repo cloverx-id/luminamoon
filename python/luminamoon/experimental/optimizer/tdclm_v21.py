@@ -7,7 +7,7 @@ without modifying stable production ``LuminaV`` APIs:
 1. ``cautious: bool | Literal["off", "full", "momentum"] = False`` (discrete-time adaptation
    of continuous-time Liang et al., ICLR 2026 Eq. 5 alongside v2.0 full masking and off default).
 2. ``beta2_state`` decoupled momentum horizon for 1-buffer ``TD-CLM`` (0 extra bytes;
-   uses the production ``beta1^2`` lookahead, triangle-envelope denominator, and rational
+   uses the production ``beta1^2`` lookahead, triangle-inequality upper-bound denominator, and rational
    coordinate bound so ``cautious=False, beta2_state=None, eco_feedback=False`` matches
    production ``LuminaV(buffer="t1")`` as a direct baseline).
 3. ``eco_feedback`` bounded zero-memory weight quantization error-feedback adaptation
@@ -102,7 +102,7 @@ class LuminaVExperimentalV21(Optimizer):
     """Experimental optimizer testing v2.1.0 candidates (momentum-only cautious, decoupled beta2, ECO feedback).
 
     Note: ``buffer="1"`` aligns with production ``LuminaV(buffer="t1")`` (``beta1^2`` lookahead,
-    triangle-envelope denominator, and rational step bound) for direct ablations, whereas
+    triangle-inequality upper-bound denominator, and rational step bound) for direct ablations, whereas
     ``buffer="t2"`` uses a zero-sqrt L1-belief prototype distinct from production
     ``LuminaV(buffer="t2")`` (L2-sqrt variance).
     """
@@ -254,7 +254,7 @@ class LuminaVExperimentalV21(Optimizer):
                     m_dir_prev = m_prev
 
                 if buf_mode == "1":
-                    # Production TD-CLM lookahead (beta1^2) + triangle-envelope denominator with
+                    # Production TD-CLM lookahead (beta1^2) + triangle-inequality upper-bound denominator with
                     # optional decoupled state beta2_state (0 extra bytes).
                     beta1_sq = beta1 * beta1
                     one_m_b1_sq = 1.0 - beta1_sq

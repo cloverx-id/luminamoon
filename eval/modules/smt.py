@@ -275,7 +275,7 @@ def run_smt_checks() -> bool:
     res_minimax_denom = _prove(s_minimax, Or(q_p <= 0, q_p < b0))
     res_minimax_range = _prove(s_minimax, x_p >= 0, x_p <= RealVal("7.9988117"), Or(p_p <= 0, x_p * p_p >= q_p))
 
-    # v2.0.0 invariants: T2 envelope, T1/T2 rational bounds, bound_floor, RTV, CWD
+    # v2.0.0 invariants: T2 upper bound, T1/T2 rational bounds, bound_floor, RTV, CWD
     sigma_t2 = Real("sigma_t2")
     env_t2 = w1 * abs_m + w2 * abs_g + 0.5 * lam * abs_diff + 0.5 * lam * sigma_t2 + eps
     res_t2_env = _prove(solver, *base_conds, sigma_t2 >= 0, Or(env_t2 <= 0, abs_clm_m >= env_t2))
@@ -324,7 +324,7 @@ def run_smt_checks() -> bool:
         ("12. Descent Direction Alignment >= 0 (Q12)", res_descent),
         ("13. Minimax [13/6] Denominator Positivity (Q13)", res_minimax_denom),
         ("14. Minimax [13/6] Strict Unit Bound (Q14)", res_minimax_range),
-        ("15. T2 Triangle Envelope |u_t| < 1.0 (Q15)", res_t2_env),
+        ("15. T2 Triangle Upper Bound |u_t| < 1.0 (Q15)", res_t2_env),
         ("16. T1/T2 Rational Coordinate Bound (Q16)", res_rat_coord),
         ("17. T1/T2 Rational Radial Contraction (Q17)", res_rat_rad),
         ("18. Configurable bound_floor Positivity (Q18)", res_bfloor),
