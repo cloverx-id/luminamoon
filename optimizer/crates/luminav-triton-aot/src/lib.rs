@@ -2,7 +2,9 @@
 
 mod buffer_pool;
 pub mod c_api;
+mod cuda_context;
 pub mod cuda_driver;
+mod hip_context;
 pub mod hip_driver;
 pub mod manifest;
 pub mod sha256;
