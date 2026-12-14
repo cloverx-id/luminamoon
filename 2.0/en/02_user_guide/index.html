@@ -3248,15 +3248,15 @@
 <td style="text-align: left;"><code>exp_avg</code> (<span class="arithmatex">\(m\)</span>) only.</td>
 </tr>
 <tr>
-<td style="text-align: left;"><strong>Memory Footprint</strong></td>
-<td style="text-align: left;">Same as AdamW (<span class="arithmatex">\(2\times\)</span> parameter size).</td>
-<td style="text-align: left;"><strong>50% state memory savings</strong> (<span class="arithmatex">\(1\times\)</span> parameter size).</td>
-<td style="text-align: left;">Same as AdamW (<span class="arithmatex">\(2\times\)</span> parameter size).</td>
-<td style="text-align: left;"><strong>50% state memory savings</strong> (<span class="arithmatex">\(1\times\)</span> parameter size).</td>
+<td style="text-align: left;"><strong>Memory Footprint (BF16, <code>master_weights="none"</code>)</strong></td>
+<td style="text-align: left;"><code>4 B/p</code> state / <code>6 B/p</code> total static (<code>-66.7%</code> state+MW vs FP32-master AdamW <code>12 B/p</code> state+MW / <code>14 B/p</code> total).</td>
+<td style="text-align: left;"><code>2 B/p</code> state / <code>4 B/p</code> total static (<code>-50%</code> state vs 2-buffer BF16; <code>-83.3%</code> vs FP32-master AdamW).</td>
+<td style="text-align: left;"><code>4 B/p</code> state / <code>6 B/p</code> total static (<code>-66.7%</code> state+MW vs FP32-master AdamW).</td>
+<td style="text-align: left;"><code>2 B/p</code> state / <code>4 B/p</code> total static (<code>-50%</code> state vs 2-buffer BF16; <code>-83.3%</code> vs FP32-master AdamW).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><strong>Scaling &amp; Bounds</strong></td>
-<td style="text-align: left;"><span class="arithmatex">\(\sigma _ t = \sqrt{v_t}\cdot c_1 + c_2\)</span> with one-step convex lookahead (<span class="arithmatex">\(\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}\)</span>) and degree-(13, 6) minimax rational <span class="arithmatex">\(\tanh\)</span> bounding.</td>
+<td style="text-align: left;"><span class="arithmatex">\(\sigma _ t = \max(\sqrt{v_t}\cdot c_1 + c_2, 10^{-12})\)</span> with one-step convex lookahead (<span class="arithmatex">\(\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}\)</span>) and degree-(13, 6) minimax rational <span class="arithmatex">\(\tanh\)</span> bounding.</td>
 <td style="text-align: left;">Triangle-inequality upper bound (<span class="arithmatex">\(\lvert w_1 m _ {t-1} + w_2 g_t\rvert \le w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert\)</span>) + <span class="arithmatex">\(L_1\)</span> residual damping <span class="arithmatex">\(\mathcal{E} _ t = w_1 \lvert m _ {t-1}\rvert + w_2 \lvert g_t\rvert + \lambda\lvert d_t\rvert + \epsilon _ {\text{eff}}\)</span> (<code>tanh</code>-free step direction; degree-(13, 6) minimax rational <span class="arithmatex">\(\tanh\)</span> update bounding).</td>
 <td style="text-align: left;">Triangle-inequality upper bound + <code>tanh</code>-free envelope <span class="arithmatex">\(\mathcal{E} _ t^{(\text{T2})} = w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert + 0.5\lambda\lvert d_t\rvert + 0.5\lambda\sigma_t + \epsilon _ {\text{eff}}\)</span> and rational bounds.</td>
 <td style="text-align: left;">Triangle-inequality upper bound + <code>tanh</code>-free and <code>sqrt</code>-free envelope <span class="arithmatex">\(\mathcal{E} _ t^{(\text{T1})} = w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert + \lambda\lvert d_t\rvert + \epsilon _ {\text{eff}}\)</span> and rational bounds.</td>
@@ -3452,7 +3452,7 @@ R = \mathrm{bound} _ {\text{ratio}} \cdot \max(\lVert \theta \rVert_2, 1.0), \qq
 <p>When <code>fsdp_sync=True</code>:</p>
 <ul>
 <li>Global reductions for <code>mask.sum()</code>, <span class="arithmatex">\(\lVert u\rVert_2^2\)</span>, and <span class="arithmatex">\(\lVert\theta\rVert_2^2\)</span> are batched into a single collective <code>all_reduce</code> over the active process group (including <code>DTensor</code> sharding meshes under FSDP2 and HSDP).</li>
-<li>Global flat-element shard offsets keep stateless stochastic rounding aligned across sharded ranks.</li>
+<li>Local analytic <code>DTensor</code> shard offsets keep stateless stochastic rounding bit-identical to 1-GPU execution under <code>Shard(0)</code> (<code>fully_shard</code> default / <code>FlatParameter</code>); <code>Shard(-1)</code> on 2D/3D tensors produces valid disjoint per-rank PRNG streams rather than 1-GPU flat-index parity.</li>
 <li>Empty shards across ranks are handled deterministically without stalling collective barriers.</li>
 <li>If <code>fuse_tensors=True</code> is combined with <code>DTensor</code> parameters, LuminaV skips bucket coalescing for those sharded tensors and emits a warning.</li>
 </ul>
