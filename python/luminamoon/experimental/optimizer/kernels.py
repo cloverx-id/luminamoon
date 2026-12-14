@@ -444,7 +444,7 @@ def launch_triton_fp8_packed16_step(
         USE_CAUTIOUS=bool(use_cautious), USE_CWD=bool(use_cwd),
         USE_NATIVE_FP8=_device_supports_native_fp8(w.device),
         USE_BF16_SR=bf16_sr, USE_FP16_SR=fp16_sr,
-        BLK=block_size, BLOCKS_PER_PROG=bpp, RESET_S=reset_s, num_warps=warps,  # type: ignore[call-arg]
+        BLK=block_size, BLOCKS_PER_PROG=bpp, RESET_S=reset_s, num_warps=warps, enable_fp_fusion=True,  # type: ignore[call-arg]
     )
 
 
@@ -473,7 +473,7 @@ def launch_triton_mix_fp8_fp4_step(
         USE_CAUTIOUS=bool(use_cautious), USE_CWD=bool(use_cwd),
         USE_NATIVE_FP8=_device_supports_native_fp8(w.device),
         USE_BF16_SR=bf16_sr, USE_FP16_SR=fp16_sr,
-        PAIRS_PER_BLK=block_size // 2, BLOCKS_PER_PROG=bpp, RESET_S=reset_s, num_warps=warps,  # type: ignore[call-arg]
+        PAIRS_PER_BLK=block_size // 2, BLOCKS_PER_PROG=bpp, RESET_S=reset_s, num_warps=warps, enable_fp_fusion=True,  # type: ignore[call-arg]
     )
 
 
@@ -500,7 +500,7 @@ def launch_triton_fp4_packed8_step(
         IS_STEP_ONE=(step_num == 1), USE_RTV=bool(use_rtv), USE_BOUND=bool(use_bound),
         USE_CAUTIOUS=bool(use_cautious), USE_CWD=bool(use_cwd),
         USE_BF16_SR=bf16_sr, USE_FP16_SR=fp16_sr,
-        BLK=block_size, BLOCKS_PER_PROG=bpp, RESET_S=reset_s, num_warps=warps,  # type: ignore[call-arg]
+        BLK=block_size, BLOCKS_PER_PROG=bpp, RESET_S=reset_s, num_warps=warps, enable_fp_fusion=True,  # type: ignore[call-arg]
     )
 
 
