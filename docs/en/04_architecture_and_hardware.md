@@ -1,10 +1,10 @@
 # Architecture & Hardware Acceleration
 
-Technical architecture overview of **Lumina Moon (`luminamoon` `v2.1.0`, LuminaV Math `v2.0.0`)**, covering the unified cross-subsystem layout, the **LuminaV Optimizer** compute hierarchy, the **Lumina Moon Data Engine** text preprocessing and SIMD pipeline, practical workload selection, direct buffer memory protocols, and free-threaded Python (`abi3t` / PEP 803 for PEP 703) execution.
+Technical architecture overview of **Lumina Moon (`luminamoon` `v2.1.1`, LuminaV Math `v2.0.0`)**, covering the unified cross-subsystem layout, the **LuminaV Optimizer** compute hierarchy, the **Lumina Moon Data Engine** text preprocessing and SIMD pipeline, practical workload selection, direct buffer memory protocols, and free-threaded Python (`abi3t` / PEP 803 for PEP 703) execution.
 
 ---
 
-## 0. Unified System Architecture (`luminamoon` `v2.1.0`)
+## 0. Unified System Architecture (`luminamoon` `v2.1.1`)
 
 `luminamoon` is structured as three composable core subsystems (`luminamoon.data`, `luminamoon.nn`, `luminamoon.optimizer`), an offline/diagnostic CLI (`luminamoon.cli`), and an isolated opt-in research namespace (`luminamoon.experimental`) that reuses production primitives one-way without altering stable `2.x` contracts:
 
@@ -130,7 +130,7 @@ Use this quick decision table to match common training or data workflows to the 
 
 | Workload Scenario | Recommended Components & Flags | Practical Caveats & Non-Goals | Recipe / Guide |
 | :--- | :--- | :--- | :--- |
-| **BF16 LLM Pretraining (Single-GPU or FSDP2/HSDP)** | `LuminaV(buffer=2, master_weights="none", cautious=False, stochastic_rounding=True)` (`buffer=1` for 50% lower state VRAM; `fsdp_sync=True` on FSDP2/HSDP; opt-in `tau` in `2.0–3.0` for high LR) | Keep `fuse_tensors=False` on LLMs and FSDP2; leave `fsdp_sync=False` for replicated DDP; `attach_in_backward()` disables cross-rank `fsdp_sync` collectives inside hooks. | [05. Training Recipes](05_training_recipes.md#5-end-to-end-fsdp2-torchcompile-attach_in_backward-loop) |
+| **BF16 LLM Pretraining (Single-GPU or FSDP2/HSDP)** | `LuminaV(buffer=2, master_weights="none", cautious=False, stochastic_rounding=True)` (`buffer=1` for 50% lower state VRAM; `fsdp_sync=True` on FSDP2/HSDP; opt-in `tau` in `2.0–3.0` for high LR — note: raising `lr` alongside `tau` also scales effective decoupled weight decay `lr * weight_decay` unless `weight_decay` is scaled down proportionally) | Keep `fuse_tensors=False` on LLMs and FSDP2; leave `fsdp_sync=False` for replicated DDP; `attach_in_backward()` disables cross-rank `fsdp_sync` collectives inside hooks. | [05. Training Recipes](05_training_recipes.md#5-end-to-end-fsdp2-torchcompile-and-attach_in_backward-loop) |
 | **FP16 Training on Non-BF16 GPUs (e.g. T4 `sm_75`)** | `LuminaV(buffer=2` or `1, master_weights="none"` or `"semi", stochastic_rounding=True)` + `torch.amp.GradScaler("cuda")` | Bitwise-BF16 state encoding protects optimizer states only; `GradScaler` is still required during `loss.backward()` so layer gradients do not underflow in FP16. | [02. User Guide](02_user_guide.md#fp16-training-and-gradscaler-language-and-vision-models) |
 | **Vision / Diffusion Training (CNN, ViT, DiT)** | `LuminaV(buffer=1` or `2, bound_type="coordinate", cautious=False)` (`lam` in `0.1–0.3`; optional `fuse_tensors=True` for DRAM/TLB locality) | On small models fitting inside GPU L2 cache (e.g. `< 25M` params on L4 48 MB L2), Python host dispatch + richer ALU can offset HBM savings; profile on your model size. | [02. User Guide](02_user_guide.md#1-selecting-optimizer-buffer-modes-2-1-t2-t1) |
 | **Crash-Resumable Streaming Corpus & SFT Packing** | `DataPipeline(packing="best_fit"` or `"continue", quality="fineweb", dedup="exact", checkpoint=...)` + `HashPinFilter` + `pipe.commit()` | Call `pipe.commit()` only after `torch.save()`; set `shift_labels=False` (or `batch.as_hf_inputs()`) for Hugging Face `AutoModelForCausalLM` to avoid double-shifting. | [05. Training Recipes](05_training_recipes.md#1-skip-already-trained-tokens-on-crash-or-resume) |

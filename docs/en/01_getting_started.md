@@ -1,6 +1,6 @@
 # Getting Started
 
-Setup guide, system requirements, source compilation, hardware verification, and framework integration examples for **Lumina Moon `v2.1.0`** (**LuminaV Math `v2.0.0`**, **Ra-Family**, and **Data Engine**).
+Setup guide, system requirements, source compilation, hardware verification, and framework integration examples for **Lumina Moon `v2.1.1`** (**LuminaV Math `v2.0.0`**, **Ra-Family**, and **Data Engine**).
 
 ## System Requirements
 
@@ -125,7 +125,7 @@ optimizer = LuminaV(
     weight_decay=0.01,
     buffer=2,        # 2: Dual-Buffer CLM, 1: Single-Buffer TD-CLM
     bound=True,
-    cautious=False,  # Default in v2.1.0; pass True for opt-in sign-aligned masking
+    cautious=False,  # Default since v2.1.0; pass True for opt-in sign-aligned masking
 )
 
 # 3. Training loop with explicit gradients
@@ -168,7 +168,7 @@ optimizer = LuminaV(
     buffer=2,               # 2 = Dual-Buffer CLM
     master_weights="full",  # Maintain FP32 master weights and states ("none", "semi", or "full")
     stochastic_rounding=True,
-    cautious=False,  # Default in v2.1.0; pass True for opt-in sign-aligned masking
+    cautious=False,  # Default since v2.1.0; pass True for opt-in sign-aligned masking
 )
 
 criterion = nn.MSELoss()

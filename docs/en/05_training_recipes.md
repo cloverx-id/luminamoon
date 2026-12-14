@@ -1,6 +1,6 @@
 # Practical Training & Data Recipes
 
-Copy-ready usage patterns for common training workflows in **Loomy 2 (`luminamoon` v2.1.0)**: skipping already-trained tokens on resume, preventing duplicate training across runs, masking prompt/padding tokens in SFT loss, long-context chunk continuation, and end-to-end training loops.
+Copy-ready usage patterns for common training workflows in **Loomy 2 (`luminamoon` v2.1.1)**: skipping already-trained tokens on resume, preventing duplicate training across runs, masking prompt/padding tokens in SFT loss, long-context chunk continuation, and end-to-end training loops.
 
 ---
 
@@ -450,7 +450,7 @@ for batch in pipe:
 
 ---
 
-## 5. End-to-End FSDP2 + `torch.compile` + `attach_in_backward` Loop
+## 5. End-to-End FSDP2, `torch.compile`, and `attach_in_backward` Loop
 
 Combining `DataPipeline`, `LinearCrossEntropy`, `LuminaV`, PyTorch FSDP2 (`fully_shard`), and `attach_in_backward` to step parameters and free gradients layer-by-layer during the backward pass:
 

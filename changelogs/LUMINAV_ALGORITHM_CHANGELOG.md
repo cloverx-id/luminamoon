@@ -11,8 +11,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [2.0.0] - 2026-11-24
 
 ### Added
-- **32-Bit MurmurHash3 + 3D Weyl-Kronecker Stochastic Rounding**:
-  * Combines 32-bit MurmurHash3 spatial hashing across `(idx, seed)` with 3D Weyl-Kronecker step offsets (`WEYL_C_PHI = 0x9E3779B9`, `WEYL_C_SQRT2 = 0x6A09E667`, `WEYL_C_SQRT3 = 0xBB67AE85`) using independent salts (`seed_p`, `seed_m`, `seed_v`).
+- **32-Bit MurmurHash3-style + 3D Weyl-Kronecker Stochastic Rounding**:
+  * Combines 32-bit MurmurHash3-style (`fmix32` variant) spatial hashing across `(idx, seed)` with 3D Weyl-Kronecker step offsets (`WEYL_C_PHI = 0x9E3779B9`, `WEYL_C_SQRT2 = 0x6A09E667`, `WEYL_C_SQRT3 = 0xBB67AE85`) using independent salts (`seed_p`, `seed_m`, `seed_v`).
   * Uses unsigned logical right shifts across all 6 backends (`PyTorch`, `Triton JIT`, `Triton AOT`, `CubeCL`, `Rust SIMD`, and `Scalar`), keeping identical PRNG outputs across `u32` and signed `i32` runtimes.
 - **Cautious Weight Decay (`cautious_weight_decay=False`)**:
   * Applies decoupled weight decay selectively on coordinates where the update step aligns with the parameter sign (`step_val * param >= 0.0`), reducing shrinkage on parameters moving away from zero.
@@ -22,6 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   * Adds an opt-in pairwise Cayley rotation (no extra optimizer state) applied to adjacent momentum coordinates $(m _ {2k}, m _ {2k+1})$ before the EMA update across all four buffer modes (`1`, `2`, `"T1"`, `"T2"`) on PyTorch eager, Triton JIT, CubeCL, Rust SIMD, Scalar, and NumPy backends (precompiled Triton AOT binaries target `momentum_type="standard"`, and an unpaired trailing coordinate is left unchanged):
 
     $\displaystyle c = m _ 0 g _ 1 - m _ 1 g _ 0, \qquad d = m _ 0 g _ 0 + m _ 1 g _ 1, \qquad s = (1 - \beta _ 1)\frac{c}{2\lvert d \rvert + \lvert c \rvert + \epsilon}$
+
+    *(Since `2.0.0rc2`, the implementation rescales each pair by its infinity norms $s_m = \max(|m_0|, |m_1|)$ and $s_g = \max(|g_0|, |g_1|)$ with $\epsilon / (s_m s_g)$ to prevent `float32` overflow on large magnitudes; see `docs/optimize/core/README.md`.)*
 
     $\displaystyle c _ {\text{rot}} = \frac{1 - s^2}{1 + s^2}, \qquad s _ {\text{rot}} = \frac{2s}{1 + s^2}, \qquad (m _ 0^{\text{rot}}, m _ 1^{\text{rot}}) = (m _ 0 c _ {\text{rot}} - m _ 1 s _ {\text{rot}},\; m _ 0 s _ {\text{rot}} + m _ 1 c _ {\text{rot}})$
 
