@@ -158,11 +158,15 @@ def probe_triton_runtime(
             return _TRITON_PROBE_CACHE[cache_key]
 
         try:
-            kernel = _get_probe_kernel()
-            x = torch.ones(16, device=target_dev, dtype=torch.float32)
-            y = torch.empty_like(x)
-            kernel[(1,)](x, y, 16, BLOCK=16, enable_fp_fusion=True)
-            if not bool(torch.allclose(y, torch.full_like(y, 2.0))):
+            from ..torch_ops import _get_device_context
+
+            with _get_device_context(target_dev):
+                kernel = _get_probe_kernel()
+                x = torch.ones(16, device=target_dev, dtype=torch.float32)
+                y = torch.empty_like(x)
+                kernel[(1,)](x, y, 16, BLOCK=16, enable_fp_fusion=True)
+                ok = bool(torch.allclose(y, torch.full_like(y, 2.0)))
+            if not ok:
                 res = (False, "Triton probe kernel returned unexpected numerical values")
             else:
                 triton_ver = str(getattr(triton, "__version__", "unknown"))
@@ -347,23 +351,17 @@ def dispatch_cpu_batch(
     """Dispatch a CPU/host parameter batch with fail-fast explicit backend checks and telemetry."""
     try:
         import torch as _torch
-
-        has_torch = True
-        is_cpu_torch = isinstance(params[0], _torch.Tensor)
-        deterministic = bool(
-            is_cpu_torch
-            and hasattr(_torch, "are_deterministic_algorithms_enabled")
-            and _torch.are_deterministic_algorithms_enabled()
-        )
+        has_torch, is_cpu_torch = True, isinstance(params[0], _torch.Tensor)
+        deterministic = bool(is_cpu_torch and hasattr(_torch, "are_deterministic_algorithms_enabled") and _torch.are_deterministic_algorithms_enabled())
     except ImportError:
-        has_torch = False
-        is_cpu_torch = False
-        deterministic = False
+        has_torch = is_cpu_torch = deterministic = False
 
     req_mode = str(group["execution"])
     active_auto = getattr(opt, "_active_auto_exec", None) if req_mode == "auto" else None
     exec_mode = active_auto if active_auto in ("simd", "scalar", "eager", "triton", "cubecl") else req_mode
-    hw = opt.detect_hardware() if hasattr(opt, "detect_hardware") else {}
+    # Avoid probing GPU drivers on explicit CPU execution paths (e.g. ZeRO/FSDP CPU offload).
+    needs_hw_probe = (rs_ext is not None and not (req_mode == "triton" and deterministic and is_cpu_torch) and (req_mode in ("cubecl", "triton") or exec_mode == "auto"))
+    hw = opt.detect_hardware() if (needs_hw_probe and hasattr(opt, "detect_hardware")) else {}
 
     if req_mode == "cubecl":
         if rs_ext is None:

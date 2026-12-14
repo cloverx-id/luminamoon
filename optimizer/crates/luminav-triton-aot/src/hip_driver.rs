@@ -1,11 +1,20 @@
 use std::collections::HashMap;
-use std::ffi::{CString, c_char, c_int, c_uint, c_void};
+use std::ffi::{CString, c_int, c_uint, c_void};
 use std::sync::Mutex;
 
 use libloading::Library;
 use thiserror::Error;
 
 use crate::cuda_driver::pack_triton_abi_args;
+use crate::hip_context::{
+    FnHipFree, FnHipGetDevice, FnHipGetDeviceCount, FnHipGetDeviceProperties, FnHipInit,
+    FnHipMalloc, FnHipMemcpyAsync, FnHipModuleGetFunction, FnHipModuleLaunchKernel,
+    FnHipModuleLoadData, FnHipModuleUnload, FnHipSetDevice, FnHipStreamSynchronize,
+    ScopedHipDevice,
+};
+pub use crate::hip_context::{
+    extract_gcn_arch_from_prop_bytes, resolve_amd_gfx_arch, wavefront_size_for_arch,
+};
 use crate::manifest::{KernelMetadata, TargetBinaryConfig};
 
 pub type HipError = c_int;
@@ -45,41 +54,13 @@ pub enum HipDriverError {
 }
 
 #[inline]
-fn check_hip(api: &'static str, code: HipError) -> Result<(), HipDriverError> {
+pub(crate) fn check_hip(api: &'static str, code: HipError) -> Result<(), HipDriverError> {
     if code == HIP_SUCCESS {
         Ok(())
     } else {
         Err(HipDriverError::DriverError { api, code })
     }
 }
-
-type FnHipInit = unsafe extern "C" fn(c_uint) -> HipError;
-type FnHipGetDeviceCount = unsafe extern "C" fn(*mut c_int) -> HipError;
-type FnHipGetDevice = unsafe extern "C" fn(*mut HipDevice) -> HipError;
-type FnHipGetDeviceProperties =
-    unsafe extern "C" fn(*mut HipDevicePropBuffer, HipDevice) -> HipError;
-type FnHipModuleLoadData = unsafe extern "C" fn(*mut HipModule, *const c_void) -> HipError;
-type FnHipModuleUnload = unsafe extern "C" fn(HipModule) -> HipError;
-type FnHipModuleGetFunction =
-    unsafe extern "C" fn(*mut HipFunction, HipModule, *const c_char) -> HipError;
-type FnHipModuleLaunchKernel = unsafe extern "C" fn(
-    HipFunction,
-    c_uint,
-    c_uint,
-    c_uint,
-    c_uint,
-    c_uint,
-    c_uint,
-    c_uint,
-    HipStream,
-    *mut *mut c_void,
-    *mut *mut c_void,
-) -> HipError;
-type FnHipMalloc = unsafe extern "C" fn(*mut HipDeviceptr, usize) -> HipError;
-type FnHipFree = unsafe extern "C" fn(HipDeviceptr) -> HipError;
-type FnHipMemcpyAsync =
-    unsafe extern "C" fn(*mut c_void, *const c_void, usize, c_uint, HipStream) -> HipError;
-type FnHipStreamSynchronize = unsafe extern "C" fn(HipStream) -> HipError;
 
 pub const HIP_DLL_CANDIDATES_WINDOWS: &[&str] = &[
     "amdhip64_10.dll",
@@ -103,64 +84,14 @@ pub fn candidate_hip_lib_names() -> &'static [&'static str] {
     }
 }
 
-pub fn resolve_amd_gfx_arch(gcn_arch_raw: &str, available: &[&str]) -> Option<String> {
-    let base = gcn_arch_raw
-        .trim_matches('\0')
-        .trim()
-        .split(':')
-        .next()
-        .unwrap_or("")
-        .trim();
-    if available.contains(&base) {
-        return Some(base.to_string());
-    }
-    let fallback = if matches!(base, "gfx940" | "gfx941" | "gfx950") {
-        Some("gfx942")
-    } else if base.starts_with("gfx125") {
-        // Why: gfx125x (Instinct MI450) has a distinct ISA from RDNA 3/4; never fall back to gfx1100.
-        Some("gfx1250")
-    } else if base.starts_with("gfx120") {
-        Some("gfx1200")
-    } else if base.starts_with("gfx11") {
-        Some("gfx1100")
-    } else {
-        None
-    };
-    fallback
-        .filter(|f| available.contains(f))
-        .map(str::to_string)
-}
-
-#[inline]
-pub fn wavefront_size_for_arch(arch: &str) -> u32 {
-    if arch.starts_with("gfx10") || arch.starts_with("gfx11") || arch.starts_with("gfx12") {
-        32
-    } else {
-        64
-    }
-}
-
-pub fn extract_gcn_arch_from_prop_bytes(bytes: &[u8]) -> Option<String> {
-    for (i, w) in bytes.windows(6).enumerate() {
-        if &w[..3] == b"gfx" && w[3..6].iter().all(u8::is_ascii_alphanumeric) {
-            let end = bytes[i..]
-                .iter()
-                .position(|&b| b == 0)
-                .map_or(bytes.len(), |p| i + p);
-            if let Ok(s) = std::str::from_utf8(&bytes[i..end]) {
-                return Some(s.to_string());
-            }
-        }
-    }
-    None
-}
-
 pub struct HipDriver {
     pub device: HipDevice,
     pub gcn_arch_name: String,
     pub arch_tag: String,
     pub device_name: String,
     pub warp_size: u32,
+    hip_get_device: FnHipGetDevice,
+    hip_set_device: FnHipSetDevice,
     hip_module_load_data: FnHipModuleLoadData,
     hip_module_unload: FnHipModuleUnload,
     hip_module_get_function: FnHipModuleGetFunction,
@@ -179,10 +110,15 @@ unsafe impl Sync for HipDriver {}
 impl Drop for HipDriver {
     fn drop(&mut self) {
         if let Ok(cache) = self.module_cache.get_mut() {
-            for &(mod_addr, _) in cache.values() {
-                if mod_addr != 0 {
-                    unsafe {
-                        let _ = (self.hip_module_unload)(mod_addr as HipModule);
+            if !cache.is_empty()
+                && let Ok(_dev_guard) =
+                    ScopedHipDevice::enter(self.device, self.hip_get_device, self.hip_set_device)
+            {
+                for &(mod_addr, _) in cache.values() {
+                    if mod_addr != 0 {
+                        unsafe {
+                            let _ = (self.hip_module_unload)(mod_addr as HipModule);
+                        }
                     }
                 }
             }
@@ -236,6 +172,7 @@ impl HipDriver {
             let hip_init: FnHipInit = *lib.get(b"hipInit\0")?;
             let hip_get_device_count: FnHipGetDeviceCount = *lib.get(b"hipGetDeviceCount\0")?;
             let hip_get_device: FnHipGetDevice = *lib.get(b"hipGetDevice\0")?;
+            let hip_set_device: FnHipSetDevice = *lib.get(b"hipSetDevice\0")?;
             let hip_get_device_props: FnHipGetDeviceProperties = *lib
                 .get(b"hipGetDevicePropertiesR0600\0")
                 .or_else(|_| lib.get(b"hipGetDeviceProperties\0"))?;
@@ -290,6 +227,8 @@ impl HipDriver {
                 arch_tag,
                 device_name,
                 warp_size,
+                hip_get_device,
+                hip_set_device,
                 hip_module_load_data,
                 hip_module_unload,
                 hip_module_get_function,
@@ -304,7 +243,13 @@ impl HipDriver {
         }
     }
 
+    #[inline]
+    fn enter_device(&self) -> Result<ScopedHipDevice, HipDriverError> {
+        ScopedHipDevice::enter(self.device, self.hip_get_device, self.hip_set_device)
+    }
+
     pub fn alloc_bytes(&self, byte_size: usize) -> Result<u64, HipDriverError> {
+        let _dev = self.enter_device()?;
         let mut dptr: HipDeviceptr = std::ptr::null_mut();
         check_hip("hipMalloc", unsafe {
             (self.hip_malloc)(&mut dptr, byte_size.max(16))
@@ -320,6 +265,7 @@ impl HipDriver {
         byte_size: usize,
         kind: c_uint,
     ) -> Result<(), HipDriverError> {
+        let _dev = self.enter_device()?;
         if byte_size > 0 {
             let null = std::ptr::null_mut();
             check_hip(api, unsafe {
@@ -367,14 +313,36 @@ impl HipDriver {
         dptr: u64,
         host_slice: &mut [f32],
     ) -> Result<(), HipDriverError> {
-        let dl = self.download_from(dptr, host_slice);
+        let _dev = self.enter_device()?;
+        let byte_size = std::mem::size_of_val(host_slice);
+        let dl = if byte_size > 0 {
+            let null = std::ptr::null_mut();
+            check_hip("hipMemcpyAsync(DtoH)", unsafe {
+                (self.hip_memcpy_async)(
+                    host_slice.as_mut_ptr().cast(),
+                    dptr as *const c_void,
+                    byte_size,
+                    HIP_MEMCPY_DEVICE_TO_HOST,
+                    null,
+                )
+            })
+            .and_then(|()| {
+                check_hip("hipStreamSynchronize", unsafe {
+                    (self.hip_stream_sync)(null)
+                })
+            })
+        } else {
+            Ok(())
+        };
         let res = unsafe { (self.hip_free)(dptr as HipDeviceptr) };
         dl?;
         check_hip("hipFree", res)
     }
 
     pub fn free_device_ptr(&self, dptr: u64) {
-        if dptr != 0 {
+        if dptr != 0
+            && let Ok(_dev) = self.enter_device()
+        {
             unsafe {
                 let _ = (self.hip_free)(dptr as HipDeviceptr);
             }
@@ -389,6 +357,7 @@ impl HipDriver {
         grid_x: u32,
         user_arg_ptrs: &[*mut c_void],
     ) -> Result<(), HipDriverError> {
+        let _dev = self.enter_device()?;
         let mut launch_params =
             pack_triton_abi_args(user_arg_ptrs, target_cfg.num_trailing_scratch_ptrs);
         // Key includes kernel_name so distinct constexpr specializations sharing a symbol_name never collide.

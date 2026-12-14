@@ -461,3 +461,40 @@ def test_data_pipeline_validation_hf_encoding_and_standalone_module_params() -> 
     params = mod.parameters()
     assert len(params) == 3
     assert all(isinstance(v, np.ndarray) for v in params)
+
+
+@pytest.mark.parametrize("exec_mode", ["simd", "scalar", "eager"])
+def test_explicit_cpu_execution_skips_gpu_hardware_probe(exec_mode: str) -> None:
+    p = nn.Parameter(torch.randn(128, dtype=torch.float32))
+    opt = LuminaV([p], lr=1e-3, execution=exec_mode, prewarm_jit=False)
+    p.grad = torch.randn_like(p)
+    with patch.object(LuminaV, "detect_hardware", side_effect=AssertionError("must not probe GPU driver on CPU path")):
+        opt.step()
+    assert torch.isfinite(p).all()
+
+
+def test_resolve_auto_execution_on_cuda_skips_gpu_hardware_probe() -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("Requires a CUDA device")
+    p = nn.Parameter(torch.randn(128, device="cuda", dtype=torch.float32))
+    opt = LuminaV([p], lr=1e-3, execution="auto", prewarm_jit=False)
+    p.grad = torch.randn_like(p)
+    with patch.object(LuminaV, "detect_hardware", side_effect=AssertionError("must not probe Rust GPU driver on CUDA auto path")):
+        opt.step()
+    assert torch.isfinite(p).all()
+
+
+def test_detect_hardware_preserves_active_cuda_device() -> None:
+    if not (torch.cuda.is_available() and torch.cuda.device_count() >= 2):
+        pytest.skip("Requires at least 2 CUDA devices")
+    prev_dev = torch.cuda.current_device()
+    try:
+        # Check before any allocation on device 1 as well as after allocation.
+        torch.cuda.set_device(1)
+        LuminaV.detect_hardware()
+        assert torch.cuda.current_device() == 1
+        _ = torch.empty(1, device="cuda:1")
+        LuminaV.detect_hardware()
+        assert torch.cuda.current_device() == 1
+    finally:
+        torch.cuda.set_device(prev_dev)

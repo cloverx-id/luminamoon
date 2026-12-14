@@ -1,10 +1,19 @@
 use std::collections::HashMap;
-use std::ffi::{CString, c_char, c_int, c_uint, c_void};
+use std::ffi::{CString, c_char, c_int, c_void};
 use std::sync::Mutex;
 
 use libloading::Library;
 use thiserror::Error;
 
+pub use crate::cuda_context::resolve_cuda_cubin_arch;
+use crate::cuda_context::{
+    FnCuCtxGetCurrent, FnCuCtxGetDevice, FnCuCtxSetCurrent, FnCuDeviceGet, FnCuDeviceGetAttribute,
+    FnCuDeviceGetCount, FnCuDeviceGetName, FnCuDevicePrimaryCtxGetState,
+    FnCuDevicePrimaryCtxRelease, FnCuDevicePrimaryCtxRetain, FnCuInit, FnCuLaunchKernel,
+    FnCuMemAllocV2, FnCuMemFreeV2, FnCuMemcpyDtoHV2, FnCuMemcpyHtoDV2, FnCuModuleGetFunction,
+    FnCuModuleLoadData, FnCuModuleUnload, FnCuStreamSynchronize, ScopedCudaContext,
+    select_probe_device,
+};
 use crate::manifest::{KernelMetadata, TargetBinaryConfig};
 
 pub type CUresult = c_int;
@@ -44,7 +53,7 @@ pub enum CudaDriverError {
 }
 
 #[inline]
-fn check_cu(api: &'static str, code: CUresult) -> Result<(), CudaDriverError> {
+pub(crate) fn check_cu(api: &'static str, code: CUresult) -> Result<(), CudaDriverError> {
     if code == CUDA_SUCCESS {
         Ok(())
     } else {
@@ -52,89 +61,20 @@ fn check_cu(api: &'static str, code: CUresult) -> Result<(), CudaDriverError> {
     }
 }
 
-type FnCuInit = unsafe extern "C" fn(flags: c_uint) -> CUresult;
-type FnCuDeviceGetCount = unsafe extern "C" fn(count: *mut c_int) -> CUresult;
-type FnCuDeviceGet = unsafe extern "C" fn(device: *mut CUdevice, ordinal: c_int) -> CUresult;
-type FnCuDeviceGetName =
-    unsafe extern "C" fn(name: *mut c_char, len: c_int, dev: CUdevice) -> CUresult;
-type FnCuDeviceGetAttribute =
-    unsafe extern "C" fn(pi: *mut c_int, attrib: c_int, dev: CUdevice) -> CUresult;
-type FnCuDevicePrimaryCtxRetain =
-    unsafe extern "C" fn(pctx: *mut CUcontext, dev: CUdevice) -> CUresult;
-type FnCuDevicePrimaryCtxRelease = unsafe extern "C" fn(dev: CUdevice) -> CUresult;
-type FnCuCtxSetCurrent = unsafe extern "C" fn(ctx: CUcontext) -> CUresult;
-type FnCuModuleLoadData =
-    unsafe extern "C" fn(module: *mut CUmodule, image: *const c_void) -> CUresult;
-type FnCuModuleUnload = unsafe extern "C" fn(hmod: CUmodule) -> CUresult;
-type FnCuModuleGetFunction =
-    unsafe extern "C" fn(hfunc: *mut CUfunction, hmod: CUmodule, name: *const c_char) -> CUresult;
-type FnCuLaunchKernel = unsafe extern "C" fn(
-    f: CUfunction,
-    grid_dim_x: c_uint,
-    grid_dim_y: c_uint,
-    grid_dim_z: c_uint,
-    block_dim_x: c_uint,
-    block_dim_y: c_uint,
-    block_dim_z: c_uint,
-    shared_mem_bytes: c_uint,
-    h_stream: CUstream,
-    kernel_params: *mut *mut c_void,
-    extra: *mut *mut c_void,
-) -> CUresult;
-type FnCuMemAllocV2 = unsafe extern "C" fn(dptr: *mut CUdeviceptr, bytesize: usize) -> CUresult;
-type FnCuMemFreeV2 = unsafe extern "C" fn(dptr: CUdeviceptr) -> CUresult;
-type FnCuMemcpyHtoDV2 = unsafe extern "C" fn(
-    dst_device: CUdeviceptr,
-    src_host: *const c_void,
-    byte_count: usize,
-) -> CUresult;
-type FnCuMemcpyDtoHV2 = unsafe extern "C" fn(
-    dst_host: *mut c_void,
-    src_device: CUdeviceptr,
-    byte_count: usize,
-) -> CUresult;
-type FnCuStreamSynchronize = unsafe extern "C" fn(h_stream: CUstream) -> CUresult;
-
-fn parse_arch_major_minor(num_str: &str) -> Option<(i32, i32)> {
-    let d = num_str.trim_end_matches(|c: char| c.is_ascii_alphabetic());
-    let (maj, min) = (d.len() >= 2).then(|| d.split_at(d.len() - 1))?;
-    Some((maj.parse().ok()?, min.parse().ok()?))
-}
-
-pub fn resolve_cuda_cubin_arch(major: i32, minor: i32, available: &[&str]) -> Option<String> {
-    let exact = format!("sm_{major}{minor}");
-    if available.contains(&exact.as_str()) {
-        return Some(exact);
-    }
-    let (mut best_cubin, mut best_ptx, target_cc) = (None, None, major * 10 + minor);
-    for &cand in available {
-        if let Some((c_maj, c_min)) = cand.strip_prefix("sm_").and_then(parse_arch_major_minor)
-            && c_maj == major
-            && c_min <= minor
-            && best_cubin.is_none_or(|(m, _)| c_min > m)
-        {
-            best_cubin = Some((c_min, cand));
-        } else if let Some((c_maj, c_min)) = cand
-            .strip_prefix("compute_")
-            .and_then(parse_arch_major_minor)
-        {
-            let cc = c_maj * 10 + c_min;
-            if cc <= target_cc && best_ptx.is_none_or(|(m, _)| cc > m) {
-                best_ptx = Some((cc, cand));
-            }
-        }
-    }
-    best_cubin.or(best_ptx).map(|(_, s)| s.to_string())
-}
-
 pub struct CudaDriver {
     pub device: CUdevice,
-    pub context: CUcontext,
     pub major: i32,
     pub minor: i32,
     pub arch_tag: String,
     pub device_name: String,
+    device_count: c_int,
+    retained_ctx: Mutex<Option<(CUdevice, usize)>>,
+    cu_device_get: FnCuDeviceGet,
+    cu_ctx_get_current: FnCuCtxGetCurrent,
+    cu_ctx_get_device: Option<FnCuCtxGetDevice>,
     cu_ctx_set_current: FnCuCtxSetCurrent,
+    cu_primary_ctx_get_state: Option<FnCuDevicePrimaryCtxGetState>,
+    cu_primary_ctx_retain: FnCuDevicePrimaryCtxRetain,
     cu_primary_ctx_release: Option<FnCuDevicePrimaryCtxRelease>,
     cu_module_load_data: FnCuModuleLoadData,
     cu_module_unload: FnCuModuleUnload,
@@ -154,22 +94,30 @@ unsafe impl Sync for CudaDriver {}
 
 impl Drop for CudaDriver {
     fn drop(&mut self) {
-        unsafe {
-            let _ = (self.cu_ctx_set_current)(self.context);
-        }
-        if let Ok(cache) = self.module_cache.get_mut() {
-            for &(mod_addr, _) in cache.values() {
-                if mod_addr != 0 {
-                    unsafe {
-                        let _ = (self.cu_module_unload)(mod_addr as CUmodule);
+        let retained = self.retained_ctx.get_mut().ok().and_then(Option::take);
+        if let Some((retained_dev, ctx_addr)) = retained {
+            if let Ok(cache) = self.module_cache.get_mut() {
+                if !cache.is_empty()
+                    && let Ok(_ctx_guard) = ScopedCudaContext::enter(
+                        ctx_addr as CUcontext,
+                        self.cu_ctx_get_current,
+                        self.cu_ctx_set_current,
+                    )
+                {
+                    for &(mod_addr, _) in cache.values() {
+                        if mod_addr != 0 {
+                            unsafe {
+                                let _ = (self.cu_module_unload)(mod_addr as CUmodule);
+                            }
+                        }
                     }
                 }
+                cache.clear();
             }
-            cache.clear();
-        }
-        if let Some(release_fn) = self.cu_primary_ctx_release {
-            unsafe {
-                let _ = release_fn(self.device);
+            if let Some(release_fn) = self.cu_primary_ctx_release {
+                unsafe {
+                    let _ = release_fn(retained_dev);
+                }
             }
         }
     }
@@ -200,11 +148,20 @@ impl CudaDriver {
             let cu_device_get: FnCuDeviceGet = *lib.get(b"cuDeviceGet\0")?;
             let cu_device_get_attribute: FnCuDeviceGetAttribute =
                 *lib.get(b"cuDeviceGetAttribute\0")?;
+            let cu_primary_ctx_get_state: Option<FnCuDevicePrimaryCtxGetState> = lib
+                .get::<FnCuDevicePrimaryCtxGetState>(b"cuDevicePrimaryCtxGetState\0")
+                .ok()
+                .map(|sym| *sym);
             let cu_primary_ctx_retain: FnCuDevicePrimaryCtxRetain =
                 *lib.get(b"cuDevicePrimaryCtxRetain\0")?;
             let cu_primary_ctx_release: Option<FnCuDevicePrimaryCtxRelease> = lib
                 .get::<FnCuDevicePrimaryCtxRelease>(b"cuDevicePrimaryCtxRelease_v2\0")
                 .or_else(|_| lib.get::<FnCuDevicePrimaryCtxRelease>(b"cuDevicePrimaryCtxRelease\0"))
+                .ok()
+                .map(|sym| *sym);
+            let cu_ctx_get_current: FnCuCtxGetCurrent = *lib.get(b"cuCtxGetCurrent\0")?;
+            let cu_ctx_get_device: Option<FnCuCtxGetDevice> = lib
+                .get::<FnCuCtxGetDevice>(b"cuCtxGetDevice\0")
                 .ok()
                 .map(|sym| *sym);
             let cu_ctx_set_current: FnCuCtxSetCurrent = *lib.get(b"cuCtxSetCurrent\0")?;
@@ -226,8 +183,13 @@ impl CudaDriver {
                 return Err(CudaDriverError::NoDeviceFound);
             }
 
-            let mut dev: CUdevice = 0;
-            check_cu("cuDeviceGet", cu_device_get(&mut dev, 0))?;
+            let dev = select_probe_device(
+                count,
+                cu_ctx_get_current,
+                cu_ctx_get_device,
+                cu_primary_ctx_get_state,
+                cu_device_get,
+            )?;
 
             let (mut major, mut minor): (c_int, c_int) = (0, 0);
             for (dst, attr) in [
@@ -255,21 +217,22 @@ impl CudaDriver {
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| format!("CUDA {arch_tag}"));
 
-            let mut context: CUcontext = std::ptr::null_mut();
-            check_cu(
-                "cuDevicePrimaryCtxRetain",
-                cu_primary_ctx_retain(&mut context, dev),
-            )?;
-            check_cu("cuCtxSetCurrent", cu_ctx_set_current(context))?;
-
+            // Defer cuDevicePrimaryCtxRetain until the first real GPU operation so hardware
+            // probing creates zero CUDA contexts and allocates zero VRAM on any rank.
             Ok(Self {
                 device: dev,
-                context,
                 major,
                 minor,
                 arch_tag,
                 device_name,
+                device_count: count,
+                retained_ctx: Mutex::new(None),
+                cu_device_get,
+                cu_ctx_get_current,
+                cu_ctx_get_device,
                 cu_ctx_set_current,
+                cu_primary_ctx_get_state,
+                cu_primary_ctx_retain,
                 cu_primary_ctx_release,
                 cu_module_load_data,
                 cu_module_unload,
@@ -286,15 +249,36 @@ impl CudaDriver {
         }
     }
 
+    fn ensure_retained_context(&self) -> Result<CUcontext, CudaDriverError> {
+        let mut guard = self.retained_ctx.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some((_, ctx_addr)) = *guard {
+            return Ok(ctx_addr as CUcontext);
+        }
+        let dev = unsafe {
+            select_probe_device(
+                self.device_count,
+                self.cu_ctx_get_current,
+                self.cu_ctx_get_device,
+                self.cu_primary_ctx_get_state,
+                self.cu_device_get,
+            )?
+        };
+        let mut ctx: CUcontext = std::ptr::null_mut();
+        check_cu("cuDevicePrimaryCtxRetain", unsafe {
+            (self.cu_primary_ctx_retain)(&mut ctx, dev)
+        })?;
+        *guard = Some((dev, ctx as usize));
+        Ok(ctx)
+    }
+
     #[inline]
-    fn ensure_context(&self) -> Result<(), CudaDriverError> {
-        check_cu("cuCtxSetCurrent", unsafe {
-            (self.cu_ctx_set_current)(self.context)
-        })
+    fn enter_context(&self) -> Result<ScopedCudaContext, CudaDriverError> {
+        let ctx = self.ensure_retained_context()?;
+        ScopedCudaContext::enter(ctx, self.cu_ctx_get_current, self.cu_ctx_set_current)
     }
 
     pub fn alloc_bytes(&self, byte_size: usize) -> Result<CUdeviceptr, CudaDriverError> {
-        self.ensure_context()?;
+        let _ctx = self.enter_context()?;
         let mut dptr: CUdeviceptr = 0;
         check_cu("cuMemAlloc_v2", unsafe {
             (self.cu_mem_alloc)(&mut dptr, byte_size.max(16))
@@ -307,7 +291,7 @@ impl CudaDriver {
         dptr: CUdeviceptr,
         host_slice: &[f32],
     ) -> Result<(), CudaDriverError> {
-        self.ensure_context()?;
+        let _ctx = self.enter_context()?;
         let byte_size = std::mem::size_of_val(host_slice);
         if byte_size > 0 {
             check_cu("cuMemcpyHtoD_v2", unsafe {
@@ -322,7 +306,7 @@ impl CudaDriver {
         dptr: CUdeviceptr,
         host_slice: &mut [f32],
     ) -> Result<(), CudaDriverError> {
-        self.ensure_context()?;
+        let _ctx = self.enter_context()?;
         let byte_size = std::mem::size_of_val(host_slice);
         if byte_size > 0 {
             check_cu("cuMemcpyDtoH_v2", unsafe {
@@ -346,15 +330,24 @@ impl CudaDriver {
         dptr: CUdeviceptr,
         host_slice: &mut [f32],
     ) -> Result<(), CudaDriverError> {
-        let dl = self.download_from(dptr, host_slice);
+        let _ctx = self.enter_context()?;
+        let byte_size = std::mem::size_of_val(host_slice);
+        let dl = if byte_size > 0 {
+            check_cu("cuMemcpyDtoH_v2", unsafe {
+                (self.cu_memcpy_dtoh)(host_slice.as_mut_ptr().cast(), dptr, byte_size)
+            })
+        } else {
+            Ok(())
+        };
         let res = unsafe { (self.cu_mem_free)(dptr) };
         dl?;
         check_cu("cuMemFree_v2", res)
     }
 
     pub fn free_device_ptr(&self, dptr: CUdeviceptr) {
-        if dptr != 0 {
-            let _ = self.ensure_context();
+        if dptr != 0
+            && let Ok(_ctx) = self.enter_context()
+        {
             unsafe {
                 let _ = (self.cu_mem_free)(dptr);
             }
@@ -369,7 +362,7 @@ impl CudaDriver {
         grid_x: u32,
         user_arg_ptrs: &[*mut c_void],
     ) -> Result<(), CudaDriverError> {
-        self.ensure_context()?;
+        let _ctx = self.enter_context()?;
         let mut launch_params =
             pack_triton_abi_args(user_arg_ptrs, target_cfg.num_trailing_scratch_ptrs);
         // Key includes kernel_name so distinct constexpr specializations sharing a symbol_name never collide.
