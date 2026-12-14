@@ -19,7 +19,7 @@ REMOVED_KWARGS: Dict[str, str] = {
     ),
     "alpha_ss": (
         "Parameter 'alpha_ss' was removed in LuminaV v1.5.3. Single-buffer updates now use the "
-        "Triangle Inequality Envelope; remove 'alpha_ss' and tune 'lam' (default 0.3) instead."
+        "triangle-inequality upper-bound denominator; remove 'alpha_ss' and tune 'lam' (default 0.3) instead."
     ),
     "deterministic": (
         "Parameter 'deterministic' is not a LuminaV constructor argument. Set 'seed' (default 1337) "

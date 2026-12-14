@@ -188,7 +188,7 @@ swd.step()
 Tests candidate optimizer features for future `v2.2+` evaluation (without committing to promotion in a specific release) on top of production Weyl stochastic rounding (`torch_ops._sr_quantize`) and rational step bounding (`torch_ops._rational_bound_torch`):
 
 - `cautious: bool | Literal["off", "full", "momentum"] = False`: adds `"momentum"` masking (discrete-time adaptation of continuous-time Liang et al., ICLR 2026 Eq. 5) alongside `"full"` (`True`) and `"off"` (`False`).
-- `beta2_state: Optional[float] = None`: decouples the momentum state decay horizon from `betas[0]` in `buffer="1"` (0 extra bytes). With `cautious=False, beta2_state=None, eco_feedback=False`, `buffer="1"` matches the production `LuminaV(buffer="t1")` $\beta_1^2$ lookahead, triangle-envelope denominator, and rational step bound; `buffer="t2"` uses a zero-sqrt L1 gradient-momentum residual prototype.
+- `beta2_state: Optional[float] = None`: decouples the momentum state decay horizon from `betas[0]` in `buffer="1"` (0 extra bytes). With `cautious=False, beta2_state=None, eco_feedback=False`, `buffer="1"` matches the production `LuminaV(buffer="t1")` $\beta_1^2$ lookahead, triangle-inequality upper-bound denominator, and rational step bound; `buffer="t2"` uses a zero-sqrt L1 gradient-momentum residual prototype.
 - `eco_feedback: bool = False` (`eco_alpha=0.25`): bounded zero-memory BF16/FP16 weight quantization error-feedback adaptation (inspired by ECO, Nikdan et al., ICML 2026).
 - `fp16_b_safe_ratio` / `fp16_b_safe_floor`: configurable pure-FP16 step-safety calibration.
 

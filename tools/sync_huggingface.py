@@ -78,7 +78,7 @@ def build_config_json(package_version: str, math_version: str) -> dict:
         "package_version": package_version,
         "description": (
             "Master-free, low-precision BF16/FP16 deep learning optimizer with Dual-Buffer Convex Lookahead Momentum (CLM), "
-            "Single-Buffer Triangle-Damped Convex Lookahead Momentum (TD-CLM) via the Triangle Inequality Envelope, "
+            "Single-Buffer Triangle-Damped Convex Lookahead Momentum (TD-CLM) via the triangle-inequality upper-bound denominator, "
             "degree-(13, 6) minimax rational tanh bounding, 3D Weyl-Kronecker stochastic rounding, and Rust SIMD / CubeCL / Triton execution."
         ),
         "repository": "https://github.com/cloverx-id/luminamoon",
@@ -142,7 +142,7 @@ def build_config_json(package_version: str, math_version: str) -> dict:
                 "fused_single_pass": True,
                 "ema_decay": "auto",
                 "fsdp_sync": False,
-                "description": "Single-Buffer Triangle-Damped Convex Lookahead Momentum (TD-CLM) using the Triangle Inequality Envelope.",
+                "description": "Single-Buffer Triangle-Damped Convex Lookahead Momentum (TD-CLM) using the triangle-inequality upper-bound denominator.",
             },
             "triangle_family_t2": {
                 "buffer": "T2",
@@ -158,7 +158,7 @@ def build_config_json(package_version: str, math_version: str) -> dict:
                 "fused_single_pass": True,
                 "ema_decay": "auto",
                 "fsdp_sync": False,
-                "description": "2-Buffer Triangle Family (T2) tanh-free mode with Triangle Inequality Envelope and rational update bounds.",
+                "description": "2-Buffer Triangle Family (T2) tanh-free mode with triangle-inequality upper-bound denominator and rational update bounds.",
             },
             "triangle_family_t1": {
                 "buffer": "T1",
