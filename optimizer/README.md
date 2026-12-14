@@ -1,6 +1,6 @@
-# LuminaV Optimizer v2.0.0 (luminamoon v2.1.0)
+# LuminaV Optimizer v2.0.0 (luminamoon v2.1.1)
 
-LuminaV is a numerical optimization library for low-precision training (BF16/FP16) without requiring FP32 master weights. Using MurmurHash3-style + 3D Weyl-Kronecker bitwise stochastic rounding, it supports hardware execution across CPU SIMD (AVX-512, AVX2, ARM64 NEON), CubeCL portable GPU compute (`wgpu`, Vulkan, Metal, CUDA, HIP), and Triton AOT/JIT GPU kernels, with buffer interoperability for NumPy and PyTorch.
+LuminaV is a numerical optimization library for low-precision training (native BF16 without FP32 master weights, and FP16 with Bitwise-BF16 internal state encoding alongside `GradScaler` for external model passes). Using MurmurHash3-style + 3D Weyl-Kronecker bitwise stochastic rounding, it supports hardware execution across CPU SIMD (AVX-512, AVX2, ARM64 NEON), CubeCL portable GPU compute (`wgpu`, Vulkan, Metal, CUDA, HIP), and Triton AOT/JIT GPU kernels, with buffer interoperability for NumPy and PyTorch.
 
 ## Features
 
@@ -137,7 +137,7 @@ optimizer = LuminaV(
     buffer=2,
     bound=True,
     bound_type="coordinate",  # Element-wise bounding ("coordinate") or per-tensor L2 norm ("radial")
-    cautious=False,           # Default in v2.1.0; set True for opt-in sign-aligned masking
+    cautious=False,           # Default since v2.1.0; set True for opt-in sign-aligned masking
     fuse_tensors=False,       # Coalesce parameter groups into contiguous 1D buckets (memory locality)
     bucket_cap_mb=500.0,      # Maximum chunk allocation size in MB
     prewarm_jit=True,         # Pre-compile Triton JIT kernels at initialization
@@ -194,7 +194,8 @@ python optimizer/tests/test_end_to_end_training.py
 - **Convex Norm Bounds & Lookahead**: S. Boyd and L. Vandenberghe, *Convex Optimization*, Cambridge University Press, 2004 (Sec. 2.1.4, Sec. 3.1.5, App. A.1.2–A.1.3); T. Dozat, "Incorporating Nesterov momentum into Adam," *ICLR Workshop*, pp. 1–4, 2016; M. R. Zhang *et al.*, "Lookahead optimizer: k steps forward, 1 step back," *NeurIPS*, 2019.
 - **Gradient-Momentum Residual Variance, Variance Reduction & Decoupled Weight Decay**: J. Zhuang *et al.*, "AdaBelief optimizer: Adapting stepsizes by the belief in observed gradients," *NeurIPS*, 2020; S. Taniguchi *et al.*, "ADOPT: Modified Adam can converge with any β₂ with the optimal rate," *NeurIPS*, 2024; W. Jiang *et al.*, "Adaptive variance reduction for stochastic optimization under weaker assumptions," *NeurIPS*, 2024; I. Loshchilov and F. Hutter, "Decoupled weight decay regularization," *ICLR*, 2019.
 - **Cautious Alignment, CWD, Update Bounds & Distributed FSDP**: K. Liang *et al.*, "Cautious optimizers: Improving training with one line of code," *ICLR*, 2026; L. Chen *et al.*, "Cautious weight decay," *ICLR*, 2026 (`arXiv:2510.12402`); A. Brock *et al.*, "High-performance large-scale image recognition without normalization," *ICML*, 2021; T. Dao *et al.*, "FlashAttention: Fast and memory-efficient exact attention with IO-awareness," *NeurIPS*, 2022; Y. Zhao *et al.*, "PyTorch FSDP: Experiences on scaling fully sharded data parallel," *PVLDB*, 2023; W. Liang *et al.*, "TorchTitan: One-stop PyTorch native solution for production ready LLM pretraining," *ICLR*, 2025.
-- **Stochastic Rounding & Low-Precision States**: S. Gupta *et al.*, "Deep learning with limited numerical precision," *ICML*, 2015; P. Zamirai *et al.*, "Revisiting BFloat16 training," *arXiv:2010.06192*, 2021; T. Yu *et al.*, "COLLAGE: Light-weight low-precision strategy for LLM training," *ICML*, 2024; K. Ozkara *et al.*, "Stochastic rounding for LLM training: Theory and practice," *AISTATS*, 2025.
+- **Stochastic Rounding & Low-Precision States**: S. Gupta *et al.*, "Deep learning with limited numerical precision," *ICML*, 2015; P. Zamirai *et al.*, "Revisiting BFloat16 training," *arXiv:2010.06192*, 2021; X. Chen *et al.*, "Symbolic discovery of optimization algorithms," *NeurIPS*, 2023; T. Yu *et al.*, "COLLAGE: Light-weight low-precision strategy for LLM training," *ICML*, 2024; K. Ozkara *et al.*, "Stochastic rounding for LLM training: Theory and practice," *AISTATS* (PMLR 258), 2025; M. Nikdan *et al.*, "ECO: Quantized training without full-precision master weights," *ICML* (PMLR 306), 2026; K. Topollai and A. E. Choromanska, "Understanding quantization of optimizer states in LLM pre-training: Dynamics of state staleness and effectiveness of state resets," *EMNLP*, 2026.
+- **Minimax Rational Tanh & Spatial Hashing Attributions**: Eigen `generic_fast_tanh_float` (G. Guennebaud & P. Gonnet, MPL-2.0) / LLVM-MLIR `TanhApproximation` (Apache-2.0 with LLVM Exception) for degree-(13, 6) minimax rational `tanh` coefficients; A. Appleby, MurmurHash3 `fmix32` finalizer (public domain; modified first multiplier `0x85EB5A6B`; see [NOTICE](../NOTICE)).
 
 ## License
 
