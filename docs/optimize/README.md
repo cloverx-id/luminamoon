@@ -47,7 +47,7 @@ flowchart TD
     - Pointers passed across the FFI boundary are checked for alignment.
     - Mutable parameter pointers, gradient pointers, and accumulator buffers are checked to ensure they do not overlap.
 2. **Deterministic Stochastic Rounding**:
-    - Every parameter uses spatial seeds derived via `derive_spatial_seeds(base_seed, param_idx)` and `derive_variance_seed(seed_m)` paired with 3D Weyl-Kronecker step offsets (`derive_weyl_step_offsets(step)`), keeping results reproducible across threads and backends.
+    - Every parameter uses spatial seeds derived via `derive_spatial_seeds(base_seed, param_idx)` and `derive_variance_seed(seed_m)` paired with 3D Weyl-Kronecker step offsets (`derive_weyl_step_offsets(step)`), keeping results deterministic per backend (`0.0` bit-exact across Rust Scalar, AVX-512 SIMD, and CubeCL CUDA on 16-bit modes, and `<= 1 ULP` across Triton, PyTorch Eager, and NumPy due to FMA vs non-FMA rounding).
 3. **Low-Precision State Management**:
     - Single-buffer TD-CLM (Triangle-Damped Convex Lookahead Momentum) combines the triangle-inequality upper bound ($\lvert w_1 m _ {t-1} + w_2 g_t \rvert \le w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert$) with an $L_1$ gradient-momentum residual damping penalty $\mathcal{E} _ t = \beta_1^2 \lvert m _ {t-1} \rvert + (1 - \beta_1^2) \lvert g_t \rvert + \lambda \lvert g_t - m _ {t-1} \rvert + \epsilon _ {\text{eff}}$ to omit the second-moment accumulator buffer ($v$), reducing optimizer state memory by 50% compared to two-buffer mode.
 4. **GIL Release**:

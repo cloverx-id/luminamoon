@@ -25,8 +25,8 @@ optimizer = LuminaV(model.parameters(), buffer="T1")
 | Characteristic | Dual-Buffer CLM (`buffer=2`) | Single-Buffer TD-CLM (`buffer=1`) | 2-Buffer Triangle (`buffer="T2"`) | 1-Buffer Triangle (`buffer="T1"`) |
 | :--- | :--- | :--- | :--- | :--- |
 | **State Buffers** | `exp_avg` ($m$) and `exp_avg_sq` ($v$). | `exp_avg` ($m$) only. | `exp_avg` ($m$) and `exp_avg_sq` ($v$). | `exp_avg` ($m$) only. |
-| **Memory Footprint** | Same as AdamW ($2\times$ parameter size). | **50% state memory savings** ($1\times$ parameter size). | Same as AdamW ($2\times$ parameter size). | **50% state memory savings** ($1\times$ parameter size). |
-| **Scaling & Bounds** | $\sigma _ t = \sqrt{v_t}\cdot c_1 + c_2$ with one-step convex lookahead ($\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}$) and degree-(13, 6) minimax rational $\tanh$ bounding. | Triangle-inequality upper bound ($\lvert w_1 m _ {t-1} + w_2 g_t\rvert \le w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert$) + $L_1$ residual damping $\mathcal{E} _ t = w_1 \lvert m _ {t-1}\rvert + w_2 \lvert g_t\rvert + \lambda\lvert d_t\rvert + \epsilon _ {\text{eff}}$ (`tanh`-free step direction; degree-(13, 6) minimax rational $\tanh$ update bounding). | Triangle-inequality upper bound + `tanh`-free envelope $\mathcal{E} _ t^{(\text{T2})} = w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert + 0.5\lambda\lvert d_t\rvert + 0.5\lambda\sigma_t + \epsilon _ {\text{eff}}$ and rational bounds. | Triangle-inequality upper bound + `tanh`-free and `sqrt`-free envelope $\mathcal{E} _ t^{(\text{T1})} = w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert + \lambda\lvert d_t\rvert + \epsilon _ {\text{eff}}$ and rational bounds. |
+| **Memory Footprint (BF16, `master_weights="none"`)** | `4 B/p` state / `6 B/p` total static (`-66.7%` state+MW vs FP32-master AdamW `12 B/p` state+MW / `14 B/p` total). | `2 B/p` state / `4 B/p` total static (`-50%` state vs 2-buffer BF16; `-83.3%` vs FP32-master AdamW). | `4 B/p` state / `6 B/p` total static (`-66.7%` state+MW vs FP32-master AdamW). | `2 B/p` state / `4 B/p` total static (`-50%` state vs 2-buffer BF16; `-83.3%` vs FP32-master AdamW). |
+| **Scaling & Bounds** | $\sigma _ t = \max(\sqrt{v_t}\cdot c_1 + c_2, 10^{-12})$ with one-step convex lookahead ($\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}$) and degree-(13, 6) minimax rational $\tanh$ bounding. | Triangle-inequality upper bound ($\lvert w_1 m _ {t-1} + w_2 g_t\rvert \le w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert$) + $L_1$ residual damping $\mathcal{E} _ t = w_1 \lvert m _ {t-1}\rvert + w_2 \lvert g_t\rvert + \lambda\lvert d_t\rvert + \epsilon _ {\text{eff}}$ (`tanh`-free step direction; degree-(13, 6) minimax rational $\tanh$ update bounding). | Triangle-inequality upper bound + `tanh`-free envelope $\mathcal{E} _ t^{(\text{T2})} = w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert + 0.5\lambda\lvert d_t\rvert + 0.5\lambda\sigma_t + \epsilon _ {\text{eff}}$ and rational bounds. | Triangle-inequality upper bound + `tanh`-free and `sqrt`-free envelope $\mathcal{E} _ t^{(\text{T1})} = w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert + \lambda\lvert d_t\rvert + \epsilon _ {\text{eff}}$ and rational bounds. |
 | **Typical Use Case** | General pre-training (Transformers, ViT, CNN) with second-moment variance tracking. | Memory-constrained fine-tuning (LoRA/Full) and single-buffer training. | `tanh`-free 2-buffer pre-training with wider rational bound headroom. | `tanh`-free, `sqrt`-free single-buffer training on memory-constrained hardware. |
 
 ### Hyperparameter Behavior Notes
@@ -150,7 +150,7 @@ $$
 R = \mathrm{bound} _ {\text{ratio}} \cdot \max(\lVert \theta \rVert_2, 1.0), \qquad r = \frac{\eta \cdot \gamma _ {\text{eff}} \lVert u _ {\text{eff}} \rVert_2}{R}, \qquad \mathrm{scale} = \frac{\tanh _ {\mathrm{rat}[13/6]}(r)}{\max(r, 10^{-8})}
 $$
 
-Preserves the direction of the per-tensor update vector without angular distortion (`T1`/`T2` replace $\tanh _ {\mathrm{rat}[13/6]}(r)/r$ with $`(1 + r) / (1 + r + r^2)`$).
+Preserves the direction of the per-tensor update vector without angular distortion (`T1`/`T2` replace $\tanh _ {\mathrm{rat}[13/6]}(r)/r$ with $(1 + r) / (1 + r + r^2)$).
 
 ---
 
@@ -162,7 +162,7 @@ $$
 \mathrm{mask}_i = \mathbb{I}(u_i \cdot g_i > 0), \qquad \bar{m} = \max\left(\mathrm{clamp} _ {\text{min}}, \frac{1}{N}\sum _ {i=1}^N \mathrm{mask}_i\right), \qquad u _ {\text{eff}, i} = u_i \cdot \mathrm{mask}_i, \qquad \gamma = \frac{1}{\bar{m}}
 $$
 
-Dynamic scaling $\gamma = \frac{1}{\bar{m}}$ maintains effective update magnitude when a fraction of parameters is masked out.
+Dynamic scaling $\gamma = \frac{1}{\bar{m}}$ maintains effective update magnitude when a fraction of parameters is masked out. Note that on sparse-embedding language models, full-update masking can discard useful momentum and amplify gradient noise, which is why `cautious` defaults to `False` since `v2.1.0` (and leaves the default coordinate path completely free of global reductions and EMA lag).
 
 ---
 
@@ -240,16 +240,16 @@ optimizer = LuminaV(
     model.parameters(),
     lr=3e-4,
     fsdp_sync=True,  # Synchronizes reduction scalars and SR shard offsets across sharded ranks
-    cautious=True,
+    cautious=True,   # Opt-in mode that uses cross-rank scalar sync (default is False)
     bound=True,
-    bound_type="radial",
+    bound_type="radial",  # Opt-in mode that uses cross-rank scalar sync (default is "coordinate")
 )
 ```
 
 When `fsdp_sync=True`:
 
-- Global reductions for `mask.sum()`, $\lVert u\rVert_2^2$, and $\lVert\theta\rVert_2^2$ are batched into a single collective `all_reduce` over the active process group (including `DTensor` sharding meshes under FSDP2 and HSDP).
-- Global flat-element shard offsets keep stateless stochastic rounding aligned across sharded ranks.
+- Global reductions for `mask.sum()`, $\lVert u\rVert_2^2$, and $\lVert\theta\rVert_2^2$ are batched into a single collective `all_reduce` over the active process group when `cautious=True` or `bound_type="radial"` (under default `cautious=False` + `bound_type="coordinate"`, no statistics `all_reduce` runs; only 1x per-group metadata `all_reduce(MAX)` runs in `opt.step()` to guard asymmetric `None` gradients).
+- Local analytic `DTensor` shard offsets keep stateless stochastic rounding bit-identical to 1-GPU execution under `Shard(0)` (`fully_shard` default / `FlatParameter`); `Shard(-1)` on 2D/3D tensors produces valid disjoint per-rank PRNG streams rather than 1-GPU flat-index parity.
 - Empty shards across ranks are handled deterministically without stalling collective barriers.
 - If `fuse_tensors=True` is combined with `DTensor` parameters, LuminaV skips bucket coalescing for those sharded tensors and emits a warning.
 
