@@ -1098,6 +1098,15 @@ def test_execution_auto_local_resolution_and_state_dict_to_cpu(tmp_path: Path) -
         with pytest.raises(RuntimeError, match="rank0 failed"):
             LuminaV.benchmark_backends([nn.Parameter(torch.randn(8, 8))], distributed_sync=True)
 
+    # 9. benchmark_backends cache key distinguishes cautious=False vs cautious=True
+    from luminamoon.optimizer.backends import autotune as _ab
+
+    reset_autotune_cache()
+    p_caut = [nn.Parameter(torch.randn(16, 16))]
+    LuminaV.benchmark_backends(p_caut, steps=3, measure_last=1, use_cache=True, distributed_sync=False, cautious=False)
+    LuminaV.benchmark_backends(p_caut, steps=3, measure_last=1, use_cache=True, distributed_sync=False, cautious=True)
+    assert len(_ab._AUTOTUNE_CACHE) == 2
+
 
 def test_autotune_new_modules_respect_line_budget() -> None:
     for rel, lim in (

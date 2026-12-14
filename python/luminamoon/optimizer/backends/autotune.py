@@ -207,37 +207,77 @@ def benchmark_backends(
             clean_kwargs.get("buffer", 2), clean_kwargs.get("bound", True),
             clean_kwargs.get("bound_type", "coordinate"), clean_kwargs.get("bound_floor", 1e-2),
             clean_kwargs.get("master_weights", "none"), clean_kwargs.get("momentum_type", "standard"),
-            clean_kwargs.get("variance_type", "standard"), clean_kwargs.get("cautious_weight_decay", False),
-            clean_kwargs.get("fused_single_pass", True), steps, measure_last, deterministic, has_rust,
+            clean_kwargs.get("variance_type", "standard"), clean_kwargs.get("cautious", False),
+            clean_kwargs.get("cautious_weight_decay", False), clean_kwargs.get("fused_single_pass", True),
+            steps, measure_last, deterministic, has_rust,
         )
+        result: Optional[Dict[str, Any]] = None
         with _AUTOTUNE_LOCK:
             if use_cache and cache_key in _AUTOTUNE_CACHE:
-                cached = dict(_AUTOTUNE_CACHE[cache_key])
-                return _broadcast_if_distributed(cached) if distributed_sync else cached
+                result = dict(_AUTOTUNE_CACHE[cache_key])
+            else:
+                timings_ms: Dict[str, float] = {}
+                per_step_ms: Dict[str, List[float]] = {}
+                errors: Dict[str, str] = {}
+                label_to_cfg: Dict[str, Tuple[ExecutionMode, bool]] = {}
 
-            timings_ms: Dict[str, float] = {}
-            per_step_ms: Dict[str, List[float]] = {}
-            errors: Dict[str, str] = {}
-            label_to_cfg: Dict[str, Tuple[ExecutionMode, bool]] = {}
-
-            if resolved_strategy == "full":
-                sampled_params = len(flat)
-                sampled_bytes = sum(param_nbytes(p) for p in flat)
-                cpu_snapshots = [
-                    p.detach().cpu().clone() if (HAS_TORCH and torch is not None and isinstance(p, torch.Tensor)) else p.copy()
-                    for p in flat
-                ]
-                orig_datas = [p.data for p in flat] if is_torch else []
-                orig_grads = [getattr(p, "grad", None) for p in flat] if is_torch else []
-                orig_devices = [p.device for p in flat] if is_torch else []
-                orig_dtypes = [p.dtype for p in flat] if is_torch else []
-                shared_grads = build_shared_read_only_grads(flat)
-                try:
+                if resolved_strategy == "full":
+                    sampled_params = len(flat)
+                    sampled_bytes = sum(param_nbytes(p) for p in flat)
+                    cpu_snapshots = [
+                        p.detach().cpu().clone() if (HAS_TORCH and torch is not None and isinstance(p, torch.Tensor)) else p.copy()
+                        for p in flat
+                    ]
+                    orig_datas = [p.data for p in flat] if is_torch else []
+                    orig_grads = [getattr(p, "grad", None) for p in flat] if is_torch else []
+                    orig_devices = [p.device for p in flat] if is_torch else []
+                    orig_dtypes = [p.dtype for p in flat] if is_torch else []
+                    shared_grads = build_shared_read_only_grads(flat)
+                    try:
+                        for label, ex_mode, fuse_flag in specs:
+                            label_to_cfg[label] = (ex_mode, fuse_flag)
+                            try:
+                                tail = _run_candidate_steps(
+                                    lum_mod, flat, shared_grads, is_torch=is_torch, device=device,
+                                    execution=ex_mode, fuse_tensors=fuse_flag, steps=steps,
+                                    measure_last=measure_last, clean_kwargs=clean_kwargs,
+                                )
+                                per_step_ms[label] = tail
+                                timings_ms[label] = float(statistics.median(tail))
+                            except Exception as exc:
+                                err_line = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
+                                errors[label] = err_line
+                            finally:
+                                for i, p in enumerate(flat):
+                                    if HAS_TORCH and torch is not None and isinstance(p, torch.Tensor):
+                                        if fuse_flag:
+                                            orig_datas[i].copy_(cpu_snapshots[i].to(device=orig_devices[i], dtype=orig_dtypes[i]))
+                                            p.data = orig_datas[i]
+                                        else:
+                                            p.data.copy_(cpu_snapshots[i])
+                                        p.grad = orig_grads[i]
+                                    else:
+                                        p[...] = cpu_snapshots[i]
+                                empty_device_cache(device)
+                    finally:
+                        del shared_grads, cpu_snapshots
+                        empty_device_cache(device)
+                else:
+                    base_clones, base_grads, sampled_bytes = sample_representative_clones(flat, max_memory_mb)
+                    sampled_params = len(base_clones)
                     for label, ex_mode, fuse_flag in specs:
                         label_to_cfg[label] = (ex_mode, fuse_flag)
+                        run_params = [
+                            torch.nn.Parameter(p_ref.detach().clone()) if (HAS_TORCH and torch is not None and isinstance(p_ref, torch.Tensor)) else p_ref.copy()
+                            for p_ref in base_clones
+                        ]
+                        run_grads = [
+                            g_ref.clone() if (HAS_TORCH and torch is not None and isinstance(g_ref, torch.Tensor)) else g_ref.copy()
+                            for g_ref in base_grads
+                        ]
                         try:
                             tail = _run_candidate_steps(
-                                lum_mod, flat, shared_grads, is_torch=is_torch, device=device,
+                                lum_mod, run_params, run_grads, is_torch=is_torch, device=device,
                                 execution=ex_mode, fuse_tensors=fuse_flag, steps=steps,
                                 measure_last=measure_last, clean_kwargs=clean_kwargs,
                             )
@@ -247,68 +287,29 @@ def benchmark_backends(
                             err_line = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
                             errors[label] = err_line
                         finally:
-                            for i, p in enumerate(flat):
-                                if HAS_TORCH and torch is not None and isinstance(p, torch.Tensor):
-                                    if fuse_flag:
-                                        orig_datas[i].copy_(cpu_snapshots[i].to(device=orig_devices[i], dtype=orig_dtypes[i]))
-                                        p.data = orig_datas[i]
-                                    else:
-                                        p.data.copy_(cpu_snapshots[i])
-                                    p.grad = orig_grads[i]
-                                else:
-                                    p[...] = cpu_snapshots[i]
+                            del run_params, run_grads
                             empty_device_cache(device)
-                finally:
-                    del shared_grads, cpu_snapshots
-                    empty_device_cache(device)
-            else:
-                base_clones, base_grads, sampled_bytes = sample_representative_clones(flat, max_memory_mb)
-                sampled_params = len(base_clones)
-                for label, ex_mode, fuse_flag in specs:
-                    label_to_cfg[label] = (ex_mode, fuse_flag)
-                    run_params = [
-                        torch.nn.Parameter(p_ref.detach().clone()) if (HAS_TORCH and torch is not None and isinstance(p_ref, torch.Tensor)) else p_ref.copy()
-                        for p_ref in base_clones
-                    ]
-                    run_grads = [
-                        g_ref.clone() if (HAS_TORCH and torch is not None and isinstance(g_ref, torch.Tensor)) else g_ref.copy()
-                        for g_ref in base_grads
-                    ]
-                    try:
-                        tail = _run_candidate_steps(
-                            lum_mod, run_params, run_grads, is_torch=is_torch, device=device,
-                            execution=ex_mode, fuse_tensors=fuse_flag, steps=steps,
-                            measure_last=measure_last, clean_kwargs=clean_kwargs,
-                        )
-                        per_step_ms[label] = tail
-                        timings_ms[label] = float(statistics.median(tail))
-                    except Exception as exc:
-                        err_line = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
-                        errors[label] = err_line
-                    finally:
-                        del run_params, run_grads
-                        empty_device_cache(device)
 
-            if not timings_ms:
-                raise RuntimeError(f"LuminaV: all candidate backends failed during benchmark: {errors}")
+                if not timings_ms:
+                    raise RuntimeError(f"LuminaV: all candidate backends failed during benchmark: {errors}")
 
-            winner_label = min(timings_ms, key=lambda k: timings_ms[k])
-            win_exec, win_fuse = label_to_cfg[winner_label]
-            result: Dict[str, Any] = {
-                "winner": win_exec,
-                "winner_label": winner_label,
-                "execution": win_exec,
-                "fuse_tensors": win_fuse,
-                "strategy": resolved_strategy,
-                "timings_ms": timings_ms,
-                "per_step_ms": per_step_ms,
-                "steps": steps,
-                "measure_last": measure_last,
-                "errors": errors,
-                "sampled_params": sampled_params,
-                "sampled_bytes": sampled_bytes,
-            }
-            _AUTOTUNE_CACHE[cache_key] = dict(result)
+                winner_label = min(timings_ms, key=lambda k: timings_ms[k])
+                win_exec, win_fuse = label_to_cfg[winner_label]
+                result = {
+                    "winner": win_exec,
+                    "winner_label": winner_label,
+                    "execution": win_exec,
+                    "fuse_tensors": win_fuse,
+                    "strategy": resolved_strategy,
+                    "timings_ms": timings_ms,
+                    "per_step_ms": per_step_ms,
+                    "steps": steps,
+                    "measure_last": measure_last,
+                    "errors": errors,
+                    "sampled_params": sampled_params,
+                    "sampled_bytes": sampled_bytes,
+                }
+                _AUTOTUNE_CACHE[cache_key] = dict(result)
     except Exception as exc:
         if distributed_sync:
             _broadcast_if_distributed({"__error__": f"{type(exc).__name__}: {exc}"})
