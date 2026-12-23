@@ -14,6 +14,54 @@ fn mix64(mut z: u64) -> u64 {
     z
 }
 
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f,avx512dq")]
+unsafe fn update_mins_from_shingle_avx512(h1: u64, h2: u64, mins: &mut [u64]) {
+    use std::arch::x86_64::*;
+    let c1 = _mm512_set1_epi64(0xff51_afd7_ed55_8ccd_u64 as i64);
+    let c2 = _mm512_set1_epi64(0xc4ce_b9fe_1a85_ec53_u64 as i64);
+    let step8 = _mm512_set1_epi64(h2.wrapping_mul(8) as i64);
+    let mut acc = _mm512_setr_epi64(
+        h1 as i64,
+        h1.wrapping_add(h2) as i64,
+        h1.wrapping_add(h2.wrapping_mul(2)) as i64,
+        h1.wrapping_add(h2.wrapping_mul(3)) as i64,
+        h1.wrapping_add(h2.wrapping_mul(4)) as i64,
+        h1.wrapping_add(h2.wrapping_mul(5)) as i64,
+        h1.wrapping_add(h2.wrapping_mul(6)) as i64,
+        h1.wrapping_add(h2.wrapping_mul(7)) as i64,
+    );
+
+    let chunks = mins.len() / 8;
+    let ptr = mins.as_mut_ptr();
+    for c in 0..chunks {
+        let mut z = acc;
+        z = _mm512_xor_si512(z, _mm512_srli_epi64::<33>(z));
+        z = _mm512_mullo_epi64(z, c1);
+        z = _mm512_xor_si512(z, _mm512_srli_epi64::<33>(z));
+        z = _mm512_mullo_epi64(z, c2);
+        z = _mm512_xor_si512(z, _mm512_srli_epi64::<33>(z));
+        unsafe {
+            let p = ptr.add(c * 8).cast();
+            let cur = _mm512_loadu_si512(p);
+            _mm512_storeu_si512(p, _mm512_min_epu64(cur, z));
+        }
+        acc = _mm512_add_epi64(acc, step8);
+    }
+
+    let rem_start = chunks * 8;
+    if rem_start < mins.len() {
+        let mut s_acc = h1.wrapping_add(h2.wrapping_mul(rem_start as u64));
+        for min_val in &mut mins[rem_start..] {
+            let perm = mix64(s_acc);
+            if perm < *min_val {
+                *min_val = perm;
+            }
+            s_acc = s_acc.wrapping_add(h2);
+        }
+    }
+}
+
 #[inline]
 fn update_mins_from_shingle(bytes: &[u8], mins: &mut [u64]) {
     // Compute a single 128-bit XXH3 hash per shingle and derive k permutations
@@ -21,6 +69,14 @@ fn update_mins_from_shingle(bytes: &[u8], mins: &mut [u64]) {
     let h128 = xxh3_128(bytes);
     let h1 = h128 as u64;
     let h2 = ((h128 >> 64) as u64) | 1;
+    #[cfg(target_arch = "x86_64")]
+    if mins.len() >= 8
+        && std::arch::is_x86_feature_detected!("avx512f")
+        && std::arch::is_x86_feature_detected!("avx512dq")
+    {
+        unsafe { update_mins_from_shingle_avx512(h1, h2, mins) };
+        return;
+    }
     let mut acc = h1;
     for min_val in mins.iter_mut() {
         let perm = mix64(acc);
