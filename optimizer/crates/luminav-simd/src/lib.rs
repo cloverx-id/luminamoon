@@ -12,6 +12,7 @@ pub(crate) mod dispatch;
 pub mod neon;
 pub mod parallel;
 pub mod qrope;
+mod qrope_avx512;
 pub mod ra;
 pub mod ra_act_bwd;
 mod ra_avx512;
