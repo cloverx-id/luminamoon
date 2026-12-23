@@ -279,10 +279,52 @@ if _HAS_TORCH and torch is not None:
             return dx, dw, db, None, None, None
 
 
+def _cpu_pos_ra_gate_fwd(z: Any, b: float) -> Optional[Any]:
+    if not (
+        _HAS_RUST_SIMD and not _is_torch_compiling()
+        and hasattr(_rs_engine, "pos_ra_gate_f32_pyo3")
+        and _is_cpu_f32(z) and _no_grad_needed(z)
+    ):
+        return None
+    z_c = z if z.is_contiguous() else z.contiguous()
+    out = torch.empty_like(z_c)
+    _rs_engine.pos_ra_gate_f32_pyo3(z_c, out, float(b))
+    return out
+
+
+def _cpu_tmac_2bit_gemv(
+    x: Any, packed_weights: Any, row_scales: Any, in_features: int, bias: Optional[Any] = None,
+) -> Optional[Any]:
+    if not (
+        _HAS_RUST_SIMD and not _is_torch_compiling()
+        and hasattr(_rs_engine, "tmac_2bit_gemv_batch_f32_pyo3")
+        and isinstance(x, torch.Tensor) and x.device.type == "cpu"
+        and isinstance(packed_weights, torch.Tensor) and packed_weights.device.type == "cpu"
+        and packed_weights.dtype == torch.uint8
+        and isinstance(row_scales, torch.Tensor) and row_scales.device.type == "cpu"
+        and (bias is None or (isinstance(bias, torch.Tensor) and bias.device.type == "cpu"))
+        and _no_grad_needed(x, row_scales, bias)
+    ):
+        return None
+    orig_shape = x.shape[:-1]
+    orig_dtype = x.dtype
+    x2d = x.reshape(-1, in_features).to(torch.float32).contiguous()
+    batch = int(x2d.shape[0])
+    out_features = int(packed_weights.shape[0])
+    pw_c = packed_weights if packed_weights.is_contiguous() else packed_weights.contiguous()
+    sc_c = row_scales.to(torch.float32).contiguous()
+    bi_c = bias.to(torch.float32).contiguous() if bias is not None else None
+    out = torch.empty((batch, out_features), device=x2d.device, dtype=torch.float32)
+    _rs_engine.tmac_2bit_gemv_batch_f32_pyo3(x2d, pw_c, sc_c, bi_c, out, batch, int(in_features), out_features)
+    return out.reshape(*orig_shape, out_features).to(orig_dtype)
+
+
 __all__ = [
     "_cpu_ra_gelu_fwd",
     "_cpu_ra_gelu_bwd",
     "_cpu_ra_erf_fwd",
+    "_cpu_pos_ra_gate_fwd",
+    "_cpu_tmac_2bit_gemv",
     "_cpu_dynamic_ra_tanh_fwd",
     "_cpu_dynamic_ra_erf_fwd",
     "_cpu_hadamard_h16_fwd",

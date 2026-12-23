@@ -206,11 +206,13 @@ from ._simd_ext_ops import (
     _cpu_dynamic_ra_tanh_fwd,
     _cpu_hadamard_h16_fwd,
     _cpu_hadamard_ranorm_h16_fwd,
+    _cpu_pos_ra_gate_fwd,
     _cpu_quantize_e8m0,
     _cpu_quantize_fp4_2d,
     _cpu_ra_erf_fwd,
     _cpu_ra_gelu_bwd,
     _cpu_ra_gelu_fwd,
+    _cpu_tmac_2bit_gemv,
 )
 
 __all__ = [
@@ -221,6 +223,8 @@ __all__ = [
     "_cpu_ra_gelu_fwd",
     "_cpu_ra_gelu_bwd",
     "_cpu_ra_erf_fwd",
+    "_cpu_pos_ra_gate_fwd",
+    "_cpu_tmac_2bit_gemv",
     "_cpu_dynamic_ra_tanh_fwd",
     "_cpu_dynamic_ra_erf_fwd",
     "_cpu_hadamard_h16_fwd",

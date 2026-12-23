@@ -267,6 +267,89 @@ pub fn ra_erf_slice(input: &[f32], output: &mut [f32]) {
     }
 }
 
+#[inline(always)]
+fn pos_ra_gate_scalar_elem(z: f32, b: f32) -> f32 {
+    if z.is_nan() {
+        return z;
+    }
+    let az = z.abs();
+    if z.is_infinite() || (az > 1.0e18_f32 && b < az * 1.0e-9_f32) {
+        return if z > 0.0_f32 { 1.0_f32 } else { 0.0_f32 };
+    }
+    let (ub, ua, _) = ra_norm_terms_scalar(z, b);
+    let q = (0.5_f32 * ub * ub) / (ub * (ub + ua) + ua * ua);
+    if z >= 0.0_f32 { 1.0_f32 - q } else { q }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f,fma")]
+unsafe fn pos_ra_gate_chunk_avx512(input: &[f32], output: &mut [f32], b: f32) {
+    use std::arch::x86_64::*;
+    let chunks = input.len() / 16;
+    let b_vec = _mm512_set1_ps(b);
+    let one = _mm512_set1_ps(1.0_f32);
+    let half = _mm512_set1_ps(0.5_f32);
+    let zero = _mm512_setzero_ps();
+    let inf_vec = _mm512_set1_ps(f32::INFINITY);
+    let sat_lim = _mm512_set1_ps(1.0e18_f32);
+    let tiny_scale = _mm512_set1_ps(1.0e-9_f32);
+    let sign_mask_i32 = _mm512_set1_epi32(i32::MIN);
+
+    for i in 0..chunks {
+        let off = i * 16;
+        let z = _mm512_loadu_ps(input.as_ptr().add(off));
+        let az = _mm512_abs_ps(z);
+        let is_inf = _mm512_cmp_ps_mask::<_CMP_EQ_OQ>(az, inf_vec);
+        let is_huge = _mm512_cmp_ps_mask::<_CMP_GT_OQ>(az, sat_lim)
+            & _mm512_cmp_ps_mask::<_CMP_LT_OQ>(b_vec, _mm512_mul_ps(az, tiny_scale));
+        let is_sat = is_inf | is_huge;
+        let z_safe = _mm512_mask_mov_ps(z, is_sat, zero);
+        let (ub, ua, _) = ra_norm_terms_avx512(z_safe, b_vec, one, inf_vec, sign_mask_i32);
+        let den = _mm512_fmadd_ps(ub, _mm512_add_ps(ub, ua), _mm512_mul_ps(ua, ua));
+        let q = _mm512_div_ps(_mm512_mul_ps(half, _mm512_mul_ps(ub, ub)), den);
+        let core = _mm512_mask_mov_ps(
+            q,
+            _mm512_cmp_ps_mask::<_CMP_GE_OQ>(z_safe, zero),
+            _mm512_sub_ps(one, q),
+        );
+        let sat_val = _mm512_mask_mov_ps(zero, _mm512_cmp_ps_mask::<_CMP_GT_OQ>(z, zero), one);
+        let res = _mm512_mask_mov_ps(core, is_sat, sat_val);
+        _mm512_storeu_ps(
+            output.as_mut_ptr().add(off),
+            _mm512_mask_mov_ps(res, _mm512_cmp_ps_mask::<_CMP_UNORD_Q>(z, z), z),
+        );
+    }
+    for i in (chunks * 16)..input.len() {
+        output[i] = pos_ra_gate_scalar_elem(input[i], b);
+    }
+}
+
+pub fn pos_ra_gate_slice(input: &[f32], output: &mut [f32], b: f32) {
+    assert_eq!(input.len(), output.len(), "pos_ra_gate length mismatch");
+    if input.is_empty() {
+        return;
+    }
+    let run = |i_c: &[f32], o_c: &mut [f32]| {
+        #[cfg(target_arch = "x86_64")]
+        if std::arch::is_x86_feature_detected!("avx512f")
+            && std::arch::is_x86_feature_detected!("fma")
+        {
+            return unsafe { pos_ra_gate_chunk_avx512(i_c, o_c, b) };
+        }
+        for (o, &z) in o_c.iter_mut().zip(i_c.iter()) {
+            *o = pos_ra_gate_scalar_elem(z, b);
+        }
+    };
+    if input.len() >= PAR_ELEM_THRESHOLD {
+        input
+            .par_chunks(PAR_CHUNK_ELEMS)
+            .zip(output.par_chunks_mut(PAR_CHUNK_ELEMS))
+            .for_each(|(i, o)| run(i, o));
+    } else {
+        run(input, output);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
