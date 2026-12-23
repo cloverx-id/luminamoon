@@ -3,9 +3,17 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Any, Optional, Tuple
 
-from ._base import HAS_TRITON, _HAS_TORCH, tl, torch, triton
+from ._base import HAS_TRITON, _HAS_TORCH, _dev_idx, _int_spec, _ptr_aligned, tl, torch, triton
+from ._vision_bn_fused import (
+    _bn2d_finalize_bwd_kernel,
+    _bn2d_finalize_stat_kernel,
+    _ra_bn2d_nchw_fused_bwd_kernel,
+    _ra_bn2d_nchw_fused_fwd_kernel,
+    _use_nchw_l2_fused,
+)
 from ._vision_bn_nhwc import (
     _is_channels_last_4d,
+    _launch_cached,
     triton_ra_batch_norm2d_nhwc,
     triton_ra_batch_norm2d_nhwc_backward,
 )
@@ -374,25 +382,46 @@ def triton_ra_batch_norm2d(
     w_c = (weight if weight.is_contiguous() else weight.contiguous()) if has_affine else x_c
     b_c = (bias if bias.is_contiguous() else bias.contiguous()) if has_affine else x_c
 
+    if training and _use_nchw_l2_fused(C, M, x_c.element_size(), x.device):
+        y = torch.empty_like(x_c)
+        mean_f32 = torch.empty((C,), device=x.device, dtype=torch.float32)
+        mad_f32 = torch.empty((C,), device=x.device, dtype=torch.float32)
+        inv_d_f32 = torch.empty((C,), device=x.device, dtype=torch.float32)
+        af = (x_c, y, mean_f32, mad_f32, inv_d_f32, w_c, b_c, stride_b, S, M, float(eps))
+        kf = ("bnf", _dev_idx(x.device), x_c.dtype, w_c.dtype, b_c.dtype, has_affine, S, M, _int_spec(stride_b), _ptr_aligned(x_c, y, mean_f32, mad_f32, inv_d_f32, w_c, b_c))
+        _launch_cached(kf, x.device, (C, 1, 1), af, lambda: _ra_bn2d_nchw_fused_fwd_kernel[(C,)](
+            *af, HAS_AFFINE=has_affine, IS_FP16=(x_c.dtype == torch.float16), enable_fp_fusion=True,
+        ))
+        return y, mean_f32, mad_f32, inv_d_f32
+
     if training:
         n_splits, chunk_m = _bn2d_split_plan(C, M)
-        p_sum = torch.empty((C, n_splits), device=x.device, dtype=torch.float32)
+        inv_m = 1.0 / float(M)
+        p_buf = torch.empty((C, n_splits), device=x.device, dtype=torch.float32)
+        mean_f32 = torch.empty((C,), device=x.device, dtype=torch.float32)
+        mad_f32 = torch.empty((C,), device=x.device, dtype=torch.float32)
+        inv_d_f32 = torch.empty((C,), device=x.device, dtype=torch.float32)
         _ra_bn2d_sum_x_kernel[(C, n_splits)](
-            x_c, p_sum, stride_b, S, M, n_splits, chunk_m, BLOCK_M=1024, num_warps=4, enable_fp_fusion=True,
+            x_c, p_buf, stride_b, S, M, n_splits, chunk_m, BLOCK_M=1024, num_warps=4, enable_fp_fusion=True,
         )
-        mean_f32 = (p_sum.squeeze(1) if n_splits == 1 else p_sum.sum(dim=1)) / float(M)
-        p_mad = torch.empty((C, n_splits), device=x.device, dtype=torch.float32)
+        _bn2d_finalize_stat_kernel[(C,)](
+            p_buf, mean_f32, inv_d_f32, C, n_splits, inv_m, float(eps),
+            COMPUTE_INV_D=False, BLOCK_S=64, num_warps=2, enable_fp_fusion=True,
+        )
         _ra_bn2d_sum_mad_kernel[(C, n_splits)](
-            x_c, mean_f32, p_mad, stride_b, S, M, n_splits, chunk_m, BLOCK_M=1024, num_warps=4, enable_fp_fusion=True,
+            x_c, mean_f32, p_buf, stride_b, S, M, n_splits, chunk_m, BLOCK_M=1024, num_warps=4, enable_fp_fusion=True,
         )
-        mad_f32 = (p_mad.squeeze(1) if n_splits == 1 else p_mad.sum(dim=1)) / float(M)
+        _bn2d_finalize_stat_kernel[(C,)](
+            p_buf, mad_f32, inv_d_f32, C, n_splits, inv_m, float(eps),
+            COMPUTE_INV_D=True, BLOCK_S=64, num_warps=2, enable_fp_fusion=True,
+        )
     else:
         if running_mean is None or running_mad is None:
             return None
         mean_f32 = running_mean.to(torch.float32).contiguous()
         mad_f32 = running_mad.to(torch.float32).contiguous()
+        inv_d_f32 = 1.0 / (mad_f32 + float(eps))
 
-    inv_d_f32 = 1.0 / (mad_f32 + float(eps))
     y = torch.empty_like(x_c)
     BLOCK_M = 1024
     _ra_bn2d_norm_fwd_kernel[(C, triton.cdiv(M, BLOCK_M))](
@@ -442,6 +471,25 @@ def triton_ra_batch_norm2d_backward(
     has_w = weight is not None
     w_c = (weight if weight.is_contiguous() else weight.contiguous()) if has_w else x_c
 
+    dw_needed = bool(need_dw and weight is not None)
+    db_dt = bias_dtype if bias_dtype is not None else (weight.dtype if weight is not None else x.dtype)
+
+    if _use_nchw_l2_fused(C, M, x_c.element_size(), x.device):
+        dx = torch.empty_like(x_c) if need_dx else None
+        dw = torch.empty((C,), device=x.device, dtype=weight.dtype) if dw_needed else None
+        db = torch.empty((C,), device=x.device, dtype=db_dt) if need_db else None
+        dx_in, dw_in, db_in = (dx if dx is not None else x_c), (dw if dw is not None else m_c), (db if db is not None else m_c)
+        ab = (gy_c, x_c, dx_in, m_c, id_c, w_c, dw_in, db_in, stride_b, S, M)
+        kb = ("bnb", _dev_idx(x.device), x_c.dtype, gy_c.dtype, w_c.dtype, dw_in.dtype, db_in.dtype, has_w, training, need_dx, dw_needed, need_db, S, M, _int_spec(stride_b), _ptr_aligned(gy_c, x_c, dx_in, m_c, id_c, w_c, dw_in, db_in))
+        _launch_cached(kb, x.device, (C, 1, 1), ab, lambda: _ra_bn2d_nchw_fused_bwd_kernel[(C,)](
+            *ab, HAS_WEIGHT=has_w, TRAINING=training, NEED_DX=need_dx, NEED_DW=dw_needed, NEED_DB=need_db,
+            IS_FP16=(x_c.dtype == torch.float16),
+            DW_IS_FP16=(dw is not None and dw.dtype == torch.float16),
+            DB_IS_FP16=(db is not None and db.dtype == torch.float16),
+            enable_fp_fusion=True,
+        ))
+        return dx, dw, db
+
     n_splits, chunk_m = _bn2d_split_plan(C, M)
     p_gy = torch.empty((C, n_splits), device=x.device, dtype=torch.float32)
     p_gy_xh = torch.empty((C, n_splits), device=x.device, dtype=torch.float32)
@@ -450,29 +498,24 @@ def triton_ra_batch_norm2d_backward(
         gy_c, x_c, m_c, id_c, p_gy, p_gy_xh, p_sgn, stride_b, S, M, n_splits, chunk_m,
         BLOCK_M=1024, num_warps=4, enable_fp_fusion=True,
     )
-    sum_gy = p_gy.squeeze(1) if n_splits == 1 else p_gy.sum(dim=1)
-    sum_gy_xh = p_gy_xh.squeeze(1) if n_splits == 1 else p_gy_xh.sum(dim=1)
-    sum_sgn = p_sgn.squeeze(1) if n_splits == 1 else p_sgn.sum(dim=1)
+    dw = torch.empty((C,), device=x.device, dtype=weight.dtype) if dw_needed else None
+    db = torch.empty((C,), device=x.device, dtype=db_dt) if need_db else None
+    u_bar = torch.empty((C,), device=x.device, dtype=torch.float32)
+    c1 = torch.empty((C,), device=x.device, dtype=torch.float32)
+    s_bar = torch.empty((C,), device=x.device, dtype=torch.float32)
+    _bn2d_finalize_bwd_kernel[(C,)](
+        p_gy, p_gy_xh, p_sgn, w_c,
+        dw if dw is not None else u_bar,
+        db if db is not None else u_bar,
+        u_bar, c1, s_bar, C, n_splits, 1.0 / float(M),
+        HAS_WEIGHT=has_w, TRAINING=training, NEED_DW=dw_needed, NEED_DB=need_db,
+        DW_IS_FP16=(dw is not None and dw.dtype == torch.float16),
+        DB_IS_FP16=(db is not None and db.dtype == torch.float16),
+        BLOCK_S=64, num_warps=2, enable_fp_fusion=True,
+    )
 
-    def _cast_fp16_safe(t: Any, dt: Any) -> Any:
-        return t.clamp(-65504.0, 65504.0).to(dt) if dt == torch.float16 else t.to(dt)
-
-    dw = _cast_fp16_safe(sum_gy_xh, weight.dtype) if (need_dw and weight is not None) else None
-    db_dt = bias_dtype if bias_dtype is not None else (weight.dtype if weight is not None else x.dtype)
-    db = _cast_fp16_safe(sum_gy, db_dt) if need_db else None
-
-    dx: Optional[Any] = None
+    dx = None
     if need_dx:
-        if training:
-            inv_m = 1.0 / float(M)
-            w_f32 = w_c.to(torch.float32) if has_w else None
-            u_bar = (sum_gy * w_f32 if w_f32 is not None else sum_gy) * inv_m
-            c1 = (sum_gy_xh * w_f32 if w_f32 is not None else sum_gy_xh) * inv_m
-            s_bar = sum_sgn * inv_m
-        else:
-            # In eval mode, mean and mad are detached running stats so dx = gy * w * inv_d.
-            zeros = torch.zeros((C,), device=x.device, dtype=torch.float32)
-            u_bar, c1, s_bar = zeros, zeros, zeros
         dx = torch.empty_like(x_c)
         BLOCK_M = 1024
         _ra_bn2d_bwd_dx_kernel[(C, triton.cdiv(M, BLOCK_M))](
