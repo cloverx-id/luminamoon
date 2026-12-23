@@ -6,7 +6,7 @@ from ._compat import (
     BaseModule, _HAS_NUMPY, _HAS_RUST_SIMD, _HAS_TORCH, _HAS_TRITON,
     _as_numpy, _can_use_cubecl_nn, _is_torch_compiling, _rs_engine, nn, np, torch,
 )
-from ._compile_ops import HAS_COMPILE_CUSTOM_OPS, compiled_ra_batch_norm2d, compiled_ra_norm
+from ._compile_ops import HAS_COMPILE_CUSTOM_OPS, _update_bn2d_running_stats, compiled_ra_batch_norm2d, compiled_ra_norm
 from ._simd_ops import _cpu_ra_norm_bwd, _cpu_ra_norm_fwd
 from .kernels import (
     triton_ra_batch_norm2d, triton_ra_batch_norm2d_backward, triton_ra_norm, triton_ra_norm_backward,
@@ -15,21 +15,6 @@ from .kernels import (
 _RaNormFunction: Any = None
 _RaBatchNorm2dFunction: Any = None
 
-
-def _update_bn2d_running_stats(
-    running_mean: Any, running_mad: Any, num_batches_tracked: Any,
-    mean_1d: Any, mad_1d: Any, momentum: Optional[float],
-) -> None:
-    if running_mean is None or running_mad is None:
-        return
-    with torch.no_grad():
-        if num_batches_tracked is not None:
-            num_batches_tracked += 1
-            exp_avg = momentum if momentum is not None else 1.0 / float(num_batches_tracked)
-        else:
-            exp_avg = momentum if momentum is not None else 1.0
-        running_mean.lerp_(mean_1d.to(running_mean.dtype), exp_avg)
-        running_mad.lerp_(mad_1d.to(running_mad.dtype), exp_avg)
 
 def _safe_cast(t: Any, dt: Any) -> Any:
     return t.clamp(-65504.0, 65504.0).to(dt) if dt == torch.float16 else (t.to(dt) if t.dtype != dt else t)

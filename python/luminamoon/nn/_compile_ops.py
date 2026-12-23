@@ -365,6 +365,22 @@ if HAS_COMPILE_CUSTOM_OPS:
     _ra_norm_fwd_op.register_autograd(_ra_norm_backward, setup_context=_ra_norm_setup_context)  # type: ignore[attr-defined]
 
 
+def _update_bn2d_running_stats(
+    running_mean: Any, running_mad: Any, num_batches_tracked: Any,
+    mean_1d: Any, mad_1d: Any, momentum: Optional[float],
+) -> None:
+    if running_mean is None or running_mad is None:
+        return
+    with torch.no_grad():
+        if num_batches_tracked is not None:
+            num_batches_tracked.add_(1)
+            exp_avg: Any = float(momentum) if momentum is not None else (1.0 / num_batches_tracked.to(torch.float32))
+        else:
+            exp_avg = float(momentum) if momentum is not None else 1.0
+        running_mean.lerp_(mean_1d.to(running_mean.dtype), exp_avg)
+        running_mad.lerp_(mad_1d.to(running_mad.dtype), exp_avg)
+
+
 def compiled_ra_batch_norm2d(
     x: Any,
     weight: Optional[Any],
@@ -381,15 +397,10 @@ def compiled_ra_batch_norm2d(
         x, weight, bias, running_mean, running_mad,
         bool(use_batch_stats), float(eps),
     )
-    if use_batch_stats and track_running_stats and running_mean is not None and running_mad is not None:
-        with torch.no_grad():
-            if num_batches_tracked is not None:
-                num_batches_tracked.add_(1)
-                exp_avg: Any = float(momentum) if momentum is not None else (1.0 / num_batches_tracked.to(torch.float32))
-            else:
-                exp_avg = float(momentum) if momentum is not None else 1.0
-            running_mean.lerp_(mean_f32.to(running_mean.dtype), exp_avg)
-            running_mad.lerp_(mad_f32.to(running_mad.dtype), exp_avg)
+    if use_batch_stats and track_running_stats:
+        _update_bn2d_running_stats(
+            running_mean, running_mad, num_batches_tracked, mean_f32, mad_f32, momentum,
+        )
     return y
 
 
