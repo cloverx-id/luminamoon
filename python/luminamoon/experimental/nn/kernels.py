@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import torch
 
-from luminamoon.nn._compat import is_triton_available
+from luminamoon.nn._compat import _is_torch_compiling, is_triton_available
 
 _TRITON_H16_KERNEL = None
 
@@ -127,8 +127,41 @@ def _launch_triton_h16(x: torch.Tensor) -> torch.Tensor:
     return y
 
 
+_HAS_EXP_H16_CUSTOM_OP: bool = bool(
+    _TRITON_H16_KERNEL is not None
+    and hasattr(torch, "library")
+    and hasattr(torch.library, "triton_op")
+    and hasattr(torch.library, "wrap_triton")
+)
+
+if _HAS_EXP_H16_CUSTOM_OP:
+    from torch.library import triton_op, wrap_triton
+
+    @triton_op("luminamoon_exp::triton_h16", mutates_args={})
+    def _triton_h16_op(x: torch.Tensor) -> torch.Tensor:
+        x_contig = x if x.is_contiguous() else x.contiguous()
+        y = torch.empty_like(x_contig)
+        n_blocks = x_contig.numel() // 16
+        block_pairs = 128
+        grid = ((n_blocks + block_pairs - 1) // block_pairs,)
+        wrap_triton(_TRITON_H16_KERNEL)[grid](
+            x_contig, y, n_blocks, BLOCK_PAIRS=block_pairs, enable_fp_fusion=True,
+        )
+        return y
+
+    def _triton_h16_setup_context(ctx, inputs, output) -> None:
+        return None
+
+    def _triton_h16_backward(ctx, grad_output: torch.Tensor):
+        return (_triton_h16_op(grad_output),)
+
+    _triton_h16_op.register_autograd(_triton_h16_backward, setup_context=_triton_h16_setup_context)  # type: ignore[attr-defined]
+
+
 def triton_h16_transform(x: torch.Tensor) -> torch.Tensor:
     """Run the Triton H_16 orthonormal transform on a CUDA tensor."""
+    if _HAS_EXP_H16_CUSTOM_OP and _is_torch_compiling():
+        return _triton_h16_op(x)
     return _TritonH16Fn.apply(x)
 
 

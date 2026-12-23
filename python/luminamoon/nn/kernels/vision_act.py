@@ -4,6 +4,11 @@ import math
 from typing import TYPE_CHECKING, Any, Optional, Tuple
 
 from ._base import HAS_TRITON, _HAS_TORCH, tl, torch, triton
+from ._vision_bn_nhwc import (
+    _is_channels_last_4d,
+    triton_ra_batch_norm2d_nhwc,
+    triton_ra_batch_norm2d_nhwc_backward,
+)
 
 _SQRT_2_OVER_PI: float = math.sqrt(2.0 / math.pi)
 _INV_SQRT_2_OVER_PI: float = 1.0 / _SQRT_2_OVER_PI
@@ -297,7 +302,11 @@ def triton_ra_gelu(x: Any) -> Any:
         return None
     if x.numel() == 0:
         return torch.empty_like(x)
-    x_c = x if x.is_contiguous() else x.contiguous()
+    # Elementwise RaGELU can run directly on densely packed channels_last tensors without an NHWC->NCHW copy.
+    if x.is_contiguous() or (x.ndim == 4 and x.is_contiguous(memory_format=torch.channels_last)):
+        x_c = x
+    else:
+        x_c = x.contiguous()
     n_elements = x_c.numel()
     out = torch.empty_like(x_c)
     BLOCK_SIZE = 1024
@@ -318,8 +327,12 @@ def triton_ra_gelu_backward(grad_out: Any, x: Any) -> Any:
         return None
     if x.numel() == 0:
         return torch.empty_like(x)
-    g_c = grad_out if grad_out.is_contiguous() else grad_out.contiguous()
-    x_c = x if x.is_contiguous() else x.contiguous()
+    if x.ndim == 4 and x.is_contiguous(memory_format=torch.channels_last):
+        x_c = x
+        g_c = grad_out if grad_out.is_contiguous(memory_format=torch.channels_last) else grad_out.contiguous(memory_format=torch.channels_last)
+    else:
+        x_c = x if x.is_contiguous() else x.contiguous()
+        g_c = grad_out if grad_out.is_contiguous() else grad_out.contiguous()
     n_elements = x_c.numel()
     dx = torch.empty_like(x_c)
     BLOCK_SIZE = 1024
@@ -345,6 +358,10 @@ def triton_ra_batch_norm2d(
         and x.ndim == 4 and x.dtype in (torch.float16, torch.bfloat16, torch.float32)
     ):
         return None
+    if _is_channels_last_4d(x):
+        return triton_ra_batch_norm2d_nhwc(
+            x, weight, bias, running_mean, running_mad, training=training, eps=eps,
+        )
     B, C, H, W = x.shape
     S = H * W
     M = B * S
@@ -405,6 +422,12 @@ def triton_ra_batch_norm2d_backward(
         and x.ndim == 4 and x.dtype in (torch.float16, torch.bfloat16, torch.float32)
     ):
         return None
+    if _is_channels_last_4d(x):
+        return triton_ra_batch_norm2d_nhwc_backward(
+            grad_y, x, mean_f32, inv_d_f32, weight,
+            training=training, need_dx=need_dx, need_dw=need_dw, need_db=need_db,
+            bias_dtype=bias_dtype,
+        )
     B, C, H, W = x.shape
     S = H * W
     M = B * S
