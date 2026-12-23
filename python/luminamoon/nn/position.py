@@ -7,12 +7,8 @@ import threading
 from typing import Any, Literal, Optional
 
 from ._compat import BaseModule, _HAS_TORCH, _HAS_TRITON, _is_torch_compiling, nn, torch
-from ._position_ops import (
-    _DEFAULT_QROPE_CACHE_CAP,
-    _can_triton_qrope,
-    _compute_qrope_trig_direct,
-    _qrope_eager,
-)
+from ._custom_ops import _HAS_CUSTOM_OP, compiled_qrope, compiled_qrope_qk
+from ._position_ops import _DEFAULT_QROPE_CACHE_CAP, _can_triton_qrope, _compute_qrope_trig_direct, _qrope_eager
 from ._simd_ops import _cpu_qrope
 from .kernels.position import (
     triton_qrope_backward, triton_qrope_forward, triton_qrope_qk_backward, triton_qrope_qk_forward,
@@ -82,7 +78,11 @@ def qrope(x: Any, cos_l: Any, sin_l: Any, cos_r: Any, sin_r: Any) -> Any:
         trig_batched.append(not is_shared)
     if len(set(trig_batched)) != 1:
         raise ValueError("qrope requires cos_l, sin_l, cos_r, and sin_r to all be shared (S, Q) or per-batch (B, S, Q).")
-    if _QRoPEFunction is not None and not _is_torch_compiling():
+    if _is_torch_compiling():
+        if _HAS_CUSTOM_OP and _HAS_TRITON and x.is_cuda and x.dtype in (torch.float16, torch.bfloat16, torch.float32) and cos_l.device == x.device:
+            return compiled_qrope(x, cos_l, sin_l, cos_r, sin_r)
+        return _qrope_eager(x, cos_l, sin_l, cos_r, sin_r, sign=1.0)
+    if _QRoPEFunction is not None:
         return _QRoPEFunction.apply(x, cos_l, sin_l, cos_r, sin_r)
     return _qrope_eager(x, cos_l, sin_l, cos_r, sin_r, sign=1.0)
 
@@ -219,14 +219,15 @@ class QRoPE(BaseModule):
         trig_dtype = torch.float64 if (q.dtype == torch.float64 or k.dtype == torch.float64) else q.dtype
         cl, sl, cr, sr = self._lookup_trig(q.shape[2], q.device, offset, batch_size=q.shape[0], x_dtype=trig_dtype)
         if (
-            _HAS_TRITON and _QRoPEQKFunction is not None and not _is_torch_compiling()
-            and q.is_cuda and k.is_cuda and q.shape[0] == k.shape[0] and q.dtype == k.dtype
-            and q.dtype in (torch.float16, torch.bfloat16, torch.float32)
-            and cl.device == q.device
+            _HAS_TRITON and q.is_cuda and k.is_cuda and q.shape[0] == k.shape[0] and q.dtype == k.dtype
+            and q.dtype in (torch.float16, torch.bfloat16, torch.float32) and cl.device == q.device
         ):
-            if torch.is_grad_enabled() and (q.requires_grad or k.requires_grad):
-                return _QRoPEQKFunction.apply(q, k, cl, sl, cr, sr)
-            return triton_qrope_qk_forward(q, k, cl, sl, cr, sr)
+            if _is_torch_compiling() and _HAS_CUSTOM_OP:
+                return compiled_qrope_qk(q, k, cl, sl, cr, sr)
+            if _QRoPEQKFunction is not None and not _is_torch_compiling():
+                if torch.is_grad_enabled() and (q.requires_grad or k.requires_grad):
+                    return _QRoPEQKFunction.apply(q, k, cl, sl, cr, sr)
+                return triton_qrope_qk_forward(q, k, cl, sl, cr, sr)
         return qrope(q, cl, sl, cr, sr), qrope(k, cl, sl, cr, sr)
 
     def extra_repr(self) -> str:

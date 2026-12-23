@@ -43,6 +43,14 @@ def test_compile_custom_ops_registered_and_fake_shapes() -> None:
         y_norm, inv_d = torch.ops.luminamoon.ra_norm_fwd(x_norm, torch.ones(32), None, 1e-6)
         assert y_norm.shape == x_norm.shape and inv_d.shape == (4,)
 
+        xq = torch.empty((2, 4, 16, 64), dtype=torch.float16)
+        xk = torch.empty((2, 2, 16, 64), dtype=torch.float16)
+        trig = torch.empty((16, 16), dtype=torch.float32)
+        yq = torch.ops.luminamoon.qrope_fwd(xq, trig, trig, trig, trig, 1.0)
+        assert yq.shape == xq.shape and yq.dtype == xq.dtype
+        oq, ok = torch.ops.luminamoon.qrope_qk_fwd(xq, xk, trig, trig, trig, trig, 1.0)
+        assert oq.shape == xq.shape and ok.shape == xk.shape
+
 
 def test_is_channels_last_4d_helper() -> None:
     x = torch.randn(2, 16, 8, 8)
