@@ -10,7 +10,14 @@ from ._attention_gqa import (
 from ._attention_ops import _ra_attn_scores_bwd, _ra_attn_weights_fwd
 from ._compat import _HAS_CUSTOM_OP, _custom_op, torch
 from ._loss_ops import _linear_ce_backward_impl, _linear_ce_forward_impl, _resolve_cuda_lp_dtype
+from ._position_ops import _qrope_eager
 from .kernels import triton_flash_ra_attention, triton_flash_ra_attention_backward
+from .kernels.position import (
+    triton_qrope_backward,
+    triton_qrope_forward,
+    triton_qrope_qk_backward,
+    triton_qrope_qk_forward,
+)
 
 
 def _decode_lp_dtype(code: int) -> Optional[Any]:
@@ -277,6 +284,83 @@ if _HAS_CUSTOM_OP:
 
     _op_lce_fwd.register_autograd(_bwd_lce_ctx, setup_context=_setup_lce_ctx)
 
+    # 3. Fused QRoPE (single tensor and fused QK pair)
+    @_custom_op("luminamoon::qrope_fwd", mutates_args=())
+    def _op_qrope_fwd(
+        x: _torch.Tensor, cos_l: _torch.Tensor, sin_l: _torch.Tensor,
+        cos_r: _torch.Tensor, sin_r: _torch.Tensor, sign: float,
+    ) -> _torch.Tensor:
+        if x.is_cuda and x.dtype in (_torch.float16, _torch.bfloat16, _torch.float32):
+            return (
+                triton_qrope_forward(x, cos_l, sin_l, cos_r, sin_r)
+                if sign >= 0.0
+                else triton_qrope_backward(x, cos_l, sin_l, cos_r, sin_r)
+            )
+        return _qrope_eager(x, cos_l, sin_l, cos_r, sin_r, sign=sign)
+
+    @_op_qrope_fwd.register_fake
+    def _fake_qrope_fwd(
+        x: _torch.Tensor, cos_l: _torch.Tensor, sin_l: _torch.Tensor,
+        cos_r: _torch.Tensor, sin_r: _torch.Tensor, sign: float,
+    ) -> _torch.Tensor:
+        return x.new_empty(x.shape)
+
+    def _setup_qrope_ctx(ctx: Any, inputs: Tuple[Any, ...], output: Any) -> None:
+        del output
+        _, cos_l, sin_l, cos_r, sin_r, sign = inputs
+        ctx.save_for_backward(cos_l, sin_l, cos_r, sin_r)
+        ctx.sign = float(sign)
+
+    def _bwd_qrope_ctx(ctx: Any, grad_out: _torch.Tensor) -> Tuple[Any, ...]:
+        cos_l, sin_l, cos_r, sin_r = ctx.saved_tensors
+        gx = _torch.ops.luminamoon.qrope_fwd(grad_out, cos_l, sin_l, cos_r, sin_r, -ctx.sign)
+        return gx, None, None, None, None, None
+
+    _op_qrope_fwd.register_autograd(_bwd_qrope_ctx, setup_context=_setup_qrope_ctx)
+
+    @_custom_op("luminamoon::qrope_qk_fwd", mutates_args=())
+    def _op_qrope_qk_fwd(
+        q: _torch.Tensor, k: _torch.Tensor,
+        cos_l: _torch.Tensor, sin_l: _torch.Tensor, cos_r: _torch.Tensor, sin_r: _torch.Tensor,
+        sign: float,
+    ) -> Tuple[_torch.Tensor, _torch.Tensor]:
+        if q.is_cuda and k.is_cuda and q.dtype == k.dtype and q.dtype in (_torch.float16, _torch.bfloat16, _torch.float32):
+            return (
+                triton_qrope_qk_forward(q, k, cos_l, sin_l, cos_r, sin_r)
+                if sign >= 0.0
+                else triton_qrope_qk_backward(q, k, cos_l, sin_l, cos_r, sin_r)
+            )
+        return _qrope_eager(q, cos_l, sin_l, cos_r, sin_r, sign=sign), _qrope_eager(k, cos_l, sin_l, cos_r, sin_r, sign=sign)
+
+    @_op_qrope_qk_fwd.register_fake
+    def _fake_qrope_qk_fwd(
+        q: _torch.Tensor, k: _torch.Tensor,
+        cos_l: _torch.Tensor, sin_l: _torch.Tensor, cos_r: _torch.Tensor, sin_r: _torch.Tensor,
+        sign: float,
+    ) -> Tuple[_torch.Tensor, _torch.Tensor]:
+        return q.new_empty(q.shape), k.new_empty(k.shape)
+
+    def _setup_qrope_qk_ctx(ctx: Any, inputs: Tuple[Any, ...], output: Any) -> None:
+        del output
+        _, _, cos_l, sin_l, cos_r, sin_r, sign = inputs
+        ctx.save_for_backward(cos_l, sin_l, cos_r, sin_r)
+        ctx.sign = float(sign)
+
+    def _bwd_qrope_qk_ctx(ctx: Any, gq: _torch.Tensor, gk: _torch.Tensor) -> Tuple[Any, ...]:
+        cos_l, sin_l, cos_r, sin_r = ctx.saved_tensors
+        dq, dk = _torch.ops.luminamoon.qrope_qk_fwd(gq, gk, cos_l, sin_l, cos_r, sin_r, -ctx.sign)
+        return dq, dk, None, None, None, None, None
+
+    _op_qrope_qk_fwd.register_autograd(_bwd_qrope_qk_ctx, setup_context=_setup_qrope_qk_ctx)
+
+
+def compiled_qrope(x: Any, cos_l: Any, sin_l: Any, cos_r: Any, sin_r: Any) -> Any:
+    return torch.ops.luminamoon.qrope_fwd(x, cos_l, sin_l, cos_r, sin_r, 1.0)
+
+
+def compiled_qrope_qk(q: Any, k: Any, cos_l: Any, sin_l: Any, cos_r: Any, sin_r: Any) -> Tuple[Any, Any]:
+    return torch.ops.luminamoon.qrope_qk_fwd(q, k, cos_l, sin_l, cos_r, sin_r, 1.0)
+
 
 def compiled_ra_attention(
     q: Any, k: Any, v: Any, is_causal: bool, sm_scale: float, ra_scale: float, doc_ids: Optional[Any] = None,
@@ -306,6 +390,8 @@ __all__ = [
     "compiled_ra_attention",
     "compiled_ra_attention_bias",
     "compiled_linear_ce",
+    "compiled_qrope",
+    "compiled_qrope_qk",
     "compiled_moe_grouped_gemm",
     "compiled_ra_gated_packed",
 ]

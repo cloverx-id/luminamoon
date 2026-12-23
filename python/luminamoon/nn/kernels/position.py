@@ -12,6 +12,8 @@ _QROPE_CK_CACHE: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
 if TYPE_CHECKING:
     _qrope_spin4_kernel: Any = None
     _qrope_spin4_qk_kernel: Any = None
+    _qrope_spin4_contig_pow2_kernel: Any = None
+    _qrope_spin4_qk_contig_pow2_kernel: Any = None
 elif HAS_TRITON:
 
     @triton.jit
@@ -46,28 +48,32 @@ elif HAS_TRITON:
         b_idx = bh_idx // heads
 
         quat_offs = tl.arange(0, BLOCK_Q)
-        mask = row_mask[:, None] & (quat_offs[None, :] < num_quaternions)
+        q_mask = row_mask[:, None] & (quat_offs[None, :] < num_quaternions)
 
         trig_offs = (
             b_idx[:, None].to(tl.int64) * stride_trig_b
             + pos_idx[:, None].to(tl.int64) * stride_trig
             + quat_offs[None, :]
         )
-        cl = tl.load(cos_l_ptr + trig_offs, mask=mask, other=1.0).to(tl.float32)
-        sl = tl.load(sin_l_ptr + trig_offs, mask=mask, other=0.0).to(tl.float32) * SIGN
-        cr = tl.load(cos_r_ptr + trig_offs, mask=mask, other=1.0).to(tl.float32)
-        sr = tl.load(sin_r_ptr + trig_offs, mask=mask, other=0.0).to(tl.float32) * SIGN
+        cl = tl.load(cos_l_ptr + trig_offs, mask=q_mask, other=1.0).to(tl.float32)
+        sl = tl.load(sin_l_ptr + trig_offs, mask=q_mask, other=0.0).to(tl.float32) * SIGN
+        cr = tl.load(cos_r_ptr + trig_offs, mask=q_mask, other=1.0).to(tl.float32)
+        sr = tl.load(sin_r_ptr + trig_offs, mask=q_mask, other=0.0).to(tl.float32) * SIGN
 
-        in_base = (
+        BLOCK_D: tl.constexpr = BLOCK_Q * 4
+        d_offs = tl.arange(0, BLOCK_D)
+        d_mask = row_mask[:, None] & (d_offs[None, :] < num_quaternions * 4)
+        in_offs = (
             b_idx[:, None].to(tl.int64) * stride_xb
             + h_idx[:, None].to(tl.int64) * stride_xh
             + pos_idx[:, None].to(tl.int64) * stride_xs
-            + quat_offs[None, :] * 4
+            + d_offs[None, :]
         )
-        w = tl.load(x_ptr + in_base + 0, mask=mask, other=0.0).to(tl.float32)
-        i = tl.load(x_ptr + in_base + 1, mask=mask, other=0.0).to(tl.float32)
-        j = tl.load(x_ptr + in_base + 2, mask=mask, other=0.0).to(tl.float32)
-        k = tl.load(x_ptr + in_base + 3, mask=mask, other=0.0).to(tl.float32)
+        # Coalesced 128-bit load and register de-interleave of [w, i, j, k] avoids stride-4 traffic.
+        x_vec = tl.load(x_ptr + in_offs, mask=d_mask, other=0.0).to(tl.float32)
+        even, odd = tl.split(tl.reshape(x_vec, (ROWS_PER_CTA, BLOCK_Q, 2, 2)))
+        w, j = tl.split(even)
+        i, k = tl.split(odd)
 
         # Left quaternion multiply: y = q_L * x with axis u_L = (1, 1, 1) / sqrt(3)
         yw = cl * w - sl * (i + j + k)
@@ -81,11 +87,9 @@ elif HAS_TRITON:
         oj = cr * yj + sr * (yk - yw)
         ok = cr * yk - sr * (yi + yj)
 
-        out_base = row_offs[:, None].to(tl.int64) * stride_out_row + quat_offs[None, :] * 4
-        tl.store(out_ptr + out_base + 0, ow, mask=mask)
-        tl.store(out_ptr + out_base + 1, oi, mask=mask)
-        tl.store(out_ptr + out_base + 2, oj, mask=mask)
-        tl.store(out_ptr + out_base + 3, ok, mask=mask)
+        out_vec = tl.reshape(tl.join(tl.join(ow, oj), tl.join(oi, ok)), (ROWS_PER_CTA, BLOCK_D))
+        out_offs = row_offs[:, None].to(tl.int64) * stride_out_row + d_offs[None, :]
+        tl.store(out_ptr + out_offs, out_vec, mask=d_mask)
 
     @triton.jit
     def _qrope_spin4_qk_kernel(
@@ -116,42 +120,145 @@ elif HAS_TRITON:
             in_ptr, out_ptr, sb, sh, ss, so = q_ptr, oq_ptr, sqb, sqh, sqs, soq_row
 
         quat_offs = tl.arange(0, BLOCK_Q)
-        mask = row_mask[:, None] & (quat_offs[None, :] < num_quaternions)
+        q_mask = row_mask[:, None] & (quat_offs[None, :] < num_quaternions)
         trig_offs = (
             b_idx[:, None].to(tl.int64) * stride_trig_b
             + pos_idx[:, None].to(tl.int64) * stride_trig
             + quat_offs[None, :]
         )
-        cl = tl.load(cos_l_ptr + trig_offs, mask=mask, other=1.0).to(tl.float32)
-        sl = tl.load(sin_l_ptr + trig_offs, mask=mask, other=0.0).to(tl.float32) * SIGN
-        cr = tl.load(cos_r_ptr + trig_offs, mask=mask, other=1.0).to(tl.float32)
-        sr = tl.load(sin_r_ptr + trig_offs, mask=mask, other=0.0).to(tl.float32) * SIGN
+        cl = tl.load(cos_l_ptr + trig_offs, mask=q_mask, other=1.0).to(tl.float32)
+        sl = tl.load(sin_l_ptr + trig_offs, mask=q_mask, other=0.0).to(tl.float32) * SIGN
+        cr = tl.load(cos_r_ptr + trig_offs, mask=q_mask, other=1.0).to(tl.float32)
+        sr = tl.load(sin_r_ptr + trig_offs, mask=q_mask, other=0.0).to(tl.float32) * SIGN
 
-        in_base = (
+        BLOCK_D: tl.constexpr = BLOCK_Q * 4
+        d_offs = tl.arange(0, BLOCK_D)
+        d_mask = row_mask[:, None] & (d_offs[None, :] < num_quaternions * 4)
+        in_offs = (
             b_idx[:, None].to(tl.int64) * sb
             + h_idx[:, None].to(tl.int64) * sh
             + pos_idx[:, None].to(tl.int64) * ss
-            + quat_offs[None, :] * 4
+            + d_offs[None, :]
         )
-        w = tl.load(in_ptr + in_base + 0, mask=mask, other=0.0).to(tl.float32)
-        i = tl.load(in_ptr + in_base + 1, mask=mask, other=0.0).to(tl.float32)
-        j = tl.load(in_ptr + in_base + 2, mask=mask, other=0.0).to(tl.float32)
-        k = tl.load(in_ptr + in_base + 3, mask=mask, other=0.0).to(tl.float32)
+        x_vec = tl.load(in_ptr + in_offs, mask=d_mask, other=0.0).to(tl.float32)
+        even, odd = tl.split(tl.reshape(x_vec, (ROWS_PER_CTA, BLOCK_Q, 2, 2)))
+        w, j = tl.split(even)
+        i, k = tl.split(odd)
 
         yw = cl * w - sl * (i + j + k)
         yi = cl * i + sl * (w + k - j)
         yj = cl * j + sl * (w + i - k)
         yk = cl * k + sl * (w + j - i)
 
-        out_base = row_offs[:, None].to(tl.int64) * so + quat_offs[None, :] * 4
-        tl.store(out_ptr + out_base + 0, cr * yw - sr * (yi - yj), mask=mask)
-        tl.store(out_ptr + out_base + 1, cr * yi + sr * (yw + yk), mask=mask)
-        tl.store(out_ptr + out_base + 2, cr * yj + sr * (yk - yw), mask=mask)
-        tl.store(out_ptr + out_base + 3, cr * yk - sr * (yi + yj), mask=mask)
+        ow = cr * yw - sr * (yi - yj)
+        oi = cr * yi + sr * (yw + yk)
+        oj = cr * yj + sr * (yk - yw)
+        ok = cr * yk - sr * (yi + yj)
+
+        out_vec = tl.reshape(tl.join(tl.join(ow, oj), tl.join(oi, ok)), (ROWS_PER_CTA, BLOCK_D))
+        out_offs = row_offs[:, None].to(tl.int64) * so + d_offs[None, :]
+        tl.store(out_ptr + out_offs, out_vec, mask=d_mask)
+
+    @triton.jit
+    def _qrope_spin4_contig_pow2_kernel(
+        x_ptr, out_ptr, cos_l_ptr, sin_l_ptr, cos_r_ptr, sin_r_ptr,
+        n_rows, heads, seq_len, stride_trig_b, stride_trig,
+        SIGN: tl.constexpr, BLOCK_Q: tl.constexpr, ROWS_PER_CTA: tl.constexpr,
+    ):
+        pid = tl.program_id(axis=0)
+        row_offs = pid * ROWS_PER_CTA + tl.arange(0, ROWS_PER_CTA)
+        row_mask = row_offs < n_rows
+        pos_idx = row_offs % seq_len
+        b_idx = (row_offs // seq_len) // heads
+        quat_offs = tl.arange(0, BLOCK_Q)
+        trig_offs = (
+            b_idx[:, None].to(tl.int64) * stride_trig_b
+            + pos_idx[:, None].to(tl.int64) * stride_trig
+            + quat_offs[None, :]
+        )
+        cl = tl.load(cos_l_ptr + trig_offs, mask=row_mask[:, None], other=1.0).to(tl.float32)
+        sl = tl.load(sin_l_ptr + trig_offs, mask=row_mask[:, None], other=0.0).to(tl.float32) * SIGN
+        cr = tl.load(cos_r_ptr + trig_offs, mask=row_mask[:, None], other=1.0).to(tl.float32)
+        sr = tl.load(sin_r_ptr + trig_offs, mask=row_mask[:, None], other=0.0).to(tl.float32) * SIGN
+
+        BLOCK_D: tl.constexpr = BLOCK_Q * 4
+        offs = row_offs[:, None].to(tl.int64) * BLOCK_D + tl.arange(0, BLOCK_D)[None, :]
+        # Compile-time BLOCK_D stride lets Triton emit 128-bit ld.global.v4 / st.global.v4.
+        x_vec = tl.load(x_ptr + offs, mask=row_mask[:, None], other=0.0).to(tl.float32)
+        even, odd = tl.split(tl.reshape(x_vec, (ROWS_PER_CTA, BLOCK_Q, 2, 2)))
+        w, j = tl.split(even)
+        i, k = tl.split(odd)
+
+        yw = cl * w - sl * (i + j + k)
+        yi = cl * i + sl * (w + k - j)
+        yj = cl * j + sl * (w + i - k)
+        yk = cl * k + sl * (w + j - i)
+
+        ow = cr * yw - sr * (yi - yj)
+        oi = cr * yi + sr * (yw + yk)
+        oj = cr * yj + sr * (yk - yw)
+        ok = cr * yk - sr * (yi + yj)
+
+        out_vec = tl.reshape(tl.join(tl.join(ow, oj), tl.join(oi, ok)), (ROWS_PER_CTA, BLOCK_D))
+        tl.store(out_ptr + offs, out_vec, mask=row_mask[:, None])
+
+    @triton.jit
+    def _qrope_spin4_qk_contig_pow2_kernel(
+        q_ptr, k_ptr, oq_ptr, ok_ptr, cos_l_ptr, sin_l_ptr, cos_r_ptr, sin_r_ptr,
+        n_rows_q, n_rows_k, heads_q, heads_k, seq_len, stride_trig_b, stride_trig,
+        SIGN: tl.constexpr, BLOCK_Q: tl.constexpr, ROWS_PER_CTA: tl.constexpr,
+    ):
+        pid = tl.program_id(axis=0)
+        q_ctas = tl.cdiv(n_rows_q, ROWS_PER_CTA)
+        if pid >= q_ctas:
+            row_offs = (pid - q_ctas) * ROWS_PER_CTA + tl.arange(0, ROWS_PER_CTA)
+            row_mask = row_offs < n_rows_k
+            pos_idx = row_offs % seq_len
+            b_idx = (row_offs // seq_len) // heads_k
+            in_ptr, out_ptr = k_ptr, ok_ptr
+        else:
+            row_offs = pid * ROWS_PER_CTA + tl.arange(0, ROWS_PER_CTA)
+            row_mask = row_offs < n_rows_q
+            pos_idx = row_offs % seq_len
+            b_idx = (row_offs // seq_len) // heads_q
+            in_ptr, out_ptr = q_ptr, oq_ptr
+
+        quat_offs = tl.arange(0, BLOCK_Q)
+        trig_offs = (
+            b_idx[:, None].to(tl.int64) * stride_trig_b
+            + pos_idx[:, None].to(tl.int64) * stride_trig
+            + quat_offs[None, :]
+        )
+        cl = tl.load(cos_l_ptr + trig_offs, mask=row_mask[:, None], other=1.0).to(tl.float32)
+        sl = tl.load(sin_l_ptr + trig_offs, mask=row_mask[:, None], other=0.0).to(tl.float32) * SIGN
+        cr = tl.load(cos_r_ptr + trig_offs, mask=row_mask[:, None], other=1.0).to(tl.float32)
+        sr = tl.load(sin_r_ptr + trig_offs, mask=row_mask[:, None], other=0.0).to(tl.float32) * SIGN
+
+        BLOCK_D: tl.constexpr = BLOCK_Q * 4
+        offs = row_offs[:, None].to(tl.int64) * BLOCK_D + tl.arange(0, BLOCK_D)[None, :]
+        x_vec = tl.load(in_ptr + offs, mask=row_mask[:, None], other=0.0).to(tl.float32)
+        even, odd = tl.split(tl.reshape(x_vec, (ROWS_PER_CTA, BLOCK_Q, 2, 2)))
+        w, j = tl.split(even)
+        i, k = tl.split(odd)
+
+        yw = cl * w - sl * (i + j + k)
+        yi = cl * i + sl * (w + k - j)
+        yj = cl * j + sl * (w + i - k)
+        yk = cl * k + sl * (w + j - i)
+
+        ow = cr * yw - sr * (yi - yj)
+        oi = cr * yi + sr * (yw + yk)
+        oj = cr * yj + sr * (yk - yw)
+        ok = cr * yk - sr * (yi + yj)
+
+        out_vec = tl.reshape(tl.join(tl.join(ow, oj), tl.join(oi, ok)), (ROWS_PER_CTA, BLOCK_D))
+        tl.store(out_ptr + offs, out_vec, mask=row_mask[:, None])
 
 else:
     _qrope_spin4_kernel: Any = None
     _qrope_spin4_qk_kernel: Any = None
+    _qrope_spin4_contig_pow2_kernel: Any = None
+    _qrope_spin4_qk_contig_pow2_kernel: Any = None
 
 
 def _normalize_qrope_trigs(
@@ -189,6 +296,17 @@ def _normalize_qrope_trigs(
     return cl_c, sl_c, cr_c, sr_c, 0, int(cl_c.stride(0))
 
 
+def _select_qrope_launch_cfg(block_q: int, max_rows: int) -> tuple[int, int]:
+    if block_q <= 16:
+        rows = 16 if max_rows >= 16 else (8 if max_rows >= 8 else 1)
+        return rows, (4 if rows == 16 else 2)
+    if block_q == 32:
+        return (8 if max_rows >= 8 else 1), 4
+    if block_q == 64:
+        return (4 if max_rows >= 4 else 1), 4
+    return 1, (4 if block_q <= 128 else 8)
+
+
 def _launch_qrope(
     x: Any,
     cos_l: Any,
@@ -214,9 +332,26 @@ def _launch_qrope(
         return out
 
     block_q = triton.next_power_of_2(num_quaternions)
-    rows_per_cta = 16 if (block_q <= 32 and n_rows >= 16) else (8 if (block_q <= 64 and n_rows >= 8) else 1)
-    num_warps = 4 if rows_per_cta >= 8 else (2 if block_q <= 32 else (4 if block_q <= 128 else 8))
-    _qrope_spin4_kernel[(triton.cdiv(n_rows, rows_per_cta),)](
+    rows_per_cta, num_warps = _select_qrope_launch_cfg(block_q, n_rows)
+    grid = (triton.cdiv(n_rows, rows_per_cta), 1, 1)
+    if x_in.is_contiguous() and num_quaternions == block_q and _qrope_spin4_contig_pow2_kernel is not None:
+        cp_args = (x_in, out, cl_c, sl_c, cr_c, sr_c, n_rows, heads, seq_len, stride_trig_b, stride_trig)
+        ck_key = (
+            "q_cp", _dev_idx(x_in.device), x_in.dtype, cl_c.dtype, sl_c.dtype, cr_c.dtype, sr_c.dtype,
+            float(sign), block_q, rows_per_cta, _ptr_aligned(x_in, out, cl_c, sl_c, cr_c, sr_c),
+            tuple(_int_spec(v) for v in cp_args[6:]),
+        )
+        if not _launch_ck_direct(_QROPE_CK_CACHE, ck_key, x_in.device, grid, cp_args):
+            with torch.cuda.device(x_in.device):
+                ck = _qrope_spin4_contig_pow2_kernel[(grid[0],)](
+                    *cp_args, SIGN=sign, BLOCK_Q=block_q, ROWS_PER_CTA=rows_per_cta,
+                    num_warps=num_warps, enable_fp_fusion=True,
+                )
+            if hasattr(ck, "__getitem__"):
+                _store_ck(_QROPE_CK_CACHE, ck_key, ck)
+        return out
+
+    q_args = (
         x_in,
         out,
         cl_c,
@@ -233,12 +368,24 @@ def _launch_qrope(
         d_head,
         stride_trig_b,
         stride_trig,
-        SIGN=sign,
-        BLOCK_Q=block_q,
-        ROWS_PER_CTA=rows_per_cta,
-        num_warps=num_warps,
-        enable_fp_fusion=True,
     )
+    ck_key = (
+        "q", _dev_idx(x_in.device), x_in.dtype, cl_c.dtype, sl_c.dtype, cr_c.dtype, sr_c.dtype,
+        float(sign), block_q, rows_per_cta, _ptr_aligned(x_in, out, cl_c, sl_c, cr_c, sr_c),
+        tuple(_int_spec(v) for v in q_args[6:]),
+    )
+    if not _launch_ck_direct(_QROPE_CK_CACHE, ck_key, x_in.device, grid, q_args):
+        with torch.cuda.device(x_in.device):
+            ck = _qrope_spin4_kernel[(grid[0],)](
+                *q_args,
+                SIGN=sign,
+                BLOCK_Q=block_q,
+                ROWS_PER_CTA=rows_per_cta,
+                num_warps=num_warps,
+                enable_fp_fusion=True,
+            )
+        if hasattr(ck, "__getitem__"):
+            _store_ck(_QROPE_CK_CACHE, ck_key, ck)
     return out
 
 
@@ -265,9 +412,28 @@ def _launch_qrope_qk(
     if (n_rows_q == 0 and n_rows_k == 0) or num_quaternions == 0:
         return oq, ok
     block_q = triton.next_power_of_2(num_quaternions)
-    rows_per_cta = 16 if (block_q <= 32 and max(n_rows_q, n_rows_k) >= 16) else (8 if (block_q <= 64 and max(n_rows_q, n_rows_k) >= 8) else 1)
-    num_warps = 4 if rows_per_cta >= 8 else (2 if block_q <= 32 else (4 if block_q <= 128 else 8))
+    rows_per_cta, num_warps = _select_qrope_launch_cfg(block_q, max(n_rows_q, n_rows_k))
     grid = (triton.cdiv(n_rows_q, rows_per_cta) + triton.cdiv(n_rows_k, rows_per_cta), 1, 1)
+    if q_in.is_contiguous() and k_in.is_contiguous() and num_quaternions == block_q and _qrope_spin4_qk_contig_pow2_kernel is not None:
+        cp_args = (
+            q_in, k_in, oq, ok, cl_c, sl_c, cr_c, sr_c,
+            n_rows_q, n_rows_k, heads_q, heads_k, seq_len, stride_trig_b, stride_trig,
+        )
+        ck_key = (
+            "qk_cp", _dev_idx(q_in.device), q_in.dtype, k_in.dtype, cl_c.dtype, sl_c.dtype, cr_c.dtype, sr_c.dtype,
+            float(sign), block_q, rows_per_cta, _ptr_aligned(q_in, k_in, oq, ok, cl_c, sl_c, cr_c, sr_c),
+            tuple(_int_spec(v) for v in cp_args[8:]),
+        )
+        if not _launch_ck_direct(_QROPE_CK_CACHE, ck_key, q_in.device, grid, cp_args):
+            with torch.cuda.device(q_in.device):
+                ck = _qrope_spin4_qk_contig_pow2_kernel[(grid[0],)](
+                    *cp_args, SIGN=sign, BLOCK_Q=block_q, ROWS_PER_CTA=rows_per_cta,
+                    num_warps=num_warps, enable_fp_fusion=True,
+                )
+            if hasattr(ck, "__getitem__"):
+                _store_ck(_QROPE_CK_CACHE, ck_key, ck)
+        return oq, ok
+
     qk_args = (
         q_in, k_in, oq, ok, cl_c, sl_c, cr_c, sr_c,
         n_rows_q, n_rows_k, heads_q, heads_k, seq_len, num_quaternions,
@@ -277,13 +443,15 @@ def _launch_qrope_qk(
     )
     ck_key = (
         "qk", _dev_idx(q_in.device), q_in.dtype, k_in.dtype, cl_c.dtype, sl_c.dtype, cr_c.dtype, sr_c.dtype,
-        float(sign), block_q, rows_per_cta, _ptr_aligned(q_in, k_in, oq, ok, cl_c, sl_c, cr_c, sr_c),
+        float(sign), block_q, rows_per_cta,
+        _ptr_aligned(q_in, k_in, oq, ok, cl_c, sl_c, cr_c, sr_c),
         tuple(_int_spec(v) for v in qk_args[8:]),
     )
     if not _launch_ck_direct(_QROPE_CK_CACHE, ck_key, q_in.device, grid, qk_args):
         with torch.cuda.device(q_in.device):
             ck = _qrope_spin4_qk_kernel[(grid[0],)](
-                *qk_args, SIGN=sign, BLOCK_Q=block_q, ROWS_PER_CTA=rows_per_cta, num_warps=num_warps, enable_fp_fusion=True,
+                *qk_args, SIGN=sign, BLOCK_Q=block_q, ROWS_PER_CTA=rows_per_cta,
+                num_warps=num_warps, enable_fp_fusion=True,
             )
         if hasattr(ck, "__getitem__"):
             _store_ck(_QROPE_CK_CACHE, ck_key, ck)
