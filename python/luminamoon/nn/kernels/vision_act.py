@@ -388,7 +388,7 @@ def triton_ra_batch_norm2d(
         mad_f32 = torch.empty((C,), device=x.device, dtype=torch.float32)
         inv_d_f32 = torch.empty((C,), device=x.device, dtype=torch.float32)
         af = (x_c, y, mean_f32, mad_f32, inv_d_f32, w_c, b_c, stride_b, S, M, float(eps))
-        kf = ("bnf", _dev_idx(x.device), x_c.dtype, w_c.dtype, has_affine, S, M, _int_spec(stride_b), _ptr_aligned(x_c, y, mean_f32, mad_f32, inv_d_f32, w_c, b_c))
+        kf = ("bnf", _dev_idx(x.device), x_c.dtype, w_c.dtype, b_c.dtype, has_affine, S, M, _int_spec(stride_b), _ptr_aligned(x_c, y, mean_f32, mad_f32, inv_d_f32, w_c, b_c))
         _launch_cached(kf, x.device, (C, 1, 1), af, lambda: _ra_bn2d_nchw_fused_fwd_kernel[(C,)](
             *af, HAS_AFFINE=has_affine, IS_FP16=(x_c.dtype == torch.float16), enable_fp_fusion=True,
         ))
@@ -480,7 +480,7 @@ def triton_ra_batch_norm2d_backward(
         db = torch.empty((C,), device=x.device, dtype=db_dt) if need_db else None
         dx_in, dw_in, db_in = (dx if dx is not None else x_c), (dw if dw is not None else m_c), (db if db is not None else m_c)
         ab = (gy_c, x_c, dx_in, m_c, id_c, w_c, dw_in, db_in, stride_b, S, M)
-        kb = ("bnb", _dev_idx(x.device), x_c.dtype, w_c.dtype, dw_in.dtype, db_in.dtype, has_w, training, need_dx, dw_needed, need_db, S, M, _int_spec(stride_b), _ptr_aligned(gy_c, x_c, dx_in, m_c, id_c, w_c, dw_in, db_in))
+        kb = ("bnb", _dev_idx(x.device), x_c.dtype, gy_c.dtype, w_c.dtype, dw_in.dtype, db_in.dtype, has_w, training, need_dx, dw_needed, need_db, S, M, _int_spec(stride_b), _ptr_aligned(gy_c, x_c, dx_in, m_c, id_c, w_c, dw_in, db_in))
         _launch_cached(kb, x.device, (C, 1, 1), ab, lambda: _ra_bn2d_nchw_fused_bwd_kernel[(C,)](
             *ab, HAS_WEIGHT=has_w, TRAINING=training, NEED_DX=need_dx, NEED_DW=dw_needed, NEED_DB=need_db,
             IS_FP16=(x_c.dtype == torch.float16),

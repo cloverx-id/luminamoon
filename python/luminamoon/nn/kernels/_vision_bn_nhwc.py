@@ -317,7 +317,7 @@ def triton_ra_batch_norm2d_nhwc(
         else:
             p_buf = torch.empty((C, n_splits), device=x.device, dtype=torch.float32)
             a1 = (x_2d, p_buf, M, C, n_splits, chunk_m, inv_m)
-            k1 = ("nxs", dev_idx, dt, even_c, block_m_red, block_c, num_warps, _int_spec(M), _int_spec(C), _int_spec(n_splits), _ptr_aligned(x_2d, p_buf))
+            k1 = ("nxs", dev_idx, dt, even_c, block_m_red, block_c, num_warps, _int_spec(M), _int_spec(C), _int_spec(n_splits), _int_spec(chunk_m), _ptr_aligned(x_2d, p_buf))
             _launch_cached(k1, x.device, (c_tiles, n_splits, 1), a1, lambda: _ra_bn2d_nhwc_sum_x_kernel[(c_tiles, n_splits)](
                 *a1, SINGLE_SPLIT=False, EVEN_C=even_c, BLOCK_M=block_m_red, BLOCK_C=block_c, num_warps=num_warps, enable_fp_fusion=True,
             ))
@@ -327,7 +327,7 @@ def triton_ra_batch_norm2d_nhwc(
                 *af1, COMPUTE_INV_D=False, BLOCK_S=64, num_warps=2, enable_fp_fusion=True,
             ))
             a2 = (x_2d, mean_f32, p_buf, p_buf, M, C, n_splits, chunk_m, inv_m, float(eps))
-            k2 = ("nms", dev_idx, dt, even_c, block_m_red, block_c, num_warps, _int_spec(M), _int_spec(C), _int_spec(n_splits), _ptr_aligned(x_2d, mean_f32, p_buf))
+            k2 = ("nms", dev_idx, dt, even_c, block_m_red, block_c, num_warps, _int_spec(M), _int_spec(C), _int_spec(n_splits), _int_spec(chunk_m), _ptr_aligned(x_2d, mean_f32, p_buf))
             _launch_cached(k2, x.device, (c_tiles, n_splits, 1), a2, lambda: _ra_bn2d_nhwc_sum_mad_kernel[(c_tiles, n_splits)](
                 *a2, SINGLE_SPLIT=False, EVEN_C=even_c, BLOCK_M=block_m_red, BLOCK_C=block_c, num_warps=num_warps, enable_fp_fusion=True,
             ))
@@ -346,7 +346,7 @@ def triton_ra_batch_norm2d_nhwc(
     y = torch.empty_like(x)
     y_2d = y.permute(0, 2, 3, 1).reshape(M, C)
     afwd = (x_2d, y_2d, mean_f32, inv_d_f32, w_c, b_c, M, C)
-    kfwd = ("nnf", dev_idx, dt, w_c.dtype, has_affine, even_c, block_m_ew, block_c, num_warps, _int_spec(M), _int_spec(C), _ptr_aligned(x_2d, y_2d, mean_f32, inv_d_f32, w_c, b_c))
+    kfwd = ("nnf", dev_idx, dt, w_c.dtype, b_c.dtype, has_affine, even_c, block_m_ew, block_c, num_warps, _int_spec(M), _int_spec(C), _ptr_aligned(x_2d, y_2d, mean_f32, inv_d_f32, w_c, b_c))
     _launch_cached(kfwd, x.device, (c_tiles, triton.cdiv(M, block_m_ew), 1), afwd, lambda: _ra_bn2d_nhwc_norm_fwd_kernel[(c_tiles, triton.cdiv(M, block_m_ew))](
         *afwd, HAS_AFFINE=has_affine, EVEN_C=even_c, IS_FP16=(dt == torch.float16),
         BLOCK_M=block_m_ew, BLOCK_C=block_c, num_warps=num_warps, enable_fp_fusion=True,
@@ -393,7 +393,7 @@ def triton_ra_batch_norm2d_nhwc_backward(
     p_gy_xh = torch.empty((C, n_splits), device=x.device, dtype=torch.float32)
     p_sgn = torch.empty((C, n_splits), device=x.device, dtype=torch.float32)
     ar = (gy_2d, x_2d, m_c, id_c, p_gy, p_gy_xh, p_sgn, M, C, n_splits, chunk_m)
-    kr = ("nbr", dev_idx, dt, even_c, block_m_red, block_c, num_warps, _int_spec(M), _int_spec(C), _int_spec(n_splits), _ptr_aligned(gy_2d, x_2d, m_c, id_c, p_gy, p_gy_xh, p_sgn))
+    kr = ("nbr", dev_idx, dt, gy_2d.dtype, even_c, block_m_red, block_c, num_warps, _int_spec(M), _int_spec(C), _int_spec(n_splits), _int_spec(chunk_m), _ptr_aligned(gy_2d, x_2d, m_c, id_c, p_gy, p_gy_xh, p_sgn))
     _launch_cached(kr, x.device, (c_tiles, n_splits, 1), ar, lambda: _ra_bn2d_nhwc_bwd_reduce_kernel[(c_tiles, n_splits)](
         *ar, EVEN_C=even_c, BLOCK_M=block_m_red, BLOCK_C=block_c, num_warps=num_warps, enable_fp_fusion=True,
     ))
@@ -420,7 +420,7 @@ def triton_ra_batch_norm2d_nhwc_backward(
         dx = torch.empty_like(x)
         dx_2d = dx.permute(0, 2, 3, 1).reshape(M, C)
         adx = (gy_2d, x_2d, dx_2d, m_c, id_c, w_c, u_bar, c1, s_bar, M, C)
-        kdx = ("nbx", dev_idx, dt, w_c.dtype, has_w, even_c, block_m_ew, block_c, num_warps, _int_spec(M), _int_spec(C), _ptr_aligned(gy_2d, x_2d, dx_2d, m_c, id_c, w_c, u_bar, c1, s_bar))
+        kdx = ("nbx", dev_idx, dt, gy_2d.dtype, w_c.dtype, has_w, even_c, block_m_ew, block_c, num_warps, _int_spec(M), _int_spec(C), _ptr_aligned(gy_2d, x_2d, dx_2d, m_c, id_c, w_c, u_bar, c1, s_bar))
         _launch_cached(kdx, x.device, (c_tiles, triton.cdiv(M, block_m_ew), 1), adx, lambda: _ra_bn2d_nhwc_bwd_dx_kernel[(c_tiles, triton.cdiv(M, block_m_ew))](
             *adx, HAS_WEIGHT=has_w, EVEN_C=even_c, IS_FP16=(dt == torch.float16),
             BLOCK_M=block_m_ew, BLOCK_C=block_c, num_warps=num_warps, enable_fp_fusion=True,
