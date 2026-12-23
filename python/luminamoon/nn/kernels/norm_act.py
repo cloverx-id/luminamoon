@@ -450,11 +450,11 @@ def triton_ra_norm_backward(
 
     if has_w or has_bias:
         sm_count, l2_bytes = _get_cuda_hw_props(x.device)
-        # Scale persistent CTAs to 8/SM within 1/8 L2 cache so occupancy stays high across sm_75..sm_120.
+        # Scale persistent CTAs up to 4/SM within 1/3 L2 cache so occupancy stays high across sm_75..sm_120.
         bytes_per_prog = D * 4 * (2 if (has_w and has_bias) else 1)
-        max_l2_progs = max(sm_count, (l2_bytes // 8) // max(1, bytes_per_prog))
+        max_l2_progs = max(sm_count, (l2_bytes // 3) // max(1, bytes_per_prog))
         aligned_l2 = (max_l2_progs // sm_count) * sm_count or sm_count
-        num_progs = min(n_rows, max(1, min(sm_count * 8, aligned_l2)))
+        num_progs = min(n_rows, max(1, min(sm_count * 4, aligned_l2)))
     else:
         num_progs = n_rows
     partial_dw = torch.empty((num_progs, D), device=x.device, dtype=torch.float32) if has_w else dx

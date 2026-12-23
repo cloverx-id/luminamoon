@@ -4,7 +4,7 @@ import pytest
 import torch
 import torch.nn as nn
 
-from luminamoon.nn import RaBatchNorm2d, RaGELU, RaNorm
+from luminamoon.nn import DynamicRaTanh, RaBatchNorm2d, RaGELU, RaNorm, ra_softmax
 from luminamoon.nn._compile_ops import HAS_COMPILE_CUSTOM_OPS
 from luminamoon.nn.kernels._vision_bn_nhwc import _is_channels_last_4d
 
@@ -128,3 +128,53 @@ def test_cuda_conv_bn_gelu_norm_and_exp_hadamard_fullgraph_compile() -> None:
     yh = torch.compile(hnorm, fullgraph=True)(xh)
     yh.sum().backward()
     assert xh.grad is not None and torch.isfinite(xh.grad).all()
+
+
+@pytest.mark.skipif(
+    not (torch.cuda.is_available() and HAS_COMPILE_CUSTOM_OPS),
+    reason="Requires CUDA + Triton + torch.library.triton_op",
+)
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
+def test_cuda_dynamic_ra_tanh_erf_hadamard_and_softmax_parity(dtype: torch.dtype) -> None:
+    from luminamoon.experimental.nn import DynamicRaErf, HadamardRaNorm
+
+    torch.manual_seed(11)
+    atol = 1e-4 if dtype == torch.float32 else 2e-2
+    rtol = 1e-4 if dtype == torch.float32 else 2e-2
+
+    for mod_cls, kw in [(DynamicRaTanh, {}), (DynamicRaErf, {"warn": False})]:
+        mod_g = mod_cls(96, **kw).to(device="cuda", dtype=dtype)
+        mod_c = mod_cls(96, **kw).to(device="cpu", dtype=torch.float32)
+        mod_c.load_state_dict({k: v.float().cpu() for k, v in mod_g.state_dict().items()})
+        xg = torch.randn(8, 16, 96, device="cuda", dtype=dtype, requires_grad=True)
+        gy = torch.randn_like(xg)
+        xc = xg.detach().float().cpu().requires_grad_(True)
+        yg = torch.compile(mod_g, fullgraph=True)(xg)
+        yg.backward(gy)
+        yc = mod_c(xc)
+        yc.backward(gy.float().cpu())
+        torch.testing.assert_close(yg.float().cpu(), yc, atol=atol, rtol=rtol)
+        torch.testing.assert_close(xg.grad.float().cpu(), xc.grad, atol=atol, rtol=rtol)
+
+    hrn_g = HadamardRaNorm(96, block_size=16, inverse_transform=True, warn=False).to(device="cuda", dtype=dtype)
+    hrn_c = HadamardRaNorm(96, block_size=16, inverse_transform=True, warn=False).to(device="cpu", dtype=torch.float32)
+    hrn_c.load_state_dict({k: v.float().cpu() for k, v in hrn_g.state_dict().items()})
+    xh = torch.randn(8, 16, 96, device="cuda", dtype=dtype, requires_grad=True)
+    gyh = torch.randn_like(xh)
+    xhc = xh.detach().float().cpu().requires_grad_(True)
+    yh = hrn_g(xh)
+    yh.backward(gyh)
+    yhc = hrn_c(xhc)
+    yhc.backward(gyh.float().cpu())
+    torch.testing.assert_close(yh.float().cpu(), yhc, atol=atol, rtol=rtol)
+    torch.testing.assert_close(xh.grad.float().cpu(), xhc.grad, atol=atol, rtol=rtol)
+
+    xs = torch.randn(16, 96, device="cuda", dtype=dtype, requires_grad=True)
+    gys = torch.randn_like(xs)
+    xsc = xs.detach().float().cpu().requires_grad_(True)
+    ys = ra_softmax(xs, dim=-1)
+    ys.backward(gys)
+    ysc = ra_softmax(xsc, dim=-1)
+    ysc.backward(gys.float().cpu())
+    torch.testing.assert_close(ys.float().cpu(), ysc, atol=atol, rtol=rtol)
+    torch.testing.assert_close(xs.grad.float().cpu(), xsc.grad, atol=atol, rtol=rtol)

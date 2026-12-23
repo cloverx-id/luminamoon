@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any, Sequence, Union
 
-from luminamoon.nn._compat import BaseModule, _HAS_NUMPY, _HAS_TORCH, _as_numpy, nn, np, torch
+from luminamoon.nn._compat import BaseModule, _HAS_NUMPY, _HAS_TORCH, _as_numpy, _is_torch_compiling, nn, np, torch
 from luminamoon.nn.dynamic_tanh import _safe_cast_torch, _validate_finite_float, _validate_shape
 
 from .._warnings import warn_experimental
+from ._dyn_erf_kernels import can_use_triton_dynamic_ra_erf, triton_dynamic_ra_erf
 
 # Abramowitz & Stegun 7.1.27 rational erf coefficients (0 exp, 0 erf, 0 sqrt; max abs error < 5e-4).
 _A1 = 0.278393
@@ -159,6 +161,11 @@ class DynamicRaErf(BaseModule):
             if x.ndim < len(self.normalized_shape) or tuple(x.shape[-len(self.normalized_shape) :]) != self.normalized_shape:
                 raise ValueError(
                     f"Expected trailing dimensions {self.normalized_shape}, got shape {tuple(x.shape)}."
+                )
+            if can_use_triton_dynamic_ra_erf(x, self.alpha, self.shift, self.weight, self.bias):
+                return triton_dynamic_ra_erf(
+                    x, self.alpha, self.shift, self.weight, self.bias,
+                    math.prod(self.normalized_shape), compiling=_is_torch_compiling(),
                 )
             orig_dtype = x.dtype
             is_float = x.is_floating_point()

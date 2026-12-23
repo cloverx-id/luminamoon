@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Optional, Tuple
 
 from ._base import HAS_TRITON, _HAS_TORCH, tl, torch, triton
+from ._vision_bn_fused import _bn2d_finalize_bwd_kernel, _bn2d_finalize_stat_kernel, _bn2d_sm_count
 
 if TYPE_CHECKING:
     _ra_bn2d_nhwc_sum_x_kernel: Any = None
@@ -22,6 +23,7 @@ elif HAS_TRITON:
         chunk_m,
         inv_m,
         SINGLE_SPLIT: tl.constexpr,
+        EVEN_C: tl.constexpr,
         BLOCK_M: tl.constexpr,
         BLOCK_C: tl.constexpr,
     ):
@@ -37,10 +39,9 @@ elif HAS_TRITON:
         pos = start
         while pos < end:
             m_offs = pos + m_base
-            mask = (m_offs[:, None] < end) & c_mask[None, :]
+            mask = (m_offs[:, None] < end) if EVEN_C else ((m_offs[:, None] < end) & c_mask[None, :])
             ptrs = m_offs[:, None].to(tl.int64) * C + c_offs[None, :].to(tl.int64)
-            x = tl.load(x_ptr + ptrs, mask=mask, other=0.0).to(tl.float32)
-            acc_2d += x
+            acc_2d += tl.load(x_ptr + ptrs, mask=mask, other=0.0).to(tl.float32)
             pos += BLOCK_M
         acc = tl.sum(acc_2d, axis=0)
 
@@ -62,6 +63,7 @@ elif HAS_TRITON:
         inv_m,
         eps,
         SINGLE_SPLIT: tl.constexpr,
+        EVEN_C: tl.constexpr,
         BLOCK_M: tl.constexpr,
         BLOCK_C: tl.constexpr,
     ):
@@ -78,7 +80,7 @@ elif HAS_TRITON:
         pos = start
         while pos < end:
             m_offs = pos + m_base
-            mask = (m_offs[:, None] < end) & c_mask[None, :]
+            mask = (m_offs[:, None] < end) if EVEN_C else ((m_offs[:, None] < end) & c_mask[None, :])
             ptrs = m_offs[:, None].to(tl.int64) * C + c_offs[None, :].to(tl.int64)
             x = tl.load(x_ptr + ptrs, mask=mask, other=0.0).to(tl.float32)
             acc_2d += tl.where(mask, tl.abs(x - mean_c[None, :]), 0.0)
@@ -103,6 +105,7 @@ elif HAS_TRITON:
         M,
         C,
         HAS_AFFINE: tl.constexpr,
+        EVEN_C: tl.constexpr,
         IS_FP16: tl.constexpr,
         BLOCK_M: tl.constexpr,
         BLOCK_C: tl.constexpr,
@@ -112,7 +115,7 @@ elif HAS_TRITON:
         c_offs = c_tile * BLOCK_C + tl.arange(0, BLOCK_C)
         m_offs = m_tile * BLOCK_M + tl.arange(0, BLOCK_M)
         c_mask = c_offs < C
-        mask = (m_offs[:, None] < M) & c_mask[None, :]
+        mask = (m_offs[:, None] < M) if EVEN_C else ((m_offs[:, None] < M) & c_mask[None, :])
         ptrs = m_offs[:, None].to(tl.int64) * C + c_offs[None, :].to(tl.int64)
 
         mean_c = tl.load(mean_ptr + c_offs, mask=c_mask, other=0.0).to(tl.float32)
@@ -141,6 +144,7 @@ elif HAS_TRITON:
         C,
         n_splits,
         chunk_m,
+        EVEN_C: tl.constexpr,
         BLOCK_M: tl.constexpr,
         BLOCK_C: tl.constexpr,
     ):
@@ -160,7 +164,7 @@ elif HAS_TRITON:
         pos = start
         while pos < end:
             m_offs = pos + m_base
-            mask = (m_offs[:, None] < end) & c_mask[None, :]
+            mask = (m_offs[:, None] < end) if EVEN_C else ((m_offs[:, None] < end) & c_mask[None, :])
             ptrs = m_offs[:, None].to(tl.int64) * C + c_offs[None, :].to(tl.int64)
             gy = tl.load(grad_y_ptr + ptrs, mask=mask, other=0.0).to(tl.float32)
             x = tl.load(x_ptr + ptrs, mask=mask, other=0.0).to(tl.float32)
@@ -170,14 +174,11 @@ elif HAS_TRITON:
             acc_gy_xh_2d += gy * (d * inv_d_c[None, :])
             acc_sgn_2d += sgn
             pos += BLOCK_M
-        acc_gy = tl.sum(acc_gy_2d, axis=0)
-        acc_gy_xh = tl.sum(acc_gy_xh_2d, axis=0)
-        acc_sgn = tl.sum(acc_sgn_2d, axis=0)
 
         out_offs = c_offs.to(tl.int64) * n_splits + sp
-        tl.store(p_gy_ptr + out_offs, acc_gy, mask=c_mask)
-        tl.store(p_gy_xhat_ptr + out_offs, acc_gy_xh, mask=c_mask)
-        tl.store(p_sgn_ptr + out_offs, acc_sgn, mask=c_mask)
+        tl.store(p_gy_ptr + out_offs, tl.sum(acc_gy_2d, axis=0), mask=c_mask)
+        tl.store(p_gy_xhat_ptr + out_offs, tl.sum(acc_gy_xh_2d, axis=0), mask=c_mask)
+        tl.store(p_sgn_ptr + out_offs, tl.sum(acc_sgn_2d, axis=0), mask=c_mask)
 
     @triton.jit
     def _ra_bn2d_nhwc_bwd_dx_kernel(
@@ -193,6 +194,7 @@ elif HAS_TRITON:
         M,
         C,
         HAS_WEIGHT: tl.constexpr,
+        EVEN_C: tl.constexpr,
         IS_FP16: tl.constexpr,
         BLOCK_M: tl.constexpr,
         BLOCK_C: tl.constexpr,
@@ -202,7 +204,7 @@ elif HAS_TRITON:
         c_offs = c_tile * BLOCK_C + tl.arange(0, BLOCK_C)
         m_offs = m_tile * BLOCK_M + tl.arange(0, BLOCK_M)
         c_mask = c_offs < C
-        mask = (m_offs[:, None] < M) & c_mask[None, :]
+        mask = (m_offs[:, None] < M) if EVEN_C else ((m_offs[:, None] < M) & c_mask[None, :])
         ptrs = m_offs[:, None].to(tl.int64) * C + c_offs[None, :].to(tl.int64)
 
         mean_c = tl.load(mean_ptr + c_offs, mask=c_mask, other=0.0).to(tl.float32)
@@ -234,47 +236,24 @@ else:
 def _is_channels_last_4d(x: Any) -> bool:
     if not (_HAS_TORCH and isinstance(x, torch.Tensor) and x.ndim == 4):
         return False
-    # Treat as NHWC only when channels_last and not also NCHW-contiguous (e.g. C==1 or H==W==1).
     return bool(x.is_contiguous(memory_format=torch.channels_last) and not x.is_contiguous())
 
 
-_SM_COUNT_CACHE: dict[int, int] = {}
-
-
-def _device_sm_count(device: Any) -> int:
-    if not (_HAS_TORCH and torch is not None and hasattr(torch, "cuda")):
-        return 64
-    idx = getattr(device, "index", None)
-    if idx is None:
-        return 64
-    cached = _SM_COUNT_CACHE.get(int(idx))
-    if cached is not None:
-        return cached
-    try:
-        sm = int(torch.cuda.get_device_properties(int(idx)).multi_processor_count)
-    except Exception:
-        sm = 64
-    sm = max(sm, 16)
-    _SM_COUNT_CACHE[int(idx)] = sm
-    return sm
-
-
-def _nhwc_tile_plan(C: int, M: int, device: Any = None) -> Tuple[int, int, int, int, int]:
-    if C >= 128:
-        block_c, block_m, num_warps = 128, 16, 4
-    elif C >= 64:
-        block_c, block_m, num_warps = 64, 32, 4
+def _nhwc_tile_plan(C: int, M: int, device: Any = None) -> Tuple[int, int, int, int, int, int]:
+    # Register-light reduction tile (block_m_red=8) prevents 2D accumulator spilling in bwd_reduce.
+    if C >= 64:
+        block_c, block_m_red, block_m_ew, num_warps = 64, 8, 8, 4
     elif C >= 32:
-        block_c, block_m, num_warps = 32, 32, 4
+        block_c, block_m_red, block_m_ew, num_warps = 32, 16, 32, 4
     else:
-        block_c, block_m, num_warps = 16, 64, 4
+        block_c, block_m_red, block_m_ew, num_warps = 16, 32, 64, 4
     c_tiles = (C + block_c - 1) // block_c
-    max_by_m = max(1, (M + 2047) // 2048)
-    target_ctas = max(160, _device_sm_count(device) * 4)
+    max_by_m = max(1, (M + 1023) // 1024)
+    target_ctas = max(160, _bn2d_sm_count(device) * 4)
     target_by_c = max(1, (target_ctas + c_tiles - 1) // c_tiles)
     n_splits = min(64, max_by_m, target_by_c)
     chunk_m = (M + n_splits - 1) // n_splits
-    return block_c, block_m, num_warps, n_splits, chunk_m
+    return block_c, block_m_red, block_m_ew, num_warps, n_splits, chunk_m
 
 
 def triton_ra_batch_norm2d_nhwc(
@@ -295,42 +274,50 @@ def triton_ra_batch_norm2d_nhwc(
     if C == 0 or M == 0:
         return None
 
-    # Zero-copy contiguous (M, C) view of a channels_last (B, C, H, W) tensor.
     x_2d = x.permute(0, 2, 3, 1).reshape(M, C)
     has_affine = weight is not None and bias is not None
     w_c = (weight if weight.is_contiguous() else weight.contiguous()) if has_affine else x_2d
     b_c = (bias if bias.is_contiguous() else bias.contiguous()) if has_affine else x_2d
-    block_c, block_m, num_warps, n_splits, chunk_m = _nhwc_tile_plan(C, M, x.device)
+    block_c, block_m_red, block_m_ew, num_warps, n_splits, chunk_m = _nhwc_tile_plan(C, M, x.device)
     c_tiles = triton.cdiv(C, block_c)
+    even_c = (C % block_c) == 0
     inv_m = 1.0 / float(M)
 
     if training:
+        mean_f32 = torch.empty((C,), device=x.device, dtype=torch.float32)
+        mad_f32 = torch.empty((C,), device=x.device, dtype=torch.float32)
+        inv_d_f32 = torch.empty((C,), device=x.device, dtype=torch.float32)
         if n_splits == 1:
-            mean_f32 = torch.empty((C,), device=x.device, dtype=torch.float32)
             _ra_bn2d_nhwc_sum_x_kernel[(c_tiles, 1)](
                 x_2d, mean_f32, M, C, 1, chunk_m, inv_m,
-                SINGLE_SPLIT=True, BLOCK_M=block_m, BLOCK_C=block_c, num_warps=num_warps, enable_fp_fusion=True,
+                SINGLE_SPLIT=True, EVEN_C=even_c, BLOCK_M=block_m_red, BLOCK_C=block_c,
+                num_warps=num_warps, enable_fp_fusion=True,
             )
-            mad_f32 = torch.empty((C,), device=x.device, dtype=torch.float32)
-            inv_d_f32 = torch.empty((C,), device=x.device, dtype=torch.float32)
             _ra_bn2d_nhwc_sum_mad_kernel[(c_tiles, 1)](
                 x_2d, mean_f32, mad_f32, inv_d_f32, M, C, 1, chunk_m, inv_m, float(eps),
-                SINGLE_SPLIT=True, BLOCK_M=block_m, BLOCK_C=block_c, num_warps=num_warps, enable_fp_fusion=True,
+                SINGLE_SPLIT=True, EVEN_C=even_c, BLOCK_M=block_m_red, BLOCK_C=block_c,
+                num_warps=num_warps, enable_fp_fusion=True,
             )
         else:
-            p_sum = torch.empty((C, n_splits), device=x.device, dtype=torch.float32)
+            p_buf = torch.empty((C, n_splits), device=x.device, dtype=torch.float32)
             _ra_bn2d_nhwc_sum_x_kernel[(c_tiles, n_splits)](
-                x_2d, p_sum, M, C, n_splits, chunk_m, inv_m,
-                SINGLE_SPLIT=False, BLOCK_M=block_m, BLOCK_C=block_c, num_warps=num_warps, enable_fp_fusion=True,
+                x_2d, p_buf, M, C, n_splits, chunk_m, inv_m,
+                SINGLE_SPLIT=False, EVEN_C=even_c, BLOCK_M=block_m_red, BLOCK_C=block_c,
+                num_warps=num_warps, enable_fp_fusion=True,
             )
-            mean_f32 = p_sum.sum(dim=1) * inv_m
-            p_mad = torch.empty((C, n_splits), device=x.device, dtype=torch.float32)
+            _bn2d_finalize_stat_kernel[(C,)](
+                p_buf, mean_f32, inv_d_f32, C, n_splits, inv_m, float(eps),
+                COMPUTE_INV_D=False, BLOCK_S=64, num_warps=2, enable_fp_fusion=True,
+            )
             _ra_bn2d_nhwc_sum_mad_kernel[(c_tiles, n_splits)](
-                x_2d, mean_f32, p_mad, p_mad, M, C, n_splits, chunk_m, inv_m, float(eps),
-                SINGLE_SPLIT=False, BLOCK_M=block_m, BLOCK_C=block_c, num_warps=num_warps, enable_fp_fusion=True,
+                x_2d, mean_f32, p_buf, p_buf, M, C, n_splits, chunk_m, inv_m, float(eps),
+                SINGLE_SPLIT=False, EVEN_C=even_c, BLOCK_M=block_m_red, BLOCK_C=block_c,
+                num_warps=num_warps, enable_fp_fusion=True,
             )
-            mad_f32 = p_mad.sum(dim=1) * inv_m
-            inv_d_f32 = 1.0 / (mad_f32 + float(eps))
+            _bn2d_finalize_stat_kernel[(C,)](
+                p_buf, mad_f32, inv_d_f32, C, n_splits, inv_m, float(eps),
+                COMPUTE_INV_D=True, BLOCK_S=64, num_warps=2, enable_fp_fusion=True,
+            )
     else:
         if running_mean is None or running_mad is None:
             return None
@@ -340,10 +327,10 @@ def triton_ra_batch_norm2d_nhwc(
 
     y = torch.empty_like(x)
     y_2d = y.permute(0, 2, 3, 1).reshape(M, C)
-    _ra_bn2d_nhwc_norm_fwd_kernel[(c_tiles, triton.cdiv(M, block_m))](
+    _ra_bn2d_nhwc_norm_fwd_kernel[(c_tiles, triton.cdiv(M, block_m_ew))](
         x_2d, y_2d, mean_f32, inv_d_f32, w_c, b_c, M, C,
-        HAS_AFFINE=has_affine, IS_FP16=(x.dtype == torch.float16),
-        BLOCK_M=block_m, BLOCK_C=block_c, num_warps=num_warps, enable_fp_fusion=True,
+        HAS_AFFINE=has_affine, EVEN_C=even_c, IS_FP16=(x.dtype == torch.float16),
+        BLOCK_M=block_m_ew, BLOCK_C=block_c, num_warps=num_warps, enable_fp_fusion=True,
     )
     return y, mean_f32, mad_f32, inv_d_f32
 
@@ -377,42 +364,42 @@ def triton_ra_batch_norm2d_nhwc_backward(
     has_w = weight is not None
     w_c = (weight if weight.is_contiguous() else weight.contiguous()) if has_w else x_2d
 
-    block_c, block_m, num_warps, n_splits, chunk_m = _nhwc_tile_plan(C, M, x.device)
+    block_c, block_m_red, block_m_ew, num_warps, n_splits, chunk_m = _nhwc_tile_plan(C, M, x.device)
     c_tiles = triton.cdiv(C, block_c)
+    even_c = (C % block_c) == 0
     p_gy = torch.empty((C, n_splits), device=x.device, dtype=torch.float32)
     p_gy_xh = torch.empty((C, n_splits), device=x.device, dtype=torch.float32)
     p_sgn = torch.empty((C, n_splits), device=x.device, dtype=torch.float32)
     _ra_bn2d_nhwc_bwd_reduce_kernel[(c_tiles, n_splits)](
         gy_2d, x_2d, m_c, id_c, p_gy, p_gy_xh, p_sgn, M, C, n_splits, chunk_m,
-        BLOCK_M=block_m, BLOCK_C=block_c, num_warps=num_warps, enable_fp_fusion=True,
+        EVEN_C=even_c, BLOCK_M=block_m_red, BLOCK_C=block_c, num_warps=num_warps, enable_fp_fusion=True,
     )
-    sum_gy = p_gy.squeeze(1) if n_splits == 1 else p_gy.sum(dim=1)
-    sum_gy_xh = p_gy_xh.squeeze(1) if n_splits == 1 else p_gy_xh.sum(dim=1)
-    sum_sgn = p_sgn.squeeze(1) if n_splits == 1 else p_sgn.sum(dim=1)
 
-    def _cast_fp16_safe(t: Any, dt: Any) -> Any:
-        return t.clamp(-65504.0, 65504.0).to(dt) if dt == torch.float16 else t.to(dt)
-
-    dw = _cast_fp16_safe(sum_gy_xh, weight.dtype) if (need_dw and weight is not None) else None
+    dw_needed = bool(need_dw and weight is not None)
     db_dt = bias_dtype if bias_dtype is not None else (weight.dtype if weight is not None else x.dtype)
-    db = _cast_fp16_safe(sum_gy, db_dt) if need_db else None
+    dw = torch.empty((C,), device=x.device, dtype=weight.dtype) if dw_needed else None
+    db = torch.empty((C,), device=x.device, dtype=db_dt) if need_db else None
+    u_bar = torch.empty((C,), device=x.device, dtype=torch.float32)
+    c1 = torch.empty((C,), device=x.device, dtype=torch.float32)
+    s_bar = torch.empty((C,), device=x.device, dtype=torch.float32)
+    _bn2d_finalize_bwd_kernel[(C,)](
+        p_gy, p_gy_xh, p_sgn, w_c,
+        dw if dw is not None else u_bar,
+        db if db is not None else u_bar,
+        u_bar, c1, s_bar, C, n_splits, 1.0 / float(M),
+        HAS_WEIGHT=has_w, TRAINING=training, NEED_DW=dw_needed, NEED_DB=need_db,
+        DW_IS_FP16=(dw is not None and dw.dtype == torch.float16),
+        DB_IS_FP16=(db is not None and db.dtype == torch.float16),
+        BLOCK_S=64, num_warps=2, enable_fp_fusion=True,
+    )
 
     dx: Optional[Any] = None
     if need_dx:
-        if training:
-            inv_m = 1.0 / float(M)
-            w_f32 = w_c.to(torch.float32) if has_w else None
-            u_bar = (sum_gy * w_f32 if w_f32 is not None else sum_gy) * inv_m
-            c1 = (sum_gy_xh * w_f32 if w_f32 is not None else sum_gy_xh) * inv_m
-            s_bar = sum_sgn * inv_m
-        else:
-            zeros = torch.zeros((C,), device=x.device, dtype=torch.float32)
-            u_bar, c1, s_bar = zeros, zeros, zeros
         dx = torch.empty_like(x)
         dx_2d = dx.permute(0, 2, 3, 1).reshape(M, C)
-        _ra_bn2d_nhwc_bwd_dx_kernel[(c_tiles, triton.cdiv(M, block_m))](
+        _ra_bn2d_nhwc_bwd_dx_kernel[(c_tiles, triton.cdiv(M, block_m_ew))](
             gy_2d, x_2d, dx_2d, m_c, id_c, w_c, u_bar, c1, s_bar, M, C,
-            HAS_WEIGHT=has_w, IS_FP16=(x.dtype == torch.float16),
-            BLOCK_M=block_m, BLOCK_C=block_c, num_warps=num_warps, enable_fp_fusion=True,
+            HAS_WEIGHT=has_w, EVEN_C=even_c, IS_FP16=(x.dtype == torch.float16),
+            BLOCK_M=block_m_ew, BLOCK_C=block_c, num_warps=num_warps, enable_fp_fusion=True,
         )
     return dx, dw, db

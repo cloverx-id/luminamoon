@@ -8,7 +8,12 @@ import torch.nn as nn
 
 from luminamoon.nn import RaNorm
 from .._warnings import warn_experimental
-from .kernels import is_triton_h16_available, triton_h16_transform
+from .kernels import (
+    can_use_triton_hadamard_ranorm,
+    is_triton_h16_available,
+    triton_h16_transform,
+    triton_hadamard_ranorm,
+)
 
 
 def _validate_block_size(block_size: int, last_dim: int) -> int:
@@ -94,6 +99,10 @@ class HadamardRaNorm(nn.Module):
         self.norm = RaNorm(normalized_shape, eps=eps)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if can_use_triton_hadamard_ranorm(x, self.norm.weight, self.norm.bias, self.block_size):
+            return triton_hadamard_ranorm(
+                x, self.norm.weight, self.norm.bias, self.norm.eps, self.inverse_transform,
+            )
         rotated = hadamard_transform(x, block_size=self.block_size, warn=False)
         normed = self.norm(rotated)
         if self.inverse_transform:
