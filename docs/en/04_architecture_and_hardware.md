@@ -25,7 +25,7 @@ flowchart LR
 
     subgraph RUST["Shared Native Extension (_luminamoon_optimizer_rs, PyO3 abi3t, py.detach)"]
         DATA_RS["luminamoon-dataloader\nSIMD Clean, Quality, XXH3-128 WAL, StringTensor, LMDL v2"]
-        OPT_RS["luminav-dispatch\nTriton AOT (182 ELF64) | CubeCL (opt-in) | Rayon SIMD | Scalar"]
+        OPT_RS["luminav-dispatch\nTriton AOT (266 ELF64) | CubeCL (opt-in) | Rayon SIMD | Scalar"]
     end
 
     DATA_PY -->|"TokenBatch (input_ids, doc_ids, pos_ids)"| NN_PY
@@ -71,7 +71,7 @@ flowchart TD
 2. **`luminav-simd`**: Explicit SIMD vectorization via x86_64 `__m512` (`AVX-512` F, DQ, BW, VL: 16 floats/register), `__m256` (`AVX2 + FMA`: 8 floats/register), and ARM64 `float32x4_t` (`NEON`: 4 floats/register), parallelized across CPU cores via Rayon (`ELEM_CHUNK_SIZE = 2,097,152`-element chunks in `src/parallel/mod.rs`).
 3. **`luminav-cubecl`**: Optional CubeCL (`0.11.4`) portable GPU compute crate (`wgpu`, `vulkan`, `metal`, `cuda`, `hip`, `cpu` features) supporting all four optimizer modes (`Dual`, `TdClm`, `T1`, `T2`) and `luminamoon.nn` ops.
 4. **`luminav-dispatch`**: Runtime hardware capability detector (`detect_hardware`) and dynamic router (`N >= 16,384` tries Triton AOT first when config matches the AOT `constexpr` profile, then CubeCL when compiled in, and falls back to Rayon CPU SIMD; `N < 16,384` runs directly on Rayon CPU SIMD).
-5. **`luminav-triton-aot`**: Ahead-of-Time (AOT) kernel runner with 182 compiled GPU ELF64 binaries (14 kernels across 8 CUDA `sm_75..sm_120` and 5 ROCm `gfx908..gfx1103` targets), dynamic `libloading` CUDA (`nvcuda`) and ROCm HIP (`amdhip64_10` / `amdhip64_7`) driver bindings, and a standalone C-API (`optimizer/include/luminav_triton_standalone.h`). Precompiled AOT binaries target `cautious=True` and `momentum_type="standard"`, so default `v2.1.0` (`cautious=False`) runs automatically route to Triton JIT, CubeCL, or CPU SIMD.
+5. **`luminav-triton-aot`**: Ahead-of-Time (AOT) kernel runner with 266 compiled GPU ELF64 binaries (14 kernels across 9 CUDA `sm_75..sm_121` and 10 ROCm `gfx908..gfx1250` targets), dynamic `libloading` CUDA (`nvcuda`) and ROCm HIP (`amdhip64_10` / `amdhip64_7`) driver bindings, and a standalone C-API (`optimizer/include/luminav_triton_standalone.h`). Precompiled AOT binaries target `cautious=True` and `momentum_type="standard"`, so default `v2.1.0` (`cautious=False`) runs automatically route to Triton JIT, CubeCL, or CPU SIMD.
 6. **`optimizer/src/` (`_luminamoon_optimizer_rs`)**: Shared PyO3 0.30.1 `abi3t` extension linking both the Optimizer and Data Engine crates, releasing the GIL via `py.detach()`.
 
 ---
@@ -116,7 +116,7 @@ Use `luminamoon doctor` (or `LuminaV.detect_hardware()`) to verify which compute
 | Backend (`execution=...`) | Supported Hardware / Targets | Precision Support | Typical Use Case |
 | :--- | :--- | :--- | :--- |
 | `"auto"` (default) | All hosts (benchmarks tail steps to choose fastest path) | FP32, BF16, FP16 | Recommended default for PyTorch and NumPy workloads. |
-| `"triton"` | NVIDIA CUDA (`sm_75`–`sm_120`, 8 AOT targets) & AMD ROCm (`gfx908`–`gfx1103`, 5 AOT targets), plus Triton JIT (CUDA / ROCm / Intel XPU) | FP32, BF16, FP16 | Default GPU path for `LuminaV` and `luminamoon.nn` fused kernels. |
+| `"triton"` | NVIDIA CUDA (`sm_75`–`sm_121`, 9 AOT targets) & AMD ROCm (`gfx908`–`gfx1250`, 10 AOT targets), plus Triton JIT (CUDA / ROCm / Intel XPU) | FP32, BF16, FP16 | Default GPU path for `LuminaV` and `luminamoon.nn` fused kernels. |
 | `"cubecl"` | Optional opt-in Rust CubeCL (`wgpu`, Vulkan, Metal, CUDA, HIP, CPU) on host-backed CPU PyTorch tensors or NumPy arrays (not PyTorch GPU tensors; `execution="auto"` dispatches CubeCL when `N >= 16,384`) | FP32, BF16, FP16 | Portable GPU compute (Apple Silicon Metal, Vulkan, WGPU) from host buffers when compiled with CubeCL features. |
 | `"simd"` | x86_64 (`AVX-512` F/DQ/BW/VL, `AVX2 + FMA`) & ARM64 (`NEON`) via Rayon | FP32, BF16, FP16 | CPU training, small tensors (`N < 16,384`), and standalone NumPy mode without PyTorch. |
 | `"eager"` | Any PyTorch CPU / CUDA / ROCm / Intel XPU / MPS device | FP32, BF16, FP16 | Pure-PyTorch fallback for debugging or unsupported GPU architectures. |

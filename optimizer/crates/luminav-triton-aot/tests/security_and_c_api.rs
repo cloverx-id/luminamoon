@@ -60,7 +60,7 @@ fn test_verify_artifact_sha256_fails_closed() {
 }
 
 #[test]
-fn test_embedded_manifest_sha256_matches_all_182_binaries() {
+fn test_embedded_manifest_sha256_matches_all_266_binaries() {
     let manifest = AotManifest::load_embedded().expect("embedded manifest should parse");
     let crate_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let mut verified = 0usize;
@@ -82,7 +82,7 @@ fn test_embedded_manifest_sha256_matches_all_182_binaries() {
             verified += 1;
         }
     }
-    assert_eq!(verified, 182);
+    assert_eq!(verified, 266);
 }
 
 #[test]

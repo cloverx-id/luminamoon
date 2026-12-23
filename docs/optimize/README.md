@@ -34,7 +34,7 @@ flowchart TD
 | **Core Math** | `luminav-core` | Analytical CLM/TD-CLM & Triangle Family (`T1`/`T2`), CWD, RTV, opt-in pairwise Cayley RPM, `bound_floor`, MurmurHash3-style + 3D Weyl-Kronecker PRNG | [01. Core & Math](core/README.md) |
 | **SIMD Vectorization** | `luminav-simd` | x86_64 AVX-512 / AVX2 and ARM64 NEON intrinsics, tail masks, Rayon chunking, cache alignment | [02. SIMD](simd/README.md) |
 | **CubeCL Portable GPU** | `luminav-cubecl` | Optional CubeCL `0.11.4` kernels (`wgpu`, Vulkan, Metal, CUDA, HIP, CPU) for optimizer and NN ops | [03. CubeCL](cubecl/README.md) |
-| **Triton AOT & Drivers** | `luminav-triton-aot` | 182 compiled CUDA/ROCm ELF64 binaries, constexpr validation, dynamic CUDA/HIP drivers, C-API | [04. Triton AOT](triton_aot/README.md) |
+| **Triton AOT & Drivers** | `luminav-triton-aot` | 266 compiled CUDA/ROCm ELF64 binaries, constexpr validation, dynamic CUDA/HIP drivers, C-API | [04. Triton AOT](triton_aot/README.md) |
 | **Hardware Dispatch** | `luminav-dispatch` | Runtime capability probing (`detector.rs`), 16,384-element threshold, routing | [05. Dispatch](dispatch/README.md) |
 | **Python FFI Bridge** | `optimizer/src/` | PyO3 0.30+, `py.detach()`, byte-range pointer anti-aliasing, scratch contiguity checks | [06. Python FFI](python_ffi/README.md) |
 | **Python Engine & GPU** | `python/luminamoon/optimizer/` | PyTorch/NumPy interop, `config.py`, `migration.py`, `buckets.py`, modular backends (`gpu.py`, `eager.py`, `fsdp.py`, `numpy_backend.py`, `triton/`), FSDP1/FSDP2/HSDP sync | [07. Python Runtime](python_runtime/README.md) |
