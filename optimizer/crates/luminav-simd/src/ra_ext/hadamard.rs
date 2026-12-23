@@ -65,7 +65,10 @@ unsafe fn hadamard_h16_chunk_avx512(input: &[f32], output: &mut [f32]) {
 
 pub fn hadamard_h16_batch_f32(input: &[f32], output: &mut [f32]) {
     assert_eq!(input.len(), output.len());
-    assert!(input.len().is_multiple_of(16), "H16 requires length divisible by 16");
+    assert!(
+        input.len().is_multiple_of(16),
+        "H16 requires length divisible by 16"
+    );
     if input.is_empty() {
         return;
     }
@@ -76,7 +79,12 @@ pub fn hadamard_h16_batch_f32(input: &[f32], output: &mut [f32]) {
         {
             return unsafe { hadamard_h16_chunk_avx512(i_c, o_c) };
         }
-        for (src, dst) in i_c.chunks_exact(16).zip(o_c.chunks_exact_mut(16)) {
+        for (src, dst) in i_c
+            .as_chunks::<16>()
+            .0
+            .iter()
+            .zip(o_c.as_chunks_mut::<16>().0.iter_mut())
+        {
             h16_block_scalar(src, dst);
         }
     };
@@ -155,7 +163,12 @@ fn hadamard_ranorm_h16_row(
         };
     }
     let cols = input.len();
-    for (src, dst) in input.chunks_exact(16).zip(output.chunks_exact_mut(16)) {
+    for (src, dst) in input
+        .as_chunks::<16>()
+        .0
+        .iter()
+        .zip(output.as_chunks_mut::<16>().0.iter_mut())
+    {
         h16_block_scalar(src, dst);
     }
     let mut sum = 0.0_f32;
@@ -181,7 +194,7 @@ fn hadamard_ranorm_h16_row(
     }
     if inverse_transform {
         let mut tmp = [0.0_f32; 16];
-        for blk in output.chunks_exact_mut(16) {
+        for blk in output.as_chunks_mut::<16>().0 {
             tmp.copy_from_slice(blk);
             h16_block_scalar(&tmp, blk);
         }
@@ -202,16 +215,23 @@ pub fn hadamard_ranorm_h16_batch_f32(
     let expected = rows.checked_mul(cols).expect("rows * cols overflow");
     assert_eq!(input.len(), expected);
     assert_eq!(output.len(), expected);
-    assert!(cols.is_multiple_of(16), "HadamardRaNorm H16 requires cols divisible by 16");
+    assert!(
+        cols.is_multiple_of(16),
+        "HadamardRaNorm H16 requires cols divisible by 16"
+    );
     if rows == 0 || cols == 0 {
         return;
     }
     if rows >= 16 && expected >= 8192 {
+        let rows_per_task = (PAR_CHUNK_ELEMS / cols).clamp(1, 32);
+        let task_elems = rows_per_task * cols;
         input
-            .par_chunks_exact(cols)
-            .zip(output.par_chunks_exact_mut(cols))
-            .for_each(|(i_r, o_r)| {
-                hadamard_ranorm_h16_row(i_r, o_r, weight, bias, eps, inverse_transform)
+            .par_chunks(task_elems)
+            .zip(output.par_chunks_mut(task_elems))
+            .for_each(|(i_c, o_c)| {
+                for (i_r, o_r) in i_c.chunks_exact(cols).zip(o_c.chunks_exact_mut(cols)) {
+                    hadamard_ranorm_h16_row(i_r, o_r, weight, bias, eps, inverse_transform);
+                }
             });
     } else {
         for (i_r, o_r) in input.chunks_exact(cols).zip(output.chunks_exact_mut(cols)) {

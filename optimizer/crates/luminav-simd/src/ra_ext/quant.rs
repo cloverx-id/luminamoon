@@ -29,9 +29,22 @@ fn e8m0_scale_pair(max_abs: f32, max_grid: f32, exp_max: f32) -> (f32, f32) {
     if max_abs <= 0.0_f32 {
         return (1.0_f32, 1.0_f32);
     }
-    let safe_max = max_abs.max(1.0e-38_f32);
-    let exp_val = (safe_max / max_grid).log2().ceil().clamp(-126.0_f32, exp_max);
-    (exp_val.exp2(), (-exp_val).exp2())
+    let ratio = max_abs.max(1.0e-38_f32) / max_grid;
+    let bits = ratio.to_bits();
+    let exp = ((bits >> 23) as i32) - 127;
+    let ceil_exp = if (bits & 0x007F_FFFF) != 0 {
+        exp + 1
+    } else {
+        exp
+    };
+    let clamped = ceil_exp.clamp(-126, exp_max as i32);
+    let scale = f32::from_bits(((clamped + 127) as u32) << 23);
+    let inv_scale = if clamped == 127 {
+        f32::from_bits(0x0040_0000)
+    } else {
+        f32::from_bits(((-clamped + 127) as u32) << 23)
+    };
+    (scale, inv_scale)
 }
 
 #[inline(always)]
@@ -70,14 +83,46 @@ unsafe fn quant_fp4_vec_avx512(
     let scaled = _mm512_mul_ps(v, inv_scale_v);
     let mag = _mm512_min_ps(_mm512_abs_ps(scaled), _mm512_set1_ps(6.0_f32));
     let mut q = zero;
-    q = _mm512_mask_mov_ps(q, _mm512_cmp_ps_mask::<_CMP_GE_OQ>(mag, _mm512_set1_ps(0.25)), _mm512_set1_ps(0.5));
-    q = _mm512_mask_mov_ps(q, _mm512_cmp_ps_mask::<_CMP_GE_OQ>(mag, _mm512_set1_ps(0.75)), _mm512_set1_ps(1.0));
-    q = _mm512_mask_mov_ps(q, _mm512_cmp_ps_mask::<_CMP_GE_OQ>(mag, _mm512_set1_ps(1.25)), _mm512_set1_ps(1.5));
-    q = _mm512_mask_mov_ps(q, _mm512_cmp_ps_mask::<_CMP_GE_OQ>(mag, _mm512_set1_ps(1.75)), _mm512_set1_ps(2.0));
-    q = _mm512_mask_mov_ps(q, _mm512_cmp_ps_mask::<_CMP_GE_OQ>(mag, _mm512_set1_ps(2.5)), _mm512_set1_ps(3.0));
-    q = _mm512_mask_mov_ps(q, _mm512_cmp_ps_mask::<_CMP_GE_OQ>(mag, _mm512_set1_ps(3.5)), _mm512_set1_ps(4.0));
-    q = _mm512_mask_mov_ps(q, _mm512_cmp_ps_mask::<_CMP_GE_OQ>(mag, _mm512_set1_ps(5.0)), _mm512_set1_ps(6.0));
-    let signed_q = _mm512_mask_mov_ps(q, _mm512_cmp_ps_mask::<_CMP_LT_OQ>(scaled, zero), _mm512_sub_ps(zero, q));
+    q = _mm512_mask_mov_ps(
+        q,
+        _mm512_cmp_ps_mask::<_CMP_GE_OQ>(mag, _mm512_set1_ps(0.25)),
+        _mm512_set1_ps(0.5),
+    );
+    q = _mm512_mask_mov_ps(
+        q,
+        _mm512_cmp_ps_mask::<_CMP_GE_OQ>(mag, _mm512_set1_ps(0.75)),
+        _mm512_set1_ps(1.0),
+    );
+    q = _mm512_mask_mov_ps(
+        q,
+        _mm512_cmp_ps_mask::<_CMP_GE_OQ>(mag, _mm512_set1_ps(1.25)),
+        _mm512_set1_ps(1.5),
+    );
+    q = _mm512_mask_mov_ps(
+        q,
+        _mm512_cmp_ps_mask::<_CMP_GE_OQ>(mag, _mm512_set1_ps(1.75)),
+        _mm512_set1_ps(2.0),
+    );
+    q = _mm512_mask_mov_ps(
+        q,
+        _mm512_cmp_ps_mask::<_CMP_GE_OQ>(mag, _mm512_set1_ps(2.5)),
+        _mm512_set1_ps(3.0),
+    );
+    q = _mm512_mask_mov_ps(
+        q,
+        _mm512_cmp_ps_mask::<_CMP_GE_OQ>(mag, _mm512_set1_ps(3.5)),
+        _mm512_set1_ps(4.0),
+    );
+    q = _mm512_mask_mov_ps(
+        q,
+        _mm512_cmp_ps_mask::<_CMP_GE_OQ>(mag, _mm512_set1_ps(5.0)),
+        _mm512_set1_ps(6.0),
+    );
+    let signed_q = _mm512_mask_mov_ps(
+        q,
+        _mm512_cmp_ps_mask::<_CMP_LT_OQ>(scaled, zero),
+        _mm512_sub_ps(zero, q),
+    );
     let deq = _mm512_min_ps(
         _mm512_max_ps(_mm512_mul_ps(signed_q, scale_v), _mm512_set1_ps(-f32::MAX)),
         _mm512_set1_ps(f32::MAX),
@@ -107,13 +152,19 @@ unsafe fn quantize_e8m0_block32_avx512(src: &[f32], dst: &mut [f32], is_fp16: bo
             let s = _mm512_min_ps(_mm512_max_ps(_mm512_mul_ps(v, inv_v), fp16_min), fp16_max);
             let q = _mm512_cvtph_ps(_mm512_cvtps_ph::<_MM_FROUND_TO_NEAREST_INT>(s));
             let deq = _mm512_min_ps(_mm512_max_ps(_mm512_mul_ps(q, sc_v), f32_min), f32_max);
-            _mm512_storeu_ps(dst.as_mut_ptr().add(idx), _mm512_mask_mov_ps(deq, _mm512_cmp_ps_mask::<_CMP_UNORD_Q>(v, v), v));
+            _mm512_storeu_ps(
+                dst.as_mut_ptr().add(idx),
+                _mm512_mask_mov_ps(deq, _mm512_cmp_ps_mask::<_CMP_UNORD_Q>(v, v), v),
+            );
         }
     } else {
         let (scale, inv_scale) = e8m0_scale_pair(max_abs, 6.0_f32, 127.0_f32);
         let (inv_v, sc_v) = (_mm512_set1_ps(inv_scale), _mm512_set1_ps(scale));
         _mm512_storeu_ps(dst.as_mut_ptr(), quant_fp4_vec_avx512(v0, inv_v, sc_v));
-        _mm512_storeu_ps(dst.as_mut_ptr().add(16), quant_fp4_vec_avx512(v1, inv_v, sc_v));
+        _mm512_storeu_ps(
+            dst.as_mut_ptr().add(16),
+            quant_fp4_vec_avx512(v1, inv_v, sc_v),
+        );
     }
 }
 
@@ -142,7 +193,8 @@ fn quantize_e8m0_block_scalar(src: &[f32], dst: &mut [f32], is_fp16: bool) {
             } else {
                 let scaled = x * inv_scale;
                 let sgn = if scaled < 0.0_f32 { -1.0_f32 } else { 1.0_f32 };
-                (sgn * snap_fp4_mag_scalar(scaled.abs().min(6.0_f32)) * scale).clamp(-f32::MAX, f32::MAX)
+                (sgn * snap_fp4_mag_scalar(scaled.abs().min(6.0_f32)) * scale)
+                    .clamp(-f32::MAX, f32::MAX)
             };
         }
     }
@@ -151,9 +203,13 @@ fn quantize_e8m0_block_scalar(src: &[f32], dst: &mut [f32], is_fp16: bool) {
 pub fn quantize_e8m0_f32(input: &[f32], output: &mut [f32], block_size: usize, is_fp16: bool) {
     assert_eq!(input.len(), output.len());
     assert!(block_size > 0);
-    if input.is_empty() { return; }
+    if input.is_empty() {
+        return;
+    }
     #[cfg(target_arch = "x86_64")]
-    let use_avx512 = block_size == 32 && std::arch::is_x86_feature_detected!("avx512f") && std::arch::is_x86_feature_detected!("fma");
+    let use_avx512 = block_size == 32
+        && std::arch::is_x86_feature_detected!("avx512f")
+        && std::arch::is_x86_feature_detected!("fma");
     #[cfg(not(target_arch = "x86_64"))]
     let use_avx512 = false;
 
@@ -167,11 +223,14 @@ pub fn quantize_e8m0_f32(input: &[f32], output: &mut [f32], block_size: usize, i
 
     if input.len() >= PAR_ELEM_THRESHOLD {
         let task_elems = (PAR_CHUNK_ELEMS / block_size).max(1) * block_size;
-        input.par_chunks(task_elems).zip(output.par_chunks_mut(task_elems)).for_each(|(i_c, o_c)| {
-            for (src, dst) in i_c.chunks(block_size).zip(o_c.chunks_mut(block_size)) {
-                run_block(src, dst);
-            }
-        });
+        input
+            .par_chunks(task_elems)
+            .zip(output.par_chunks_mut(task_elems))
+            .for_each(|(i_c, o_c)| {
+                for (src, dst) in i_c.chunks(block_size).zip(o_c.chunks_mut(block_size)) {
+                    run_block(src, dst);
+                }
+            });
     } else {
         for (src, dst) in input.chunks(block_size).zip(output.chunks_mut(block_size)) {
             run_block(src, dst);
@@ -194,15 +253,27 @@ unsafe fn quantize_fp4_2d_tile32_avx512(
     let mut max_v = _mm512_setzero_ps();
     for r in r0..r_end {
         let rp = input.as_ptr().add(r * cols + c0);
-        max_v = _mm512_max_ps(max_v, _mm512_max_ps(_mm512_abs_ps(_mm512_loadu_ps(rp)), _mm512_abs_ps(_mm512_loadu_ps(rp.add(16)))));
+        max_v = _mm512_max_ps(
+            max_v,
+            _mm512_max_ps(
+                _mm512_abs_ps(_mm512_loadu_ps(rp)),
+                _mm512_abs_ps(_mm512_loadu_ps(rp.add(16))),
+            ),
+        );
     }
     let (scale, inv_scale) = e8m0_scale_pair(_mm512_reduce_max_ps(max_v), 6.0_f32, 127.0_f32);
     let (inv_v, sc_v) = (_mm512_set1_ps(inv_scale), _mm512_set1_ps(scale));
     for r in r0..r_end {
         let in_p = input.as_ptr().add(r * cols + c0);
         let out_p = output.as_mut_ptr().add(r * cols + c0);
-        _mm512_storeu_ps(out_p, quant_fp4_vec_avx512(_mm512_loadu_ps(in_p), inv_v, sc_v));
-        _mm512_storeu_ps(out_p.add(16), quant_fp4_vec_avx512(_mm512_loadu_ps(in_p.add(16)), inv_v, sc_v));
+        _mm512_storeu_ps(
+            out_p,
+            quant_fp4_vec_avx512(_mm512_loadu_ps(in_p), inv_v, sc_v),
+        );
+        _mm512_storeu_ps(
+            out_p.add(16),
+            quant_fp4_vec_avx512(_mm512_loadu_ps(in_p.add(16)), inv_v, sc_v),
+        );
     }
 }
 
@@ -240,14 +311,24 @@ fn quantize_fp4_2d_tile_scalar(
     }
 }
 
-pub fn quantize_fp4_2d_f32(input: &[f32], output: &mut [f32], rows: usize, cols: usize, block_size: usize) {
+pub fn quantize_fp4_2d_f32(
+    input: &[f32],
+    output: &mut [f32],
+    rows: usize,
+    cols: usize,
+    block_size: usize,
+) {
     let expected = rows.checked_mul(cols).expect("rows * cols overflow");
     assert_eq!(input.len(), expected);
     assert_eq!(output.len(), expected);
     assert!(block_size > 0);
-    if expected == 0 { return; }
+    if expected == 0 {
+        return;
+    }
     #[cfg(target_arch = "x86_64")]
-    let use_avx512 = block_size == 32 && std::arch::is_x86_feature_detected!("avx512f") && std::arch::is_x86_feature_detected!("fma");
+    let use_avx512 = block_size == 32
+        && std::arch::is_x86_feature_detected!("avx512f")
+        && std::arch::is_x86_feature_detected!("fma");
     #[cfg(not(target_arch = "x86_64"))]
     let use_avx512 = false;
 
@@ -260,7 +341,9 @@ pub fn quantize_fp4_2d_f32(input: &[f32], output: &mut [f32], rows: usize, cols:
         while c0 < cols {
             #[cfg(target_arch = "x86_64")]
             if use_avx512 && c0 + 32 <= cols {
-                unsafe { quantize_fp4_2d_tile32_avx512(in_strip, out_strip, strip_rows, cols, 0, c0); }
+                unsafe {
+                    quantize_fp4_2d_tile32_avx512(in_strip, out_strip, strip_rows, cols, 0, c0);
+                }
                 c0 += 32;
                 continue;
             }
@@ -270,9 +353,14 @@ pub fn quantize_fp4_2d_f32(input: &[f32], output: &mut [f32], rows: usize, cols:
     };
 
     if expected >= PAR_ELEM_THRESHOLD && rows > block_size {
-        output.par_chunks_mut(strip_elems).enumerate().for_each(|(tr, s)| process_strip(tr, s));
+        output
+            .par_chunks_mut(strip_elems)
+            .enumerate()
+            .for_each(|(tr, s)| process_strip(tr, s));
     } else {
-        for (tr, s) in output.chunks_mut(strip_elems).enumerate() { process_strip(tr, s); }
+        for (tr, s) in output.chunks_mut(strip_elems).enumerate() {
+            process_strip(tr, s);
+        }
     }
 }
 

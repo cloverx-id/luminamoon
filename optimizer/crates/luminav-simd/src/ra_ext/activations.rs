@@ -79,7 +79,10 @@ unsafe fn ra_gelu_chunk_avx512(input: &[f32], output: &mut [f32]) {
         let core = _mm512_mask_mov_ps(neg_val, is_pos, pos_val);
         let sat_pos = _mm512_cmp_ps_mask::<_CMP_GT_OQ>(x, zero);
         let sat_val = _mm512_mask_mov_ps(zero, sat_pos, x);
-        _mm512_storeu_ps(output.as_mut_ptr().add(off), _mm512_mask_mov_ps(core, is_sat, sat_val));
+        _mm512_storeu_ps(
+            output.as_mut_ptr().add(off),
+            _mm512_mask_mov_ps(core, is_sat, sat_val),
+        );
     }
     for i in (chunks * 16)..len {
         output[i] = ra_gelu_scalar_elem(input[i]);
@@ -119,7 +122,10 @@ unsafe fn ra_gelu_bwd_chunk_avx512(grad_out: &[f32], input: &[f32], dx: &mut [f3
         );
         let neg_d = _mm512_mul_ps(_mm512_mul_ps(q, _mm512_sub_ps(ub2, ua2)), inv_dn);
         let is_pos = _mm512_cmp_ps_mask::<_CMP_GE_OQ>(z, zero);
-        _mm512_storeu_ps(dx.as_mut_ptr().add(off), _mm512_mul_ps(g, _mm512_mask_mov_ps(neg_d, is_pos, pos_d)));
+        _mm512_storeu_ps(
+            dx.as_mut_ptr().add(off),
+            _mm512_mul_ps(g, _mm512_mask_mov_ps(neg_d, is_pos, pos_d)),
+        );
     }
     for i in (chunks * 16)..len {
         dx[i] = ra_gelu_bwd_scalar_elem(grad_out[i], input[i]);
@@ -133,7 +139,9 @@ pub fn ra_gelu_slice(input: &[f32], output: &mut [f32]) {
     }
     let run = |i_c: &[f32], o_c: &mut [f32]| {
         #[cfg(target_arch = "x86_64")]
-        if std::arch::is_x86_feature_detected!("avx512f") && std::arch::is_x86_feature_detected!("fma") {
+        if std::arch::is_x86_feature_detected!("avx512f")
+            && std::arch::is_x86_feature_detected!("fma")
+        {
             return unsafe { ra_gelu_chunk_avx512(i_c, o_c) };
         }
         for (o, &x) in o_c.iter_mut().zip(i_c.iter()) {
@@ -141,21 +149,30 @@ pub fn ra_gelu_slice(input: &[f32], output: &mut [f32]) {
         }
     };
     if input.len() >= PAR_ELEM_THRESHOLD {
-        input.par_chunks(PAR_CHUNK_ELEMS).zip(output.par_chunks_mut(PAR_CHUNK_ELEMS)).for_each(|(i, o)| run(i, o));
+        input
+            .par_chunks(PAR_CHUNK_ELEMS)
+            .zip(output.par_chunks_mut(PAR_CHUNK_ELEMS))
+            .for_each(|(i, o)| run(i, o));
     } else {
         run(input, output);
     }
 }
 
 pub fn ra_gelu_bwd_slice(grad_out: &[f32], input: &[f32], dx: &mut [f32]) {
-    assert_eq!(grad_out.len(), input.len(), "ra_gelu_bwd grad length mismatch");
+    assert_eq!(
+        grad_out.len(),
+        input.len(),
+        "ra_gelu_bwd grad length mismatch"
+    );
     assert_eq!(dx.len(), input.len(), "ra_gelu_bwd dx length mismatch");
     if input.is_empty() {
         return;
     }
     let run = |g_c: &[f32], i_c: &[f32], d_c: &mut [f32]| {
         #[cfg(target_arch = "x86_64")]
-        if std::arch::is_x86_feature_detected!("avx512f") && std::arch::is_x86_feature_detected!("fma") {
+        if std::arch::is_x86_feature_detected!("avx512f")
+            && std::arch::is_x86_feature_detected!("fma")
+        {
             return unsafe { ra_gelu_bwd_chunk_avx512(g_c, i_c, d_c) };
         }
         for ((d, &g), &x) in d_c.iter_mut().zip(g_c.iter()).zip(i_c.iter()) {
@@ -163,7 +180,10 @@ pub fn ra_gelu_bwd_slice(grad_out: &[f32], input: &[f32], dx: &mut [f32]) {
         }
     };
     if input.len() >= PAR_ELEM_THRESHOLD {
-        grad_out.par_chunks(PAR_CHUNK_ELEMS).zip(input.par_chunks(PAR_CHUNK_ELEMS)).zip(dx.par_chunks_mut(PAR_CHUNK_ELEMS))
+        grad_out
+            .par_chunks(PAR_CHUNK_ELEMS)
+            .zip(input.par_chunks(PAR_CHUNK_ELEMS))
+            .zip(dx.par_chunks_mut(PAR_CHUNK_ELEMS))
             .for_each(|((g, i), d)| run(g, i, d));
     } else {
         run(grad_out, input, dx);
@@ -171,7 +191,7 @@ pub fn ra_gelu_bwd_slice(grad_out: &[f32], input: &[f32], dx: &mut [f32]) {
 }
 
 #[inline(always)]
-fn ra_erf_scalar_elem(x: f32) -> f32 {
+pub(super) fn ra_erf_scalar_elem(x: f32) -> f32 {
     if x.is_nan() {
         return x;
     }
@@ -185,7 +205,7 @@ fn ra_erf_scalar_elem(x: f32) -> f32 {
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f,fma")]
 #[inline]
-unsafe fn ra_erf_vec_avx512(x: std::arch::x86_64::__m512) -> std::arch::x86_64::__m512 {
+pub(super) unsafe fn ra_erf_vec_avx512(x: std::arch::x86_64::__m512) -> std::arch::x86_64::__m512 {
     use std::arch::x86_64::*;
     let one = _mm512_set1_ps(1.0_f32);
     let zero = _mm512_setzero_ps();
@@ -196,7 +216,11 @@ unsafe fn ra_erf_vec_avx512(x: std::arch::x86_64::__m512) -> std::arch::x86_64::
     let poly = _mm512_fmadd_ps(az, p, one);
     let inv_p2 = _mm512_div_ps(one, _mm512_mul_ps(poly, poly));
     let mag = _mm512_fnmadd_ps(inv_p2, inv_p2, one);
-    let signed = _mm512_mask_mov_ps(_mm512_sub_ps(zero, mag), _mm512_cmp_ps_mask::<_CMP_GE_OQ>(x, zero), mag);
+    let signed = _mm512_mask_mov_ps(
+        _mm512_sub_ps(zero, mag),
+        _mm512_cmp_ps_mask::<_CMP_GE_OQ>(x, zero),
+        mag,
+    );
     _mm512_mask_mov_ps(signed, _mm512_cmp_ps_mask::<_CMP_UNORD_Q>(x, x), x)
 }
 
@@ -207,7 +231,10 @@ unsafe fn ra_erf_chunk_avx512(input: &[f32], output: &mut [f32]) {
     let chunks = input.len() / 16;
     for i in 0..chunks {
         let off = i * 16;
-        _mm512_storeu_ps(output.as_mut_ptr().add(off), ra_erf_vec_avx512(_mm512_loadu_ps(input.as_ptr().add(off))));
+        _mm512_storeu_ps(
+            output.as_mut_ptr().add(off),
+            ra_erf_vec_avx512(_mm512_loadu_ps(input.as_ptr().add(off))),
+        );
     }
     for i in (chunks * 16)..input.len() {
         output[i] = ra_erf_scalar_elem(input[i]);
@@ -221,7 +248,9 @@ pub fn ra_erf_slice(input: &[f32], output: &mut [f32]) {
     }
     let run = |i_c: &[f32], o_c: &mut [f32]| {
         #[cfg(target_arch = "x86_64")]
-        if std::arch::is_x86_feature_detected!("avx512f") && std::arch::is_x86_feature_detected!("fma") {
+        if std::arch::is_x86_feature_detected!("avx512f")
+            && std::arch::is_x86_feature_detected!("fma")
+        {
             return unsafe { ra_erf_chunk_avx512(i_c, o_c) };
         }
         for (o, &x) in o_c.iter_mut().zip(i_c.iter()) {
@@ -229,142 +258,12 @@ pub fn ra_erf_slice(input: &[f32], output: &mut [f32]) {
         }
     };
     if input.len() >= PAR_ELEM_THRESHOLD {
-        input.par_chunks(PAR_CHUNK_ELEMS).zip(output.par_chunks_mut(PAR_CHUNK_ELEMS)).for_each(|(i, o)| run(i, o));
+        input
+            .par_chunks(PAR_CHUNK_ELEMS)
+            .zip(output.par_chunks_mut(PAR_CHUNK_ELEMS))
+            .for_each(|(i, o)| run(i, o));
     } else {
         run(input, output);
-    }
-}
-
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx512f,fma")]
-unsafe fn dynamic_ra_tanh_row_avx512(
-    input: &[f32],
-    output: &mut [f32],
-    alpha: f32,
-    shift: f32,
-    weight: Option<&[f32]>,
-    bias: Option<&[f32]>,
-    b: f32,
-) {
-    use std::arch::x86_64::*;
-    let chunks = input.len() / 16;
-    let (alpha_v, shift_v, b_vec) = (_mm512_set1_ps(alpha), _mm512_set1_ps(shift), _mm512_set1_ps(b));
-    let (one_vec, inf_vec, sign_mask_i32) = (_mm512_set1_ps(1.0_f32), _mm512_set1_ps(f32::INFINITY), _mm512_set1_epi32(i32::MIN));
-    for i in 0..chunks {
-        let off = i * 16;
-        let z = _mm512_fmadd_ps(_mm512_loadu_ps(input.as_ptr().add(off)), alpha_v, shift_v);
-        let (ub, ua, uz) = ra_norm_terms_avx512(z, b_vec, one_vec, inf_vec, sign_mask_i32);
-        let sum = _mm512_add_ps(ub, ua);
-        let mut y = _mm512_div_ps(_mm512_mul_ps(_mm512_mul_ps(b_vec, sum), uz), _mm512_fmadd_ps(ub, sum, _mm512_mul_ps(ua, ua)));
-        if let Some(w) = weight { y = _mm512_mul_ps(y, _mm512_loadu_ps(w.as_ptr().add(off))); }
-        if let Some(bi) = bias { y = _mm512_add_ps(y, _mm512_loadu_ps(bi.as_ptr().add(off))); }
-        _mm512_storeu_ps(output.as_mut_ptr().add(off), y);
-    }
-    for i in (chunks * 16)..input.len() {
-        let (ub, ua, uz) = ra_norm_terms_scalar(input[i] * alpha + shift, b);
-        let mut y = (b * (ub + ua) * uz) / (ub * (ub + ua) + ua * ua);
-        if let Some(w) = weight { y *= w[i]; }
-        if let Some(bi) = bias { y += bi[i]; }
-        output[i] = y;
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn dynamic_ra_tanh_batch_f32(
-    input: &[f32],
-    output: &mut [f32],
-    alpha: f32,
-    shift: f32,
-    weight: Option<&[f32]>,
-    bias: Option<&[f32]>,
-    rows: usize,
-    cols: usize,
-    b: f32,
-) {
-    let expected = rows.checked_mul(cols).expect("rows * cols overflow");
-    assert_eq!(input.len(), expected);
-    assert_eq!(output.len(), expected);
-    if rows == 0 || cols == 0 { return; }
-    let run_row = |i_r: &[f32], o_r: &mut [f32]| {
-        #[cfg(target_arch = "x86_64")]
-        if std::arch::is_x86_feature_detected!("avx512f") && std::arch::is_x86_feature_detected!("fma") {
-            return unsafe { dynamic_ra_tanh_row_avx512(i_r, o_r, alpha, shift, weight, bias, b) };
-        }
-        for i in 0..i_r.len() {
-            let (ub, ua, uz) = ra_norm_terms_scalar(i_r[i] * alpha + shift, b);
-            let mut y = (b * (ub + ua) * uz) / (ub * (ub + ua) + ua * ua);
-            if let Some(w) = weight { y *= w[i]; }
-            if let Some(bi) = bias { y += bi[i]; }
-            o_r[i] = y;
-        }
-    };
-    if rows >= 16 && expected >= PAR_ELEM_THRESHOLD {
-        input.par_chunks_exact(cols).zip(output.par_chunks_exact_mut(cols)).for_each(|(i, o)| run_row(i, o));
-    } else {
-        for (i, o) in input.chunks_exact(cols).zip(output.chunks_exact_mut(cols)) { run_row(i, o); }
-    }
-}
-
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx512f,fma")]
-unsafe fn dynamic_ra_erf_row_avx512(
-    input: &[f32],
-    output: &mut [f32],
-    alpha: f32,
-    shift: f32,
-    weight: Option<&[f32]>,
-    bias: Option<&[f32]>,
-) {
-    use std::arch::x86_64::*;
-    let chunks = input.len() / 16;
-    let (alpha_v, shift_v) = (_mm512_set1_ps(alpha), _mm512_set1_ps(shift));
-    for i in 0..chunks {
-        let off = i * 16;
-        let z = _mm512_fmadd_ps(_mm512_loadu_ps(input.as_ptr().add(off)), alpha_v, shift_v);
-        let mut y = ra_erf_vec_avx512(z);
-        if let Some(w) = weight { y = _mm512_mul_ps(y, _mm512_loadu_ps(w.as_ptr().add(off))); }
-        if let Some(bi) = bias { y = _mm512_add_ps(y, _mm512_loadu_ps(bi.as_ptr().add(off))); }
-        _mm512_storeu_ps(output.as_mut_ptr().add(off), y);
-    }
-    for i in (chunks * 16)..input.len() {
-        let mut y = ra_erf_scalar_elem(input[i] * alpha + shift);
-        if let Some(w) = weight { y *= w[i]; }
-        if let Some(bi) = bias { y += bi[i]; }
-        output[i] = y;
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn dynamic_ra_erf_batch_f32(
-    input: &[f32],
-    output: &mut [f32],
-    alpha: f32,
-    shift: f32,
-    weight: Option<&[f32]>,
-    bias: Option<&[f32]>,
-    rows: usize,
-    cols: usize,
-) {
-    let expected = rows.checked_mul(cols).expect("rows * cols overflow");
-    assert_eq!(input.len(), expected);
-    assert_eq!(output.len(), expected);
-    if rows == 0 || cols == 0 { return; }
-    let run_row = |i_r: &[f32], o_r: &mut [f32]| {
-        #[cfg(target_arch = "x86_64")]
-        if std::arch::is_x86_feature_detected!("avx512f") && std::arch::is_x86_feature_detected!("fma") {
-            return unsafe { dynamic_ra_erf_row_avx512(i_r, o_r, alpha, shift, weight, bias) };
-        }
-        for i in 0..i_r.len() {
-            let mut y = ra_erf_scalar_elem(i_r[i] * alpha + shift);
-            if let Some(w) = weight { y *= w[i]; }
-            if let Some(bi) = bias { y += bi[i]; }
-            o_r[i] = y;
-        }
-    };
-    if rows >= 16 && expected >= PAR_ELEM_THRESHOLD {
-        input.par_chunks_exact(cols).zip(output.par_chunks_exact_mut(cols)).for_each(|(i, o)| run_row(i, o));
-    } else {
-        for (i, o) in input.chunks_exact(cols).zip(output.chunks_exact_mut(cols)) { run_row(i, o); }
     }
 }
 

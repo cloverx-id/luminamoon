@@ -34,12 +34,7 @@ pub(crate) fn try_ra_tanh_avx512(input: &[f32], output: &mut [f32], b: f32) -> b
 }
 
 #[inline]
-pub(crate) fn try_ra_swiglu_avx512(
-    gate: &[f32],
-    up: &[f32],
-    output: &mut [f32],
-    b: f32,
-) -> bool {
+pub(crate) fn try_ra_swiglu_avx512(gate: &[f32], up: &[f32], output: &mut [f32], b: f32) -> bool {
     #[cfg(target_arch = "x86_64")]
     if std::arch::is_x86_feature_detected!("avx512f") && std::arch::is_x86_feature_detected!("fma")
     {
@@ -186,12 +181,7 @@ pub(crate) unsafe fn ra_tanh_slice_avx512(input: &[f32], output: &mut [f32], b: 
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f,fma")]
-pub(crate) unsafe fn ra_swiglu_slice_avx512(
-    gate: &[f32],
-    up: &[f32],
-    output: &mut [f32],
-    b: f32,
-) {
+pub(crate) unsafe fn ra_swiglu_slice_avx512(gate: &[f32], up: &[f32], output: &mut [f32], b: f32) {
     use std::arch::x86_64::*;
     let len = gate.len();
     let chunks = len / 16;

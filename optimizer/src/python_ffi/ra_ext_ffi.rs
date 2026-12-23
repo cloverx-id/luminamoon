@@ -54,10 +54,14 @@ pub fn ra_gelu_f32_pyo3<'py>(
     let (in_ptr, in_len, in_dtype) = extract_tensor_info(&input, "input")?;
     let (out_ptr, out_len, out_dtype) = extract_tensor_info_mut(&output, "output")?;
     if in_dtype != DTypeMode::Float32 || out_dtype != DTypeMode::Float32 {
-        return Err(PyValueError::new_err("ra_gelu_f32_pyo3 requires float32 tensors."));
+        return Err(PyValueError::new_err(
+            "ra_gelu_f32_pyo3 requires float32 tensors.",
+        ));
     }
     if in_len != out_len {
-        return Err(PyValueError::new_err("Input and output lengths must match."));
+        return Err(PyValueError::new_err(
+            "Input and output lengths must match.",
+        ));
     }
     if in_len == 0 {
         return Ok(());
@@ -88,10 +92,14 @@ pub fn ra_gelu_bwd_f32_pyo3<'py>(
         || in_dtype != DTypeMode::Float32
         || dx_dtype != DTypeMode::Float32
     {
-        return Err(PyValueError::new_err("ra_gelu_bwd_f32_pyo3 requires float32 tensors."));
+        return Err(PyValueError::new_err(
+            "ra_gelu_bwd_f32_pyo3 requires float32 tensors.",
+        ));
     }
     if g_len != in_len || dx_len != in_len {
-        return Err(PyValueError::new_err("Input, grad_out, and dx lengths must match."));
+        return Err(PyValueError::new_err(
+            "Input, grad_out, and dx lengths must match.",
+        ));
     }
     if in_len == 0 {
         return Ok(());
@@ -120,10 +128,14 @@ pub fn ra_erf_f32_pyo3<'py>(
     let (in_ptr, in_len, in_dtype) = extract_tensor_info(&input, "input")?;
     let (out_ptr, out_len, out_dtype) = extract_tensor_info_mut(&output, "output")?;
     if in_dtype != DTypeMode::Float32 || out_dtype != DTypeMode::Float32 {
-        return Err(PyValueError::new_err("ra_erf_f32_pyo3 requires float32 tensors."));
+        return Err(PyValueError::new_err(
+            "ra_erf_f32_pyo3 requires float32 tensors.",
+        ));
     }
     if in_len != out_len {
-        return Err(PyValueError::new_err("Input and output lengths must match."));
+        return Err(PyValueError::new_err(
+            "Input and output lengths must match.",
+        ));
     }
     if in_len == 0 {
         return Ok(());
@@ -157,10 +169,14 @@ pub fn dynamic_ra_tanh_f32_pyo3<'py>(
     let (in_ptr, in_len, in_dtype) = extract_tensor_info(&input, "input")?;
     let (out_ptr, out_len, out_dtype) = extract_tensor_info_mut(&output, "output")?;
     if in_dtype != DTypeMode::Float32 || out_dtype != DTypeMode::Float32 {
-        return Err(PyValueError::new_err("dynamic_ra_tanh_f32_pyo3 requires float32 tensors."));
+        return Err(PyValueError::new_err(
+            "dynamic_ra_tanh_f32_pyo3 requires float32 tensors.",
+        ));
     }
     if in_len != out_len || cols == 0 || !in_len.is_multiple_of(cols) {
-        return Err(PyValueError::new_err("Input/output lengths must be a multiple of cols."));
+        return Err(PyValueError::new_err(
+            "Input/output lengths must be a multiple of cols.",
+        ));
     }
     if in_len == 0 {
         return Ok(());
@@ -197,10 +213,14 @@ pub fn dynamic_ra_erf_f32_pyo3<'py>(
     let (in_ptr, in_len, in_dtype) = extract_tensor_info(&input, "input")?;
     let (out_ptr, out_len, out_dtype) = extract_tensor_info_mut(&output, "output")?;
     if in_dtype != DTypeMode::Float32 || out_dtype != DTypeMode::Float32 {
-        return Err(PyValueError::new_err("dynamic_ra_erf_f32_pyo3 requires float32 tensors."));
+        return Err(PyValueError::new_err(
+            "dynamic_ra_erf_f32_pyo3 requires float32 tensors.",
+        ));
     }
     if in_len != out_len || cols == 0 || !in_len.is_multiple_of(cols) {
-        return Err(PyValueError::new_err("Input/output lengths must be a multiple of cols."));
+        return Err(PyValueError::new_err(
+            "Input/output lengths must be a multiple of cols.",
+        ));
     }
     if in_len == 0 {
         return Ok(());
@@ -231,10 +251,14 @@ pub fn hadamard_h16_f32_pyo3<'py>(
     let (in_ptr, in_len, in_dtype) = extract_tensor_info(&input, "input")?;
     let (out_ptr, out_len, out_dtype) = extract_tensor_info_mut(&output, "output")?;
     if in_dtype != DTypeMode::Float32 || out_dtype != DTypeMode::Float32 {
-        return Err(PyValueError::new_err("hadamard_h16_f32_pyo3 requires float32 tensors."));
+        return Err(PyValueError::new_err(
+            "hadamard_h16_f32_pyo3 requires float32 tensors.",
+        ));
     }
     if in_len != out_len || !in_len.is_multiple_of(16) {
-        return Err(PyValueError::new_err("Input/output lengths must match and be divisible by 16."));
+        return Err(PyValueError::new_err(
+            "Input/output lengths must match and be divisible by 16.",
+        ));
     }
     if in_len == 0 {
         return Ok(());
@@ -267,10 +291,14 @@ pub fn hadamard_ranorm_h16_f32_pyo3<'py>(
     let (in_ptr, in_len, in_dtype) = extract_tensor_info(&input, "input")?;
     let (out_ptr, out_len, out_dtype) = extract_tensor_info_mut(&output, "output")?;
     if in_dtype != DTypeMode::Float32 || out_dtype != DTypeMode::Float32 {
-        return Err(PyValueError::new_err("hadamard_ranorm_h16_f32_pyo3 requires float32 tensors."));
+        return Err(PyValueError::new_err(
+            "hadamard_ranorm_h16_f32_pyo3 requires float32 tensors.",
+        ));
     }
     if in_len != out_len || cols == 0 || !cols.is_multiple_of(16) || !in_len.is_multiple_of(cols) {
-        return Err(PyValueError::new_err("Invalid shape for hadamard_ranorm_h16_f32_pyo3."));
+        return Err(PyValueError::new_err(
+            "Invalid shape for hadamard_ranorm_h16_f32_pyo3.",
+        ));
     }
     if in_len == 0 {
         return Ok(());
@@ -303,10 +331,14 @@ pub fn quantize_e8m0_f32_pyo3<'py>(
     let (in_ptr, in_len, in_dtype) = extract_tensor_info(&input, "input")?;
     let (out_ptr, out_len, out_dtype) = extract_tensor_info_mut(&output, "output")?;
     if in_dtype != DTypeMode::Float32 || out_dtype != DTypeMode::Float32 {
-        return Err(PyValueError::new_err("quantize_e8m0_f32_pyo3 requires float32 tensors."));
+        return Err(PyValueError::new_err(
+            "quantize_e8m0_f32_pyo3 requires float32 tensors.",
+        ));
     }
     if in_len != out_len || block_size == 0 {
-        return Err(PyValueError::new_err("Invalid length or block_size for quantize_e8m0_f32_pyo3."));
+        return Err(PyValueError::new_err(
+            "Invalid length or block_size for quantize_e8m0_f32_pyo3.",
+        ));
     }
     if in_len == 0 {
         return Ok(());
@@ -335,13 +367,17 @@ pub fn quantize_fp4_2d_f32_pyo3<'py>(
     let (in_ptr, in_len, in_dtype) = extract_tensor_info(&input, "input")?;
     let (out_ptr, out_len, out_dtype) = extract_tensor_info_mut(&output, "output")?;
     if in_dtype != DTypeMode::Float32 || out_dtype != DTypeMode::Float32 {
-        return Err(PyValueError::new_err("quantize_fp4_2d_f32_pyo3 requires float32 tensors."));
+        return Err(PyValueError::new_err(
+            "quantize_fp4_2d_f32_pyo3 requires float32 tensors.",
+        ));
     }
     let expected = rows
         .checked_mul(cols)
         .ok_or_else(|| PyValueError::new_err("rows * cols overflow"))?;
     if in_len != expected || out_len != expected || block_size == 0 {
-        return Err(PyValueError::new_err("Invalid shape or block_size for quantize_fp4_2d_f32_pyo3."));
+        return Err(PyValueError::new_err(
+            "Invalid shape or block_size for quantize_fp4_2d_f32_pyo3.",
+        ));
     }
     if expected == 0 {
         return Ok(());
