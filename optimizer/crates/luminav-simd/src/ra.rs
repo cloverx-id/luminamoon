@@ -22,6 +22,7 @@ pub fn ra_norm_slice(
         return;
     }
 
+    if crate::ra_avx512::try_ra_norm_avx512(input, output, weight, bias, eps) { return; }
     #[cfg(target_arch = "x86_64")]
     if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma") {
         return unsafe { ra_norm_slice_avx2(input, output, weight, bias, eps) };
@@ -76,6 +77,7 @@ const RA_ELEM_PAR_THRESHOLD: usize = 32_768;
 
 #[inline]
 fn ra_tanh_chunk(input: &[f32], output: &mut [f32], b: f32) {
+    if crate::ra_avx512::try_ra_tanh_avx512(input, output, b) { return; }
     #[cfg(target_arch = "x86_64")]
     if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma") {
         return unsafe { ra_tanh_slice_avx2(input, output, b) };
@@ -110,6 +112,7 @@ pub fn ra_tanh_slice(input: &[f32], output: &mut [f32], b: f32) {
 
 #[inline]
 fn ra_swiglu_chunk(gate: &[f32], up: &[f32], output: &mut [f32], b: f32) {
+    if crate::ra_avx512::try_ra_swiglu_avx512(gate, up, output, b) { return; }
     #[cfg(target_arch = "x86_64")]
     if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma") {
         return unsafe { ra_swiglu_slice_avx2(gate, up, output, b) };
@@ -149,6 +152,7 @@ pub fn ra_swiglu_slice(gate: &[f32], up: &[f32], output: &mut [f32], b: f32) {
 
 #[inline]
 fn ra_glu_chunk(gate: &[f32], up: &[f32], output: &mut [f32], b: f32) {
+    if crate::ra_avx512::try_ra_glu_avx512(gate, up, output, b) { return; }
     #[cfg(target_arch = "x86_64")]
     if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma") {
         return unsafe { ra_glu_slice_avx2(gate, up, output, b) };

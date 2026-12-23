@@ -7,6 +7,7 @@ import torch
 import torch.nn as nn
 
 from luminamoon.nn import RaNorm
+from luminamoon.nn._simd_ops import _cpu_hadamard_h16_fwd, _cpu_hadamard_ranorm_h16_fwd
 from .._warnings import warn_experimental
 from ._exp_quant_kernels import triton_hadamard_kv_dequant_h16, triton_hadamard_kv_quant_h16
 from .kernels import (
@@ -48,6 +49,10 @@ def hadamard_transform(
         return x.clone()
     if block_size == 16 and x.is_cuda and x.dtype in (torch.float32, torch.bfloat16, torch.float16) and is_triton_h16_available():
         return triton_h16_transform(x)
+    if block_size == 16:
+        cpu_out = _cpu_hadamard_h16_fwd(x)
+        if cpu_out is not None:
+            return cpu_out
 
     orig_dtype = x.dtype
     work_dtype = torch.float32 if orig_dtype in (torch.bfloat16, torch.float16) else orig_dtype
@@ -104,6 +109,12 @@ class HadamardRaNorm(nn.Module):
             return triton_hadamard_ranorm(
                 x, self.norm.weight, self.norm.bias, self.norm.eps, self.inverse_transform,
             )
+        if self.block_size == 16:
+            cpu_out = _cpu_hadamard_ranorm_h16_fwd(
+                x, self.norm.weight, self.norm.bias, self.normalized_shape, self.norm.eps, self.inverse_transform,
+            )
+            if cpu_out is not None:
+                return cpu_out
         rotated = hadamard_transform(x, block_size=self.block_size, warn=False)
         normed = self.norm(rotated)
         if self.inverse_transform:
