@@ -477,6 +477,15 @@ pub fn tmac_2bit_gemv_batch_f32_pyo3<'py>(
             "packed_weights must be a contiguous CPU uint8 tensor.",
         ));
     }
+    if let Ok(dev) = packed_weights.getattr("device") {
+        let dev_type = dev
+            .getattr("type")
+            .and_then(|t| t.extract::<String>())
+            .unwrap_or_default();
+        if !dev_type.eq_ignore_ascii_case("cpu") {
+            return Err(PyValueError::new_err("packed_weights must reside on CPU."));
+        }
+    }
     let pw_dtype = packed_weights.getattr("dtype")?.str()?.to_string();
     if pw_dtype != "torch.uint8" {
         return Err(PyValueError::new_err(

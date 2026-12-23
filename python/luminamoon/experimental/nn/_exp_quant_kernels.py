@@ -293,7 +293,7 @@ def triton_quantize_fp4_2d_block(weight: torch.Tensor, block_size: int = 32) -> 
     nw = 8 if tiles_c >= 8 else 4
     grid = (triton.cdiv(rows, block_size), triton.cdiv(cols, block_size * tiles_c), 1)
     args = (w_c, out, rows, cols, w_c.stride(0), w_c.stride(1))
-    key = ("fp4_2d", _dev_idx(w_c.device), w_c.dtype, block_size, tiles_c, _ptr_aligned(w_c, out), _int_spec(cols))
+    key = ("fp4_2d", _dev_idx(w_c.device), w_c.dtype, block_size, tiles_c, _ptr_aligned(w_c, out), _int_spec(rows), _int_spec(cols))
     if not _launch_ck_direct(_EXP_Q_CK_CACHE, key, w_c.device, grid, args):
         with torch.cuda.device(w_c.device):
             ck = _fp4_2d_block_quant_kernel[(grid[0], grid[1])](
