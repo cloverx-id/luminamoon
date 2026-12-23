@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Any, Optional, Tuple
 
-from ._base import HAS_TRITON, _HAS_TORCH, tl, torch, triton
+from ._base import HAS_TRITON, _HAS_TORCH, _dev_idx, _int_spec, _ptr_aligned, tl, torch, triton
 from ._vision_bn_fused import (
     _bn2d_finalize_bwd_kernel,
     _bn2d_finalize_stat_kernel,
@@ -13,6 +13,7 @@ from ._vision_bn_fused import (
 )
 from ._vision_bn_nhwc import (
     _is_channels_last_4d,
+    _launch_cached,
     triton_ra_batch_norm2d_nhwc,
     triton_ra_batch_norm2d_nhwc_backward,
 )
@@ -386,10 +387,11 @@ def triton_ra_batch_norm2d(
         mean_f32 = torch.empty((C,), device=x.device, dtype=torch.float32)
         mad_f32 = torch.empty((C,), device=x.device, dtype=torch.float32)
         inv_d_f32 = torch.empty((C,), device=x.device, dtype=torch.float32)
-        _ra_bn2d_nchw_fused_fwd_kernel[(C,)](
-            x_c, y, mean_f32, mad_f32, inv_d_f32, w_c, b_c, stride_b, S, M, float(eps),
-            HAS_AFFINE=has_affine, IS_FP16=(x_c.dtype == torch.float16), enable_fp_fusion=True,
-        )
+        af = (x_c, y, mean_f32, mad_f32, inv_d_f32, w_c, b_c, stride_b, S, M, float(eps))
+        kf = ("bnf", _dev_idx(x.device), x_c.dtype, w_c.dtype, has_affine, S, M, _int_spec(stride_b), _ptr_aligned(x_c, y, mean_f32, mad_f32, inv_d_f32, w_c, b_c))
+        _launch_cached(kf, x.device, (C, 1, 1), af, lambda: _ra_bn2d_nchw_fused_fwd_kernel[(C,)](
+            *af, HAS_AFFINE=has_affine, IS_FP16=(x_c.dtype == torch.float16), enable_fp_fusion=True,
+        ))
         return y, mean_f32, mad_f32, inv_d_f32
 
     if training:
@@ -476,16 +478,16 @@ def triton_ra_batch_norm2d_backward(
         dx = torch.empty_like(x_c) if need_dx else None
         dw = torch.empty((C,), device=x.device, dtype=weight.dtype) if dw_needed else None
         db = torch.empty((C,), device=x.device, dtype=db_dt) if need_db else None
-        _ra_bn2d_nchw_fused_bwd_kernel[(C,)](
-            gy_c, x_c, dx if dx is not None else x_c, m_c, id_c, w_c,
-            dw if dw is not None else m_c, db if db is not None else m_c,
-            stride_b, S, M,
-            HAS_WEIGHT=has_w, TRAINING=training, NEED_DX=need_dx, NEED_DW=dw_needed, NEED_DB=need_db,
+        dx_in, dw_in, db_in = (dx if dx is not None else x_c), (dw if dw is not None else m_c), (db if db is not None else m_c)
+        ab = (gy_c, x_c, dx_in, m_c, id_c, w_c, dw_in, db_in, stride_b, S, M)
+        kb = ("bnb", _dev_idx(x.device), x_c.dtype, w_c.dtype, dw_in.dtype, db_in.dtype, has_w, training, need_dx, dw_needed, need_db, S, M, _int_spec(stride_b), _ptr_aligned(gy_c, x_c, dx_in, m_c, id_c, w_c, dw_in, db_in))
+        _launch_cached(kb, x.device, (C, 1, 1), ab, lambda: _ra_bn2d_nchw_fused_bwd_kernel[(C,)](
+            *ab, HAS_WEIGHT=has_w, TRAINING=training, NEED_DX=need_dx, NEED_DW=dw_needed, NEED_DB=need_db,
             IS_FP16=(x_c.dtype == torch.float16),
             DW_IS_FP16=(dw is not None and dw.dtype == torch.float16),
             DB_IS_FP16=(db is not None and db.dtype == torch.float16),
             enable_fp_fusion=True,
-        )
+        ))
         return dx, dw, db
 
     n_splits, chunk_m = _bn2d_split_plan(C, M)

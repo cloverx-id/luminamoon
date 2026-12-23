@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Optional, Tuple
 
 import torch
 
@@ -11,7 +11,7 @@ _HRN_FWD_KERNEL: Any = None
 _HRN_BWD_KERNEL: Any = None
 _HRN_REDUCE_KERNEL: Any = None
 
-if is_triton_available():
+if not TYPE_CHECKING and is_triton_available():
     import triton
     import triton.language as tl
 
@@ -49,13 +49,22 @@ if is_triton_available():
             out = tl.where(out == out, tl.maximum(tl.minimum(out, 65504.0), -65504.0), out)
         tl.store(y_ptr + offs, out, mask=mask)
 
+    def _prune_hrn_fwd_configs(configs: Any, named_args: Any, **kwargs: Any) -> Any:
+        block_size = int(named_args.get("BLOCK_SIZE", kwargs.get("BLOCK_SIZE", 512)))
+        if block_size <= 1024:
+            kept = [c for c in configs if c.num_warps == 2]
+        else:
+            kept = [c for c in configs if c.num_warps >= 4]
+        return kept if kept else configs[-1:]
+
     @triton.autotune(
         configs=[
-            triton.Config({}, num_warps=2),
-            triton.Config({}, num_warps=4),
-            triton.Config({}, num_warps=8),
+            triton.Config({}, num_warps=2, num_stages=2),
+            triton.Config({}, num_warps=4, num_stages=2),
+            triton.Config({}, num_warps=8, num_stages=2),
         ],
-        key=["D", "INVERSE"],
+        key=["D", "INVERSE", "HAS_BIAS"],
+        prune_configs_by={"early_config_prune": _prune_hrn_fwd_configs},
     )
     @triton.jit
     def _hadamard_ranorm_fwd_kernel(
@@ -126,11 +135,11 @@ if is_triton_available():
 
     @triton.autotune(
         configs=[
-            triton.Config({}, num_warps=2),
-            triton.Config({}, num_warps=4),
-            triton.Config({}, num_warps=8),
+            triton.Config({}, num_warps=4, num_stages=2),
+            triton.Config({}, num_warps=2, num_stages=2),
+            triton.Config({}, num_warps=8, num_stages=2),
         ],
-        key=["D", "INVERSE"],
+        key=["D", "INVERSE", "HAS_BIAS"],
     )
     @triton.jit
     def _hadamard_ranorm_bwd_kernel(
@@ -163,8 +172,9 @@ if is_triton_available():
                 if EVEN_D
                 else tl.load(w_ptr + cols, mask=mask_c, other=1.0).to(tl.float32)
             )
-        dw_acc = tl.zeros([BLOCK_SIZE], dtype=tl.float32)
-        db_acc = tl.zeros([BLOCK_SIZE], dtype=tl.float32)
+            dw_acc = tl.zeros([BLOCK_SIZE], dtype=tl.float32)
+        if HAS_BIAS:
+            db_acc = tl.zeros([BLOCK_SIZE], dtype=tl.float32)
 
         rows_per_p = (n_rows + num_p - 1) // num_p
         row_start = pid * rows_per_p
