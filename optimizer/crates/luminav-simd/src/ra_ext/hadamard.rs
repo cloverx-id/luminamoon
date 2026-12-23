@@ -250,7 +250,12 @@ mod tests {
         let mut out = vec![0.0_f32; 64];
         let mut ref_out = vec![0.0_f32; 64];
         hadamard_h16_batch_f32(&src, &mut out);
-        for (s, d) in src.chunks_exact(16).zip(ref_out.chunks_exact_mut(16)) {
+        for (s, d) in src
+            .as_chunks::<16>()
+            .0
+            .iter()
+            .zip(ref_out.as_chunks_mut::<16>().0.iter_mut())
+        {
             h16_block_scalar(s, d);
         }
         for (a, b) in out.iter().zip(ref_out.iter()) {
