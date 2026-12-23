@@ -49,14 +49,16 @@ if HAS_TRITON:
             if use_sr:
                 tl.store(ptr, _sr_bf16_bits(val, seed, offs_i32, weyl), mask=mask)
             else:
-                v_c = tl.where(val == val, tl.maximum(tl.minimum(val, 3.3895313892515355e38), -3.3895313892515355e38), val)
+                bf16_max = tl.full((), 3.3895314e38, tl.float32)
+                v_c = tl.where(val == val, tl.maximum(tl.minimum(val, bf16_max), -bf16_max), val)
                 tl.store(ptr, v_c.to(tl.bfloat16), mask=mask)
         elif dtype_mode == 2:
             ptr = raw_ptr.to(tl.pointer_type(tl.float16)) + offs_i64
             if use_sr:
                 tl.store(ptr, _sr_fp16_bits(val, seed, offs_i32, weyl), mask=mask)
             else:
-                v_c = tl.where(val == val, tl.maximum(tl.minimum(val, 65504.0), -65504.0), val)
+                fp16_max = tl.full((), 65504.0, tl.float32)
+                v_c = tl.where(val == val, tl.maximum(tl.minimum(val, fp16_max), -fp16_max), val)
                 tl.store(ptr, v_c.to(tl.float16), mask=mask)
         else:
             tl.store(raw_ptr.to(tl.pointer_type(tl.float32)) + offs_i64, val, mask=mask)
@@ -70,7 +72,8 @@ if HAS_TRITON:
             if use_sr:
                 tl.store(ptr, _sr_bf16_bits(val, seed, offs_i32, weyl), mask=mask)
             else:
-                v_c = tl.where(val == val, tl.maximum(tl.minimum(val, 3.3895313892515355e38), -3.3895313892515355e38), val)
+                bf16_max = tl.full((), 3.3895314e38, tl.float32)
+                v_c = tl.where(val == val, tl.maximum(tl.minimum(val, bf16_max), -bf16_max), val)
                 tl.store(ptr, v_c.to(tl.bfloat16), mask=mask)
         elif state_dtype_mode == 2:
             ptr = raw_ptr.to(tl.pointer_type(tl.float16)) + offs_i64
