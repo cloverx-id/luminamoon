@@ -155,7 +155,7 @@ if _HAS_EXP_H16_CUSTOM_OP:
     def _triton_h16_backward(ctx, grad_output: torch.Tensor):
         return (_triton_h16_op(grad_output),)
 
-    _triton_h16_op.register_autograd(_triton_h16_backward, setup_context=_triton_h16_setup_context)
+    _triton_h16_op.register_autograd(_triton_h16_backward, setup_context=_triton_h16_setup_context)  # type: ignore[attr-defined]
 
 
 def triton_h16_transform(x: torch.Tensor) -> torch.Tensor:

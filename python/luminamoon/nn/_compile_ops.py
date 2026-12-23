@@ -180,29 +180,50 @@ if HAS_COMPILE_CUSTOM_OPS:
                 gy_2d, x_2d, m_c, id_c, p_gy, p_gy_xh, p_sgn, M, C, n_splits, chunk_m,
                 BLOCK_M=block_m, BLOCK_C=block_c, num_warps=num_warps, enable_fp_fusion=True,
             )
-        else:
-            gy_c = grad_y if grad_y.is_contiguous() else grad_y.contiguous()
-            x_c = x if x.is_contiguous() else x.contiguous()
-            w_c = (weight if weight.is_contiguous() else weight.contiguous()) if has_w else x_c
-            stride_b = C * S
-            n_splits, chunk_m = _bn2d_split_plan(C, M)
-            p_gy = torch.empty((C, n_splits), device=x.device, dtype=torch.float32)
-            p_gy_xh = torch.empty((C, n_splits), device=x.device, dtype=torch.float32)
-            p_sgn = torch.empty((C, n_splits), device=x.device, dtype=torch.float32)
-            wrap_triton(_ra_bn2d_bwd_reduce_kernel)[(C, n_splits)](
-                gy_c, x_c, m_c, id_c, p_gy, p_gy_xh, p_sgn, stride_b, S, M, n_splits, chunk_m,
-                BLOCK_M=1024, num_warps=4, enable_fp_fusion=True,
+            sum_gy = p_gy.squeeze(1) if n_splits == 1 else p_gy.sum(dim=1)
+            sum_gy_xh = p_gy_xh.squeeze(1) if n_splits == 1 else p_gy_xh.sum(dim=1)
+            sum_sgn = p_sgn.squeeze(1) if n_splits == 1 else p_sgn.sum(dim=1)
+            dw = _cast_fp16_safe(sum_gy_xh, weight.dtype) if (need_dw and weight is not None) else x.new_empty((0,))
+            db = _cast_fp16_safe(sum_gy, db_dt) if need_db else x.new_empty((0,))
+            if not need_dx:
+                return x.new_empty((0,)), dw, db
+            if use_batch_stats:
+                inv_m = 1.0 / float(M)
+                w_f32 = w_c.to(torch.float32) if has_w else None
+                u_bar = (sum_gy * w_f32 if w_f32 is not None else sum_gy) * inv_m
+                c1 = (sum_gy_xh * w_f32 if w_f32 is not None else sum_gy_xh) * inv_m
+                s_bar = sum_sgn * inv_m
+            else:
+                zeros = torch.zeros((C,), device=x.device, dtype=torch.float32)
+                u_bar, c1, s_bar = zeros, zeros, zeros
+            dx = torch.empty_like(x)
+            dx_2d = dx.permute(0, 2, 3, 1).reshape(M, C)
+            wrap_triton(_ra_bn2d_nhwc_bwd_dx_kernel)[(c_tiles, triton.cdiv(M, block_m))](
+                gy_2d, x_2d, dx_2d, m_c, id_c, w_c, u_bar, c1, s_bar, M, C,
+                HAS_WEIGHT=has_w, IS_FP16=(x.dtype == torch.float16),
+                BLOCK_M=block_m, BLOCK_C=block_c, num_warps=num_warps, enable_fp_fusion=True,
             )
+            return dx, dw, db
 
+        gy_c = grad_y if grad_y.is_contiguous() else grad_y.contiguous()
+        x_c = x if x.is_contiguous() else x.contiguous()
+        w_c = (weight if weight.is_contiguous() else weight.contiguous()) if has_w else x_c
+        stride_b = C * S
+        n_splits, chunk_m = _bn2d_split_plan(C, M)
+        p_gy = torch.empty((C, n_splits), device=x.device, dtype=torch.float32)
+        p_gy_xh = torch.empty((C, n_splits), device=x.device, dtype=torch.float32)
+        p_sgn = torch.empty((C, n_splits), device=x.device, dtype=torch.float32)
+        wrap_triton(_ra_bn2d_bwd_reduce_kernel)[(C, n_splits)](
+            gy_c, x_c, m_c, id_c, p_gy, p_gy_xh, p_sgn, stride_b, S, M, n_splits, chunk_m,
+            BLOCK_M=1024, num_warps=4, enable_fp_fusion=True,
+        )
         sum_gy = p_gy.squeeze(1) if n_splits == 1 else p_gy.sum(dim=1)
         sum_gy_xh = p_gy_xh.squeeze(1) if n_splits == 1 else p_gy_xh.sum(dim=1)
         sum_sgn = p_sgn.squeeze(1) if n_splits == 1 else p_sgn.sum(dim=1)
         dw = _cast_fp16_safe(sum_gy_xh, weight.dtype) if (need_dw and weight is not None) else x.new_empty((0,))
         db = _cast_fp16_safe(sum_gy, db_dt) if need_db else x.new_empty((0,))
-
         if not need_dx:
             return x.new_empty((0,)), dw, db
-
         if use_batch_stats:
             inv_m = 1.0 / float(M)
             w_f32 = w_c.to(torch.float32) if has_w else None
@@ -212,22 +233,12 @@ if HAS_COMPILE_CUSTOM_OPS:
         else:
             zeros = torch.zeros((C,), device=x.device, dtype=torch.float32)
             u_bar, c1, s_bar = zeros, zeros, zeros
-
-        if is_nhwc:
-            dx = torch.empty_like(x)
-            dx_2d = dx.permute(0, 2, 3, 1).reshape(M, C)
-            wrap_triton(_ra_bn2d_nhwc_bwd_dx_kernel)[(c_tiles, triton.cdiv(M, block_m))](
-                gy_2d, x_2d, dx_2d, m_c, id_c, w_c, u_bar, c1, s_bar, M, C,
-                HAS_WEIGHT=has_w, IS_FP16=(x.dtype == torch.float16),
-                BLOCK_M=block_m, BLOCK_C=block_c, num_warps=num_warps, enable_fp_fusion=True,
-            )
-        else:
-            dx = torch.empty_like(x_c)
-            wrap_triton(_ra_bn2d_bwd_dx_kernel)[(C, triton.cdiv(M, 1024))](
-                gy_c, x_c, dx, m_c, id_c, w_c, u_bar, c1, s_bar, stride_b, S, M,
-                HAS_WEIGHT=has_w, IS_FP16=(x_c.dtype == torch.float16),
-                BLOCK_M=1024, num_warps=4, enable_fp_fusion=True,
-            )
+        dx = torch.empty_like(x_c)
+        wrap_triton(_ra_bn2d_bwd_dx_kernel)[(C, triton.cdiv(M, 1024))](
+            gy_c, x_c, dx, m_c, id_c, w_c, u_bar, c1, s_bar, stride_b, S, M,
+            HAS_WEIGHT=has_w, IS_FP16=(x_c.dtype == torch.float16),
+            BLOCK_M=1024, num_warps=4, enable_fp_fusion=True,
+        )
         return dx, dw, db
 
     def _bn2d_setup_context(ctx: Any, inputs: Tuple[Any, ...], output: Tuple[Any, ...]) -> None:
@@ -258,7 +269,7 @@ if HAS_COMPILE_CUSTOM_OPS:
             None, None, None, None,
         )
 
-    _ra_batch_norm2d_fwd_op.register_autograd(_bn2d_backward, setup_context=_bn2d_setup_context)
+    _ra_batch_norm2d_fwd_op.register_autograd(_bn2d_backward, setup_context=_bn2d_setup_context)  # type: ignore[attr-defined]
 
     @triton_op("luminamoon::ra_norm_fwd", mutates_args={})
     def _ra_norm_fwd_op(
@@ -351,7 +362,7 @@ if HAS_COMPILE_CUSTOM_OPS:
         dx, dw, db = _ra_norm_bwd_op(grad_y, x, weight, bias, inv_denom, ctx.eps, need_dw, need_db)
         return dx if need_dx else None, dw if need_dw else None, db if need_db else None, None
 
-    _ra_norm_fwd_op.register_autograd(_ra_norm_backward, setup_context=_ra_norm_setup_context)
+    _ra_norm_fwd_op.register_autograd(_ra_norm_backward, setup_context=_ra_norm_setup_context)  # type: ignore[attr-defined]
 
 
 def compiled_ra_batch_norm2d(
