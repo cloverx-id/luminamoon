@@ -10,6 +10,7 @@ from luminamoon.nn.dynamic_tanh import _safe_cast_torch, _validate_finite_float,
 
 from .._warnings import warn_experimental
 from ._dyn_erf_kernels import can_use_triton_dynamic_ra_erf, triton_dynamic_ra_erf
+from ._exp_quant_kernels import triton_ra_erf
 
 # Abramowitz & Stegun 7.1.27 rational erf coefficients (0 exp, 0 erf, 0 sqrt; max abs error < 5e-4).
 _A1 = 0.278393
@@ -30,6 +31,10 @@ def ra_erf(x: Any, *, warn: bool = False) -> Any:
     if _HAS_TORCH and isinstance(x, torch.Tensor):
         if x.is_complex():
             raise TypeError(f"ra_erf does not support complex tensors, got dtype={x.dtype}.")
+        if x.is_cuda and not _is_torch_compiling():
+            fused = triton_ra_erf(x)
+            if fused is not None:
+                return fused
         orig_dtype = x.dtype
         is_float = x.is_floating_point()
         work = x.to(torch.float32) if (not is_float or orig_dtype in (torch.float16, torch.bfloat16)) else x

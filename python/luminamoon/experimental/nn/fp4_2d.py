@@ -9,6 +9,7 @@ import torch.nn.functional as F
 
 from .._quant_common import _get_grid
 from .._warnings import warn_experimental
+from ._exp_quant_kernels import triton_quantize_fp4_2d_block
 
 
 def quantize_fp4_2d_block(
@@ -29,6 +30,10 @@ def quantize_fp4_2d_block(
     rows, cols = weight.shape
     if rows == 0 or cols == 0:
         return weight.to(torch.float32)
+    if not stochastic and weight.is_cuda:
+        fused = triton_quantize_fp4_2d_block(weight, block_size=block_size)
+        if fused is not None:
+            return fused
     w32 = weight.to(torch.float32)
 
     pad_r = (-rows) % block_size
@@ -78,23 +83,40 @@ class _FP42DLinearFn(torch.autograd.Function):
         block_size: int,
     ) -> torch.Tensor:
         orig_dtype = x.dtype
-        x32 = x.to(torch.float32)
         w_q = quantize_fp4_2d_block(weight, block_size=block_size, stochastic=False)
-        b32 = bias.to(torch.float32) if bias is not None else None
-        out = F.linear(x32, w_q, b32)
-        ctx.save_for_backward(x, w_q)
+        use_lp = x.is_cuda and orig_dtype in (torch.float16, torch.bfloat16)
+        if use_lp:
+            w_mm = w_q.to(orig_dtype)
+            b_mm = bias.to(orig_dtype) if bias is not None else None
+            out = F.linear(x, w_mm, b_mm)
+            ctx.save_for_backward(x, w_mm)
+        else:
+            x32 = x.to(torch.float32)
+            b32 = bias.to(torch.float32) if bias is not None else None
+            out = F.linear(x32, w_q, b32)
+            ctx.save_for_backward(x, w_q)
+            if orig_dtype == torch.float16:
+                out = torch.clamp(out, -65504.0, 65504.0)
+            out = out.to(orig_dtype)
         ctx.bias_dtype = bias.dtype if bias is not None else None
         ctx.orig_dtype = orig_dtype
         ctx.weight_dtype = weight.dtype
-        if orig_dtype == torch.float16:
-            out = torch.clamp(out, -65504.0, 65504.0)
-        return out.to(orig_dtype)
+        ctx.use_lp = use_lp
+        return out
 
     @staticmethod
     def backward(ctx, grad_output: torch.Tensor):  # type: ignore[override]
         x, w_q = ctx.saved_tensors
-        dy32 = grad_output.to(torch.float32)
         # Because w_q is 2D square-block quantized, w_q.T matches Q_2D(W.T) exactly.
+        if ctx.use_lp:
+            dy = grad_output if grad_output.dtype == x.dtype else grad_output.to(x.dtype)
+            grad_x = torch.matmul(dy, w_q)
+            dy_2d = dy.reshape(-1, dy.shape[-1])
+            x_2d = x.reshape(-1, x.shape[-1])
+            grad_w = torch.matmul(dy_2d.transpose(0, 1), x_2d).to(ctx.weight_dtype)
+            grad_b = dy_2d.sum(dim=0, dtype=torch.float32).to(ctx.bias_dtype) if ctx.bias_dtype is not None else None
+            return grad_x, grad_w, grad_b, None
+        dy32 = grad_output.to(torch.float32)
         gx = torch.matmul(dy32, w_q)
         grad_x = (torch.clamp(gx, -65504.0, 65504.0) if x.dtype == torch.float16 else gx).to(x.dtype)
         dy_2d = dy32.reshape(-1, dy32.shape[-1])

@@ -17,7 +17,7 @@ def quaternion_linear(
     *,
     warn: bool = False,
 ) -> torch.Tensor:
-    """Zero-materialization Hamilton product linear layer.
+    """Hamilton product linear layer via 4x4 block matrix assembly.
 
     Args:
         x: Input tensor of shape ``(..., in_features)`` with ``in_features % 4 == 0``.
@@ -36,18 +36,19 @@ def quaternion_linear(
             f"Input quarter-dim ({x.shape[-1] // 4}) does not match weight in-dim ({weight.shape[2]})."
         )
 
-    xr, xi, xj, xk = x.chunk(4, dim=-1)
     wr, wi, wj, wk = weight[0], weight[1], weight[2], weight[3]
-
-    yr = F.linear(xr, wr) - F.linear(xi, wi) - F.linear(xj, wj) - F.linear(xk, wk)
-    yi = F.linear(xr, wi) + F.linear(xi, wr) + F.linear(xj, wk) - F.linear(xk, wj)
-    yj = F.linear(xr, wj) - F.linear(xi, wk) + F.linear(xj, wr) + F.linear(xk, wi)
-    yk = F.linear(xr, wk) + F.linear(xi, wj) - F.linear(xj, wi) + F.linear(xk, wr)
-
-    out = torch.cat((yr, yi, yj, yk), dim=-1)
-    if bias is not None:
-        out = out + bias
-    return out
+    # Assemble the 4x4 Hamilton block matrix once and run a single cuBLAS/BLAS GEMM
+    # instead of 16 separate quarter-sized F.linear launches and 12 elementwise ops.
+    w_ham = torch.cat(
+        (
+            torch.cat((wr, -wi, -wj, -wk), dim=1),
+            torch.cat((wi, wr, wk, -wj), dim=1),
+            torch.cat((wj, -wk, wr, wi), dim=1),
+            torch.cat((wk, wj, -wi, wr), dim=1),
+        ),
+        dim=0,
+    )
+    return F.linear(x, w_ham, bias)
 
 
 class QuaternionLinear(nn.Module):

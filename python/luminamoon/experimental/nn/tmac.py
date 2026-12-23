@@ -7,6 +7,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .._warnings import warn_experimental
+from ._exp_quant_kernels import triton_tmac_2bit_gemv_lut
 
 # 2-bit symmetric 4-level codebook: 0 -> -1.5, 1 -> -0.5, 2 -> +0.5, 3 -> +1.5
 _TMAC_2BIT_LEVELS = (-1.5, -0.5, 0.5, 1.5)
@@ -52,6 +53,10 @@ def tmac_2bit_gemv_lut(
     out_features = packed_weights.shape[0]
     if x.numel() == 0:
         return torch.empty((*orig_shape, out_features), dtype=orig_dtype, device=x.device)
+    if x.is_cuda and packed_weights.is_cuda and row_scales.is_cuda:
+        fused = triton_tmac_2bit_gemv_lut(x, packed_weights, row_scales, in_features)
+        if fused is not None:
+            return fused
     x2d = x.reshape(-1, in_features).to(torch.float32)
     batch = x2d.shape[0]
     pad = (-in_features) % 4
@@ -128,6 +133,11 @@ class TMac2BitLinear(nn.Module):
         return unpack_2bit_weights(self.packed_weight, self.in_features) * self.row_scales.unsqueeze(-1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if x.is_cuda and self.packed_weight.is_cuda and self.row_scales.is_cuda and (self.bias is None or self.bias.is_cuda):
+            if x.ndim >= 1 and x.shape[-1] == self.in_features and x.numel() > 0:
+                fused = triton_tmac_2bit_gemv_lut(x, self.packed_weight, self.row_scales, self.in_features, bias=self.bias)
+                if fused is not None:
+                    return fused
         y = tmac_2bit_gemv_lut(x, self.packed_weight, self.row_scales, self.in_features)
         if self.bias is not None:
             y = y + self.bias.to(y.dtype)
