@@ -7,6 +7,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .._warnings import warn_experimental
+from ._exp_quant_kernels import triton_tmac_2bit_gemv_lut
 
 # 2-bit symmetric 4-level codebook: 0 -> -1.5, 1 -> -0.5, 2 -> +0.5, 3 -> +1.5
 _TMAC_2BIT_LEVELS = (-1.5, -0.5, 0.5, 1.5)
@@ -52,6 +53,10 @@ def tmac_2bit_gemv_lut(
     out_features = packed_weights.shape[0]
     if x.numel() == 0:
         return torch.empty((*orig_shape, out_features), dtype=orig_dtype, device=x.device)
+    if x.is_cuda and packed_weights.is_cuda and row_scales.is_cuda:
+        fused = triton_tmac_2bit_gemv_lut(x, packed_weights, row_scales, in_features)
+        if fused is not None:
+            return fused
     x2d = x.reshape(-1, in_features).to(torch.float32)
     batch = x2d.shape[0]
     pad = (-in_features) % 4

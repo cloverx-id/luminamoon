@@ -3,15 +3,10 @@ from __future__ import annotations
 import math
 from typing import Any, Optional, Tuple
 
-from ._compat import (
-    BaseModule, _HAS_NUMPY, _HAS_RUST_SIMD, _HAS_TORCH, _HAS_TRITON,
-    _can_use_cubecl_nn, _init_linear_np, _is_torch_compiling, _linear_np, _rs_engine, nn, np, torch,
-)
+from ._compat import BaseModule, _HAS_NUMPY, _HAS_RUST_SIMD, _HAS_TORCH, _HAS_TRITON, _can_use_cubecl_nn, _init_linear_np, _is_torch_compiling, _linear_np, _rs_engine, nn, np, torch
 from ._simd_ops import _cpu_ra_gated_bwd, _cpu_ra_gated_fwd, _cpu_ra_tanh_bwd, _cpu_ra_tanh_fwd
-from .kernels import (
-    triton_ra_gelu, triton_ra_gelu_backward, triton_ra_glu, triton_ra_glu_backward,
-    triton_ra_swiglu, triton_ra_swiglu_backward, triton_ra_tanh, triton_ra_tanh_backward,
-)
+from .kernels._gate_kernels import triton_pos_ra_gate
+from .kernels import triton_ra_gelu, triton_ra_gelu_backward, triton_ra_glu, triton_ra_glu_backward, triton_ra_swiglu, triton_ra_swiglu_backward, triton_ra_tanh, triton_ra_tanh_backward
 
 _SQRT_2_OVER_PI: float = math.sqrt(2.0 / math.pi)
 _RaTanhFunction: Any = None
@@ -301,6 +296,10 @@ def pos_ra_gate(z: Any, b: float = 1.0) -> Any:
     """Strictly positive rational gate on (0, 1), cancellation-free across all z."""
     b_val = _validate_positive_b(b)
     if _HAS_TORCH and isinstance(z, torch.Tensor):
+        if _HAS_TRITON and z.is_cuda and not _is_torch_compiling():
+            out = triton_pos_ra_gate(z, b_val)
+            if out is not None:
+                return out
         return _pos_ra_gate_torch(z.to(torch.float32), b_val).to(z.dtype) if z.dtype in (torch.float16, torch.bfloat16) else _pos_ra_gate_torch(z, b_val)
     if _HAS_NUMPY and isinstance(z, np.ndarray):
         z_w = z.astype(np.float32, copy=False) if z.dtype == np.float16 else z
