@@ -4,6 +4,7 @@ from collections import OrderedDict
 import math
 from typing import TYPE_CHECKING, Any, Optional, Tuple
 
+from ._attn_hybrid import should_use_hybrid_ra_attention, triton_hybrid_ra_attention_fwd
 from ._attn_schedule import _swizzle_gqa_lpt_pid
 from ._base import HAS_FDIV_APPROX, HAS_TRITON, _HAS_TORCH, _dev_idx, _int_spec, _launch_ck_autotuned, _ptr_aligned, tl, torch, triton
 
@@ -530,6 +531,14 @@ def triton_flash_ra_attention(
 
     if sm_scale is None:
         sm_scale = 1.0 / math.sqrt(D)
+
+    if should_use_hybrid_ra_attention(
+        q.device, N_K, has_decay=has_decay, return_block_mask=bool(return_block_mask),
+    ):
+        return triton_hybrid_ra_attention_fwd(
+            q, k, v, is_causal=bool(is_causal), sm_scale=float(sm_scale),
+            ra_scale=float(ra_scale), doc_ids=doc_c if has_doc else None,
+        )
 
     q_c = q if q.stride(-1) == 1 else q.contiguous()
     k_c = k if k.stride(-1) == 1 else k.contiguous()
