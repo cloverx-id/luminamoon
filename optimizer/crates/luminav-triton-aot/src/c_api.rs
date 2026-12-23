@@ -62,6 +62,7 @@ const KNOWN_ARCH_CSTRS: &[(&str, &std::ffi::CStr)] = &[
     ("gfx950", c"gfx950"),
     ("gfx1100", c"gfx1100"),
     ("gfx1103", c"gfx1103"),
+    ("gfx1151", c"gfx1151"),
     ("gfx1200", c"gfx1200"),
     ("gfx1201", c"gfx1201"),
     ("gfx1250", c"gfx1250"),

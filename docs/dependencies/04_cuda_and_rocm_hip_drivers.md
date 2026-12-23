@@ -31,7 +31,7 @@
   - **ROCm Generic Targets**: LLVM/ROCm introduced portable ELF machine identifiers (`gfx9-4-generic`, `gfx11-generic`, `gfx12-generic`) so one `.hsaco` code object can load across sub-variants within a generation without exact-stepping rejection.
 - **Adaptation & Current Boundary in `hip_driver.rs`**:
   - `wavefront_size_for_arch(arch)` returns `32` for all `gfx10*`, `gfx11*`, and `gfx12*` families, and `64` for CDNA (`gfx9*`).
-  - `resolve_amd_gfx_arch(gcn_arch_raw, available)` maps `gfx940`/`gfx941`/`gfx950` to `gfx942` (Wave64), `gfx11*` to `gfx1100` (Wave32), `gfx120*` to `gfx1200` (Wave32), and `gfx125*` (Instinct MI450) to `gfx1250` (Wave32) when dedicated sub-variant binaries are not bundled—never falling back from `gfx12*` to `gfx1100`.
+  - `resolve_amd_gfx_arch(gcn_arch_raw, available)` maps `gfx940`/`gfx941`/`gfx950` to `gfx942` (Wave64), `gfx11*` to `gfx1100` (Wave32), `gfx120*` to `gfx1200` (Wave32), and `gfx125*` (Instinct MI450) to `gfx1250` (Wave32) when dedicated sub-variant binaries are not bundled, never falling back from `gfx12*` to `gfx1100`.
   - **ELF `EF_AMDGPU_MACH` Compatibility Note**: ROCm's `hipModuleLoadData` enforces strict `EF_AMDGPU_MACH` checks; loading a `gfx1100` `.hsaco` on RDNA 4 (`gfx1200`/`gfx1201`) or a `gfx942` `.hsaco` on CDNA 4 (`gfx950`) can fail with error `209`. `TritonAotError::Hip(209)` is marked `is_fallback_eligible()`, so `luminav-dispatch` falls back to CubeCL or CPU SIMD (while PyTorch Triton JIT compiles natively for the active GPU).
 
 ---
@@ -49,5 +49,5 @@
     - Critical distinction: `sm_100`/`sm_103` binaries use Tensor Memory (`TMEM`) and Cluster Launch Control instructions that are hardware-incompatible with client `sm_120`/`sm_121` GPUs.
 - **Adaptation & Current Boundary in `optimizer/crates/luminav-triton-aot/src/cuda_driver.rs`**:
     - `resolve_cuda_cubin_arch(major, minor, available)` matches compute capabilities strictly within the same `major` family (`c_maj == major && c_min <= minor`):
-    - `sm_107` maps to `sm_103` (major 10), and `sm_121` maps to `sm_120` (major 12) without ever loading an `sm_100`/`sm_103` binary on client silicon.
+    - `sm_121` resolves to its native `sm_121` binary (falling back to `sm_120` if absent), and `sm_107` maps to `sm_103` (major 10), without ever loading an `sm_100`/`sm_103` binary on client silicon.
     - `sm_110` (major 11, Jetson Thor) currently returns `UnsupportedArch(11, 0)` and falls back to CubeCL/CPU SIMD in `ExecutionMode::Auto`.

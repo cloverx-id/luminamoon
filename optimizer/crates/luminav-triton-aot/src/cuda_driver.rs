@@ -31,7 +31,7 @@ pub const CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR: c_int = 76;
 pub static TRITON_NULL_SCRATCH: u64 = 0;
 
 pub const SUPPORTED_CUDA_ARCHS: &[&str] = &[
-    "sm_75", "sm_80", "sm_86", "sm_89", "sm_90", "sm_100", "sm_103", "sm_120",
+    "sm_75", "sm_80", "sm_86", "sm_89", "sm_90", "sm_100", "sm_103", "sm_120", "sm_121",
 ];
 
 #[derive(Debug, Error)]

@@ -12,7 +12,7 @@ LuminaV is a numerical optimization library for low-precision training (native B
 - **Hardware Acceleration**:
   - **x86_64 & ARM64 CPU**: AVX-512, AVX2+FMA, and ARM64 NEON SIMD kernels parallelized across cores via Rayon.
   - **CubeCL Multi-Backend GPU (optional feature)**: Portable GPU compute kernels (`wgpu`, Vulkan, Metal, CUDA, HIP, CPU) supporting `Dual`, `TdClm`, `T1`, and `T2` optimizer modes plus `luminamoon.nn` ops.
-  - **Triton AOT / JIT**: 182 compiled GPU ELF64 binaries (14 kernels across NVIDIA CUDA `sm_75..sm_120` and AMD ROCm `gfx908`, `gfx90a`, `gfx942`, `gfx1100`, `gfx1103`) plus Python Triton JIT kernels.
+  - **Triton AOT / JIT**: 266 compiled GPU ELF64 binaries (14 kernels across NVIDIA CUDA `sm_75..sm_121` and AMD ROCm `gfx908`, `gfx90a`, `gfx942`, `gfx950`, `gfx1100`, `gfx1103`, `gfx1151`, `gfx1200`, `gfx1201`, `gfx1250`) plus Python Triton JIT kernels.
   - **Scalar Core**: Portable Rust reference fallback for other targets.
 - **Framework Integration**:
   - **NumPy 2.x**: Direct buffer access via the Python buffer protocol and `__array_interface__`.
@@ -53,7 +53,7 @@ optimizer/
 │   ├── luminav-core/       # Mathematical formulas, MurmurHash3-style + 3D Weyl-Kronecker PRNG, and state structs
 │   ├── luminav-simd/       # AVX-512, AVX2, and ARM64 NEON explicit SIMD intrinsics
 │   ├── luminav-cubecl/     # Portable CubeCL GPU compute backend (wgpu, vulkan, metal, cuda, hip, cpu)
-│   ├── luminav-triton-aot/ # Triton AOT runner (182 ELF64 binaries) for CUDA and ROCm HIP
+│   ├── luminav-triton-aot/ # Triton AOT runner (266 ELF64 binaries) for CUDA and ROCm HIP
 │   └── luminav-dispatch/   # Hardware capability detection and routing
 ├── tests/                  # Standalone NumPy and PyTorch verification tests
 └── tools/                  # Triton AOT compiler scripts

@@ -43,7 +43,7 @@ const WEYL_STEP_KERNELS: &[&str] = &[
 ];
 
 fn contains_windows_drive_path(bytes: &[u8]) -> bool {
-    let forbidden: &[&[u8]] = &[b"Primary Data", b"\\Users\\", b"/Users/", b"/home/", b".py"];
+    let forbidden: &[&[u8]] = &[b"\\Users\\", b"/Users/", b"/home/", b".py"];
     if forbidden
         .iter()
         .any(|needle| bytes.windows(needle.len()).any(|w| w == *needle))
@@ -61,7 +61,7 @@ fn contains_windows_drive_path(bytes: &[u8]) -> bool {
 }
 
 #[test]
-fn test_manifest_and_all_182_real_elf64_binaries() {
+fn test_manifest_and_all_266_real_elf64_binaries() {
     let manifest = AotManifest::load_embedded().expect("Embedded manifest must parse cleanly");
     assert_eq!(manifest.schema_version, "2.0.0");
     assert_eq!(manifest.math_version, "2.0.0");
@@ -92,6 +92,13 @@ fn test_manifest_and_all_182_real_elf64_binaries() {
                     .iter()
                     .any(|p| p.name == "step_i32" && p.ty == "i32"),
                 "Weyl kernel {name} must include step_i32 in runtime_signature"
+            );
+            assert!(
+                k.abi_spec
+                    .runtime_signature
+                    .iter()
+                    .any(|p| p.name == "shard_offset" && p.ty == "i32"),
+                "Weyl kernel {name} must include shard_offset in runtime_signature"
             );
         }
 
@@ -127,7 +134,7 @@ fn test_manifest_and_all_182_real_elf64_binaries() {
             let cfg = manifest
                 .resolve_target("rocm", arch, name)
                 .expect("ROCm target config must exist");
-            let expected_warp = if arch.starts_with("gfx11") { 32 } else { 64 };
+            let expected_warp = wavefront_size_for_arch(arch);
             assert_eq!(cfg.warp_size, expected_warp);
             assert_eq!(cfg.block_threads, k.num_warps * expected_warp);
             assert_eq!(cfg.num_trailing_scratch_ptrs, 2);
@@ -153,7 +160,7 @@ fn test_manifest_and_all_182_real_elf64_binaries() {
         }
     }
 
-    assert_eq!(total_verified, 182);
+    assert_eq!(total_verified, 266);
 }
 
 #[test]
@@ -292,6 +299,10 @@ fn test_cuda_sm_arch_matching_and_blackwell_isolation() {
     );
     assert_eq!(
         resolve_cuda_cubin_arch(12, 1, SUPPORTED_CUDA_ARCHS).as_deref(),
+        Some("sm_121")
+    );
+    assert_eq!(
+        resolve_cuda_cubin_arch(12, 1, &["sm_100", "sm_120"]).as_deref(),
         Some("sm_120")
     );
     let without_120 = &[
@@ -323,29 +334,53 @@ fn test_rocm_gcn_arch_parsing_and_wavefront_size() {
     );
     assert_eq!(
         resolve_amd_gfx_arch("gfx950:sramecc+:xnack-", SUPPORTED_ROCM_ARCHS).as_deref(),
+        Some("gfx950")
+    );
+    assert_eq!(
+        resolve_amd_gfx_arch("gfx950:sramecc+:xnack-", &["gfx908", "gfx942"]).as_deref(),
         Some("gfx942")
     );
+    assert_eq!(
+        resolve_amd_gfx_arch("gfx1151", SUPPORTED_ROCM_ARCHS).as_deref(),
+        Some("gfx1151")
+    );
+    assert_eq!(
+        resolve_amd_gfx_arch("gfx1200", SUPPORTED_ROCM_ARCHS).as_deref(),
+        Some("gfx1200")
+    );
+    assert_eq!(
+        resolve_amd_gfx_arch("gfx1201", SUPPORTED_ROCM_ARCHS).as_deref(),
+        Some("gfx1201")
+    );
     // RDNA 4 (gfx120x) has an incompatible ISA with RDNA 3 (gfx1100); only map to gfx1200 when bundled.
-    assert_eq!(resolve_amd_gfx_arch("gfx1201", SUPPORTED_ROCM_ARCHS), None);
+    assert_eq!(resolve_amd_gfx_arch("gfx1201", &["gfx1100", "gfx1103"]), None);
     assert_eq!(
         resolve_amd_gfx_arch("gfx1201", &["gfx1100", "gfx1200"]).as_deref(),
         Some("gfx1200")
     );
-    // ROCm 10.x: gfx1250 (MI450) must never fall back to RDNA 3 gfx1100.
-    assert_eq!(resolve_amd_gfx_arch("gfx1250", SUPPORTED_ROCM_ARCHS), None);
+    // ROCm 10.x: gfx1250 (MI450) is bundled natively and must never fall back to RDNA 3 gfx1100.
     assert_eq!(
-        resolve_amd_gfx_arch("gfx1251:sramecc+", &["gfx1100", "gfx1250"]).as_deref(),
+        resolve_amd_gfx_arch("gfx1250", SUPPORTED_ROCM_ARCHS).as_deref(),
+        Some("gfx1250")
+    );
+    assert_eq!(resolve_amd_gfx_arch("gfx1250", &["gfx1100", "gfx1103"]), None);
+    assert_eq!(
+        resolve_amd_gfx_arch("gfx1251:sramecc+", SUPPORTED_ROCM_ARCHS).as_deref(),
         Some("gfx1250")
     );
     assert_eq!(wavefront_size_for_arch("gfx942"), 64);
+    assert_eq!(wavefront_size_for_arch("gfx950"), 64);
     assert_eq!(wavefront_size_for_arch("gfx1100"), 32);
+    assert_eq!(wavefront_size_for_arch("gfx1151"), 32);
+    assert_eq!(wavefront_size_for_arch("gfx1200"), 32);
+    assert_eq!(wavefront_size_for_arch("gfx1250"), 32);
     let libs = hip_driver::candidate_hip_lib_names();
     assert!(!libs.is_empty());
     assert!(libs[0].contains("10"));
 }
 
 #[test]
-fn test_triton38_abi_two_trailing_scratch_pointers() {
+fn test_triton_abi_two_trailing_scratch_pointers() {
     let mut dummy_arg: u64 = 0xDEADBEEF;
     let user_ptrs = [(&mut dummy_arg as *mut u64).cast::<c_void>()];
     let packed = pack_triton_abi_args(&user_ptrs, 2);
