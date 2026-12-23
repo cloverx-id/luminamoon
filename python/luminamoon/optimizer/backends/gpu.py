@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from dataclasses import replace
 import logging
+import os
+import sys
 from typing import Any, Dict, List, Optional, Set
+import warnings
 
 import torch
 from torch import Tensor
@@ -14,6 +17,37 @@ from .probe import backend_unavailable_message, probe_triton_runtime
 from .triton import HAS_TRITON, dispatch_triton_group
 
 logger = logging.getLogger("LuminaV.GPU")
+_SUPPRESS_WARN_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
+def _triton_install_hint() -> str:
+    return "pip install triton-windows" if sys.platform == "win32" else "pip install triton"
+
+
+def _warn_gpu_triton_fallback(
+    opt: Any,
+    reason: str,
+    *,
+    include_install_hint: bool = False,
+) -> None:
+    """Emit a one-time warning when GPU execution='auto' falls back to slower PyTorch eager."""
+    if getattr(opt, "_warned_triton_fallback", False):
+        return
+    if os.environ.get("LUMINAMOON_SUPPRESS_WARNINGS", "").strip().lower() in _SUPPRESS_WARN_VALUES:
+        return
+    opt._warned_triton_fallback = True
+    if include_install_hint:
+        msg = (
+            f"LuminaV: {reason}, so execution='auto' on GPU tensors is falling back to the slower "
+            f"PyTorch 'eager' backend. Install Triton ({_triton_install_hint()}) for fused GPU kernels, "
+            "or pass execution='eager' or set LUMINAMOON_SUPPRESS_WARNINGS=1 to silence this warning."
+        )
+    else:
+        msg = (
+            f"LuminaV: {reason}; routing execution='auto' on GPU tensors to the slower PyTorch 'eager' "
+            "backend. Pass execution='eager' or set LUMINAMOON_SUPPRESS_WARNINGS=1 to silence this warning."
+        )
+    warnings.warn(msg, UserWarning, stacklevel=4)
 
 
 def step_gpu_group(
@@ -53,8 +87,11 @@ def step_gpu_group(
                 if not getattr(opt, "_warned_triton_failure", False):
                     logger.warning("LuminaV: %s; routing execution='auto' to 'eager'.", probe_msg)
                     opt._warned_triton_failure = True
+                _warn_gpu_triton_fallback(opt, probe_msg, include_install_hint=False)
                 exec_mode = "eager"
         else:
+            if all_accelerator and not HAS_TRITON and not deterministic_mode:
+                _warn_gpu_triton_fallback(opt, "Triton is not installed", include_install_hint=True)
             exec_mode = "eager"
     elif exec_mode == "triton":
         if deterministic_mode:
