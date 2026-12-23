@@ -10,9 +10,8 @@ from ._compat import BaseModule, _HAS_TORCH, _HAS_TRITON, _is_torch_compiling, n
 from ._custom_ops import _HAS_CUSTOM_OP, compiled_qrope, compiled_qrope_qk
 from ._position_ops import _DEFAULT_QROPE_CACHE_CAP, _can_triton_qrope, _compute_qrope_trig_direct, _qrope_eager
 from ._simd_ops import _cpu_qrope
-from .kernels.position import (
-    triton_qrope_backward, triton_qrope_forward, triton_qrope_qk_backward, triton_qrope_qk_forward,
-)
+from .kernels._decay_bias_kernels import triton_decay_and_hub_bias
+from .kernels.position import triton_qrope_backward, triton_qrope_forward, triton_qrope_qk_backward, triton_qrope_qk_forward
 
 
 if _HAS_TORCH:
@@ -381,6 +380,10 @@ class DistanceDecayBias(BaseModule):
 
     def _apply_decay_and_hub(self, raw_dist: Any, seq_len: int, device: Any, dtype: Any) -> Any:
         active_slopes = self.slopes.to(device=device, dtype=torch.float32)
+        if _HAS_TRITON and raw_dist.is_cuda and not _is_torch_compiling():
+            fused = triton_decay_and_hub_bias(raw_dist, active_slopes, self.hub_penalty, self.hub_size, self.mode == "rational", dtype)
+            if fused is not None:
+                return fused
         log_bias = (
             -torch.log((1.0 + active_slopes * raw_dist).clamp(min=1e-8))
             if self.mode == "rational"
