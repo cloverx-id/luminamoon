@@ -155,10 +155,10 @@ elif HAS_TRITON:
 
     @triton.jit
     def _tmac_2bit_gemv_kernel(
-        x_ptr, pw_ptr, scale_ptr, y_ptr,
+        x_ptr, pw_ptr, scale_ptr, bias_ptr, y_ptr,
         B, Out, In, packed_cols,
         stride_xb, stride_pw_o, stride_yb,
-        BLOCK_O: tl.constexpr, BLOCK_P: tl.constexpr,
+        HAS_BIAS: tl.constexpr, BLOCK_O: tl.constexpr, BLOCK_P: tl.constexpr,
     ):
         pid_b = tl.program_id(0)
         pid_o = tl.program_id(1)
@@ -167,6 +167,7 @@ elif HAS_TRITON:
 
         acc = tl.zeros((BLOCK_O,), dtype=tl.float32)
         x_base = x_ptr + pid_b.to(tl.int64) * stride_xb
+        BLOCK_K: tl.constexpr = BLOCK_P * 4
 
         for p0 in range(0, packed_cols, BLOCK_P):
             p_offs = p0 + tl.arange(0, BLOCK_P)
@@ -176,11 +177,12 @@ elif HAS_TRITON:
                 mask=o_mask[:, None] & p_mask[None, :],
                 other=0,
             ).to(tl.int32)
-            k0 = p_offs * 4
-            x0 = tl.load(x_base + k0 + 0, mask=k0 + 0 < In, other=0.0).to(tl.float32)
-            x1 = tl.load(x_base + k0 + 1, mask=k0 + 1 < In, other=0.0).to(tl.float32)
-            x2 = tl.load(x_base + k0 + 2, mask=k0 + 2 < In, other=0.0).to(tl.float32)
-            x3 = tl.load(x_base + k0 + 3, mask=k0 + 3 < In, other=0.0).to(tl.float32)
+            # Coalesced contiguous load and register de-interleave avoids 4x stride-4 loads.
+            k_offs = p0 * 4 + tl.arange(0, BLOCK_K)
+            x_vec = tl.load(x_base + k_offs, mask=k_offs < In, other=0.0).to(tl.float32)
+            even, odd = tl.split(tl.reshape(x_vec, (BLOCK_P, 2, 2)))
+            x0, x2 = tl.split(even)
+            x1, x3 = tl.split(odd)
 
             # Codebook {-1.5, -0.5, +0.5, +1.5} equals (code - 1.5) for code in {0, 1, 2, 3}.
             w0 = (pw & 3).to(tl.float32) - 1.5
@@ -193,7 +195,10 @@ elif HAS_TRITON:
             )
 
         scales = tl.load(scale_ptr + o_offs, mask=o_mask, other=1.0).to(tl.float32)
-        tl.store(y_ptr + pid_b.to(tl.int64) * stride_yb + o_offs, acc * scales, mask=o_mask)
+        out = acc * scales
+        if HAS_BIAS:
+            out += tl.load(bias_ptr + o_offs, mask=o_mask, other=0.0).to(tl.float32)
+        tl.store(y_ptr + pid_b.to(tl.int64) * stride_yb + o_offs, out, mask=o_mask)
 
 else:
     _ra_erf_fwd_kernel = None
@@ -297,11 +302,15 @@ def triton_hadamard_kv_quant_h16(tensor: torch.Tensor) -> Optional[Tuple[torch.T
     s = torch.empty((*x_c.shape[:-1], x_c.shape[-1] // 16), device=x_c.device, dtype=torch.float32)
     if n_blocks == 0:
         return q, s
-    blk_g = 32
-    with torch.cuda.device(x_c.device):
-        _hadamard_kv_quant_h16_kernel[(triton.cdiv(n_blocks, blk_g),)](
-            x_c, q, s, n_blocks, BLOCK_GROUPS=blk_g, num_warps=4, enable_fp_fusion=True,
-        )
+    blk_g = 64
+    grid = (triton.cdiv(n_blocks, blk_g), 1, 1)
+    args = (x_c, q, s, n_blocks)
+    key = ("kvq_h16", _dev_idx(x_c.device), x_c.dtype, blk_g, _ptr_aligned(x_c, q, s), _int_spec(n_blocks))
+    if not _launch_ck_direct(_EXP_Q_CK_CACHE, key, x_c.device, grid, args):
+        with torch.cuda.device(x_c.device):
+            ck = _hadamard_kv_quant_h16_kernel[(grid[0],)](*args, BLOCK_GROUPS=blk_g, num_warps=4, enable_fp_fusion=True)
+        if hasattr(ck, "__getitem__"):
+            _store_ck(_EXP_Q_CK_CACHE, key, ck)
     return q, s
 
 
@@ -321,20 +330,31 @@ def triton_hadamard_kv_dequant_h16(
     out = torch.empty(q_c.shape, device=q_c.device, dtype=out_dt)
     if n_blocks == 0:
         return out
-    blk_g = 32
-    with torch.cuda.device(q_c.device):
-        _hadamard_kv_dequant_h16_kernel[(triton.cdiv(n_blocks, blk_g),)](
-            q_c, s_c, out, n_blocks, INVERT=bool(invert), BLOCK_GROUPS=blk_g, num_warps=4, enable_fp_fusion=True,
-        )
+    blk_g = 64
+    grid = (triton.cdiv(n_blocks, blk_g), 1, 1)
+    args = (q_c, s_c, out, n_blocks)
+    key = ("kvd_h16", _dev_idx(q_c.device), out_dt, bool(invert), blk_g, _ptr_aligned(q_c, s_c, out), _int_spec(n_blocks))
+    if not _launch_ck_direct(_EXP_Q_CK_CACHE, key, q_c.device, grid, args):
+        with torch.cuda.device(q_c.device):
+            ck = _hadamard_kv_dequant_h16_kernel[(grid[0],)](
+                *args, INVERT=bool(invert), BLOCK_GROUPS=blk_g, num_warps=4, enable_fp_fusion=True,
+            )
+        if hasattr(ck, "__getitem__"):
+            _store_ck(_EXP_Q_CK_CACHE, key, ck)
     return out
 
 
 def triton_tmac_2bit_gemv_lut(
-    x: torch.Tensor, packed_weights: torch.Tensor, row_scales: torch.Tensor, in_features: int,
+    x: torch.Tensor,
+    packed_weights: torch.Tensor,
+    row_scales: torch.Tensor,
+    in_features: int,
+    bias: Optional[torch.Tensor] = None,
 ) -> Optional[torch.Tensor]:
     if not (
         HAS_TRITON and _tmac_2bit_gemv_kernel is not None
         and x.is_cuda and packed_weights.is_cuda and row_scales.is_cuda
+        and (bias is None or bias.is_cuda)
         and x.dtype in (torch.float16, torch.bfloat16, torch.float32)
         and packed_weights.dtype == torch.uint8 and packed_weights.ndim == 2
     ):
@@ -344,18 +364,28 @@ def triton_tmac_2bit_gemv_lut(
     x_c = x2d if x2d.is_contiguous() else x2d.contiguous()
     pw_c = packed_weights if packed_weights.is_contiguous() else packed_weights.contiguous()
     sc_c = row_scales if row_scales.is_contiguous() else row_scales.contiguous()
+    has_bias = bias is not None
+    b_c = (bias if bias.is_contiguous() else bias.contiguous()) if bias is not None else sc_c
     B = x_c.shape[0]
     Out, packed_cols = pw_c.shape
     y = torch.empty((B, Out), device=x_c.device, dtype=x.dtype)
     if B == 0 or Out == 0:
         return y.reshape(*orig_shape, Out)
-    blk_o, blk_p = 32, 64
-    with torch.cuda.device(x_c.device):
-        _tmac_2bit_gemv_kernel[(B, triton.cdiv(Out, blk_o))](
-            x_c, pw_c, sc_c, y, B, Out, in_features, packed_cols,
-            x_c.stride(0), pw_c.stride(0), y.stride(0),
-            BLOCK_O=blk_o, BLOCK_P=blk_p, num_warps=4, enable_fp_fusion=True,
-        )
+    blk_o = 16 if B <= 4 else 32
+    blk_p = 128 if packed_cols >= 128 else 64
+    grid = (B, triton.cdiv(Out, blk_o), 1)
+    args = (x_c, pw_c, sc_c, b_c, y, B, Out, in_features, packed_cols, x_c.stride(0), pw_c.stride(0), y.stride(0))
+    key = (
+        "tmac2", _dev_idx(x_c.device), x_c.dtype, b_c.dtype, has_bias, blk_o, blk_p,
+        _ptr_aligned(x_c, pw_c, sc_c, b_c, y), tuple(_int_spec(v) for v in args[5:]),
+    )
+    if not _launch_ck_direct(_EXP_Q_CK_CACHE, key, x_c.device, grid, args):
+        with torch.cuda.device(x_c.device):
+            ck = _tmac_2bit_gemv_kernel[(grid[0], grid[1])](
+                *args, HAS_BIAS=has_bias, BLOCK_O=blk_o, BLOCK_P=blk_p, num_warps=4, enable_fp_fusion=True,
+            )
+        if hasattr(ck, "__getitem__"):
+            _store_ck(_EXP_Q_CK_CACHE, key, ck)
     return y.reshape(*orig_shape, Out)
 
 

@@ -133,6 +133,11 @@ class TMac2BitLinear(nn.Module):
         return unpack_2bit_weights(self.packed_weight, self.in_features) * self.row_scales.unsqueeze(-1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if x.is_cuda and self.packed_weight.is_cuda and self.row_scales.is_cuda and (self.bias is None or self.bias.is_cuda):
+            if x.ndim >= 1 and x.shape[-1] == self.in_features and x.numel() > 0:
+                fused = triton_tmac_2bit_gemv_lut(x, self.packed_weight, self.row_scales, self.in_features, bias=self.bias)
+                if fused is not None:
+                    return fused
         y = tmac_2bit_gemv_lut(x, self.packed_weight, self.row_scales, self.in_features)
         if self.bias is not None:
             y = y + self.bias.to(y.dtype)
