@@ -353,7 +353,10 @@ fn test_rocm_gcn_arch_parsing_and_wavefront_size() {
         Some("gfx1201")
     );
     // RDNA 4 (gfx120x) has an incompatible ISA with RDNA 3 (gfx1100); only map to gfx1200 when bundled.
-    assert_eq!(resolve_amd_gfx_arch("gfx1201", &["gfx1100", "gfx1103"]), None);
+    assert_eq!(
+        resolve_amd_gfx_arch("gfx1201", &["gfx1100", "gfx1103"]),
+        None
+    );
     assert_eq!(
         resolve_amd_gfx_arch("gfx1201", &["gfx1100", "gfx1200"]).as_deref(),
         Some("gfx1200")
@@ -363,7 +366,10 @@ fn test_rocm_gcn_arch_parsing_and_wavefront_size() {
         resolve_amd_gfx_arch("gfx1250", SUPPORTED_ROCM_ARCHS).as_deref(),
         Some("gfx1250")
     );
-    assert_eq!(resolve_amd_gfx_arch("gfx1250", &["gfx1100", "gfx1103"]), None);
+    assert_eq!(
+        resolve_amd_gfx_arch("gfx1250", &["gfx1100", "gfx1103"]),
+        None
+    );
     assert_eq!(
         resolve_amd_gfx_arch("gfx1251:sramecc+", SUPPORTED_ROCM_ARCHS).as_deref(),
         Some("gfx1250")
