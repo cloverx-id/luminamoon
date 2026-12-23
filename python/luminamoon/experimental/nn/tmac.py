@@ -57,6 +57,11 @@ def tmac_2bit_gemv_lut(
         fused = triton_tmac_2bit_gemv_lut(x, packed_weights, row_scales, in_features)
         if fused is not None:
             return fused
+    if x.device.type == "cpu":
+        from luminamoon.nn._simd_ops import _cpu_tmac_2bit_gemv
+        fused = _cpu_tmac_2bit_gemv(x, packed_weights, row_scales, in_features)
+        if fused is not None:
+            return fused
     x2d = x.reshape(-1, in_features).to(torch.float32)
     batch = x2d.shape[0]
     pad = (-in_features) % 4
@@ -138,6 +143,11 @@ class TMac2BitLinear(nn.Module):
                 fused = triton_tmac_2bit_gemv_lut(x, self.packed_weight, self.row_scales, self.in_features, bias=self.bias)
                 if fused is not None:
                     return fused
+        if x.device.type == "cpu" and x.ndim >= 1 and x.shape[-1] == self.in_features and x.numel() > 0:
+            from luminamoon.nn._simd_ops import _cpu_tmac_2bit_gemv
+            fused = _cpu_tmac_2bit_gemv(x, self.packed_weight, self.row_scales, self.in_features, bias=self.bias)
+            if fused is not None:
+                return fused
         y = tmac_2bit_gemv_lut(x, self.packed_weight, self.row_scales, self.in_features)
         if self.bias is not None:
             y = y + self.bias.to(y.dtype)

@@ -33,12 +33,15 @@ elif HAS_TRITON:
         hpen = tl.load(hub_pen_ptr + h).to(tl.float32)
 
         d = tl.load(dist_ptr + row.to(tl.int64) * N + cols, mask=mask, other=0.0).to(tl.float32)
+        eps8 = tl.full((), 1e-8, tl.float32)
+        m10 = tl.full((), -10.0, tl.float32)
+        z0 = tl.full((), 0.0, tl.float32)
         if IS_RATIONAL:
-            val = -tl.log(tl.maximum(1.0 + slope * d, 1e-8))
+            val = -tl.log(tl.maximum(tl.full((), 1.0, tl.float32) + slope * d, eps8))
         else:
             val = -slope * d
         val = tl.where(cols < hub_size, -hpen, val)
-        val = tl.clamp(val, -10.0, 0.0)
+        val = tl.minimum(tl.maximum(val, m10), z0)
 
         out_off = (h.to(tl.int64) * S + row) * N + cols
         tl.store(out_ptr + out_off, val, mask=mask)
@@ -62,29 +65,32 @@ elif HAS_TRITON:
         r_start = chunk_id * ROWS_PER_CTA
         slope = tl.load(slopes_ptr + h).to(tl.float32)
 
-        acc = 0.0
-        for r in range(0, ROWS_PER_CTA):
-            row = r_start + r
-            if row < S:
-                d_row_base = row.to(tl.int64) * N
-                g_row_base = (h.to(tl.int64) * S + row) * N
-                for c0 in range(0, N, BLOCK_N):
-                    cols = c0 + tl.arange(0, BLOCK_N)
-                    mask = (cols < N) & (cols >= hub_size)
-                    d = tl.load(dist_ptr + d_row_base + cols, mask=mask, other=0.0).to(tl.float32)
-                    go = tl.load(go_ptr + g_row_base + cols, mask=mask, other=0.0).to(tl.float32)
+        one = tl.full((), 1.0, tl.float32)
+        exp10 = tl.full((), 22026.465, tl.float32)
+        m10 = tl.full((), -10.0, tl.float32)
+        z0 = tl.full((), 0.0, tl.float32)
+
+        acc_vec = tl.zeros((BLOCK_N,), dtype=tl.float32)
+        for c0 in range(0, N, BLOCK_N):
+            cols = c0 + tl.arange(0, BLOCK_N)
+            c_mask = (cols < N) & (cols >= hub_size)
+            for r in range(0, ROWS_PER_CTA):
+                row = r_start + r
+                if row < S:
+                    d = tl.load(dist_ptr + row.to(tl.int64) * N + cols, mask=c_mask, other=0.0).to(tl.float32)
+                    go = tl.load(go_ptr + (h.to(tl.int64) * S + row) * N + cols, mask=c_mask, other=0.0).to(tl.float32)
                     if IS_RATIONAL:
-                        arg = 1.0 + slope * d
-                        val = -tl.log(tl.maximum(arg, 1e-8))
-                        active = mask & (arg > 1e-8) & (val > -10.0) & (val < 0.0)
-                        deriv = -d / tl.maximum(arg, 1e-8)
+                        arg = one + slope * d
+                        # -ln(arg) in (-10, 0) <=> arg in (1, exp(10)) without evaluating tl.log.
+                        active = c_mask & (arg > one) & (arg < exp10)
+                        deriv = -d / tl.maximum(arg, one)
                     else:
                         val = -slope * d
-                        active = mask & (val > -10.0) & (val < 0.0)
+                        active = c_mask & (val > m10) & (val < z0)
                         deriv = -d
-                    acc += tl.sum(tl.where(active, go * deriv, 0.0), axis=0)
+                    acc_vec += tl.where(active, go * deriv, z0)
 
-        tl.store(partial_gs_ptr + h.to(tl.int64) * n_chunks + chunk_id, acc)
+        tl.store(partial_gs_ptr + h.to(tl.int64) * n_chunks + chunk_id, tl.sum(acc_vec, axis=0))
 
 else:
     _decay_bias_fwd_kernel = None
@@ -145,7 +151,7 @@ if _HAS_TORCH and torch is not None:
                 _decay_bias_bwd_kernel[(H, n_chunks)](
                     go_c, d_c, s_c, partial, S, N, ctx.hub_size, n_chunks,
                     IS_RATIONAL=ctx.is_rational, ROWS_PER_CTA=rows_per_cta, BLOCK_N=blk_n,
-                    num_warps=4, enable_fp_fusion=True,
+                    num_warps=8, enable_fp_fusion=True,
                 )
             gs = partial.sum(dim=1).reshape(ctx.slopes_shape).to(ctx.slopes_dtype)
             return None, gs, None, None, None, None

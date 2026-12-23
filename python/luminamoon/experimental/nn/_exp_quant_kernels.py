@@ -62,43 +62,53 @@ elif HAS_TRITON:
 
     @triton.jit
     def _fp4_2d_block_quant_kernel(
-        w_ptr, out_ptr, rows, cols, stride_r, stride_c, BLOCK: tl.constexpr,
+        w_ptr, out_ptr, rows, cols, stride_r, stride_c,
+        BLOCK: tl.constexpr, TILES_C: tl.constexpr,
     ):
         tr = tl.program_id(0)
-        tc = tl.program_id(1)
+        tc_grp = tl.program_id(1)
         r_offs = tr * BLOCK + tl.arange(0, BLOCK)
-        c_offs = tc * BLOCK + tl.arange(0, BLOCK)
+        c_offs = tc_grp * (BLOCK * TILES_C) + tl.arange(0, BLOCK * TILES_C)
         mask = (r_offs[:, None] < rows) & (c_offs[None, :] < cols)
         offs = r_offs[:, None].to(tl.int64) * stride_r + c_offs[None, :].to(tl.int64) * stride_c
-        tile = tl.load(w_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+        tile_wide = tl.load(w_ptr + offs, mask=mask, other=0.0).to(tl.float32)
 
-        max_abs = tl.max(tl.abs(tile))
-        safe_max = tl.maximum(max_abs, 1e-38)
-        exp_val = tl.clamp(tl.ceil(tl.log2(safe_max / 6.0)), -126.0, 127.0)
-        scale = tl.where(max_abs > 0.0, tl.exp2(exp_val), 1.0)
+        t3 = tl.reshape(tile_wide, (BLOCK, TILES_C, BLOCK))
+        max_abs = tl.max(tl.max(tl.abs(t3), axis=0), axis=1)
+        safe_max = tl.maximum(max_abs, tl.full((), 1e-38, tl.float32))
+        exp_raw = tl.ceil(tl.log2(safe_max * tl.full((), 1.0 / 6.0, tl.float32)))
+        exp_val = tl.minimum(
+            tl.maximum(exp_raw, tl.full((), -126.0, tl.float32)),
+            tl.full((), 127.0, tl.float32),
+        )
+        one_f32 = tl.full((), 1.0, tl.float32)
+        scale = tl.where(max_abs > 0.0, tl.exp2(exp_val), one_f32)[None, :, None]
+        inv_scale = tl.where(max_abs > 0.0, tl.exp2(-exp_val), one_f32)[None, :, None]
 
-        scaled = tile / scale
-        sgn = tl.where(scaled < 0.0, -1.0, 1.0)
-        mag = tl.clamp(tl.abs(scaled), 0.0, 6.0)
-        # Nearest-level rounding onto FP4 E2M1 grid {0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0}
-        # with half-way tie-breaking matching frac >= 0.5 in quantize_fp4_2d_block.
+        scaled = t3 * inv_scale
+        sgn = tl.where(scaled < 0.0, tl.full((), -1.0, tl.float32), one_f32)
+        mag = tl.minimum(tl.abs(scaled), tl.full((), 6.0, tl.float32))
         q_mag = tl.where(
-            mag < 0.25, 0.0,
+            mag < tl.full((), 0.25, tl.float32), tl.full((), 0.0, tl.float32),
             tl.where(
-                mag < 0.75, 0.5,
+                mag < tl.full((), 0.75, tl.float32), tl.full((), 0.5, tl.float32),
                 tl.where(
-                    mag < 1.25, 1.0,
+                    mag < tl.full((), 1.25, tl.float32), one_f32,
                     tl.where(
-                        mag < 1.75, 1.5,
+                        mag < tl.full((), 1.75, tl.float32), tl.full((), 1.5, tl.float32),
                         tl.where(
-                            mag < 2.5, 2.0,
-                            tl.where(mag < 3.5, 3.0, tl.where(mag < 5.0, 4.0, 6.0)),
+                            mag < tl.full((), 2.5, tl.float32), tl.full((), 2.0, tl.float32),
+                            tl.where(
+                                mag < tl.full((), 3.5, tl.float32), tl.full((), 3.0, tl.float32),
+                                tl.where(mag < tl.full((), 5.0, tl.float32), tl.full((), 4.0, tl.float32), tl.full((), 6.0, tl.float32)),
+                            ),
                         ),
                     ),
                 ),
             ),
         )
-        tl.store(out_ptr + offs, sgn * q_mag * scale, mask=mask)
+        out_wide = tl.reshape(sgn * q_mag * scale, (BLOCK, BLOCK * TILES_C))
+        tl.store(out_ptr + offs, out_wide, mask=mask)
 
     @triton.jit
     def _hadamard_kv_quant_h16_kernel(
@@ -279,12 +289,18 @@ def triton_quantize_fp4_2d_block(weight: torch.Tensor, block_size: int = 32) -> 
     out = torch.empty((rows, cols), device=w_c.device, dtype=torch.float32)
     if rows == 0 or cols == 0:
         return out
-    grid = (triton.cdiv(rows, block_size), triton.cdiv(cols, block_size))
-    with torch.cuda.device(w_c.device):
-        _fp4_2d_block_quant_kernel[grid](
-            w_c, out, rows, cols, w_c.stride(0), w_c.stride(1),
-            BLOCK=block_size, num_warps=4, enable_fp_fusion=True,
-        )
+    tiles_c = 8 if (block_size == 32 and cols >= 256) else (4 if (block_size == 16 and cols >= 64) else 1)
+    nw = 8 if tiles_c >= 8 else 4
+    grid = (triton.cdiv(rows, block_size), triton.cdiv(cols, block_size * tiles_c), 1)
+    args = (w_c, out, rows, cols, w_c.stride(0), w_c.stride(1))
+    key = ("fp4_2d", _dev_idx(w_c.device), w_c.dtype, block_size, tiles_c, _ptr_aligned(w_c, out), _int_spec(cols))
+    if not _launch_ck_direct(_EXP_Q_CK_CACHE, key, w_c.device, grid, args):
+        with torch.cuda.device(w_c.device):
+            ck = _fp4_2d_block_quant_kernel[(grid[0], grid[1])](
+                *args, BLOCK=block_size, TILES_C=tiles_c, num_warps=nw, enable_fp_fusion=True,
+            )
+        if hasattr(ck, "__getitem__"):
+            _store_ck(_EXP_Q_CK_CACHE, key, ck)
     return out
 
 

@@ -34,8 +34,9 @@ pub use ra_bwd_ffi::{
 };
 pub use ra_ext_ffi::{
     dynamic_ra_erf_f32_pyo3, dynamic_ra_tanh_f32_pyo3, hadamard_h16_f32_pyo3,
-    hadamard_ranorm_h16_f32_pyo3, quantize_e8m0_f32_pyo3, quantize_fp4_2d_f32_pyo3,
-    ra_erf_f32_pyo3, ra_gelu_bwd_f32_pyo3, ra_gelu_f32_pyo3,
+    hadamard_ranorm_h16_f32_pyo3, pos_ra_gate_f32_pyo3, quantize_e8m0_f32_pyo3,
+    quantize_fp4_2d_f32_pyo3, ra_erf_f32_pyo3, ra_gelu_bwd_f32_pyo3, ra_gelu_f32_pyo3,
+    tmac_2bit_gemv_batch_f32_pyo3,
 };
 pub use ra_ffi::{
     ra_attn_weights_fwd_f32_pyo3, ra_glu_f32_pyo3, ra_norm_f32_pyo3, ra_softmax_bwd_f32_pyo3,
