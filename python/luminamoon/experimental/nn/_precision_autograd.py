@@ -82,6 +82,11 @@ def quantize_e8m0_tensor(
         fused = triton_quantize_e8m0_tensor(x, fmt, block_size=block_size)
         if fused is not None:
             return fused
+    if not stochastic and x.device.type == "cpu" and fmt in ("fp4", "fp4_e2m1", "fp16"):
+        from luminamoon.nn._simd_ops import _cpu_quantize_e8m0
+        fused = _cpu_quantize_e8m0(x, fmt, block_size)
+        if fused is not None:
+            return fused
     flat = x.reshape(-1).to(torch.float32)
 
     pad = (-numel) % block_size

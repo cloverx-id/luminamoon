@@ -6,6 +6,7 @@ import math
 from typing import Any, Sequence, Union
 
 from luminamoon.nn._compat import BaseModule, _HAS_NUMPY, _HAS_TORCH, _as_numpy, _is_torch_compiling, nn, np, torch
+from luminamoon.nn._simd_ops import _cpu_dynamic_ra_erf_fwd, _cpu_ra_erf_fwd
 from luminamoon.nn.dynamic_tanh import _safe_cast_torch, _validate_finite_float, _validate_shape
 
 from .._warnings import warn_experimental
@@ -35,6 +36,9 @@ def ra_erf(x: Any, *, warn: bool = False) -> Any:
             fused = triton_ra_erf(x)
             if fused is not None:
                 return fused
+        cpu_out = _cpu_ra_erf_fwd(x)
+        if cpu_out is not None:
+            return cpu_out
         orig_dtype = x.dtype
         is_float = x.is_floating_point()
         work = x.to(torch.float32) if (not is_float or orig_dtype in (torch.float16, torch.bfloat16)) else x
@@ -172,6 +176,11 @@ class DynamicRaErf(BaseModule):
                     x, self.alpha, self.shift, self.weight, self.bias,
                     math.prod(self.normalized_shape), compiling=_is_torch_compiling(),
                 )
+            cpu_out = _cpu_dynamic_ra_erf_fwd(
+                x, self.alpha, self.shift, self.weight, self.bias, math.prod(self.normalized_shape),
+            )
+            if cpu_out is not None:
+                return cpu_out
             orig_dtype = x.dtype
             is_float = x.is_floating_point()
             work_dtype = torch.float32 if (not is_float or orig_dtype in (torch.float16, torch.bfloat16)) else orig_dtype

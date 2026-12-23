@@ -6,6 +6,7 @@ import math
 from typing import Any, Sequence, Tuple, Union
 
 from ._compat import BaseModule, _HAS_NUMPY, _HAS_TORCH, _as_numpy, _is_torch_compiling, nn, np, torch
+from ._simd_ops import _cpu_dynamic_ra_tanh_fwd
 from .activation import _validate_positive_b, ra_tanh
 from .kernels._dyn_act import can_use_triton_dynamic_ra_tanh, triton_dynamic_ra_tanh
 
@@ -138,6 +139,11 @@ class DynamicRaTanh(BaseModule):
                     x, self.alpha, self.shift, self.weight, self.bias,
                     math.prod(self.normalized_shape), self.b, compiling=_is_torch_compiling(),
                 )
+            cpu_out = _cpu_dynamic_ra_tanh_fwd(
+                x, self.alpha, self.shift, self.weight, self.bias, math.prod(self.normalized_shape), self.b,
+            )
+            if cpu_out is not None:
+                return cpu_out
             is_float_in = x.is_floating_point()
             work_dtype = torch.float32 if (not is_float_in or x.dtype in (torch.float16, torch.bfloat16)) else x.dtype
             x_w = x.to(work_dtype) if x.dtype != work_dtype else x

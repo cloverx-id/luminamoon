@@ -14,6 +14,8 @@ pub mod parallel;
 pub mod qrope;
 pub mod ra;
 pub mod ra_act_bwd;
+mod ra_avx512;
+pub mod ra_ext;
 pub mod ra_norm_bwd;
 pub mod ra_softmax;
 pub(crate) mod scalar;
@@ -28,6 +30,7 @@ pub use parallel::{
 pub use qrope::*;
 pub use ra::*;
 pub use ra_act_bwd::*;
+pub use ra_ext::*;
 pub use ra_norm_bwd::*;
 pub use ra_softmax::*;
 

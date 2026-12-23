@@ -34,6 +34,11 @@ def quantize_fp4_2d_block(
         fused = triton_quantize_fp4_2d_block(weight, block_size=block_size)
         if fused is not None:
             return fused
+    if not stochastic and weight.device.type == "cpu":
+        from luminamoon.nn._simd_ops import _cpu_quantize_fp4_2d
+        fused = _cpu_quantize_fp4_2d(weight, block_size)
+        if fused is not None:
+            return fused
     w32 = weight.to(torch.float32)
 
     pad_r = (-rows) % block_size
