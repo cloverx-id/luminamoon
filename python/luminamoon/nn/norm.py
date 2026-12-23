@@ -6,6 +6,7 @@ from ._compat import (
     BaseModule, _HAS_NUMPY, _HAS_RUST_SIMD, _HAS_TORCH, _HAS_TRITON,
     _as_numpy, _can_use_cubecl_nn, _is_torch_compiling, _rs_engine, nn, np, torch,
 )
+from ._compile_ops import HAS_COMPILE_CUSTOM_OPS, compiled_ra_batch_norm2d, compiled_ra_norm
 from ._simd_ops import _cpu_ra_norm_bwd, _cpu_ra_norm_fwd
 from .kernels import (
     triton_ra_batch_norm2d, triton_ra_batch_norm2d_backward, triton_ra_norm, triton_ra_norm_backward,
@@ -233,6 +234,8 @@ class RaNorm(BaseModule):
                 or (self.weight is not None and self.weight.requires_grad)
                 or (self.bias is not None and self.bias.requires_grad)
             )
+            if n_dims == 1 and _is_torch_compiling() and HAS_COMPILE_CUSTOM_OPS and x.is_cuda and x.dtype in (torch.float16, torch.bfloat16, torch.float32) and 0 < x.shape[-1] <= 8192:
+                return compiled_ra_norm(x, self.weight, self.bias, _eff_eps(self.eps, x.dtype))
             if n_dims == 1 and needs_grad and not _is_torch_compiling() and _RaNormFunction is not None:
                 return _RaNormFunction.apply(x, self.weight, self.bias, self.eps)
             if _HAS_TRITON and not _is_torch_compiling() and x.is_cuda and n_dims == 1 and 0 < x.shape[-1] <= 8192:
@@ -338,6 +341,16 @@ class RaBatchNorm2d(BaseModule):
                 raise RuntimeError("Running statistics not tracked in eval mode.")
             if x.numel() == 0:
                 return x.clone()
+
+            if (
+                _is_torch_compiling() and HAS_COMPILE_CUSTOM_OPS and x.is_cuda
+                and x.dtype in (torch.float16, torch.bfloat16, torch.float32) and x.numel() > 0
+            ):
+                return compiled_ra_batch_norm2d(
+                    x, self.weight, self.bias, self.running_mean, self.running_mad,
+                    self.num_batches_tracked, use_batch_stats, self.track_running_stats,
+                    self.momentum, _eff_eps(self.eps, x.dtype),
+                )
 
             if (
                 _HAS_TRITON and not _is_torch_compiling() and x.is_cuda
