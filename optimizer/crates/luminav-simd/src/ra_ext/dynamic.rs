@@ -78,6 +78,12 @@ pub fn dynamic_ra_tanh_batch_f32(
     let expected = rows.checked_mul(cols).expect("rows * cols overflow");
     assert_eq!(input.len(), expected);
     assert_eq!(output.len(), expected);
+    if let Some(w) = weight {
+        assert_eq!(w.len(), cols, "weight length must match cols");
+    }
+    if let Some(bi) = bias {
+        assert_eq!(bi.len(), cols, "bias length must match cols");
+    }
     if rows == 0 || cols == 0 {
         return;
     }
@@ -169,6 +175,12 @@ pub fn dynamic_ra_erf_batch_f32(
     let expected = rows.checked_mul(cols).expect("rows * cols overflow");
     assert_eq!(input.len(), expected);
     assert_eq!(output.len(), expected);
+    if let Some(w) = weight {
+        assert_eq!(w.len(), cols, "weight length must match cols");
+    }
+    if let Some(bi) = bias {
+        assert_eq!(bi.len(), cols, "bias length must match cols");
+    }
     if rows == 0 || cols == 0 {
         return;
     }

@@ -193,8 +193,15 @@ if _HAS_TORCH and torch is not None:
             d_alpha = (dz * x).sum().reshape_as(alpha) if ctx.needs_input_grad[1] else None
             d_shift = dz.sum().reshape_as(shift) if (shift is not None and ctx.needs_input_grad[2]) else None
             reduce_dims = tuple(range(grad_out.ndim - weight.ndim)) if weight is not None else ()
-            dw = (grad_out * y_act).sum(dim=reduce_dims).reshape_as(weight) if (weight is not None and ctx.needs_input_grad[3]) else None
-            db = grad_out.sum(dim=reduce_dims).reshape_as(weight) if (ctx.has_bias and weight is not None and ctx.needs_input_grad[4]) else None
+            if weight is not None and ctx.needs_input_grad[3]:
+                prod = grad_out * y_act
+                dw = (prod.sum(dim=reduce_dims) if reduce_dims else prod).reshape_as(weight)
+            else:
+                dw = None
+            if ctx.has_bias and weight is not None and ctx.needs_input_grad[4]:
+                db = (grad_out.sum(dim=reduce_dims) if reduce_dims else grad_out).reshape_as(weight)
+            else:
+                db = None
             return dx, d_alpha, d_shift, dw, db, None, None
 
     class _DynamicRaErfCPUFn(torch.autograd.Function):
@@ -228,8 +235,15 @@ if _HAS_TORCH and torch is not None:
             d_alpha = (dz * x).sum().reshape_as(alpha) if ctx.needs_input_grad[1] else None
             d_shift = dz.sum().reshape_as(shift) if (shift is not None and ctx.needs_input_grad[2]) else None
             reduce_dims = tuple(range(grad_out.ndim - weight.ndim)) if weight is not None else ()
-            dw = (grad_out * y_act).sum(dim=reduce_dims).reshape_as(weight) if (weight is not None and ctx.needs_input_grad[3]) else None
-            db = grad_out.sum(dim=reduce_dims).reshape_as(weight) if (ctx.has_bias and weight is not None and ctx.needs_input_grad[4]) else None
+            if weight is not None and ctx.needs_input_grad[3]:
+                prod = grad_out * y_act
+                dw = (prod.sum(dim=reduce_dims) if reduce_dims else prod).reshape_as(weight)
+            else:
+                dw = None
+            if ctx.has_bias and weight is not None and ctx.needs_input_grad[4]:
+                db = (grad_out.sum(dim=reduce_dims) if reduce_dims else grad_out).reshape_as(weight)
+            else:
+                db = None
             return dx, d_alpha, d_shift, dw, db, None
 
     class _HadamardRaNormH16CPUFn(torch.autograd.Function):

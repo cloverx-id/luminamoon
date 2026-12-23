@@ -219,6 +219,12 @@ pub fn hadamard_ranorm_h16_batch_f32(
         cols.is_multiple_of(16),
         "HadamardRaNorm H16 requires cols divisible by 16"
     );
+    if let Some(w) = weight {
+        assert_eq!(w.len(), cols, "weight length must match cols");
+    }
+    if let Some(bi) = bias {
+        assert_eq!(bi.len(), cols, "bias length must match cols");
+    }
     if rows == 0 || cols == 0 {
         return;
     }
