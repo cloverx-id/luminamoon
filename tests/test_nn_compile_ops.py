@@ -4,8 +4,9 @@ import pytest
 import torch
 import torch.nn as nn
 
-from luminamoon.nn import DynamicRaTanh, RaBatchNorm2d, RaGELU, RaNorm, ra_softmax
+from luminamoon.nn import DynamicRaTanh, RaBatchNorm2d, RaGELU, RaNorm, ra_attention, ra_softmax
 from luminamoon.nn._compile_ops import HAS_COMPILE_CUSTOM_OPS
+from luminamoon.nn.kernels._attn_hybrid import should_use_hybrid_ra_attention
 from luminamoon.nn.kernels._vision_bn_nhwc import _is_channels_last_4d
 
 
@@ -178,3 +179,37 @@ def test_cuda_dynamic_ra_tanh_erf_hadamard_and_softmax_parity(dtype: torch.dtype
     ysc.backward(gys.float().cpu())
     torch.testing.assert_close(ys.float().cpu(), ysc, atol=atol, rtol=rtol)
     torch.testing.assert_close(xs.grad.float().cpu(), xsc.grad, atol=atol, rtol=rtol)
+
+
+@pytest.mark.skipif(
+    not (torch.cuda.is_available() and HAS_COMPILE_CUSTOM_OPS),
+    reason="Requires CUDA + Triton + torch.library.triton_op",
+)
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
+def test_cuda_ra_attention_gqa_doc_ids_and_hybrid_parity(dtype: torch.dtype) -> None:
+    torch.manual_seed(19)
+    atol = 1e-4 if dtype == torch.float32 else 2e-2
+    rtol = 1e-4 if dtype == torch.float32 else 2e-2
+    assert not should_use_hybrid_ra_attention(torch.device("cuda"), 8192, has_decay=False, return_block_mask=False)
+    assert not should_use_hybrid_ra_attention(torch.device("cuda"), 512, has_decay=True, return_block_mask=False)
+
+    doc_ids = torch.cat([
+        torch.full((2, 100), 1, dtype=torch.int32),
+        torch.full((2, 120), 2, dtype=torch.int32),
+        torch.zeros((2, 80), dtype=torch.int32),
+    ], dim=1)
+    qg = torch.randn(2, 8, 300, 64, device="cuda", dtype=dtype, requires_grad=True)
+    kg = torch.randn(2, 2, 300, 64, device="cuda", dtype=dtype, requires_grad=True)
+    vg = torch.randn(2, 2, 300, 64, device="cuda", dtype=dtype, requires_grad=True)
+    gy = torch.randn_like(qg)
+    qc, kc, vc = qg.detach().float().cpu().requires_grad_(True), kg.detach().float().cpu().requires_grad_(True), vg.detach().float().cpu().requires_grad_(True)
+
+    yg = ra_attention(qg, kg, vg, is_causal=True, doc_ids=doc_ids.cuda())
+    yg.backward(gy)
+    yc = ra_attention(qc, kc, vc, is_causal=True, doc_ids=doc_ids)
+    yc.backward(gy.float().cpu())
+
+    torch.testing.assert_close(yg.float().cpu(), yc, atol=atol, rtol=rtol)
+    torch.testing.assert_close(qg.grad.float().cpu(), qc.grad, atol=atol, rtol=rtol)
+    torch.testing.assert_close(kg.grad.float().cpu(), kc.grad, atol=atol, rtol=rtol)
+    torch.testing.assert_close(vg.grad.float().cpu(), vc.grad, atol=atol, rtol=rtol)
