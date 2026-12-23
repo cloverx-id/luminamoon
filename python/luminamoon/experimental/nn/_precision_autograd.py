@@ -8,6 +8,7 @@ import torch.nn.functional as F
 from torch.nn.grad import conv2d_input, conv2d_weight
 
 from .._quant_common import _get_grid
+from ._e8m0_kernels import triton_quantize_e8m0_tensor
 from .hadamard import hadamard_transform
 
 PrecisionMode = Literal["auto", "w8a8g8", "w4a8g8", "w4a4g8", "w4a4g4", "fp16_e8m0"]
@@ -74,10 +75,14 @@ def quantize_e8m0_tensor(
     values across 1e-20..1e+20 remain finite without a GradScaler.
     """
     orig_shape = x.shape
-    flat = x.reshape(-1).to(torch.float32)
-    numel = int(flat.numel())
+    numel = int(x.numel())
     if numel == 0:
         return x.to(torch.float32)
+    if not stochastic and x.is_cuda and fmt in ("fp4", "fp16"):
+        fused = triton_quantize_e8m0_tensor(x, fmt, block_size=block_size)
+        if fused is not None:
+            return fused
+    flat = x.reshape(-1).to(torch.float32)
 
     pad = (-numel) % block_size
     if pad:
