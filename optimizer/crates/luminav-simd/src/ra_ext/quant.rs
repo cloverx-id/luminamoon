@@ -210,8 +210,6 @@ pub fn quantize_e8m0_f32(input: &[f32], output: &mut [f32], block_size: usize, i
     let use_avx512 = block_size == 32
         && std::arch::is_x86_feature_detected!("avx512f")
         && std::arch::is_x86_feature_detected!("fma");
-    #[cfg(not(target_arch = "x86_64"))]
-    let use_avx512 = false;
 
     let run_block = |src: &[f32], dst: &mut [f32]| {
         #[cfg(target_arch = "x86_64")]
@@ -329,8 +327,6 @@ pub fn quantize_fp4_2d_f32(
     let use_avx512 = block_size == 32
         && std::arch::is_x86_feature_detected!("avx512f")
         && std::arch::is_x86_feature_detected!("fma");
-    #[cfg(not(target_arch = "x86_64"))]
-    let use_avx512 = false;
 
     let strip_elems = block_size * cols;
     let process_strip = |tr: usize, out_strip: &mut [f32]| {
