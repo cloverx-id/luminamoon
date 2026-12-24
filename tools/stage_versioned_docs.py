@@ -47,9 +47,12 @@ def parse_docs_slot(raw_version: str) -> tuple[str, str, bool]:
         raise ValueError(f"Unsupported version string for docs staging: {raw_version!r}")
     major = int(match.group("major"))
     minor = int(match.group("minor"))
+    patch_str = match.group("patch")
+    patch = int(patch_str) if patch_str is not None else 0
     is_prerelease = match.group("pre") is not None
     if is_prerelease:
-        return f"{major}.{minor}-rc", f"{major}.{minor} (rc)", False
+        title = f"{major}.{minor}.{patch} (rc)" if patch > 0 else f"{major}.{minor} (rc)"
+        return f"{major}.{minor}-rc", title, False
     return f"{major}.{minor}", f"{major}.{minor}", True
 
 
