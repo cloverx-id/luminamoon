@@ -259,6 +259,12 @@ impl MinHashDeduplicator {
             return Vec::new();
         }
         let mut keep = vec![false; n];
+        if self.threshold <= 0.0 {
+            if self.signatures.is_empty() {
+                keep[0] = self.is_unique(get_text(0));
+            }
+            return keep;
+        }
         if n < 64 || self.signatures.len() + n <= 128 {
             for (i, slot) in keep.iter_mut().enumerate() {
                 *slot = self.is_unique(get_text(i));
