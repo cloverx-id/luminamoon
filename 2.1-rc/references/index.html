@@ -3023,7 +3023,7 @@
 
 
 <h1 id="theoretical-references-architectural-positioning">Theoretical References &amp; Architectural Positioning<a class="headerlink" href="#theoretical-references-architectural-positioning" title="Permanent link">&para;</a></h1>
-<p>This document explains how <code>luminamoon</code> (<code>v2.1.1</code>, LuminaV Math <code>v2.0.0</code>) differs from prior implementations across <code>luminamoon.nn</code>, <code>luminamoon.optimizer</code>, and <code>luminamoon.data</code>, maps each component to its mathematical basis and primary literature, and records current scope and limitations.</p>
+<p>This document explains how <code>luminamoon</code> (<code>v2.1.4</code>, LuminaV Math <code>v2.0.0</code>) differs from prior implementations across <code>luminamoon.nn</code>, <code>luminamoon.optimizer</code>, and <code>luminamoon.data</code>, maps each component to its mathematical basis and primary literature, and records current scope and limitations.</p>
 <hr />
 <h2 id="1-architectural-positioning-differences-from-prior-work">1. Architectural Positioning &amp; Differences from Prior Work<a class="headerlink" href="#1-architectural-positioning-differences-from-prior-work" title="Permanent link">&para;</a></h2>
 <p>Modern LLM training stacks face four coupled bottlenecks documented in 2024–2026 literature:</p>
@@ -3033,7 +3033,7 @@
 <li><strong>Half-precision optimizer state overhead and rounding drift</strong>: Standard AdamW stores two FP32 moments alongside FP32 master weights, while naive FP16/BF16 updates stall under round-to-nearest truncation or lose accuracy under quantization or low-rank compression.</li>
 <li><strong>Fragmented offline data preparation</strong>: Heuristic filtering, exact/fuzzy deduplication, and non-truncating document packing (Penedo et al., NeurIPS 2024; Ding et al., ICML 2024) are typically split across disconnected batch jobs that lack resumable byte/token crash recovery.</li>
 </ol>
-<p>Most prior methods address one layer in isolation while keeping standard exponential or square-root primitives everywhere else. Lumina Moon (<code>2.x</code> series, currently <code>v2.1.1</code>) instead explores <strong>algebraic, low-precision co-design across layers, optimization, and data streaming</strong>, focusing on fixed rational operators, atomic-free kernels, and bounded memory layouts.</p>
+<p>Most prior methods address one layer in isolation while keeping standard exponential or square-root primitives everywhere else. Lumina Moon (<code>2.x</code> series, currently <code>v2.1.4</code>) instead explores <strong>algebraic, low-precision co-design across layers, optimization, and data streaming</strong>, focusing on fixed rational operators, atomic-free kernels, and bounded memory layouts.</p>
 <h3 id="summary-of-architectural-differences">Summary of Architectural Differences<a class="headerlink" href="#summary-of-architectural-differences" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -3066,7 +3066,7 @@
 <tr>
 <td style="text-align: left;"><strong>4. Streaming Data Engine</strong></td>
 <td style="text-align: left;"><code>FineWeb</code> runs offline cluster stages; <code>Best-Fit Packing</code> (ICML 2024) packs offline corpus batches; <code>Umbra</code>/<code>Velox</code> 16B <code>StringView</code> lives in SQL engines.</td>
-<td style="text-align: left;">Unifies SIMD cleaning, Shannon/trigram filtering, <code>XXH3-128</code> dedup, double-hashed MinHash LSH (adapted from Broder &amp; Kirsch-Mitzenmacher), PII masking, 16B Arrow <code>Utf8View</code> PyCapsule <code>StringTensor</code>, and streaming Best-Fit <code>SequencePacker</code> behind one <code>DataPipeline</code> with <strong>atomic commit-boundary crash/resume</strong> (<code>emitted_above</code>, <code>is_final</code>, <span class="arithmatex">\(O(\Delta)\)</span> WAL, 256B Ping-Pong <code>LMDL v2</code>).</td>
+<td style="text-align: left;">Unifies SIMD cleaning, Shannon/trigram filtering, <code>XXH3-128</code> dedup, Densified One-Permutation Hashing MinHash LSH (Shrivastava, ICML 2017; Broder, 1997), PII masking, 16B Arrow <code>Utf8View</code> PyCapsule <code>StringTensor</code>, and streaming Best-Fit <code>SequencePacker</code> behind one <code>DataPipeline</code> with <strong>atomic commit-boundary crash/resume</strong> (<code>emitted_above</code>, <code>is_final</code>, <span class="arithmatex">\(O(\Delta)\)</span> WAL, 256B Ping-Pong <code>LMDL v2</code>).</td>
 <td style="text-align: left;">Streaming Best-Fit Packing operates over a bounded lookahead window (<code>pack_window</code>, default <code>64</code>) rather than a global full-corpus sort, trading bin optimality for bounded RAM and online resumability.</td>
 </tr>
 </tbody>
@@ -3249,8 +3249,8 @@
 <tr>
 <td style="text-align: left;"><strong>Two-Stage &amp; Fuzzy Deduplication</strong></td>
 <td style="text-align: left;"><code>StreamDeduplicator</code>, <code>MinHashDeduplicator</code></td>
-<td style="text-align: left;">Exact 128-bit <code>XXH3-128</code> SwissTable deduplication with <span class="arithmatex">\(O(\Delta)\)</span> <code>LMWL v2</code> WAL (<code>LMWP v2</code> in Python fallback) and double-hashed MinHash LSH (shingling resemblance from Broder; double hashing adapted from Kirsch-Mitzenmacher)</td>
-<td style="text-align: left;">Broder (SEQUENCES 1997)<br>Kirsch &amp; Mitzenmacher (RSA 2008)<br>Penedo et al. (NeurIPS 2024 / FineWeb)</td>
+<td style="text-align: left;">Exact 128-bit <code>XXH3-128</code> SwissTable deduplication with <span class="arithmatex">\(O(\Delta)\)</span> <code>LMWL v2</code> WAL (<code>LMWP v2</code> in Python fallback) and <span class="arithmatex">\(O(L + P)\)</span> Densified One-Permutation Hashing MinHash LSH with parallel per-band buckets (shingling resemblance from Broder; optimal densification from Shrivastava)</td>
+<td style="text-align: left;">Broder (SEQUENCES 1997)<br>Shrivastava (ICML 2017)<br>Penedo et al. (NeurIPS 2024 / FineWeb)</td>
 </tr>
 <tr>
 <td style="text-align: left;"><strong>Columnar <code>StringTensor</code> &amp; Checkpoints</strong></td>
@@ -3396,16 +3396,16 @@
 </li>
 </ul>
 <h3 id="36-data-engine-filtering-packing-and-checkpoints">3.6 Data Engine: Filtering, Packing, and Checkpoints<a class="headerlink" href="#36-data-engine-filtering-packing-and-checkpoints" title="Permanent link">&para;</a></h3>
-<p><em>Components: <code>DataPipeline</code>, <code>FusedPipeline</code>, <code>SequencePacker</code>, <code>StringTensor</code>, <code>StateTracker</code> · Compared works: Penedo et al. (2024), Ding et al. (2024), Broder (1997), Kirsch &amp; Mitzenmacher (2008), Neumann &amp; Freitag (2020), Pedreira et al. (2022).</em></p>
+<p><em>Components: <code>DataPipeline</code>, <code>FusedPipeline</code>, <code>SequencePacker</code>, <code>StringTensor</code>, <code>StateTracker</code> · Compared works: Penedo et al. (2024), Ding et al. (2024), Broder (1997), Shrivastava (2017), Neumann &amp; Freitag (2020), Pedreira et al. (2022).</em></p>
 <ul>
 <li><strong>Literature Baseline</strong>:<ul>
 <li><strong>Penedo et al. (NeurIPS 2024, <code>FineWeb</code>)</strong> showed LLM pretraining quality depends on heuristic document filtering combined with exact and MinHash deduplication, typically executed as multi-stage offline CPU cluster pipelines.</li>
 <li><strong>Ding et al. (ICML 2024, <code>arXiv:2404.10830v2</code>, p. 1)</strong> introduced <em>Best-Fit Packing</em> (via Best-Fit-Decreasing) to eliminate unnecessary document truncations—reporting relative gains on reading comprehension (<code>+4.7%</code>), context following (<code>+16.8%</code>), and program synthesis (<code>+9.2%</code>), while reducing closed-domain hallucination by up to <code>58.3%</code>.</li>
-<li><strong>Broder (SEQUENCES 1997)</strong> introduced <span class="arithmatex">\(w\)</span>-shingling, Jaccard document resemblance, and min-wise sketches; <strong>Kirsch &amp; Mitzenmacher (RSA 2008)</strong> proved double hashing <span class="arithmatex">\(g_i(x) = h_1(x) + i h_2(x)\)</span> preserves the asymptotic false-positive probability of Bloom filters using only two base hashes (adapted heuristically in <code>MinHashDeduplicator</code> to derive <span class="arithmatex">\(P\)</span> signature hashes from two base hashes); <strong>Neumann &amp; Freitag (CIDR 2020, <code>Umbra</code>)</strong> and <strong>Pedreira et al. (PVLDB 2022, <code>Velox</code>)</strong> introduced 16-byte prefix-inlined <code>StringView</code> layouts minimizing heap pointer chasing on SIMD CPUs.</li>
+<li><strong>Broder (SEQUENCES 1997)</strong> introduced <span class="arithmatex">\(w\)</span>-shingling, Jaccard document resemblance, and min-wise sketches; <strong>Shrivastava (ICML 2017)</strong> introduced optimal densification for One-Permutation Hashing (<span class="arithmatex">\(O(L + P)\)</span>); <strong>Neumann &amp; Freitag (CIDR 2020, <code>Umbra</code>)</strong> and <strong>Pedreira et al. (PVLDB 2022, <code>Velox</code>)</strong> introduced 16-byte prefix-inlined <code>StringView</code> layouts minimizing heap pointer chasing on SIMD CPUs.</li>
 </ul>
 </li>
 <li><strong>Lumina Moon Design</strong>:<ul>
-<li><code>FusedPipeline</code> and <code>DataPipeline</code> unify SIMD whitespace/newline normalization (<code>AVX-512BW</code> / <code>AVX2</code> / <code>NEON</code>), Shannon character entropy and symbol/trigram-repetition filtering (<code>QualityFilter</code>), exact 128-bit <code>XXH3-128</code> SwissTable deduplication (<code>StreamDeduplicator</code>), double-hashed MinHash LSH (<code>MinHashDeduplicator</code>, adapted from Broder &amp; Kirsch-Mitzenmacher with Appleby's public-domain MurmurHash3 <code>fmix64</code> finalizer in <code>data/src/minhash.rs</code>), code-safe PII masking (<code>PIIMasker</code>), 16-byte Arrow <code>Utf8View</code>-aligned <code>StringTensor</code>, and streaming document-isolated Best-Fit packing (<code>SequencePacker</code> + <code>TokenBatch</code>).</li>
+<li><code>FusedPipeline</code> and <code>DataPipeline</code> unify SIMD whitespace/newline normalization (<code>AVX-512BW</code> / <code>AVX2</code> / <code>NEON</code>), single-pass ASCII Shannon character entropy and stack-backed streaming trigram-repetition filtering (<code>QualityFilter</code>), exact 128-bit <code>XXH3-128</code> SwissTable deduplication (<code>StreamDeduplicator</code>), Densified One-Permutation Hashing MinHash LSH with parallel per-band buckets (<code>MinHashDeduplicator</code>, <code>data/src/minhash_oph.rs</code> and <code>data/src/minhash.rs</code>), code-safe PII masking (<code>PIIMasker</code>), 16-byte Arrow <code>Utf8View</code>-aligned <code>StringTensor</code>, and streaming document-isolated Best-Fit packing (<code>SequencePacker</code> + <code>TokenBatch</code>).</li>
 <li><code>StateTracker</code> pairs <span class="arithmatex">\(O(\Delta)\)</span> append-only <code>LMWL v2</code> <code>.dedup</code> WAL persistence (with isolated <code>LMWP v2</code> magic in the pure-Python <code>BLAKE2b-128</code> fallback) with a 256-byte Dual-Slot Ping-Pong <code>LMDL v2</code> (<code>Slot A</code> / <code>Slot B</code>) <code>.meta</code> header verified by IEEE 802.3 CRC32 and atomic commit-boundary packing markers (<code>emitted_above</code>, <code>_PackedSegment.is_final</code>), allowing interrupted streaming runs to resume from the last committed byte, row, and token coordinate.</li>
 </ul>
 </li>

@@ -3010,7 +3010,7 @@
   
 
 
-<h1 id="luminav-optimizer-v200-luminamoon-v211">LuminaV Optimizer v2.0.0 (luminamoon v2.1.1)<a class="headerlink" href="#luminav-optimizer-v200-luminamoon-v211" title="Permanent link">&para;</a></h1>
+<h1 id="luminav-optimizer-v200-luminamoon-v214">LuminaV Optimizer v2.0.0 (luminamoon v2.1.4)<a class="headerlink" href="#luminav-optimizer-v200-luminamoon-v214" title="Permanent link">&para;</a></h1>
 <p>LuminaV is a numerical optimization library for low-precision training (native BF16 without FP32 master weights, and FP16 with Bitwise-BF16 internal state encoding alongside <code>GradScaler</code> for external model passes). Using MurmurHash3-style + 3D Weyl-Kronecker bitwise stochastic rounding, it supports hardware execution across CPU SIMD (AVX-512, AVX2, ARM64 NEON), CubeCL portable GPU compute (<code>wgpu</code>, Vulkan, Metal, CUDA, HIP), and Triton AOT/JIT GPU kernels, with buffer interoperability for NumPy and PyTorch.</p>
 <h2 id="features">Features<a class="headerlink" href="#features" title="Permanent link">&para;</a></h2>
 <ul>
@@ -3051,7 +3051,7 @@
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>├── src/
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>│   ├── lib.rs              # Rust crate entry point
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>│   ├── optimizer.rs        # Rust LuminaVOptimizer struct and batch step dispatch
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>│   └── python_ffi/         # Python-Rust FFI bridge (mod.rs, config_parser.rs, cubecl_ffi.rs, extract.rs, ra_ffi.rs, ra_bwd_ffi.rs, worker.rs)
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>│   └── python_ffi/         # Python-Rust FFI bridge (mod.rs, config_parser.rs, cubecl_ffi.rs, extract.rs, ra_ffi.rs, ra_bwd_ffi.rs, ra_ext_ffi.rs, worker.rs)
 </span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>├── crates/
 </span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>│   ├── luminav-core/       # Mathematical formulas, MurmurHash3-style + 3D Weyl-Kronecker PRNG, and state structs
 </span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>│   ├── luminav-simd/       # AVX-512, AVX2, and ARM64 NEON explicit SIMD intrinsics
