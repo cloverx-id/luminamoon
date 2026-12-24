@@ -240,7 +240,11 @@ impl MinHashDeduplicator {
         self.max_similarity_with_bands(sig, &band_hashes)
     }
 
-    fn insert_if_unique_with_bands(&mut self, sig: MinHashSignature, band_hashes: Vec<u64>) -> bool {
+    fn insert_if_unique_with_bands(
+        &mut self,
+        sig: MinHashSignature,
+        band_hashes: Vec<u64>,
+    ) -> bool {
         if !self.signatures.is_empty() {
             let max_sim = self.max_similarity_with_bands(&sig, &band_hashes);
             if max_sim >= self.threshold {

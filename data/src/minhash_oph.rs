@@ -88,14 +88,24 @@ pub(crate) fn for_each_shingle(text: &str, k: usize, mut on_hash: impl FnMut(u64
         let raw = text.as_bytes();
         let ek = k.min(raw.len()).max(1);
         if ek <= 8 {
-            let mask = if ek == 8 { u64::MAX } else { (1u64 << (ek * 8)) - 1 };
+            let mask = if ek == 8 {
+                u64::MAX
+            } else {
+                (1u64 << (ek * 8)) - 1
+            };
             let len_seed = (ek as u64).wrapping_mul(GOLDEN_GAMMA);
             let total = raw.len() - ek + 1;
             let fast_end = raw.len().saturating_sub(7).min(total);
             for i in 0..fast_end {
                 let word = u64::from_le_bytes([
-                    raw[i], raw[i + 1], raw[i + 2], raw[i + 3],
-                    raw[i + 4], raw[i + 5], raw[i + 6], raw[i + 7],
+                    raw[i],
+                    raw[i + 1],
+                    raw[i + 2],
+                    raw[i + 3],
+                    raw[i + 4],
+                    raw[i + 5],
+                    raw[i + 6],
+                    raw[i + 7],
                 ]) & mask;
                 on_hash(mix64(word ^ len_seed));
             }
