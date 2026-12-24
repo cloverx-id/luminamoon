@@ -2958,7 +2958,7 @@
 <p align="left">
   <a href="https://doi.org/10.5281/zenodo.23973325"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.23973325.svg" alt="DOI"></a>
   <a href="https://pypi.org/project/luminamoon/"><img src="https://img.shields.io/pypi/v/luminamoon.svg?color=4f46e5" alt="PyPI version"></a>
-  <a href="https://github.com/cloverx-id/luminamoon/releases"><img src="https://img.shields.io/badge/pre--release-none-6b7280" alt="Pre-release"></a>
+  <a href="https://github.com/cloverx-id/luminamoon/releases"><img src="https://img.shields.io/badge/pre--release-v2.1.4rc1-f59e0b" alt="Pre-release"></a>
   <a href="https://github.com/cloverx-id/luminamoon/actions/workflows/ci.yml"><img src="https://github.com/cloverx-id/luminamoon/actions/workflows/ci.yml/badge.svg" alt="CI Status"></a>
   <a href="https://github.com/cloverx-id/luminamoon/blob/main/eval/LSE_Methodology.pdf"><img src="https://img.shields.io/badge/Eval_Methodology-PDF-b31b1b" alt="Eval Methodology"></a>
   <a href="https://cloverx-id.github.io/luminamoon/"><img src="https://img.shields.io/badge/docs-GitHub_Pages-06b6d4" alt="Documentation"></a>
@@ -3042,6 +3042,9 @@
 <h2 id="quickstart">Quickstart<a class="headerlink" href="#quickstart" title="Permanent link">&para;</a></h2>
 <h3 id="installation">Installation<a class="headerlink" href="#installation" title="Permanent link">&para;</a></h3>
 <p>Install the latest <code>2.1.x</code> release from PyPI. Python 3.10 remains supported through <code>2.0.x</code> and <code>2.1.x</code>, with support scheduled to end in <code>2.2.0</code>. Because the core package declares <code>dependencies = []</code>, include the optional extras matching your workflow:</p>
+<blockquote>
+<p><strong>Pre-Release (<code>2.1.4rc1</code>):</strong> To test the <code>2.1.4rc1</code> release candidate explicitly, run <code>pip install --pre --upgrade luminamoon==2.1.4rc1</code>.</p>
+</blockquote>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pip<span class="w"> </span>install<span class="w"> </span>luminamoon<span class="w">               </span><span class="c1"># Core Rust/Python package (no mandatory deps)</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"luminamoon[torch]"</span><span class="w">      </span><span class="c1"># PyTorch optimizer &amp; Ra-Family layers</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"luminamoon[numpy]"</span><span class="w">      </span><span class="c1"># Standalone NumPy &amp; DataPipeline packing</span>

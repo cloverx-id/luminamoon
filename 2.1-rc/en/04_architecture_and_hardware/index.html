@@ -3068,7 +3068,7 @@
 <tr>
 <td style="text-align: left;"><strong>Vision / Diffusion Training (CNN, ViT, DiT)</strong></td>
 <td style="text-align: left;"><code>LuminaV(buffer=1</code> or <code>2, bound_type="coordinate", cautious=False)</code> (<code>lam</code> in <code>0.1–0.3</code>; optional <code>fuse_tensors=True</code> for DRAM/TLB locality)</td>
-<td style="text-align: left;">On small models fitting inside GPU L2 cache (e.g. <code>&lt; 25M</code> params on L4 48 MB L2), Python host dispatch + richer ALU can offset HBM savings; profile on your model size.</td>
+<td style="text-align: left;">On small models fitting inside GPU L2 cache (e.g. <code>&lt; 25M</code> params on L4 48 MB L2), Python host dispatch + richer ALU can offset VRAM bandwidth savings; profile on your model size.</td>
 <td style="text-align: left;"><a href="../02_user_guide/#1-selecting-optimizer-buffer-modes-2-1-t2-t1">02. User Guide</a></td>
 </tr>
 <tr>

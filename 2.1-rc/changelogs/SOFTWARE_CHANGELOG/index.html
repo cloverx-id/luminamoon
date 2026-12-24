@@ -2443,17 +2443,6 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#internal-measurement-notice" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Internal Measurement Notice
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
   <a href="#added" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2483,6 +2472,34 @@
       </span>
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Internal Verification Summary (Not Published Benchmarks)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#gpu-kernels-nvidia-l4-sm_89-24-gb-gddr6-48-mb-l2" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        GPU Kernels (NVIDIA L4 <code>sm_89</code>, 24 GB GDDR6, <code>48 MB</code> L2)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cpu-luminamoondata-throughput-4000-1-kb-docs-512k-int64-tokens" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        CPU <code>luminamoon.data</code> Throughput (<code>4,000</code> 1 KB docs / <code>512k</code> <code>int64</code> tokens)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
         
@@ -3812,17 +3829,6 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#internal-measurement-notice" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Internal Measurement Notice
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
   <a href="#added" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -3852,6 +3858,34 @@
       </span>
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Internal Verification Summary (Not Published Benchmarks)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#gpu-kernels-nvidia-l4-sm_89-24-gb-gddr6-48-mb-l2" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        GPU Kernels (NVIDIA L4 <code>sm_89</code>, 24 GB GDDR6, <code>48 MB</code> L2)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cpu-luminamoondata-throughput-4000-1-kb-docs-512k-int64-tokens" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        CPU <code>luminamoon.data</code> Throughput (<code>4,000</code> 1 KB docs / <code>512k</code> <code>int64</code> tokens)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
         
@@ -5080,8 +5114,9 @@
 <p>Or with <code>uv</code>:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>uv<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>--pre<span class="w"> </span><span class="nv">luminamoon</span><span class="o">==</span><span class="m">2</span>.1.4rc1
 </span></code></pre></div>
-<h3 id="internal-measurement-notice">Internal Measurement Notice<a class="headerlink" href="#internal-measurement-notice" title="Permanent link">&para;</a></h3>
-<p>All latency, bandwidth, and throughput numbers reported below are <strong>internal engineering measurements</strong> collected on specific test hardware (single NVIDIA L4 <code>sm_89</code> with PyTorch <code>2.14.1+cu130</code> and Triton <code>3.8.0</code>; Linux Xeon 12-vCPU AVX-512 and local 12-thread x86_64 AVX-512 CPUs) during development verification. They are <strong>not published or standardized public benchmarks</strong>, and actual results vary by GPU/CPU architecture, batch size, sequence length, data distribution, and software stack.</p>
+<blockquote>
+<p><strong>Internal Measurement Notice:</strong> All latency, bandwidth, and throughput numbers reported below are <strong>internal engineering measurements</strong> collected on specific test hardware (single NVIDIA L4 <code>sm_89</code> 24 GB GDDR6 with PyTorch <code>2.14.1+cu130</code> and Triton <code>3.8.0</code>; Linux Xeon 12-vCPU AVX-512 and local 12-thread x86_64 AVX-512 CPUs) during development verification. They are <strong>not published or standardized public benchmarks</strong>, and actual results vary by GPU/CPU architecture, batch size, sequence length, data distribution, and software stack.</p>
+</blockquote>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Triton AOT ELF64 Targets (<code>optimizer/crates/luminav-triton-aot/</code>)</strong>: Compiled and registered Triton AOT ELF64 binaries for <code>sm_121</code> and 5 ROCm targets (<code>#259</code>).</li>
@@ -5103,20 +5138,97 @@
 <li>Stored <code>SequencePacker</code> segments as 1D <code>int64</code>/<code>bool</code> NumPy arrays, replaced front-slicing with <code>collections.deque</code>, and skipped unused <code>snapshot_state()</code> serialization on <code>pop_ready_batches</code> / <code>flush</code>.</li>
 </ul>
 <h3 id="internal-verification-summary-not-published-benchmarks">Internal Verification Summary (Not Published Benchmarks)<a class="headerlink" href="#internal-verification-summary-not-published-benchmarks" title="Permanent link">&para;</a></h3>
-<ul>
-<li><strong>GPU Memory-Bound Kernels (NVIDIA L4 <code>sm_89</code>, <code>256 MB</code> HBM sweep above <code>48 MB</code> L2, <code>torch.copy_</code> ceiling <code>231.0 GB/s</code>)</strong>: <code>RaNorm</code>, <code>DynamicRaTanh</code>, <code>RaGELU</code>, <code>HadamardRaNorm</code>, and <code>ra_softmax</code> measured <code>233.6–239.2 GB/s</code> (<code>101.2%–103.6%</code> of <code>torch.copy_</code>); <code>LuminaV</code> across FP32, BF16 (<code>none</code>/<code>semi</code>/<code>full</code>/<code>buf=1</code>), and FP16 measured <code>90.2%–92.6%</code> of the <code>247.8 GB/s</code> L4 ceiling (<code>LuminaV BF16 buf=1</code>: <code>1.290 ms</code> vs. <code>AdamW(fused=True)</code> <code>3.540 ms</code>, <code>0</code> <code>FutureWarning</code>s).</li>
-<li><strong>GPU Compute &amp; Quantization Kernels (NVIDIA L4 <code>sm_89</code>)</strong>:</li>
-<li><code>quantize_e8m0_tensor</code> FP8 (<code>4096^2</code>): <code>8.129 ms</code> (<code>12.4 GB/s</code>) -&gt; <code>0.418 ms</code> (<code>240.9 GB/s</code>, <code>19.5x</code> faster).</li>
-<li><code>QuaternionLinear (4096, 2048^2)</code> vs. <code>nn.Linear</code>: <code>1.01x</code> (FP16), <code>1.02x</code> (BF16), <code>1.04x</code> (TF32).</li>
-<li><code>ra_attention</code> Causal (<code>T=2048</code>) vs. PyTorch SDPA: <code>1.32x</code> (BF16), <code>1.46x</code> (FP16), <code>0.48x</code> (TF32, <code>2.07x</code> faster than SDPA) with <span class="arithmatex">\(O(N)\)</span> SRAM footprint.</li>
-<li>End-to-end 12-layer <code>135.3M</code> BF16 decoder on WikiText-2 raw (<code>B=8, T=512</code>): Full LuminaMoon reached lower loss at steps 10–50 (<code>s10=4.031 -&gt; s50=2.312</code> vs. PyTorch baseline <code>s10=5.188 -&gt; s50=2.359</code>), with <code>5/5</code> odd-shape (<code>7x333x777</code>) &amp; non-contiguous Fwd+Bwd parity checks and <code>5/5</code> <code>torch.compile(fullgraph=True)</code> checks passing.</li>
-<li><strong><code>luminamoon.data</code> CPU Throughput (<code>4,000</code> 1 KB docs / <code>512k</code> <code>int64</code> tokens)</strong>:</li>
-<li><code>fused_pipeline(StringTensor)</code>: <code>3,125–3,886 MB/s</code> (<code>3.1–3.9 GB/s</code>).</li>
-<li><code>MinHashDeduplicator (num_perm=128, StringTensor)</code>: <code>56–74 MB/s</code> -&gt; <code>1,014.4 MB/s</code> (Colab Xeon 12-vCPU) and <code>1,843.3 MB/s</code> (local 12-thread CPU); <code>num_perm=64</code>: <code>1,449.8 MB/s</code> (Colab Xeon) and <code>1,744.0 MB/s</code> (local).</li>
-<li><code>QualityFilter (StringTensor)</code>: <code>397–408 MB/s</code> -&gt; <code>703.6 MB/s</code> (Colab Xeon) and <code>1,101–1,347 MB/s</code> (local).</li>
-<li><code>TokenRingBuffer</code>: <code>1,650.2 MB/s</code> (<code>206.3 Mtok/s</code>).</li>
-<li><code>SequencePacker (512k int64 -&gt; 2048)</code>: <code>207.97 ms</code> (<code>2.46 Mtok/s</code>) -&gt; <code>17.04 ms</code> (<code>30.05 Mtok/s</code>, <code>best_fit</code>) and <code>13.78 ms</code> (<code>37.17 Mtok/s</code>, <code>concat</code>).</li>
-</ul>
+<h4 id="gpu-kernels-nvidia-l4-sm_89-24-gb-gddr6-48-mb-l2">GPU Kernels (NVIDIA L4 <code>sm_89</code>, 24 GB GDDR6, <code>48 MB</code> L2)<a class="headerlink" href="#gpu-kernels-nvidia-l4-sm_89-24-gb-gddr6-48-mb-l2" title="Permanent link">&para;</a></h4>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Workload</th>
+<th style="text-align: left;">Internal Measurement</th>
+<th style="text-align: left;">Reference / Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Memory-bound <code>RaNorm</code>, <code>DynamicRaTanh</code>, <code>RaGELU</code>, <code>HadamardRaNorm</code>, <code>ra_softmax</code> (<code>256 MB</code> GDDR6 sweep)</td>
+<td style="text-align: left;"><code>233.6–239.2 GB/s</code></td>
+<td style="text-align: left;"><code>101.2%–103.6%</code> of <code>torch.copy_</code> ceiling (<code>231.0 GB/s</code>)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>LuminaV</code> (<code>FP32</code>, <code>BF16</code> <code>none</code>/<code>semi</code>/<code>full</code>/<code>buf=1</code>, <code>FP16</code>)</td>
+<td style="text-align: left;"><code>90.2%–92.6%</code> ceiling (<code>BF16 buf=1</code>: <code>1.290 ms</code>)</td>
+<td style="text-align: left;">vs. <code>AdamW(fused=True)</code> <code>3.540 ms</code>, <code>0</code> <code>FutureWarning</code>s</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>quantize_e8m0_tensor</code> FP8 (<code>4096^2</code>)</td>
+<td style="text-align: left;"><code>8.129 ms</code> -&gt; <code>0.418 ms</code> (<code>240.9 GB/s</code>)</td>
+<td style="text-align: left;"><code>19.5x</code> faster</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>QuaternionLinear (4096, 2048^2)</code> vs. <code>nn.Linear</code></td>
+<td style="text-align: left;"><code>1.01x</code> (FP16), <code>1.02x</code> (BF16), <code>1.04x</code> (TF32)</td>
+<td style="text-align: left;">Single-pass fused Hamilton expand + backward fold</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>ra_attention</code> Causal (<code>T=2048</code>) vs. PyTorch SDPA</td>
+<td style="text-align: left;"><code>1.32x</code> (BF16), <code>1.46x</code> (FP16), <code>0.48x</code> (TF32)</td>
+<td style="text-align: left;"><code>2.07x</code> faster than SDPA in TF32; <span class="arithmatex">\(O(N)\)</span> SRAM footprint</td>
+</tr>
+<tr>
+<td style="text-align: left;">12-layer <code>135.3M</code> BF16 decoder (WikiText-2 raw, <code>B=8, T=512</code>)</td>
+<td style="text-align: left;"><code>s10=4.031 -&gt; s50=2.312</code></td>
+<td style="text-align: left;">vs. PyTorch baseline <code>s10=5.188 -&gt; s50=2.359</code>; <code>5/5</code> odd-shape parity &amp; <code>5/5</code> <code>torch.compile(fullgraph=True)</code> PASS</td>
+</tr>
+</tbody>
+</table>
+<h4 id="cpu-luminamoondata-throughput-4000-1-kb-docs-512k-int64-tokens">CPU <code>luminamoon.data</code> Throughput (<code>4,000</code> 1 KB docs / <code>512k</code> <code>int64</code> tokens)<a class="headerlink" href="#cpu-luminamoondata-throughput-4000-1-kb-docs-512k-int64-tokens" title="Permanent link">&para;</a></h4>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Workload</th>
+<th style="text-align: left;">Before</th>
+<th style="text-align: left;"><code>2.1.4rc1</code> (Colab Xeon 12-vCPU)</th>
+<th style="text-align: left;"><code>2.1.4rc1</code> (Local 12-thread CPU)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>fused_pipeline(StringTensor)</code></td>
+<td style="text-align: left;">—</td>
+<td style="text-align: left;"><code>3,886 MB/s</code></td>
+<td style="text-align: left;"><code>3,125 MB/s</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>MinHashDeduplicator (p=128, StringTensor)</code></td>
+<td style="text-align: left;"><code>56–74 MB/s</code></td>
+<td style="text-align: left;"><code>1,014.4 MB/s</code></td>
+<td style="text-align: left;"><code>1,843.3 MB/s</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>MinHashDeduplicator (p=64, StringTensor)</code></td>
+<td style="text-align: left;"><code>95–98 MB/s</code></td>
+<td style="text-align: left;"><code>1,449.8 MB/s</code></td>
+<td style="text-align: left;"><code>1,744.0 MB/s</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>QualityFilter (StringTensor)</code></td>
+<td style="text-align: left;"><code>397–408 MB/s</code></td>
+<td style="text-align: left;"><code>703.6 MB/s</code></td>
+<td style="text-align: left;"><code>1,101–1,347 MB/s</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>TokenRingBuffer</code></td>
+<td style="text-align: left;">—</td>
+<td style="text-align: left;">—</td>
+<td style="text-align: left;"><code>1,650.2 MB/s</code> (<code>206.3 Mtok/s</code>)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>SequencePacker (512k -&gt; 2048)</code></td>
+<td style="text-align: left;"><code>207.97 ms</code> (<code>2.46 Mtok/s</code>)</td>
+<td style="text-align: left;">—</td>
+<td style="text-align: left;"><code>17.04 ms</code> (<code>30.05 Mtok/s</code> <code>best_fit</code>) / <code>13.78 ms</code> (<code>37.17 Mtok/s</code> <code>concat</code>)</td>
+</tr>
+</tbody>
+</table>
 <hr />
 <h2 id="213-2026-12-15">[2.1.3] - 2026-12-15<a class="headerlink" href="#213-2026-12-15" title="Permanent link">&para;</a></h2>
 <p>Patch release for the <code>2.1.x</code> line fixing multi-GPU CUDA context overwriting in the Rust <code>CudaDriver</code> probe/execution path, adding scoped device restoration for <code>HipDriver</code>, and avoiding unnecessary Rust GPU driver probing on explicit CPU and PyTorch accelerator paths (such as DeepSpeed ZeRO CPU-Offload) without changing <code>LuminaV.MATH_VERSION</code> (<code>2.0.0</code>), public API signatures, defaults, or numerical parity.</p>
