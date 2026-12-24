@@ -77,19 +77,49 @@ impl PyQualityFilter {
         py.detach(|| crate::quality::compute_line_heuristics(text))
     }
 
-    pub fn filter_flags(&self, py: Python<'_>, texts: Vec<String>) -> Vec<bool> {
+    pub fn filter_flags(&self, py: Python<'_>, texts: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
         let cfg = self.cfg.clone();
-        py.detach(|| crate::quality::filter_quality_batch_parallel(&texts, &cfg))
+        if let Ok(st) = texts.extract::<PyRef<'_, PyStringTensor>>() {
+            let inner = st.inner.clone();
+            return Ok(py.detach(|| {
+                let buffers = inner.buffers();
+                inner
+                    .views()
+                    .par_iter()
+                    .map(|v| crate::quality::passes_quality_fast(v.as_str(buffers), &cfg))
+                    .collect()
+            }));
+        }
+        let list: Vec<String> = texts.extract()?;
+        Ok(py.detach(|| crate::quality::filter_quality_batch_parallel(&list, &cfg)))
     }
 
-    pub fn filter_batch(&self, py: Python<'_>, texts: Vec<String>) -> Vec<String> {
+    pub fn filter_batch(&self, py: Python<'_>, texts: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let cfg = self.cfg.clone();
-        py.detach(|| {
-            texts
-                .into_par_iter()
+        if let Ok(st) = texts.extract::<PyRef<'_, PyStringTensor>>() {
+            let inner = st.inner.clone();
+            let filtered = py.detach(|| {
+                let buffers = inner.buffers();
+                let views = inner
+                    .views()
+                    .par_iter()
+                    .filter(|v| crate::quality::passes_quality_fast(v.as_str(buffers), &cfg))
+                    .copied()
+                    .collect();
+                crate::string_tensor::StringTensor {
+                    views,
+                    buffers: buffers.to_vec(),
+                }
+            });
+            return Ok(Py::new(py, PyStringTensor { inner: filtered })?.into_any());
+        }
+        let list: Vec<String> = texts.extract()?;
+        let out = py.detach(|| {
+            list.into_par_iter()
                 .filter(|t| crate::quality::passes_quality_fast(t, &cfg))
-                .collect()
-        })
+                .collect::<Vec<String>>()
+        });
+        Ok(out.into_pyobject(py)?.into_any().unbind())
     }
 }
 
@@ -118,8 +148,15 @@ impl PyMinHashDeduplicator {
         py.detach(|| self.inner.lock().is_unique(text))
     }
 
-    pub fn filter_batch(&self, py: Python<'_>, texts: Vec<String>) -> Vec<String> {
-        py.detach(|| self.inner.lock().filter_batch_owned(texts))
+    pub fn filter_batch(&self, py: Python<'_>, texts: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        if let Ok(st) = texts.extract::<PyRef<'_, PyStringTensor>>() {
+            let inner = st.inner.clone();
+            let filtered = py.detach(|| self.inner.lock().filter_string_tensor(&inner));
+            return Ok(Py::new(py, PyStringTensor { inner: filtered })?.into_any());
+        }
+        let list: Vec<String> = texts.extract()?;
+        let out = py.detach(|| self.inner.lock().filter_batch_owned(list));
+        Ok(out.into_pyobject(py)?.into_any().unbind())
     }
 
     pub fn similarity(&self, py: Python<'_>, text_a: &str, text_b: &str) -> f64 {
