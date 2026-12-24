@@ -7,6 +7,7 @@ pub mod minhash;
 pub mod postprocess;
 pub mod py_bridge;
 pub mod quality;
+mod quality_fast;
 pub mod serialize;
 pub mod simd_cpu;
 pub mod string_tensor;
