@@ -257,13 +257,14 @@ class SequencePacker:
         tok_arr = to_int64_array(tokens)
         if len(tok_arr) == 0:
             return
-        lm_arr: Any | None = None
+        lm_arr: Any = None
         if loss_mask is not None:
-            lm_arr = to_bool_array(loss_mask)
-            if len(lm_arr) != len(tok_arr):
+            lm_val: Any = to_bool_array(loss_mask)
+            if len(lm_val) != len(tok_arr):
                 raise ValueError(
-                    f"loss_mask length ({len(lm_arr)}) must match tokens length ({len(tok_arr)})."
+                    f"loss_mask length ({len(lm_val)}) must match tokens length ({len(tok_arr)})."
                 )
+            lm_arr = lm_val
         seg = _PackedSegment(
             tokens=tok_arr,
             source_name=source_name,
