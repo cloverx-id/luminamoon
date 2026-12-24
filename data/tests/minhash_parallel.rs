@@ -61,3 +61,39 @@ fn test_minhash_threshold_zero_batch_consistency() {
     assert!(kept2.is_empty());
     assert_eq!(dedup.count(), 1);
 }
+
+#[test]
+fn test_minhash_parallel_batch_matches_sequential_on_band_collisions() {
+    // Seed both deduplicators past the 128-doc brute-force cutoff so both execute pure LSH.
+    let seed_docs: Vec<String> = (0..140)
+        .map(|i| format!("seed_corpus_entry_{i:04}_distinct_token_{}_end", i * 997))
+        .collect();
+
+    // Shared boilerplate prefixes force benign intra-batch band collisions among distinct docs,
+    // followed by true duplicates of later survivors within the same parallel batch.
+    let mut docs: Vec<String> = Vec::with_capacity(260);
+    let prefix = "shared_template_header_alpha_beta_gamma_delta_epsilon ";
+    for i in 0..160 {
+        docs.push(format!("{prefix}unique_payload_{i:04}_variant_{}", i * 31));
+    }
+    for i in 50..150 {
+        docs.push(docs[i].clone());
+    }
+
+    for &threshold in &[0.85, 0.95, 1.0] {
+        let mut seq = MinHashDeduplicator::new(threshold, 5, 64);
+        let mut par = MinHashDeduplicator::new(threshold, 5, 64);
+        for s in &seed_docs {
+            seq.is_unique(s);
+            par.is_unique(s);
+        }
+
+        let expected: Vec<String> = docs.iter().filter(|d| seq.is_unique(d)).cloned().collect();
+        let actual = par.filter_batch(&docs);
+
+        assert_eq!(
+            actual, expected,
+            "Parallel filter_batch diverged from sequential is_unique at threshold={threshold}"
+        );
+    }
+}

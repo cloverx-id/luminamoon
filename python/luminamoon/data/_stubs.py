@@ -170,7 +170,7 @@ def clean_batch_records(
     json_extract_key: str | None = None,
 ) -> list[str]: ...
 def fused_pipeline_process_batch(
-    records: Sequence[str],
+    records: Sequence[str] | StringTensor,
     trim_whitespace: bool = True,
     normalize_newlines: bool = True,
     min_byte_len: int = 0,
@@ -189,7 +189,7 @@ def fused_pipeline_process_batch(
     batch_id: int = 1,
 ) -> StringTensor: ...
 def fused_pipeline_process_batch_indexed(
-    records: Sequence[str],
+    records: Sequence[str] | StringTensor,
     trim_whitespace: bool = True,
     normalize_newlines: bool = True,
     min_byte_len: int = 0,

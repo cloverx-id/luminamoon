@@ -118,6 +118,9 @@ pub(crate) fn densify_large(mins: &mut [u64], has: &[bool], any_filled: bool) {
 pub(crate) fn for_each_shingle(text: &str, k: usize, mut on_hash: impl FnMut(u64)) {
     if text.is_ascii() {
         let raw = text.as_bytes();
+        if raw.is_empty() {
+            return;
+        }
         let ek = k.min(raw.len()).max(1);
         if ek <= 8 {
             let mask = if ek == 8 {

@@ -333,6 +333,11 @@ class SequencePacker:
         }
 
     def load_state(self, state: dict[str, Any]) -> None:
+        saved_mode = state.get("mode")
+        if saved_mode is not None and saved_mode != self.mode:
+            raise ValueError(
+                f"Cannot load SequencePacker state for mode={saved_mode!r} into mode={self.mode!r}."
+            )
         self._window = [segment_from_state(s) for s in state.get("window", ())]
         self._ready_rows = deque(row_from_state(r) for r in state.get("ready_rows", ()))
         raw_open = state.get("open_concat_row")
