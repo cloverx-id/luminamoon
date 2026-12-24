@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 import logging
 import os
+import sys
 from typing import Any, Dict, List, Optional, Set
 import warnings
 
@@ -12,7 +13,7 @@ from torch import Tensor
 from ..config import StepOptions
 from .eager import step_eager_group
 from .fsdp import prepare_fsdp_local_views
-from .probe import backend_unavailable_message, probe_triton_runtime, triton_install_spec
+from .probe import backend_unavailable_message, probe_triton_runtime
 from .triton import HAS_TRITON, dispatch_triton_group
 
 logger = logging.getLogger("LuminaV.GPU")
@@ -20,8 +21,7 @@ _SUPPRESS_WARN_VALUES = frozenset({"1", "true", "yes", "on"})
 
 
 def _triton_install_hint() -> str:
-    pkg, _ = triton_install_spec()
-    return f'pip install "{pkg}"'
+    return "pip install triton-windows" if sys.platform == "win32" else "pip install triton"
 
 
 def _warn_gpu_triton_fallback(
