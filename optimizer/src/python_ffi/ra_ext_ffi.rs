@@ -524,8 +524,22 @@ pub fn tmac_2bit_gemv_batch_f32_pyo3<'py>(
     )?;
     let b_info = extract_optional_f32_param(bias, "bias", out_features, o_ptr, out_bytes)?;
     py.detach(|| {
-        let xs = unsafe { std::slice::from_raw_parts(x_ptr as *const f32, x_len) };
-        let pw = unsafe { std::slice::from_raw_parts(pw_ptr as *const u8, pw_len) };
+        let xs = unsafe {
+            let ptr = if x_len == 0 {
+                std::ptr::NonNull::<f32>::dangling().as_ptr()
+            } else {
+                x_ptr as *const f32
+            };
+            std::slice::from_raw_parts(ptr, x_len)
+        };
+        let pw = unsafe {
+            let ptr = if pw_len == 0 {
+                std::ptr::NonNull::<u8>::dangling().as_ptr()
+            } else {
+                pw_ptr as *const u8
+            };
+            std::slice::from_raw_parts(ptr, pw_len)
+        };
         let sc = unsafe { std::slice::from_raw_parts(s_ptr as *const f32, s_len) };
         let bi = b_info.map(|(p, l)| unsafe { std::slice::from_raw_parts(p as *const f32, l) });
         let out = unsafe { std::slice::from_raw_parts_mut(o_ptr as *mut f32, o_len) };

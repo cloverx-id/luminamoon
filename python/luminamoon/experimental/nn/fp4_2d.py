@@ -54,7 +54,8 @@ def quantize_fp4_2d_block(
 
     grid = _get_grid("fp4", weight.device)
     max_grid = float(grid[-1].item())
-    max_abs = tiles.abs().amax(dim=(-2, -1), keepdim=True)
+    finite_abs = torch.where(torch.isfinite(tiles), tiles.abs(), torch.zeros_like(tiles))
+    max_abs = finite_abs.amax(dim=(-2, -1), keepdim=True)
     safe_max = torch.clamp(max_abs, min=1e-38)
     exp = torch.ceil(torch.log2(safe_max / max_grid)).clamp(-126.0, 127.0)
     scale = torch.where(max_abs > 0.0, torch.pow(2.0, exp), torch.ones_like(max_abs))
@@ -73,7 +74,7 @@ def quantize_fp4_2d_block(
     else:
         q_mag = torch.where(frac >= 0.5, hi, lo)
 
-    q_tiles = sgn * q_mag * scale
+    q_tiles = torch.where(torch.isnan(tiles), tiles, sgn * q_mag * scale)
     out = q_tiles.permute(0, 2, 1, 3).reshape(tr * block_size, tc * block_size)
     return out[:rows, :cols]
 

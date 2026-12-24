@@ -116,8 +116,8 @@ elif HAS_TRITON:
         BLOCK_M: tl.constexpr,
         BLOCK_C: tl.constexpr,
     ):
-        c_tile = tl.program_id(0)
-        m_tile = tl.program_id(1)
+        m_tile = tl.program_id(0)
+        c_tile = tl.program_id(1)
         c_offs = c_tile * BLOCK_C + tl.arange(0, BLOCK_C)
         m_offs = m_tile * BLOCK_M + tl.arange(0, BLOCK_M)
         c_mask = c_offs < C
@@ -205,8 +205,8 @@ elif HAS_TRITON:
         BLOCK_M: tl.constexpr,
         BLOCK_C: tl.constexpr,
     ):
-        c_tile = tl.program_id(0)
-        m_tile = tl.program_id(1)
+        m_tile = tl.program_id(0)
+        c_tile = tl.program_id(1)
         c_offs = c_tile * BLOCK_C + tl.arange(0, BLOCK_C)
         m_offs = m_tile * BLOCK_M + tl.arange(0, BLOCK_M)
         c_mask = c_offs < C
@@ -347,7 +347,8 @@ def triton_ra_batch_norm2d_nhwc(
     y_2d = y.permute(0, 2, 3, 1).reshape(M, C)
     afwd = (x_2d, y_2d, mean_f32, inv_d_f32, w_c, b_c, M, C)
     kfwd = ("nnf", dev_idx, dt, w_c.dtype, b_c.dtype, has_affine, even_c, block_m_ew, block_c, num_warps, _int_spec(M), _int_spec(C), _ptr_aligned(x_2d, y_2d, mean_f32, inv_d_f32, w_c, b_c))
-    _launch_cached(kfwd, x.device, (c_tiles, triton.cdiv(M, block_m_ew), 1), afwd, lambda: _ra_bn2d_nhwc_norm_fwd_kernel[(c_tiles, triton.cdiv(M, block_m_ew))](
+    m_tiles = triton.cdiv(M, block_m_ew)
+    _launch_cached(kfwd, x.device, (m_tiles, c_tiles, 1), afwd, lambda: _ra_bn2d_nhwc_norm_fwd_kernel[(m_tiles, c_tiles)](
         *afwd, HAS_AFFINE=has_affine, EVEN_C=even_c, IS_FP16=(dt == torch.float16),
         BLOCK_M=block_m_ew, BLOCK_C=block_c, num_warps=num_warps, enable_fp_fusion=True,
     ))
@@ -421,7 +422,8 @@ def triton_ra_batch_norm2d_nhwc_backward(
         dx_2d = dx.permute(0, 2, 3, 1).reshape(M, C)
         adx = (gy_2d, x_2d, dx_2d, m_c, id_c, w_c, u_bar, c1, s_bar, M, C)
         kdx = ("nbx", dev_idx, dt, gy_2d.dtype, w_c.dtype, has_w, even_c, block_m_ew, block_c, num_warps, _int_spec(M), _int_spec(C), _ptr_aligned(gy_2d, x_2d, dx_2d, m_c, id_c, w_c, u_bar, c1, s_bar))
-        _launch_cached(kdx, x.device, (c_tiles, triton.cdiv(M, block_m_ew), 1), adx, lambda: _ra_bn2d_nhwc_bwd_dx_kernel[(c_tiles, triton.cdiv(M, block_m_ew))](
+        m_tiles = triton.cdiv(M, block_m_ew)
+        _launch_cached(kdx, x.device, (m_tiles, c_tiles, 1), adx, lambda: _ra_bn2d_nhwc_bwd_dx_kernel[(m_tiles, c_tiles)](
             *adx, HAS_WEIGHT=has_w, EVEN_C=even_c, IS_FP16=(dt == torch.float16),
             BLOCK_M=block_m_ew, BLOCK_C=block_c, num_warps=num_warps, enable_fp_fusion=True,
         ))
