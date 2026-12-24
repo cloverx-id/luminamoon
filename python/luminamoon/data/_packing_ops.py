@@ -43,7 +43,8 @@ def try_import_torch() -> Any | None:
 def _to_1d_array(values: Any, dtype: Any) -> Any:
     np = import_numpy()
     raw = values.detach().cpu().numpy() if hasattr(values, "detach") else values
-    arr = raw.astype(dtype, copy=False) if isinstance(raw, np.ndarray) else np.asarray(raw, dtype=dtype)
+    # Always copy so caller-owned mutable arrays cannot mutate buffered segments in place.
+    arr = np.array(raw, dtype=dtype, copy=True)
     return arr if arr.ndim == 1 else arr.ravel()
 
 
@@ -377,20 +378,18 @@ class ContinueLaneScheduler:
     def load_state(self, state: dict[str, Any]) -> None:
         self._pending = deque(segment_from_state(s) for s in state.get("pending", ()))
         raw_lanes = state.get("lanes") or []
+        if any(item is not None for item in raw_lanes[self.batch_size :]):
+            raise ValueError(f"Active continue-lane state exceeds batch_size={self.batch_size}.")
         lanes: list[_ContinueLane | None] = [None] * self.batch_size
         for idx, item in enumerate(raw_lanes[: self.batch_size]):
             if item is not None:
                 seg = segment_from_state(item["seg"])
                 offset = int(item.get("offset", 0))
                 chunk_index = int(item.get("chunk_index", 0))
-                if offset < 0 or offset > len(seg.tokens):
-                    raise ValueError(
-                        f"Invalid continue-lane offset {offset} for segment length {len(seg.tokens)}."
-                    )
+                if offset < 0 or offset >= len(seg.tokens):
+                    raise ValueError(f"Invalid continue-lane offset {offset} for length {len(seg.tokens)}.")
                 if chunk_index < 0 or (chunk_index > 0 and offset == 0):
-                    raise ValueError(
-                        f"Invalid continue-lane state: chunk_index={chunk_index}, offset={offset}."
-                    )
+                    raise ValueError(f"Invalid continue-lane state: chunk_index={chunk_index}, offset={offset}.")
                 lanes[idx] = _ContinueLane(seg=seg, offset=offset, chunk_index=chunk_index)
         self._lanes = lanes
 

@@ -67,3 +67,69 @@ def test_tmac_2bit_linear_basic_forward_cpu() -> None:
     y = layer(x)
     assert y.shape == (4, 16)
     assert torch.isfinite(y).all()
+
+
+def test_quantize_fp4_2d_odd_shape_extreme_f32_transpose_invariance() -> None:
+    # Odd shape (33, 33) mixes full 32x32 AVX-512 tiles and scalar edge tiles.
+    w = torch.full((33, 33), 3.0e38, dtype=torch.float32)
+    q1 = quantize_fp4_2d_block(w, block_size=32)
+    q2 = quantize_fp4_2d_block(w.T.contiguous(), block_size=32).T
+    assert torch.isfinite(q1).all()
+    assert torch.equal(q1, q2)
+
+
+def test_fused_pipeline_accepts_string_tensor_directly() -> None:
+    from luminamoon.data import FusedPipeline, StringTensor, fused_process_batch
+
+    st = StringTensor.from_list(["  hello world  ", "  second record  "])
+    out1 = fused_process_batch(st)
+    pipe = FusedPipeline()
+    out2 = pipe(st)
+    out3, idxs = pipe.process_indexed(st)
+    assert out1.to_list() == ["hello world", "second record"]
+    assert out2.to_list() == ["hello world", "second record"]
+    assert out3.to_list() == ["hello world", "second record"]
+    assert idxs == [0, 1]
+
+
+def test_sequence_packer_buffer_isolation_and_load_state_validation() -> None:
+    import numpy as np
+    import pytest
+    from luminamoon.data import SequencePacker
+
+    buf = np.array([10, 20, 30, 40], dtype=np.int64)
+    packer = SequencePacker(batch_size=1, seq_len=8, mode="best_fit")
+    packer.add_document(buf)
+    # Mutating caller buffer after add_document must not corrupt buffered segment.
+    buf[:] = 999
+    batches = list(packer.flush())
+    assert batches[0].input_ids[0, :4].tolist() == [10, 20, 30, 40]
+
+    # Mode mismatch on load_state must fail loudly.
+    p_cont = SequencePacker(batch_size=1, seq_len=4, mode="continue")
+    p_cont.add_document([1, 2, 3, 4, 5, 6])
+    snap = p_cont.snapshot_state()
+    assert snap is not None
+    with pytest.raises(ValueError, match="mode"):
+        SequencePacker(batch_size=1, seq_len=4, mode="best_fit").load_state(snap)
+
+    # offset == len(seg.tokens) in continue lane snapshot must be rejected.
+    bad_snap = {
+        "mode": "continue",
+        "window": [],
+        "ready_rows": [],
+        "open_concat_row": None,
+        "continue_ready": [],
+        "continue_sched": {
+            "pending": [],
+            "lanes": [
+                {
+                    "seg": {"tokens": [1, 2, 3], "source_name": "x", "row_idx": 0},
+                    "offset": 3,
+                    "chunk_index": 1,
+                }
+            ],
+        },
+    }
+    with pytest.raises(ValueError, match="offset"):
+        SequencePacker(batch_size=1, seq_len=4, mode="continue").load_state(bad_snap)

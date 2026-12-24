@@ -43,12 +43,21 @@ pub(super) fn write_full_wal(target: &Path, hashes: &[u128]) -> std::io::Result<
     let mut tmp_os = target.as_os_str().to_owned();
     tmp_os.push(format!(".{}.{}.tmp", std::process::id(), seq));
     let tmp_path = std::path::PathBuf::from(tmp_os);
-    {
+    let write_res = (|| -> std::io::Result<()> {
         let mut file = File::create(&tmp_path)?;
         file.write_all(&buf)?;
         file.sync_data()?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(err);
     }
-    std::fs::rename(&tmp_path, target)
+    if let Err(err) = std::fs::rename(&tmp_path, target) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(err);
+    }
+    Ok(())
 }
 
 pub(super) fn read_wal_file(target: &Path, display_path: &str) -> std::io::Result<WalRead> {
