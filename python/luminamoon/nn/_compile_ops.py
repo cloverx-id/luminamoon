@@ -103,7 +103,7 @@ if HAS_COMPILE_CUSTOM_OPS:
 
             y = torch.empty_like(x)
             y_2d = y.permute(0, 2, 3, 1).reshape(M, C)
-            wrap_triton(_ra_bn2d_nhwc_norm_fwd_kernel)[(c_tiles, triton.cdiv(M, block_m_ew))](
+            wrap_triton(_ra_bn2d_nhwc_norm_fwd_kernel)[(triton.cdiv(M, block_m_ew), c_tiles)](
                 x_2d, y_2d, mean_f32, inv_d_f32, w_c, b_c, M, C,
                 HAS_AFFINE=has_affine, EVEN_C=even_c, IS_FP16=(x.dtype == torch.float16),
                 BLOCK_M=block_m_ew, BLOCK_C=block_c, num_warps=num_warps, enable_fp_fusion=True,
@@ -214,7 +214,7 @@ if HAS_COMPILE_CUSTOM_OPS:
                 return x.new_empty((0,)), dw, db
             dx = torch.empty_like(x)
             dx_2d = dx.permute(0, 2, 3, 1).reshape(M, C)
-            wrap_triton(_ra_bn2d_nhwc_bwd_dx_kernel)[(c_tiles, triton.cdiv(M, block_m_ew))](
+            wrap_triton(_ra_bn2d_nhwc_bwd_dx_kernel)[(triton.cdiv(M, block_m_ew), c_tiles)](
                 gy_2d, x_2d, dx_2d, m_c, id_c, w_c, u_bar, c1, s_bar, M, C,
                 HAS_WEIGHT=has_w, EVEN_C=even_c, IS_FP16=(x.dtype == torch.float16),
                 BLOCK_M=block_m_ew, BLOCK_C=block_c, num_warps=num_warps, enable_fp_fusion=True,

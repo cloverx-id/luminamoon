@@ -248,16 +248,15 @@ unsafe fn quantize_fp4_2d_tile32_avx512(
 ) {
     use std::arch::x86_64::*;
     let r_end = (r0 + 32).min(rows);
+    let inf_v = _mm512_set1_ps(f32::INFINITY);
     let mut max_v = _mm512_setzero_ps();
     for r in r0..r_end {
         let rp = input.as_ptr().add(r * cols + c0);
-        max_v = _mm512_max_ps(
-            max_v,
-            _mm512_max_ps(
-                _mm512_abs_ps(_mm512_loadu_ps(rp)),
-                _mm512_abs_ps(_mm512_loadu_ps(rp.add(16))),
-            ),
-        );
+        let a0 = _mm512_abs_ps(_mm512_loadu_ps(rp));
+        let a1 = _mm512_abs_ps(_mm512_loadu_ps(rp.add(16)));
+        let f0 = _mm512_maskz_mov_ps(_mm512_cmp_ps_mask(a0, inf_v, _CMP_LT_OQ), a0);
+        let f1 = _mm512_maskz_mov_ps(_mm512_cmp_ps_mask(a1, inf_v, _CMP_LT_OQ), a1);
+        max_v = _mm512_max_ps(max_v, _mm512_max_ps(f0, f1));
     }
     let (scale, inv_scale) = e8m0_scale_pair(_mm512_reduce_max_ps(max_v), 6.0_f32, 127.0_f32);
     let (inv_v, sc_v) = (_mm512_set1_ps(inv_scale), _mm512_set1_ps(scale));
@@ -290,7 +289,10 @@ fn quantize_fp4_2d_tile_scalar(
     for r in r0..r_end {
         let rb = r * cols;
         for c in c0..c_end {
-            max_abs = max_abs.max(input[rb + c].abs());
+            let v = input[rb + c];
+            if v.is_finite() {
+                max_abs = max_abs.max(v.abs());
+            }
         }
     }
     let (scale, inv_scale) = e8m0_scale_pair(max_abs, 6.0_f32, 127.0_f32);
