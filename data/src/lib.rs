@@ -4,6 +4,7 @@ pub mod dedup;
 pub mod error;
 pub mod metadata;
 pub mod minhash;
+mod minhash_oph;
 pub mod postprocess;
 pub mod py_bridge;
 pub mod quality;

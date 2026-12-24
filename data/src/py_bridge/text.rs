@@ -119,7 +119,7 @@ impl PyMinHashDeduplicator {
     }
 
     pub fn filter_batch(&self, py: Python<'_>, texts: Vec<String>) -> Vec<String> {
-        py.detach(|| self.inner.lock().filter_batch(&texts))
+        py.detach(|| self.inner.lock().filter_batch_owned(texts))
     }
 
     pub fn similarity(&self, py: Python<'_>, text_a: &str, text_b: &str) -> f64 {
