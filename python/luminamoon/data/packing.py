@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -16,6 +17,8 @@ from ._packing_ops import (
     row_to_state,
     segment_from_state,
     segment_to_state,
+    to_bool_array,
+    to_int64_array,
     try_import_torch,
     validate_packing_options,
 )
@@ -181,9 +184,9 @@ class SequencePacker:
         )
 
         self._window: list[_PackedSegment] = []
-        self._ready_rows: list[_PackedRow] = []
+        self._ready_rows: deque[_PackedRow] = deque()
         self._open_concat_row: _PackedRow = _PackedRow()
-        self._continue_ready: list[list[_PackedRow]] = []
+        self._continue_ready: deque[list[_PackedRow]] = deque()
         self._continue_sched: ContinueLaneScheduler | None = (
             ContinueLaneScheduler(
                 batch_size=self.batch_size,
@@ -210,7 +213,7 @@ class SequencePacker:
             take = min(rem, n - offset)
             end = offset + take
             has_next = end < n
-            next_tok = toks[end] if (self.carry_boundary_label and has_next) else (seg.next_token if not has_next else None)
+            next_tok = int(toks[end]) if (self.carry_boundary_label and has_next) else (seg.next_token if not has_next else None)
             if self.carry_boundary_label and has_next:
                 next_lm = True if lm is None else bool(lm[end])
             else:
@@ -244,29 +247,29 @@ class SequencePacker:
 
     def add_document(
         self,
-        tokens: Sequence[int],
+        tokens: Sequence[int] | Any,
         source_name: str = "default",
         row_idx: int = 0,
         *,
         pos_offset: int = 0,
-        loss_mask: Sequence[bool] | None = None,
+        loss_mask: Sequence[bool] | Any | None = None,
     ) -> None:
-        tok_list = [int(t) for t in tokens]
-        if not tok_list:
+        tok_arr = to_int64_array(tokens)
+        if len(tok_arr) == 0:
             return
-        lm_list: list[bool] | None = None
+        lm_arr: Any | None = None
         if loss_mask is not None:
-            lm_list = [bool(m) for m in loss_mask]
-            if len(lm_list) != len(tok_list):
+            lm_arr = to_bool_array(loss_mask)
+            if len(lm_arr) != len(tok_arr):
                 raise ValueError(
-                    f"loss_mask length ({len(lm_list)}) must match tokens length ({len(tok_list)})."
+                    f"loss_mask length ({len(lm_arr)}) must match tokens length ({len(tok_arr)})."
                 )
         seg = _PackedSegment(
-            tokens=tok_list,
+            tokens=tok_arr,
             source_name=source_name,
             row_idx=row_idx,
             pos_offset=int(pos_offset),
-            loss_mask=lm_list,
+            loss_mask=lm_arr,
         )
         if self._continue_sched is not None:
             self._continue_sched.enqueue(seg)
@@ -330,64 +333,86 @@ class SequencePacker:
 
     def load_state(self, state: dict[str, Any]) -> None:
         self._window = [segment_from_state(s) for s in state.get("window", ())]
-        self._ready_rows = [row_from_state(r) for r in state.get("ready_rows", ())]
+        self._ready_rows = deque(row_from_state(r) for r in state.get("ready_rows", ()))
         raw_open = state.get("open_concat_row")
         self._open_concat_row = row_from_state(raw_open) if isinstance(raw_open, dict) else _PackedRow()
-        self._continue_ready = [[row_from_state(r) for r in ch] for ch in state.get("continue_ready", ())]
+        self._continue_ready = deque([row_from_state(r) for r in ch] for ch in state.get("continue_ready", ()))
         if self._continue_sched is not None and isinstance(state.get("continue_sched"), dict):
             self._continue_sched.load_state(state["continue_sched"])
 
-    def iter_ready_batches_with_state(
+    def _iter_ready(
         self,
+        *,
+        include_state: bool,
     ) -> Iterator[tuple[TokenBatch, tuple[str, int, int] | None, dict[str, Any] | None]]:
         if self._continue_sched is not None:
             while True:
-                chunk = self._continue_ready.pop(0) if self._continue_ready else self._continue_sched.pop_one_full_batch()
+                chunk = (
+                    self._continue_ready.popleft()
+                    if self._continue_ready
+                    else self._continue_sched.pop_one_full_batch()
+                )
                 if chunk is None:
                     break
-                yield self._materialize(chunk), None, self.snapshot_state()
+                yield self._materialize(chunk), None, (self.snapshot_state() if include_state else None)
             return
-        while len(self._ready_rows) >= self.batch_size:
-            chunk = self._ready_rows[: self.batch_size]
-            del self._ready_rows[: self.batch_size]
-            yield self._materialize(chunk), self._chunk_straddle(chunk), self.snapshot_state()
+        bs = self.batch_size
+        while len(self._ready_rows) >= bs:
+            chunk = [self._ready_rows.popleft() for _ in range(bs)]
+            yield self._materialize(chunk), self._chunk_straddle(chunk), (
+                self.snapshot_state() if include_state else None
+            )
 
-    def iter_flush_batches_with_state(
+    def _iter_flush(
         self,
+        *,
+        include_state: bool,
     ) -> Iterator[tuple[TokenBatch, tuple[str, int, int] | None, dict[str, Any] | None]]:
         if self._continue_sched is not None:
             while True:
                 if self._continue_ready:
-                    chunk = self._continue_ready.pop(0)
+                    chunk = self._continue_ready.popleft()
                 else:
                     chunk = self._continue_sched.drain_one_batch(drop_last=self.drop_last)
                 if chunk is None:
                     break
-                yield self._materialize(chunk), None, self.snapshot_state()
+                yield self._materialize(chunk), None, (self.snapshot_state() if include_state else None)
             return
         self._pack_window()
         if self.mode == "concat" and self._open_concat_row.used_len > 0:
             self._ready_rows.append(self._open_concat_row)
             self._open_concat_row = _PackedRow()
-        yield from self.iter_ready_batches_with_state()
+        yield from self._iter_ready(include_state=include_state)
         if self._ready_rows and not self.drop_last:
             chunk = list(self._ready_rows)
             self._ready_rows.clear()
-            yield self._materialize(chunk), self._chunk_straddle(chunk), self.snapshot_state()
+            yield self._materialize(chunk), self._chunk_straddle(chunk), (
+                self.snapshot_state() if include_state else None
+            )
         else:
             self._ready_rows.clear()
 
+    def iter_ready_batches_with_state(
+        self,
+    ) -> Iterator[tuple[TokenBatch, tuple[str, int, int] | None, dict[str, Any] | None]]:
+        yield from self._iter_ready(include_state=True)
+
+    def iter_flush_batches_with_state(
+        self,
+    ) -> Iterator[tuple[TokenBatch, tuple[str, int, int] | None, dict[str, Any] | None]]:
+        yield from self._iter_flush(include_state=True)
+
     def pop_ready_batches_with_meta(self) -> list[tuple[TokenBatch, tuple[str, int, int] | None]]:
-        return [(batch, straddle) for batch, straddle, _ in self.iter_ready_batches_with_state()]
+        return [(batch, straddle) for batch, straddle, _ in self._iter_ready(include_state=False)]
 
     def pop_ready_batches(self) -> list[TokenBatch]:
-        return [batch for batch, _ in self.pop_ready_batches_with_meta()]
+        return [batch for batch, _, _ in self._iter_ready(include_state=False)]
 
     def flush_with_meta(self) -> list[tuple[TokenBatch, tuple[str, int, int] | None]]:
-        return [(batch, straddle) for batch, straddle, _ in self.iter_flush_batches_with_state()]
+        return [(batch, straddle) for batch, straddle, _ in self._iter_flush(include_state=False)]
 
     def flush(self) -> list[TokenBatch]:
-        return [batch for batch, _ in self.flush_with_meta()]
+        return [batch for batch, _, _ in self._iter_flush(include_state=False)]
 
 
 __all__ = ["SequencePacker", "TokenBatch", "verify_causal_label_alignment"]
