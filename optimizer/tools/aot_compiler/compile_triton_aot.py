@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import inspect
 import json
 import os
@@ -25,14 +26,20 @@ CUDA_ARCHS: List[Dict[str, Any]] = [
     {"arch": "sm_100", "cc": 100, "warp_size": 32, "family": "Blackwell Data Center", "bf16_mode": "native_tmem_clc_tma2"},
     {"arch": "sm_103", "cc": 103, "warp_size": 32, "family": "Blackwell Ultra Data Center", "bf16_mode": "native_tmem_ultra_nvlink5"},
     {"arch": "sm_120", "cc": 120, "warp_size": 32, "family": "Blackwell Client/Workstation", "bf16_mode": "native_blackwell_client_no_tmem"},
+    {"arch": "sm_121", "cc": 121, "warp_size": 32, "family": "Blackwell GB10 / DGX Spark", "bf16_mode": "native_blackwell_gb10"},
 ]
 
 ROCM_ARCHS: List[Dict[str, Any]] = [
     {"arch": "gfx908", "warp_size": 64, "family": "CDNA 1", "bf16_mode": "native_cdna1_wave64"},
     {"arch": "gfx90a", "warp_size": 64, "family": "CDNA 2", "bf16_mode": "native_cdna2_packed_fp32_wave64"},
     {"arch": "gfx942", "warp_size": 64, "family": "CDNA 3", "bf16_mode": "native_cdna3_xgmi_uma_wave64"},
+    {"arch": "gfx950", "warp_size": 64, "family": "CDNA 4", "bf16_mode": "native_cdna4_wave64"},
     {"arch": "gfx1100", "warp_size": 32, "family": "RDNA 3 Workstation/Client", "bf16_mode": "native_rdna3_wave32"},
     {"arch": "gfx1103", "warp_size": 32, "family": "RDNA 3 Integrated APU", "bf16_mode": "native_rdna3_apu_wave32"},
+    {"arch": "gfx1151", "warp_size": 32, "family": "RDNA 3.5 Integrated APU", "bf16_mode": "native_rdna35_apu_wave32"},
+    {"arch": "gfx1200", "warp_size": 32, "family": "RDNA 4 Workstation/Client", "bf16_mode": "native_rdna4_wave32"},
+    {"arch": "gfx1201", "warp_size": 32, "family": "RDNA 4 Workstation/Client", "bf16_mode": "native_rdna4_wave32"},
+    {"arch": "gfx1250", "warp_size": 32, "family": "CDNA/Instinct gfx125x", "bf16_mode": "native_gfx125x_wave32"},
 ]
 
 STUB_MAGICS = (b"// LUMINAV_TRITON_AOT_CUBIN", b"; LUMINAV_TRITON_AOT_HSACO")
@@ -56,9 +63,9 @@ def _tdclm_ptr_args() -> List[Tuple[str, str]]:
 
 def _kernel_specs(modules: Dict[str, Any]) -> List[Dict[str, Any]]:
     common, dual, tdclm, triangle = modules["common"], modules["dual"], modules["tdclm"], modules["triangle"]
-    c_std = {"bound_mode": 2, "dtype_mode": 0, "state_dtype_mode": 0, "use_sr": False, "cautious": True, "has_master": False, "BLOCK_SIZE": 1024}
-    c_fast = {"bound_mode": 2, "dtype_mode": 0, "state_dtype_mode": 0, "use_sr": False, "has_master": False, "BLOCK_SIZE": 1024}
-    c_p1 = {"bound_mode": 2, "dtype_mode": 0, "state_dtype_mode": 0, "cautious": True, "has_master": False, "BLOCK_SIZE": 1024}
+    c_std = {"bound_mode": 2, "dtype_mode": 0, "state_dtype_mode": 0, "use_sr": False, "cautious": True, "has_master": False, "use_rpm": False, "BLOCK_SIZE": 1024}
+    c_fast = {"bound_mode": 2, "dtype_mode": 0, "state_dtype_mode": 0, "use_sr": False, "has_master": False, "use_rpm": False, "BLOCK_SIZE": 1024}
+    c_p1 = {"bound_mode": 2, "dtype_mode": 0, "state_dtype_mode": 0, "cautious": True, "has_master": False, "use_rpm": False, "BLOCK_SIZE": 1024}
     c_dual_std = {**c_std, "use_rtv": False, "cautious_wd": False}
     c_dual_fast = {**c_fast, "use_rtv": False, "cautious_wd": False}
     c_dual_p1 = {**c_p1, "use_rtv": False}
@@ -69,7 +76,7 @@ def _kernel_specs(modules: Dict[str, Any]) -> List[Dict[str, Any]]:
         ("lr", "fp32"), ("weight_decay", "fp32"), ("eps", "fp32"),
         ("bound_ratio", "fp32"), ("bound_floor", "fp32"),
         ("variance_temper", "fp32"), ("inv_sqrt_bc2_prev", "fp32"),
-        ("seed", "i32"), ("step_i32", "i32"),
+        ("seed", "i32"), ("step_i32", "i32"), ("shard_offset", "i32"),
     ]
     dual_p1_tail = [
         ("beta1", "fp32"), ("beta2", "fp32"), ("c1", "fp32"), ("c2", "fp32"),
@@ -81,19 +88,19 @@ def _kernel_specs(modules: Dict[str, Any]) -> List[Dict[str, Any]]:
         ("eps", "fp32"), ("clamp_min", "fp32"),
         ("bound_ratio", "fp32"), ("bound_floor", "fp32"),
         ("variance_temper", "fp32"), ("inv_sqrt_bc2_prev", "fp32"),
-        ("seed", "i32"), ("step_i32", "i32"),
+        ("seed", "i32"), ("step_i32", "i32"), ("shard_offset", "i32"),
     ]
     tdclm_tail = [
         ("beta1", "fp32"), ("lr", "fp32"), ("weight_decay", "fp32"),
         ("eps", "fp32"), ("lam", "fp32"),
         ("bound_ratio", "fp32"), ("bound_floor", "fp32"),
-        ("seed", "i32"), ("step_i32", "i32"),
+        ("seed", "i32"), ("step_i32", "i32"), ("shard_offset", "i32"),
     ]
     tdclm_p2_tail = [
         ("total_elements", "fp32"), ("beta1", "fp32"), ("lr", "fp32"),
         ("weight_decay", "fp32"), ("eps", "fp32"), ("lam", "fp32"),
         ("clamp_min", "fp32"), ("bound_ratio", "fp32"), ("bound_floor", "fp32"),
-        ("seed", "i32"), ("step_i32", "i32"),
+        ("seed", "i32"), ("step_i32", "i32"), ("shard_offset", "i32"),
     ]
     return [
         {
@@ -243,6 +250,9 @@ def _validate_elf_artifact(raw: bytes, label: str) -> None:
     leaks = [m.group(0) for m in DRIVE_PATH_RE.finditer(raw) if not m.group(0).startswith(b"s://")]
     if leaks:
         raise RuntimeError(f"{label}: embedded absolute host path detected: {leaks[0][:48]!r}")
+    for marker in (b"\\Users\\", b"/Users/", b"/home/"):
+        if marker in raw:
+            raise RuntimeError(f"{label}: embedded host home path marker detected: {marker!r}")
 
 
 def _compile_target(
@@ -264,7 +274,12 @@ def _compile_target(
     compiled = tc.compile(
         src,
         target=target,
-        options={"num_warps": spec["num_warps"], "num_stages": spec["num_stages"], "debug": False},
+        options={
+            "num_warps": spec["num_warps"],
+            "num_stages": spec["num_stages"],
+            "debug": False,
+            "enable_fp_fusion": True,
+        },
     )
     raw: bytes = compiled.asm[asm_key]
     arch = arch_cfg["arch"]
@@ -287,6 +302,7 @@ def _compile_target(
         "arch": arch,
         "family": arch_cfg["family"],
         "binary_path": rel_path,
+        "sha256": hashlib.sha256(raw).hexdigest(),
         "shared_memory_bytes": int(compiled.metadata.shared),
         "num_registers": 0,
         "warp_size": arch_cfg["warp_size"],

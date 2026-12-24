@@ -132,6 +132,7 @@ def materialize_token_batch(
     position_ids = np.zeros((B, T), dtype=np.int64)
     attention_mask = np.zeros((B, T), dtype=bool)
     is_cont_arr = np.zeros((B,), dtype=bool) if include_continuation else None
+    base_arange = np.arange(T, dtype=np.int64)
     cu_seqlens: list[list[int]] = []
     source_refs: list[tuple[str, int]] = []
 
@@ -146,17 +147,20 @@ def materialize_token_batch(
             if seg_len <= 0:
                 break
             end = cursor + seg_len
-            arr = np.asarray(toks[:seg_len], dtype=np.int64)
+            arr = toks[:seg_len] if isinstance(toks, np.ndarray) else np.asarray(toks[:seg_len], dtype=np.int64)
             input_ids[b, cursor:end] = arr
 
             if shift_labels:
                 # Shift causal targets within this segment; mask targets by loss_mask[t + 1].
                 if seg_len > 1:
-                    tgt = arr[1:].copy()
-                    if seg.loss_mask is not None:
-                        lm_next = np.asarray(seg.loss_mask[1:seg_len], dtype=bool)
-                        tgt[~lm_next] = ign
-                    labels[b, cursor : end - 1] = tgt
+                    if seg.loss_mask is None:
+                        labels[b, cursor : end - 1] = arr[1:]
+                    else:
+                        lm = seg.loss_mask
+                        lm_next = lm[1:seg_len] if isinstance(lm, np.ndarray) else np.asarray(lm[1:seg_len], dtype=bool)
+                        dst = labels[b, cursor : end - 1]
+                        dst[:] = arr[1:]
+                        dst[~lm_next] = ign
                 if seg.next_token is not None and seg.next_loss_mask and seg_len == len(toks):
                     labels[b, end - 1] = int(seg.next_token)
                 if seg.prefix_mask_len > 0:
@@ -165,13 +169,14 @@ def materialize_token_batch(
             else:
                 # Keep unshifted targets for models that shift labels[:, 1:] internally, while
                 # masking the start of subsequent packed segments to prevent cross-document leakage.
-                tgt = arr.copy()
+                dst = labels[b, cursor:end]
+                dst[:] = arr
                 if seg.loss_mask is not None:
-                    lm_cur = np.asarray(seg.loss_mask[:seg_len], dtype=bool)
-                    tgt[~lm_cur] = ign
+                    lm = seg.loss_mask
+                    lm_cur = lm[:seg_len] if isinstance(lm, np.ndarray) else np.asarray(lm[:seg_len], dtype=bool)
+                    dst[~lm_cur] = ign
                 if doc_idx > 1:
-                    tgt[0] = ign
-                labels[b, cursor:end] = tgt
+                    dst[0] = ign
                 if seg.prefix_mask_len > 0:
                     mask_start = cursor + 1
                     mask_end = cursor + min(seg.prefix_mask_len + 1, seg_len)
@@ -180,7 +185,10 @@ def materialize_token_batch(
 
             doc_ids[b, cursor:end] = doc_idx
             pos_start = 0 if chunk_local else seg.pos_offset
-            position_ids[b, cursor:end] = np.arange(pos_start, pos_start + seg_len, dtype=np.int64)
+            if pos_start == 0:
+                position_ids[b, cursor:end] = base_arange[:seg_len]
+            else:
+                position_ids[b, cursor:end] = base_arange[:seg_len] + pos_start
             attention_mask[b, cursor:end] = True
             if seg.is_final:
                 source_refs.append((seg.source_name, seg.row_idx))

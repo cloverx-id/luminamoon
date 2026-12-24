@@ -226,8 +226,8 @@ pub fn clean_batch_records(
     py.detach(|| crate::postprocess::process_batch_parallel(&records, &cfg))
 }
 
-fn run_fused_indexed(
-    records: &[String],
+fn run_fused_indexed_strs<'a>(
+    records: &[&'a str],
     post_cfg: &PostProcessConfig,
     filter_quality: bool,
     qual_cfg: &crate::quality::QualityConfig,
@@ -235,13 +235,15 @@ fn run_fused_indexed(
     commit_dedup: bool,
     batch_id: u64,
 ) -> crate::error::Result<(crate::string_tensor::StringTensor, Vec<usize>)> {
+    use std::borrow::Cow;
+
     let need_hash = deduplicator.is_some();
     // Pre-compute 128-bit dedup hashes in parallel BEFORE acquiring the mutex.
-    let candidates: Vec<(usize, String, u128)> = records
+    let candidates: Vec<(usize, Cow<'a, str>, u128)> = records
         .par_iter()
         .enumerate()
-        .filter_map(|(idx, raw)| {
-            let cleaned = crate::postprocess::process_single_record(raw, post_cfg)?;
+        .filter_map(|(idx, &raw)| {
+            let cleaned = crate::postprocess::process_single_record_cow(raw, post_cfg)?;
             if filter_quality && !crate::quality::passes_quality_fast(&cleaned, qual_cfg) {
                 return None;
             }
@@ -270,16 +272,10 @@ fn run_fused_indexed(
         }
         (unique, indices)
     } else {
-        let mut unique = Vec::with_capacity(candidates.len());
-        let mut indices = Vec::with_capacity(candidates.len());
-        for (idx, s, _) in candidates {
-            unique.push(s);
-            indices.push(idx);
-        }
-        (unique, indices)
+        candidates.into_iter().map(|(idx, s, _)| (s, idx)).unzip()
     };
 
-    let tensor = crate::string_tensor::StringTensor::try_from_strings(final_strings)?;
+    let tensor = crate::string_tensor::StringTensor::try_from_str_slice(&final_strings)?;
     Ok((tensor, survivor_indices))
 }
 
@@ -306,7 +302,7 @@ fn run_fused_indexed(
 #[allow(clippy::too_many_arguments)]
 pub fn fused_pipeline_process_batch(
     py: Python<'_>,
-    records: Vec<String>,
+    records: &Bound<'_, PyAny>,
     trim_whitespace: bool,
     normalize_newlines: bool,
     min_byte_len: usize,
@@ -324,37 +320,27 @@ pub fn fused_pipeline_process_batch(
     commit_dedup: bool,
     batch_id: u64,
 ) -> PyResult<PyStringTensor> {
-    let post_cfg = PostProcessConfig {
+    let (tensor, _) = fused_pipeline_process_batch_indexed(
+        py,
+        records,
         trim_whitespace,
         normalize_newlines,
         min_byte_len,
         max_byte_len,
         truncate_over_max,
         json_extract_key,
-    };
-    let qual_cfg = crate::quality::QualityConfig {
+        filter_quality,
         min_chars,
         max_chars,
         min_words,
         min_entropy,
         max_repetition_ratio,
         max_symbol_ratio,
-        ..Default::default()
-    };
-    let (tensor, _) = py
-        .detach(|| {
-            run_fused_indexed(
-                &records,
-                &post_cfg,
-                filter_quality,
-                &qual_cfg,
-                deduplicator,
-                commit_dedup,
-                batch_id,
-            )
-        })
-        .map_err(to_py_err)?;
-    Ok(PyStringTensor { inner: tensor })
+        deduplicator,
+        commit_dedup,
+        batch_id,
+    )?;
+    Ok(tensor)
 }
 
 #[pyfunction]
@@ -380,7 +366,7 @@ pub fn fused_pipeline_process_batch(
 #[allow(clippy::too_many_arguments)]
 pub fn fused_pipeline_process_batch_indexed(
     py: Python<'_>,
-    records: Vec<String>,
+    records: &Bound<'_, PyAny>,
     trim_whitespace: bool,
     normalize_newlines: bool,
     min_byte_len: usize,
@@ -415,18 +401,33 @@ pub fn fused_pipeline_process_batch_indexed(
         max_symbol_ratio,
         ..Default::default()
     };
-    let (tensor, indices) = py
-        .detach(|| {
-            run_fused_indexed(
-                &records,
-                &post_cfg,
-                filter_quality,
-                &qual_cfg,
-                deduplicator,
-                commit_dedup,
-                batch_id,
-            )
+    let run = |slices: &[&str]| {
+        run_fused_indexed_strs(
+            slices,
+            &post_cfg,
+            filter_quality,
+            &qual_cfg,
+            deduplicator,
+            commit_dedup,
+            batch_id,
+        )
+    };
+    let (tensor, indices) = if let Ok(st_cell) = records.cast::<PyStringTensor>() {
+        let inner = st_cell.borrow().inner.clone();
+        py.detach(|| {
+            let slices: Vec<&str> = (0..inner.len())
+                .map(|i| inner.get(i).unwrap_or(""))
+                .collect();
+            run(&slices)
         })
-        .map_err(to_py_err)?;
+        .map_err(to_py_err)?
+    } else {
+        let owned: Vec<String> = records.extract()?;
+        py.detach(|| {
+            let slices: Vec<&str> = owned.iter().map(String::as_str).collect();
+            run(&slices)
+        })
+        .map_err(to_py_err)?
+    };
     Ok((PyStringTensor { inner: tensor }, indices))
 }

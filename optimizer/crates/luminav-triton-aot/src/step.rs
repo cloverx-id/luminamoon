@@ -279,6 +279,7 @@ impl TritonAotEngine {
                 kernel: primary_k.1.kernel_name.clone(),
                 detail: format!("step counter {step} exceeds 32-bit signed kernel limit"),
             })?;
+        let mut shard_offset_i32: i32 = 0;
         let n_u32 = u32::try_from(n).map_err(|_| TritonAotError::UnsupportedRuntimeConfig {
             kernel: primary_k.1.kernel_name.clone(),
             detail: format!("element count {n} exceeds 32-bit unsigned grid limit"),
@@ -326,7 +327,11 @@ impl TritonAotEngine {
             if needs_v {
                 args2.extend_from_slice(&[ptr(&mut variance_temper), ptr(&mut inv_sqrt_bc2_prev)]);
             }
-            args2.extend_from_slice(&[ptr(&mut seed_i32), ptr(&mut step_i32)]);
+            args2.extend_from_slice(&[
+                ptr(&mut seed_i32),
+                ptr(&mut step_i32),
+                ptr(&mut shard_offset_i32),
+            ]);
             self.launch_raw(pass2_k, grid_x, &args2)
         } else {
             let mut args = bufs.base_args(needs_v, &mut n_i32);
@@ -346,7 +351,11 @@ impl TritonAotEngine {
             if needs_v {
                 args.extend_from_slice(&[ptr(&mut variance_temper), ptr(&mut inv_sqrt_bc2_prev)]);
             }
-            args.extend_from_slice(&[ptr(&mut seed_i32), ptr(&mut step_i32)]);
+            args.extend_from_slice(&[
+                ptr(&mut seed_i32),
+                ptr(&mut step_i32),
+                ptr(&mut shard_offset_i32),
+            ]);
             self.launch_raw(primary_k, grid_x, &args)?;
 
             if let Some(ema_k) = secondary_k {

@@ -304,7 +304,7 @@ Most setups work straight from a prebuilt wheel; building from source is only ne
 - **Linux CUDA (`sm_75+`):** Prebuilt `manylinux` wheels (Python `3.10` to `3.15+`, with Linux CI also testing free-threaded `3.14t`/`3.15t`) + Triton JIT (`pip install "luminamoon[gpu]"`). On **Colab / Kaggle T4 (`sm_75`)**, pair `torch.float16` (`master_weights="none"` or `"semi"`) or `torch.amp.autocast("cuda", dtype=torch.float16)` with `torch.amp.GradScaler("cuda")` so layer gradients do not underflow during `loss.backward()`.
 - **Windows (`win_amd64`):** Prebuilt wheel runs out of the box on CPU (Rust SIMD) and CUDA (PyTorch `eager`) even without Visual Studio C++ Build Tools; install `triton-windows` + MSVC `cl.exe` when you want fused Triton GPU kernels.
 - **macOS Apple Silicon (`macosx_11_0_arm64`):** Prebuilt wheel runs CPU tensors via Rust ARM64 `NEON`, and PyTorch `MPS` tensors via PyTorch `eager` on Metal (Triton JIT targets CUDA/XPU).
-- **AMD `ROCm`:** PyTorch ROCm GPU tensors route through Triton JIT (when available) or PyTorch `eager`, while host-backed Rust Triton AOT includes 5 ROCm targets (`gfx908..gfx1103`).
+- **AMD `ROCm`:** PyTorch ROCm GPU tensors route through Triton JIT (when available) or PyTorch `eager`, while host-backed Rust Triton AOT includes 10 ROCm targets (`gfx908..gfx1250`).
 - **Universal fallback wheel (`py3-none-any`):** Pure-Python fallback when no platform wheel matches your machine (PyTorch `eager` / NumPy and `blake2b_128` hashing).
 - **Opt-in Cargo features (source build only):**
 

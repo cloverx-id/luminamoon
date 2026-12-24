@@ -27,7 +27,10 @@ pub type HipDeviceptr = *mut c_void;
 pub const HIP_SUCCESS: HipError = 0;
 pub const HIP_MEMCPY_HOST_TO_DEVICE: c_uint = 1;
 pub const HIP_MEMCPY_DEVICE_TO_HOST: c_uint = 2;
-pub const SUPPORTED_ROCM_ARCHS: &[&str] = &["gfx908", "gfx90a", "gfx942", "gfx1100", "gfx1103"];
+pub const SUPPORTED_ROCM_ARCHS: &[&str] = &[
+    "gfx908", "gfx90a", "gfx942", "gfx950", "gfx1100", "gfx1103", "gfx1151", "gfx1200", "gfx1201",
+    "gfx1250",
+];
 
 #[repr(C, align(16))]
 pub struct HipDevicePropBuffer {

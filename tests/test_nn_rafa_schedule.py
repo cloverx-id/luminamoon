@@ -122,6 +122,7 @@ def test_flash_ra_attn_swizzle_ptx_compilation() -> None:
         "BIAS_IS_RATIONAL": False,
         "CHECK_HUB_Q": False,
         "RECORD_BLOCK_MASK": False,
+        "SAVE_STATS": True,
         "HEAD_DIM": 64,
         "BLOCK_D": 64,
         "EVEN_D": True,

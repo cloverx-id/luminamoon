@@ -7,9 +7,10 @@ from typing import Any, Callable, Optional, Tuple
 
 from ._attention_dispatch import AttentionBackend, dispatch_attention, validate_attention_backend
 from ._causal_check import assert_causal_no_leak
-from ._compat import BaseModule, _HAS_TORCH, _is_torch_compiling, nn, torch
+from ._compat import BaseModule, _HAS_TORCH, _HAS_TRITON, _is_torch_compiling, nn, torch
 from ._latent_attention import SlotCrossAttention
 from ._orthogonal_hub import OrthogonalHub
+from .kernels._gate_kernels import triton_directive_gate_film
 from .norm import RaNorm
 
 
@@ -57,9 +58,13 @@ class DirectiveGate(BaseModule):
         if d_in.shape[1] == 0:
             return h
         d_vec = self.directive_norm(self.directive_proj(d_in.mean(dim=1, keepdim=True)))
+        gamma, beta = self.film(d_vec).chunk(2, dim=-1)
+        if _HAS_TRITON and h.is_cuda and not _is_torch_compiling():
+            fused = triton_directive_gate_film(h, d_vec, gamma, beta, self.logit_scale, self.eps)
+            if fused is not None:
+                return fused
         align = torch.nn.functional.cosine_similarity(h, d_vec, dim=-1, eps=self.eps).unsqueeze(-1)
         gate = torch.sigmoid(self.logit_scale * align)
-        gamma, beta = self.film(d_vec).chunk(2, dim=-1)
         return h * (0.25 + 1.75 * gate) * (1.0 + gamma) + gate * beta
 
     def extra_repr(self) -> str:

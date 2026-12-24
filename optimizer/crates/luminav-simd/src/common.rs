@@ -185,6 +185,32 @@ pub(crate) unsafe fn ra_norm_terms_avx2(
     )
 }
 
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f,fma")]
+#[inline]
+pub(crate) unsafe fn ra_norm_terms_avx512(
+    z: std::arch::x86_64::__m512,
+    b_vec: std::arch::x86_64::__m512,
+    one_vec: std::arch::x86_64::__m512,
+    inf_vec: std::arch::x86_64::__m512,
+    sign_mask_i32: std::arch::x86_64::__m512i,
+) -> (
+    std::arch::x86_64::__m512,
+    std::arch::x86_64::__m512,
+    std::arch::x86_64::__m512,
+) {
+    use std::arch::x86_64::*;
+    let abs_z = _mm512_abs_ps(z);
+    let is_inf = _mm512_cmp_ps_mask::<_CMP_EQ_OQ>(abs_z, inf_vec);
+    let inv_m = _mm512_div_ps(one_vec, _mm512_max_ps(b_vec, abs_z));
+    let ub = _mm512_mul_ps(b_vec, inv_m);
+    let ua = _mm512_mask_mov_ps(_mm512_mul_ps(abs_z, inv_m), is_inf, one_vec);
+    let sign_bits = _mm512_and_si512(_mm512_castps_si512(z), sign_mask_i32);
+    let sign_one = _mm512_castsi512_ps(_mm512_or_si512(sign_bits, _mm512_castps_si512(one_vec)));
+    let uz = _mm512_mask_mov_ps(_mm512_mul_ps(z, inv_m), is_inf, sign_one);
+    (ub, ua, uz)
+}
+
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
 #[inline]

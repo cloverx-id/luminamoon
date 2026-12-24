@@ -8,92 +8,147 @@ if TYPE_CHECKING:
     _ra_softmax_fwd_kernel: Any = None
     _ra_softmax_bwd_kernel: Any = None
 elif HAS_TRITON:
+    def _prune_softmax_configs(configs: Any, named_args: Any, **kwargs: Any) -> Any:
+        block_size = int(named_args.get("BLOCK_SIZE", kwargs.get("BLOCK_SIZE", 512)))
+        if block_size <= 1024:
+            # Single- and two-warp configs avoid cross-warp __syncthreads() across the 5 row reductions.
+            kept = [c for c in configs if c.num_warps <= 2]
+        else:
+            kept = [c for c in configs if c.num_warps >= 2]
+        return kept if kept else configs[-1:]
+
+    _SOFTMAX_CONFIGS = [
+        triton.Config({"ROWS_PER_CTA": 1}, num_warps=1),
+        triton.Config({"ROWS_PER_CTA": 4}, num_warps=1),
+        triton.Config({"ROWS_PER_CTA": 1}, num_warps=2),
+        triton.Config({"ROWS_PER_CTA": 4}, num_warps=2),
+        triton.Config({"ROWS_PER_CTA": 1}, num_warps=4),
+        triton.Config({"ROWS_PER_CTA": 4}, num_warps=4),
+        triton.Config({"ROWS_PER_CTA": 1}, num_warps=8),
+    ]
+
+    @triton.autotune(
+        configs=_SOFTMAX_CONFIGS,
+        key=["N"],
+        prune_configs_by={"early_config_prune": _prune_softmax_configs},
+    )
     @triton.jit
     def _ra_softmax_fwd_kernel(
         scores_ptr,
         out_ptr,
-        stride_row,
+        n_rows,
         N: tl.constexpr,
         scale: tl.constexpr,
+        EVEN_N: tl.constexpr,
         BLOCK_SIZE: tl.constexpr,
+        ROWS_PER_CTA: tl.constexpr,
     ):
-        row_idx = tl.program_id(0).to(tl.int64)
-        row_scores = scores_ptr + row_idx * stride_row
-        row_out = out_ptr + row_idx * stride_row
-
+        pid = tl.program_id(0)
         cols = tl.arange(0, BLOCK_SIZE)
         mask = cols < N
+        row_base = pid * ROWS_PER_CTA
 
-        s = tl.load(row_scores + cols, mask=mask, other=-float("inf")).to(tl.float32)
+        for r in range(0, ROWS_PER_CTA):
+            row_idx = row_base + r
+            if row_idx < n_rows:
+                off = row_idx.to(tl.int64) * N
+                s = (
+                    tl.load(scores_ptr + off + cols).to(tl.float32)
+                    if EVEN_N
+                    else tl.load(scores_ptr + off + cols, mask=mask, other=-float("inf")).to(tl.float32)
+                )
+                s_safe = tl.where(s == s, s, -float("inf"))
+                max_s = tl.max(s_safe, axis=0)
+                finite = (
+                    (s > -float("inf")) & (s < float("inf"))
+                    if EVEN_N
+                    else (mask & (s > -float("inf")) & (s < float("inf")))
+                )
+                delta = tl.where(finite, tl.where(s == max_s, 0.0, max_s - s), float("inf"))
 
-        s_safe = tl.where(s == s, s, -float("inf"))
-        max_s = tl.max(s_safe, axis=0)
-        finite = mask & (s > -float("inf")) & (s < float("inf"))
-        delta = tl.where(finite, tl.where(s == max_s, 0.0, max_s - s), float("inf"))
+                u = delta * scale
+                q = tl.where(finite, tl.maximum(1.0 - u, 0.0) / (1.0 + u), 0.0)
 
-        u = delta * scale
-        num = tl.maximum(1.0 - u, 0.0)
-        den = 1.0 + u
-        q = tl.where(finite, num / den, 0.0)
+                q2 = q * q
+                q4 = q2 * q2
+                phi = tl.where(finite, q4 * q4, 0.0)
 
-        q2 = q * q
-        q4 = q2 * q2
-        phi = tl.where(finite, q4 * q4, 0.0)
+                sum_phi = tl.sum(phi, axis=0)
+                inv_sum = 1.0 / tl.where(sum_phi > 0.0, sum_phi, 1.0)
+                if EVEN_N:
+                    tl.store(out_ptr + off + cols, phi * inv_sum)
+                else:
+                    tl.store(out_ptr + off + cols, phi * inv_sum, mask=mask)
 
-        sum_phi = tl.sum(phi, axis=0)
-        safe_sum = tl.where(sum_phi > 0.0, sum_phi, 1.0)
-        tl.store(row_out + cols, phi / safe_sum, mask=mask)
-
+    @triton.autotune(
+        configs=_SOFTMAX_CONFIGS,
+        key=["N"],
+        prune_configs_by={"early_config_prune": _prune_softmax_configs},
+    )
     @triton.jit
     def _ra_softmax_bwd_kernel(
         scores_ptr,
-        out_ptr,
         grad_out_ptr,
         grad_scores_ptr,
-        stride_row,
+        n_rows,
         N: tl.constexpr,
         scale: tl.constexpr,
+        EVEN_N: tl.constexpr,
         BLOCK_SIZE: tl.constexpr,
+        ROWS_PER_CTA: tl.constexpr,
     ):
-        row_idx = tl.program_id(0).to(tl.int64)
-        offset = row_idx * stride_row
-
+        pid = tl.program_id(0)
         cols = tl.arange(0, BLOCK_SIZE)
         mask = cols < N
+        row_base = pid * ROWS_PER_CTA
 
-        s = tl.load(scores_ptr + offset + cols, mask=mask, other=-float("inf")).to(tl.float32)
-        p = tl.load(out_ptr + offset + cols, mask=mask, other=0.0).to(tl.float32)
-        g = tl.load(grad_out_ptr + offset + cols, mask=mask, other=0.0).to(tl.float32)
+        for r in range(0, ROWS_PER_CTA):
+            row_idx = row_base + r
+            if row_idx < n_rows:
+                off = row_idx.to(tl.int64) * N
+                if EVEN_N:
+                    s = tl.load(scores_ptr + off + cols).to(tl.float32)
+                    g = tl.load(grad_out_ptr + off + cols).to(tl.float32)
+                else:
+                    s = tl.load(scores_ptr + off + cols, mask=mask, other=-float("inf")).to(tl.float32)
+                    g = tl.load(grad_out_ptr + off + cols, mask=mask, other=0.0).to(tl.float32)
 
-        s_safe = tl.where(s == s, s, -float("inf"))
-        max_s = tl.max(s_safe, axis=0)
-        finite = mask & (s > -float("inf")) & (s < float("inf"))
-        is_max = (s == max_s) & finite
-        first_max_col = tl.min(tl.where(is_max, cols, N), axis=0)
-        is_first_max = (cols == first_max_col) & (first_max_col < N)
+                s_safe = tl.where(s == s, s, -float("inf"))
+                max_s = tl.max(s_safe, axis=0)
+                finite = (
+                    (s > -float("inf")) & (s < float("inf"))
+                    if EVEN_N
+                    else (mask & (s > -float("inf")) & (s < float("inf")))
+                )
+                is_max = (s == max_s) & finite
+                first_max_col = tl.min(tl.where(is_max, cols, N), axis=0)
+                is_first_max = (cols == first_max_col) & (first_max_col < N)
 
-        delta = tl.where(finite, tl.where(s == max_s, 0.0, max_s - s), float("inf"))
-        u = delta * scale
-        active = finite & (u < 1.0)
-        safe_u = tl.where(active, u, 0.0)
+                delta = tl.where(finite, tl.where(s == max_s, 0.0, max_s - s), float("inf"))
+                u = delta * scale
+                active = finite & (u < 1.0)
+                safe_u = tl.where(active, u, 0.0)
 
-        inv_1pu = 1.0 / (1.0 + safe_u)
-        q = tl.where(active, (1.0 - safe_u) * inv_1pu, 0.0)
-        q2 = q * q
-        q4 = q2 * q2
-        q7 = q * q2 * q4
-        phi = tl.where(active, q4 * q4, 0.0)
-        sum_phi = tl.sum(phi, axis=0)
-        safe_sum = tl.where(sum_phi > 0.0, sum_phi, 1.0)
+                inv_1pu = 1.0 / (1.0 + safe_u)
+                q = tl.where(active, (1.0 - safe_u) * inv_1pu, 0.0)
+                q2 = q * q
+                q4 = q2 * q2
+                q7 = q * q2 * q4
+                phi = tl.where(active, q4 * q4, 0.0)
+                sum_phi = tl.sum(phi, axis=0)
+                inv_sum = 1.0 / tl.where(sum_phi > 0.0, sum_phi, 1.0)
 
-        sum_gp = tl.sum(tl.where(active & (p != 0.0), g * p, 0.0), axis=0)
-        # Factored single-division form avoids dividing by (1 - u^2) near u -> 1^-.
-        pw = ((16.0 * scale) / safe_sum) * q7 * (inv_1pu * inv_1pu)
-        ds_direct = tl.where(active, pw * (g - sum_gp), 0.0)
+                # Recompute p = phi * inv_sum in registers to avoid a redundant full-tensor HBM load.
+                sum_gp = tl.sum(tl.where(active, g * phi, 0.0), axis=0) * inv_sum
+                pw = (16.0 * scale * inv_sum) * q7 * (inv_1pu * inv_1pu)
+                ds_direct = tl.where(active, pw * (g - sum_gp), 0.0)
 
-        sum_ds = tl.sum(ds_direct, axis=0)
-        ds = ds_direct - tl.where(is_first_max, sum_ds, 0.0)
-        tl.store(grad_scores_ptr + offset + cols, ds, mask=mask)
+                sum_ds = tl.sum(ds_direct, axis=0)
+                ds = ds_direct - tl.where(is_first_max, sum_ds, 0.0)
+                if EVEN_N:
+                    tl.store(grad_scores_ptr + off + cols, ds)
+                else:
+                    tl.store(grad_scores_ptr + off + cols, ds, mask=mask)
 else:
     _ra_softmax_fwd_kernel = None
     _ra_softmax_bwd_kernel = None
@@ -126,15 +181,16 @@ def triton_ra_softmax(
 
     out = torch.empty_like(scores)
     n_rows = scores.numel() // N
-    num_warps = 4 if BLOCK_SIZE <= 1024 else 8
-    _ra_softmax_fwd_kernel[(n_rows,)](
+    even_n = N == BLOCK_SIZE
+    grid = lambda meta: (triton.cdiv(n_rows, meta["ROWS_PER_CTA"]),)
+    _ra_softmax_fwd_kernel[grid](
         scores,
         out,
-        N,
+        n_rows,
         N=N,
         scale=float(scale),
+        EVEN_N=even_n,
         BLOCK_SIZE=BLOCK_SIZE,
-        num_warps=num_warps,
         enable_fp_fusion=True,
     )
     return out
@@ -172,24 +228,22 @@ def triton_ra_softmax_backward(
 
     if not scores.is_contiguous():
         scores = scores.contiguous()
-    if not out.is_contiguous():
-        out = out.contiguous()
     if not grad_out.is_contiguous():
         grad_out = grad_out.contiguous()
 
     grad_scores = torch.empty_like(scores)
     n_rows = scores.numel() // N
-    num_warps = 4 if BLOCK_SIZE <= 1024 else 8
-    _ra_softmax_bwd_kernel[(n_rows,)](
+    even_n = N == BLOCK_SIZE
+    grid = lambda meta: (triton.cdiv(n_rows, meta["ROWS_PER_CTA"]),)
+    _ra_softmax_bwd_kernel[grid](
         scores,
-        out,
         grad_out,
         grad_scores,
-        N,
+        n_rows,
         N=N,
         scale=float(scale),
+        EVEN_N=even_n,
         BLOCK_SIZE=BLOCK_SIZE,
-        num_warps=num_warps,
         enable_fp_fusion=True,
     )
     return grad_scores

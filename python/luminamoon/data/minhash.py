@@ -4,13 +4,15 @@ from collections.abc import Sequence
 from typing import Any, overload
 
 from ._ffi import MinHashDeduplicator as _RawMinHashDeduplicator
+from ._ffi import StringTensor as _RawStringTensor
+from .string_tensor import StringTensor
 
 
 class MinHashDeduplicator:
     """Fuzzy near-duplicate detector using fast single-hash MinHash + auto-tuned LSH in Rust.
 
     Features:
-    - Single 128-bit XXH3 hash per shingle expanded to `num_perm` universal permutations.
+    - Densified One-Permutation Hashing (O(L + P)) over character k-shingles.
     - Auto-tuned `(num_bands, rows_per_band)` aligned to `threshold` on the LSH S-curve.
     - Parallel Rayon batch filtering without Python GIL (`filter_batch`).
     """
@@ -38,8 +40,23 @@ class MinHashDeduplicator:
         """Estimates Jaccard similarity between two texts using MinHash signatures."""
         return self._raw.similarity(text_a, text_b)
 
-    def filter_batch(self, texts: Sequence[str]) -> list[str]:
-        """Filters a sequence of texts in parallel using Rust Rayon + LSH."""
+    @overload
+    def filter_batch(self, texts: StringTensor) -> StringTensor: ...
+
+    @overload
+    def filter_batch(self, texts: Sequence[str]) -> list[str]: ...
+
+    def filter_batch(self, texts: Sequence[str] | StringTensor) -> list[str] | StringTensor:
+        """Filters a sequence of texts or StringTensor in parallel using Rust Rayon + LSH."""
+        if isinstance(texts, StringTensor):
+            if len(texts) == 0:
+                return StringTensor()
+            if hasattr(self._raw, "filter_batch"):
+                res: Any = self._raw.filter_batch(texts._raw)
+                if isinstance(res, _RawStringTensor):
+                    return StringTensor(res)
+                return StringTensor.from_list(res)
+            return StringTensor.from_list([t for t in texts if self.is_unique(t)])
         if not texts:
             return []
         if hasattr(self._raw, "filter_batch"):
@@ -71,9 +88,12 @@ class MinHashDeduplicator:
     def __call__(self, target: str) -> bool: ...  # pyright: ignore[reportOverlappingOverload]
 
     @overload
+    def __call__(self, target: StringTensor) -> StringTensor: ...
+
+    @overload
     def __call__(self, target: Sequence[str]) -> list[str]: ...
 
-    def __call__(self, target: str | Sequence[str]) -> bool | list[str]:
+    def __call__(self, target: str | Sequence[str] | StringTensor) -> bool | list[str] | StringTensor:
         if isinstance(target, str):
             return self.is_unique(target)
         return self.filter_batch(target)

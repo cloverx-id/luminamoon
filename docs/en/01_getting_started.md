@@ -12,7 +12,7 @@ Setup guide, system requirements, source compilation, hardware verification, and
 - **Hardware Accelerators (Optional)**:
     - CPU SIMD: x86_64 processor supporting AVX2 or AVX-512 (F, DQ, BW, VL), or ARM64 processor with NEON (supported by both Optimizer and Data Engine).
     - CubeCL Portable GPU (optional Cargo feature): Cross-vendor GPU compute via `wgpu`, Vulkan, Metal, CUDA, HIP, or CPU backends (`luminav-cubecl`).
-    - Triton AOT / JIT: NVIDIA CUDA (SM75–SM120) or AMD ROCm (`gfx908`, `gfx90a`, `gfx942`, `gfx1100`, `gfx1103`) with `triton >= 3.0.0` (or `triton-windows`) for JIT, or pre-compiled AOT ELF64 binaries via Rust.
+    - Triton AOT / JIT: NVIDIA CUDA (SM75–SM121) or AMD ROCm (`gfx908`, `gfx90a`, `gfx942`, `gfx950`, `gfx1100`, `gfx1103`, `gfx1151`, `gfx1200`, `gfx1201`, `gfx1250`) with `triton >= 3.0.0` (or `triton-windows`) for JIT, or pre-compiled AOT ELF64 binaries via Rust.
 
 ## Installation
 

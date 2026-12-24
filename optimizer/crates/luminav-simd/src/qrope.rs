@@ -3,7 +3,7 @@ use rayon::prelude::*;
 const PARALLEL_QROPE_ROWS: usize = 256;
 
 #[inline(always)]
-fn qrope_row_scalar(
+pub(crate) fn qrope_row_scalar(
     x_row: &[f32],
     out_row: &mut [f32],
     cl_row: &[f32],
@@ -205,6 +205,16 @@ fn qrope_row_f32(
 ) {
     #[cfg(target_arch = "x86_64")]
     {
+        if std::arch::is_x86_feature_detected!("avx512f")
+            && std::arch::is_x86_feature_detected!("fma")
+        {
+            unsafe {
+                crate::qrope_avx512::qrope_row_avx512(
+                    x_row, out_row, cl_row, sl_row, cr_row, sr_row, sign,
+                );
+            }
+            return;
+        }
         if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma")
         {
             unsafe {
@@ -263,21 +273,29 @@ pub fn qrope_batch_f32(
     }
 
     if total_rows >= PARALLEL_QROPE_ROWS {
-        x.par_chunks_exact(d_head)
-            .zip(out.par_chunks_exact_mut(d_head))
+        let rows_per_task = (16_384 / d_head).clamp(1, 64);
+        let task_elems = rows_per_task * d_head;
+        x.par_chunks(task_elems)
+            .zip(out.par_chunks_mut(task_elems))
             .enumerate()
-            .for_each(|(row_idx, (x_row, out_row))| {
-                let pos = row_idx % seq_len;
-                let t_off = pos * num_quaternions;
-                qrope_row_f32(
-                    x_row,
-                    out_row,
-                    &cos_l[t_off..t_off + num_quaternions],
-                    &sin_l[t_off..t_off + num_quaternions],
-                    &cos_r[t_off..t_off + num_quaternions],
-                    &sin_r[t_off..t_off + num_quaternions],
-                    sign,
-                );
+            .for_each(|(ti, (xc, oc))| {
+                let base_row = ti * rows_per_task;
+                for (r, (x_row, out_row)) in xc
+                    .chunks_exact(d_head)
+                    .zip(oc.chunks_exact_mut(d_head))
+                    .enumerate()
+                {
+                    let t_off = ((base_row + r) % seq_len) * num_quaternions;
+                    qrope_row_f32(
+                        x_row,
+                        out_row,
+                        &cos_l[t_off..t_off + num_quaternions],
+                        &sin_l[t_off..t_off + num_quaternions],
+                        &cos_r[t_off..t_off + num_quaternions],
+                        &sin_r[t_off..t_off + num_quaternions],
+                        sign,
+                    );
+                }
             });
     } else {
         for (row_idx, (x_row, out_row)) in x
