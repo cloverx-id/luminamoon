@@ -1,91 +1,9 @@
 use hashbrown::{HashMap, HashSet};
 use rayon::prelude::*;
-use xxhash_rust::xxh3::{xxh3_64, xxh3_128};
+
+use crate::minhash_oph::{densify_large, densify_small, fast_bin, for_each_shingle, hash_bands};
 
 pub const DEFAULT_MINHASH_PERMUTATIONS: usize = 64;
-
-#[inline]
-fn mix64(mut z: u64) -> u64 {
-    z ^= z >> 33;
-    z = z.wrapping_mul(0xff51_afd7_ed55_8ccd);
-    z ^= z >> 33;
-    z = z.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
-    z ^= z >> 33;
-    z
-}
-
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx512f,avx512dq")]
-unsafe fn update_mins_from_shingle_avx512(h1: u64, h2: u64, mins: &mut [u64]) {
-    use std::arch::x86_64::*;
-    let c1 = _mm512_set1_epi64(0xff51_afd7_ed55_8ccd_u64 as i64);
-    let c2 = _mm512_set1_epi64(0xc4ce_b9fe_1a85_ec53_u64 as i64);
-    let step8 = _mm512_set1_epi64(h2.wrapping_mul(8) as i64);
-    let mut acc = _mm512_setr_epi64(
-        h1 as i64,
-        h1.wrapping_add(h2) as i64,
-        h1.wrapping_add(h2.wrapping_mul(2)) as i64,
-        h1.wrapping_add(h2.wrapping_mul(3)) as i64,
-        h1.wrapping_add(h2.wrapping_mul(4)) as i64,
-        h1.wrapping_add(h2.wrapping_mul(5)) as i64,
-        h1.wrapping_add(h2.wrapping_mul(6)) as i64,
-        h1.wrapping_add(h2.wrapping_mul(7)) as i64,
-    );
-
-    let chunks = mins.len() / 8;
-    let ptr = mins.as_mut_ptr();
-    for c in 0..chunks {
-        let mut z = acc;
-        z = _mm512_xor_si512(z, _mm512_srli_epi64::<33>(z));
-        z = _mm512_mullo_epi64(z, c1);
-        z = _mm512_xor_si512(z, _mm512_srli_epi64::<33>(z));
-        z = _mm512_mullo_epi64(z, c2);
-        z = _mm512_xor_si512(z, _mm512_srli_epi64::<33>(z));
-        unsafe {
-            let p = ptr.add(c * 8).cast();
-            let cur = _mm512_loadu_si512(p);
-            _mm512_storeu_si512(p, _mm512_min_epu64(cur, z));
-        }
-        acc = _mm512_add_epi64(acc, step8);
-    }
-
-    let rem_start = chunks * 8;
-    if rem_start < mins.len() {
-        let mut s_acc = h1.wrapping_add(h2.wrapping_mul(rem_start as u64));
-        for min_val in &mut mins[rem_start..] {
-            let perm = mix64(s_acc);
-            if perm < *min_val {
-                *min_val = perm;
-            }
-            s_acc = s_acc.wrapping_add(h2);
-        }
-    }
-}
-
-#[inline]
-fn update_mins_from_shingle(bytes: &[u8], mins: &mut [u64]) {
-    // Compute a single 128-bit XXH3 hash per shingle and derive k permutations
-    // via Kirsch-Mitzenmacher double hashing + MurmurHash3 fmix64 finalizer.
-    let h128 = xxh3_128(bytes);
-    let h1 = h128 as u64;
-    let h2 = ((h128 >> 64) as u64) | 1;
-    #[cfg(target_arch = "x86_64")]
-    if mins.len() >= 8
-        && std::arch::is_x86_feature_detected!("avx512f")
-        && std::arch::is_x86_feature_detected!("avx512dq")
-    {
-        unsafe { update_mins_from_shingle_avx512(h1, h2, mins) };
-        return;
-    }
-    let mut acc = h1;
-    for min_val in mins.iter_mut() {
-        let perm = mix64(acc);
-        if perm < *min_val {
-            *min_val = perm;
-        }
-        acc = acc.wrapping_add(h2);
-    }
-}
 
 #[derive(Debug, Clone)]
 pub struct MinHashSignature {
@@ -96,53 +14,37 @@ pub struct MinHashSignature {
 impl MinHashSignature {
     pub fn compute_char_shingles(text: &str, k: usize, num_perm: usize) -> Self {
         let mut mins = vec![u64::MAX; num_perm];
-        if text.is_empty() {
+        if text.is_empty() || num_perm == 0 {
             return Self {
                 values: mins,
-                is_empty_doc: true,
+                is_empty_doc: text.is_empty(),
             };
         }
 
-        if text.is_ascii() {
-            let raw = text.as_bytes();
-            let effective_k = k.min(raw.len()).max(1);
-            for bytes in raw.windows(effective_k) {
-                update_mins_from_shingle(bytes, &mut mins);
-            }
-            return Self {
-                values: mins,
-                is_empty_doc: false,
-            };
+        if num_perm <= 128 {
+            let mut has_mask: u128 = 0;
+            for_each_shingle(text, k, |h| {
+                let b = fast_bin(h, num_perm);
+                let bit = 1u128 << b;
+                if (has_mask & bit) == 0 || h < mins[b] {
+                    mins[b] = h;
+                    has_mask |= bit;
+                }
+            });
+            densify_small(&mut mins, has_mask);
+        } else {
+            let mut has = vec![false; num_perm];
+            let mut any_filled = false;
+            for_each_shingle(text, k, |h| {
+                let b = fast_bin(h, num_perm);
+                if !has[b] || h < mins[b] {
+                    mins[b] = h;
+                    has[b] = true;
+                    any_filled = true;
+                }
+            });
+            densify_large(&mut mins, &has, any_filled);
         }
-
-        // Sliding window over char boundaries without allocating a Vec<usize> for the whole document.
-        let mut start_iter = text.char_indices().map(|(idx, _)| idx);
-        let mut end_iter = text.char_indices().map(|(idx, _)| idx);
-        let effective_k = k.max(1);
-        for _ in 0..effective_k {
-            if end_iter.next().is_none() {
-                update_mins_from_shingle(text.as_bytes(), &mut mins);
-                return Self {
-                    values: mins,
-                    is_empty_doc: false,
-                };
-            }
-        }
-
-        let raw = text.as_bytes();
-        let Some(mut start_b) = start_iter.next() else {
-            return Self {
-                values: mins,
-                is_empty_doc: true,
-            };
-        };
-        for end_b in end_iter {
-            update_mins_from_shingle(&raw[start_b..end_b], &mut mins);
-            if let Some(next_start) = start_iter.next() {
-                start_b = next_start;
-            }
-        }
-        update_mins_from_shingle(&raw[start_b..], &mut mins);
 
         Self {
             values: mins,
@@ -198,6 +100,23 @@ pub fn choose_optimal_lsh_params(num_perm: usize, threshold: f64) -> (usize, usi
     (best_b, best_r)
 }
 
+enum LshBucket {
+    Single(usize),
+    Many(Vec<usize>),
+}
+
+impl LshBucket {
+    #[inline]
+    fn push(&mut self, id: usize) {
+        match self {
+            LshBucket::Single(first) => {
+                *self = LshBucket::Many(vec![*first, id]);
+            }
+            LshBucket::Many(vec) => vec.push(id),
+        }
+    }
+}
+
 pub struct MinHashDeduplicator {
     threshold: f64,
     k_shingle: usize,
@@ -205,7 +124,7 @@ pub struct MinHashDeduplicator {
     num_bands: usize,
     rows_per_band: usize,
     signatures: Vec<MinHashSignature>,
-    lsh_buckets: HashMap<(usize, u64), Vec<usize>>,
+    lsh_bands: Vec<HashMap<u64, LshBucket>>,
 }
 
 impl MinHashDeduplicator {
@@ -225,7 +144,7 @@ impl MinHashDeduplicator {
             num_bands,
             rows_per_band,
             signatures: Vec::new(),
-            lsh_buckets: HashMap::new(),
+            lsh_bands: (0..num_bands).map(|_| HashMap::new()).collect(),
         }
     }
 
@@ -242,27 +161,7 @@ impl MinHashDeduplicator {
     }
 
     fn compute_band_hashes(&self, sig: &MinHashSignature) -> Vec<u64> {
-        let mut out = Vec::with_capacity(self.num_bands);
-        let mut stack_buf = [0u8; 512];
-        for b in 0..self.num_bands {
-            let start = b * self.rows_per_band;
-            let end = (start + self.rows_per_band).min(sig.values.len());
-            let slice = &sig.values[start..end];
-            let byte_len = slice.len() * 8;
-            if byte_len <= stack_buf.len() {
-                for (j, &v) in slice.iter().enumerate() {
-                    stack_buf[j * 8..(j + 1) * 8].copy_from_slice(&v.to_le_bytes());
-                }
-                out.push(xxh3_64(&stack_buf[..byte_len]));
-            } else {
-                let mut heap_buf = Vec::with_capacity(byte_len);
-                for &v in slice {
-                    heap_buf.extend_from_slice(&v.to_le_bytes());
-                }
-                out.push(xxh3_64(&heap_buf));
-            }
-        }
-        out
+        hash_bands(&sig.values, self.num_bands, self.rows_per_band)
     }
 
     fn max_similarity_with_bands(&self, sig: &MinHashSignature, band_hashes: &[u64]) -> f64 {
@@ -284,28 +183,56 @@ impl MinHashDeduplicator {
             return max_sim;
         }
 
-        let mut candidates = HashSet::new();
+        let mut first_cand: Option<usize> = None;
+        let mut extra_cands: Option<HashSet<usize>> = None;
         for (b, &bh) in band_hashes.iter().enumerate() {
-            if let Some(doc_ids) = self.lsh_buckets.get(&(b, bh)) {
-                for &id in doc_ids {
-                    candidates.insert(id);
-                }
-            }
-        }
-
-        let mut max_sim = 0.0f64;
-        for &cand_id in &candidates {
-            if let Some(existing) = self.signatures.get(cand_id) {
-                let sim = sig.jaccard_similarity(existing);
-                if sim > max_sim {
-                    max_sim = sim;
-                    if max_sim >= self.threshold {
-                        return max_sim;
+            if let Some(bucket) = self.lsh_bands[b].get(&bh) {
+                let mut record = |id: usize| {
+                    if let Some(set) = extra_cands.as_mut() {
+                        set.insert(id);
+                    } else if let Some(prev) = first_cand {
+                        if prev != id {
+                            let mut set = HashSet::with_capacity(8);
+                            set.insert(prev);
+                            set.insert(id);
+                            extra_cands = Some(set);
+                        }
+                    } else {
+                        first_cand = Some(id);
+                    }
+                };
+                match bucket {
+                    LshBucket::Single(id) => record(*id),
+                    LshBucket::Many(ids) => {
+                        for &id in ids {
+                            record(id);
+                        }
                     }
                 }
             }
         }
-        max_sim
+
+        if let Some(set) = extra_cands {
+            let mut max_sim = 0.0f64;
+            for cand_id in set {
+                if let Some(existing) = self.signatures.get(cand_id) {
+                    let sim = sig.jaccard_similarity(existing);
+                    if sim > max_sim {
+                        max_sim = sim;
+                        if max_sim >= self.threshold {
+                            return max_sim;
+                        }
+                    }
+                }
+            }
+            return max_sim;
+        }
+        if let Some(cand_id) = first_cand
+            && let Some(existing) = self.signatures.get(cand_id)
+        {
+            return sig.jaccard_similarity(existing);
+        }
+        0.0
     }
 
     pub fn max_similarity(&self, sig: &MinHashSignature) -> f64 {
@@ -313,8 +240,7 @@ impl MinHashDeduplicator {
         self.max_similarity_with_bands(sig, &band_hashes)
     }
 
-    fn insert_if_unique(&mut self, sig: MinHashSignature) -> bool {
-        let band_hashes = self.compute_band_hashes(&sig);
+    fn insert_if_unique_with_bands(&mut self, sig: MinHashSignature, band_hashes: Vec<u64>) -> bool {
         if !self.signatures.is_empty() {
             let max_sim = self.max_similarity_with_bands(&sig, &band_hashes);
             if max_sim >= self.threshold {
@@ -324,7 +250,10 @@ impl MinHashDeduplicator {
 
         let doc_id = self.signatures.len();
         for (b, bh) in band_hashes.into_iter().enumerate() {
-            self.lsh_buckets.entry((b, bh)).or_default().push(doc_id);
+            self.lsh_bands[b]
+                .entry(bh)
+                .and_modify(|bucket| bucket.push(doc_id))
+                .or_insert(LshBucket::Single(doc_id));
         }
         self.signatures.push(sig);
         true
@@ -332,22 +261,63 @@ impl MinHashDeduplicator {
 
     pub fn is_unique(&mut self, text: &str) -> bool {
         let sig = self.compute_signature(text);
-        self.insert_if_unique(sig)
+        let band_hashes = self.compute_band_hashes(&sig);
+        self.insert_if_unique_with_bands(sig, band_hashes)
     }
 
-    /// Computes MinHash signatures in parallel with Rayon, then filters sequentially through LSH.
+    /// Computes MinHash signatures and LSH band hashes in parallel with Rayon, then filters sequentially.
     pub fn filter_batch(&mut self, texts: &[String]) -> Vec<String> {
         let k = self.k_shingle;
         let num_perm = self.num_perm;
-        let sigs: Vec<MinHashSignature> = texts
+        let num_bands = self.num_bands;
+        let rows_per_band = self.rows_per_band;
+        let prepared: Vec<(MinHashSignature, Vec<u64>)> = texts
             .par_iter()
-            .map(|t| MinHashSignature::compute_char_shingles(t, k, num_perm))
+            .map(|t| {
+                let sig = MinHashSignature::compute_char_shingles(t, k, num_perm);
+                let bands = hash_bands(&sig.values, num_bands, rows_per_band);
+                (sig, bands)
+            })
             .collect();
 
+        let reserve_hint = texts.len().min(1024);
+        self.signatures.reserve(reserve_hint);
+        for band_map in &mut self.lsh_bands {
+            band_map.reserve(reserve_hint);
+        }
         let mut out = Vec::with_capacity(texts.len());
-        for (text, sig) in texts.iter().zip(sigs) {
-            if self.insert_if_unique(sig) {
+        for (text, (sig, bands)) in texts.iter().zip(prepared) {
+            if self.insert_if_unique_with_bands(sig, bands) {
                 out.push(text.clone());
+            }
+        }
+        out
+    }
+
+    /// Owned-input variant avoiding per-document String clones when called from Python.
+    pub fn filter_batch_owned(&mut self, texts: Vec<String>) -> Vec<String> {
+        let k = self.k_shingle;
+        let num_perm = self.num_perm;
+        let num_bands = self.num_bands;
+        let rows_per_band = self.rows_per_band;
+        let prepared: Vec<(MinHashSignature, Vec<u64>)> = texts
+            .par_iter()
+            .map(|t| {
+                let sig = MinHashSignature::compute_char_shingles(t, k, num_perm);
+                let bands = hash_bands(&sig.values, num_bands, rows_per_band);
+                (sig, bands)
+            })
+            .collect();
+
+        let reserve_hint = texts.len().min(1024);
+        self.signatures.reserve(reserve_hint);
+        for band_map in &mut self.lsh_bands {
+            band_map.reserve(reserve_hint);
+        }
+        let mut out = Vec::with_capacity(texts.len());
+        for (text, (sig, bands)) in texts.into_iter().zip(prepared) {
+            if self.insert_if_unique_with_bands(sig, bands) {
+                out.push(text);
             }
         }
         out
@@ -359,6 +329,8 @@ impl MinHashDeduplicator {
 
     pub fn clear(&mut self) {
         self.signatures.clear();
-        self.lsh_buckets.clear();
+        for band_map in &mut self.lsh_bands {
+            band_map.clear();
+        }
     }
 }
