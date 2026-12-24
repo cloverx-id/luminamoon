@@ -8,6 +8,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .._warnings import warn_experimental
+from ._quaternion_kernels import build_hamilton_weight
 
 
 def quaternion_linear(
@@ -36,18 +37,8 @@ def quaternion_linear(
             f"Input quarter-dim ({x.shape[-1] // 4}) does not match weight in-dim ({weight.shape[2]})."
         )
 
-    wr, wi, wj, wk = weight[0], weight[1], weight[2], weight[3]
-    # Assemble the 4x4 Hamilton block matrix once and run a single cuBLAS/BLAS GEMM
-    # instead of 16 separate quarter-sized F.linear launches and 12 elementwise ops.
-    w_ham = torch.cat(
-        (
-            torch.cat((wr, -wi, -wj, -wk), dim=1),
-            torch.cat((wi, wr, wk, -wj), dim=1),
-            torch.cat((wj, -wk, wr, wi), dim=1),
-            torch.cat((wk, wj, -wi, wr), dim=1),
-        ),
-        dim=0,
-    )
+    # Assemble the 4x4 Hamilton block matrix in a single fused Triton pass on CUDA (or eager cat on CPU).
+    w_ham = build_hamilton_weight(weight)
     return F.linear(x, w_ham, bias)
 
 

@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+from collections import OrderedDict
 from typing import TYPE_CHECKING, Any, Optional
 
-from ._base import HAS_TRITON, _HAS_TORCH, tl, torch, triton
+from ._base import HAS_TRITON, _HAS_TORCH, _dev_idx, _int_spec, _launch_ck_autotuned, _ptr_aligned, tl, torch, triton
+
+_CE_FWD_CFG_CACHE: OrderedDict[tuple[Any, ...], tuple[Any, int]] = OrderedDict()
+_CE_BWD_CFG_CACHE: OrderedDict[tuple[Any, ...], tuple[Any, int]] = OrderedDict()
 
 if TYPE_CHECKING:
     _fused_ce_chunk_fwd_kernel: Any = None
@@ -71,12 +75,12 @@ elif HAS_TRITON:
                 s_i += tl.sum(tl.where(mask_v, z_tile, 0.0), axis=0)
             tile_max = tl.max(z_tile, axis=0)
             m_new = tl.maximum(m_i, tile_max)
-            alpha = tl.where(m_i > -float("inf"), tl.exp(m_i - m_new), 0.0)
-            p_tile = tl.where(mask_v, tl.exp(z_tile - m_new), 0.0)
+            alpha = tl.where(m_i > -float("inf"), tl.exp2((m_i - m_new) * 1.4426950408889634), 0.0)
+            p_tile = tl.where(mask_v, tl.exp2((z_tile - m_new) * 1.4426950408889634), 0.0)
             l_i = l_i * alpha + tl.sum(p_tile, axis=0)
             m_i = m_new
 
-        lse_i = m_i + tl.log(l_i)
+        lse_i = m_i + tl.log2(l_i) * 0.6931471805599453
         z_target = tl.load(row_base + target_i).to(tl.float32)
         if HAS_BIAS:
             z_target += tl.load(bias_ptr + target_i).to(tl.float32)
@@ -138,7 +142,7 @@ elif HAS_TRITON:
                 z_tile = z_tile + b_tile
             if HAS_LOGIT_SCALE:
                 z_tile = z_tile * logit_scale
-            p_tile = tl.exp(z_tile - lse_i)
+            p_tile = tl.exp2((z_tile - lse_i) * 1.4426950408889634)
             target_term = tl.where(offs_v == target_i, target_weight, 0.0)
             if HAS_LABEL_SMOOTHING:
                 dz_tile = (p_tile - target_term - smooth_term) * grad_i
@@ -184,25 +188,31 @@ def triton_fused_ce_chunk_fwd(
     C, V = z_chunk.shape
     if C == 0 or V == 0 or target_chunk.numel() != C or losses_out.numel() != C or lse_out.numel() != C:
         return False
+    if bias is not None and (bias.ndim != 1 or bias.numel() != V):
+        return False
 
     has_bias = bias is not None
+    has_ls = float(logit_scale) != 1.0
+    has_smooth = float(label_smoothing) > 0.0
     b_c = (bias if bias.is_contiguous() else bias.contiguous()) if has_bias else z_chunk
     t_c = target_chunk if target_chunk.is_contiguous() else target_chunk.contiguous()
-    _fused_ce_chunk_fwd_kernel[(C,)](
-        z_chunk,
-        b_c,
-        t_c,
-        losses_out,
-        lse_out,
-        z_chunk.stride(0),
-        V,
-        int(ignore_index),
-        float(label_smoothing),
-        float(logit_scale),
-        HAS_BIAS=has_bias,
-        HAS_LOGIT_SCALE=float(logit_scale) != 1.0,
-        HAS_LABEL_SMOOTHING=float(label_smoothing) > 0.0,
+    fwd_args = (
+        z_chunk, b_c, t_c, losses_out, lse_out,
+        z_chunk.stride(0), V, int(ignore_index), float(label_smoothing), float(logit_scale),
+    )
+    cfg_key = (
+        "ce_fwd", _dev_idx(z_chunk.device), z_chunk.dtype, b_c.dtype, t_c.dtype,
+        losses_out.dtype, lse_out.dtype, has_bias, has_ls, has_smooth, V,
+        _ptr_aligned(z_chunk, b_c, t_c, losses_out, lse_out),
+        _int_spec(z_chunk.stride(0)), _int_spec(V), _int_spec(int(ignore_index)),
+    )
+    fwd_kw = dict(
+        HAS_BIAS=has_bias, HAS_LOGIT_SCALE=has_ls, HAS_LABEL_SMOOTHING=has_smooth,
         enable_fp_fusion=True,
+    )
+    _launch_ck_autotuned(
+        _fused_ce_chunk_fwd_kernel, _CE_FWD_CFG_CACHE, cfg_key, z_chunk.device,
+        lambda _blk: (C, 1, 1), lambda _meta: (C,), "BLOCK_V", fwd_args, fwd_kw,
     )
     return True
 
@@ -239,26 +249,32 @@ def triton_fused_ce_chunk_bwd_inplace(
     C, V = z_chunk.shape
     if C == 0 or V == 0 or target_chunk.numel() != C or lse_chunk.numel() != C or grad_loss_chunk.numel() != C:
         return False
+    if bias is not None and (bias.ndim != 1 or bias.numel() != V):
+        return False
 
     has_bias = bias is not None
+    has_ls = float(logit_scale) != 1.0
+    has_smooth = float(label_smoothing) > 0.0
     b_c = (bias if bias.is_contiguous() else bias.contiguous()) if has_bias else z_chunk
     t_c = target_chunk if target_chunk.is_contiguous() else target_chunk.contiguous()
     lse_c = lse_chunk if lse_chunk.is_contiguous() else lse_chunk.contiguous()
     gl_c = grad_loss_chunk if grad_loss_chunk.is_contiguous() else grad_loss_chunk.contiguous()
-    _fused_ce_chunk_bwd_inplace_kernel[(C,)](
-        z_chunk,
-        b_c,
-        t_c,
-        lse_c,
-        gl_c,
-        z_chunk.stride(0),
-        V,
-        int(ignore_index),
-        float(label_smoothing),
-        float(logit_scale),
-        HAS_BIAS=has_bias,
-        HAS_LOGIT_SCALE=float(logit_scale) != 1.0,
-        HAS_LABEL_SMOOTHING=float(label_smoothing) > 0.0,
+    bwd_args = (
+        z_chunk, b_c, t_c, lse_c, gl_c,
+        z_chunk.stride(0), V, int(ignore_index), float(label_smoothing), float(logit_scale),
+    )
+    cfg_key = (
+        "ce_bwd", _dev_idx(z_chunk.device), z_chunk.dtype, b_c.dtype, t_c.dtype,
+        lse_c.dtype, gl_c.dtype, has_bias, has_ls, has_smooth, V,
+        _ptr_aligned(z_chunk, b_c, t_c, lse_c, gl_c),
+        _int_spec(z_chunk.stride(0)), _int_spec(V), _int_spec(int(ignore_index)),
+    )
+    bwd_kw = dict(
+        HAS_BIAS=has_bias, HAS_LOGIT_SCALE=has_ls, HAS_LABEL_SMOOTHING=has_smooth,
         enable_fp_fusion=True,
+    )
+    _launch_ck_autotuned(
+        _fused_ce_chunk_bwd_inplace_kernel, _CE_BWD_CFG_CACHE, cfg_key, z_chunk.device,
+        lambda _blk: (C, 1, 1), lambda _meta: (C,), "BLOCK_V", bwd_args, bwd_kw,
     )
     return True
