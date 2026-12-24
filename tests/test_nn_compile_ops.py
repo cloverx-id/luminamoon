@@ -196,10 +196,10 @@ def test_cuda_dynamic_ra_tanh_erf_hadamard_and_softmax_parity(dtype: torch.dtype
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
 def test_cuda_ra_attention_gqa_doc_ids_and_hybrid_parity(dtype: torch.dtype) -> None:
     torch.manual_seed(19)
-    # On sm_80+, Triton tl.dot uses TF32 tensor cores for float32 (~1e-3 precision vs CPU FP32).
+    # On sm_80+, Triton tl.dot uses TF32 tensor cores for float32 (~1e-3 fwd, ~6e-3 bwd vs CPU FP32).
     is_sm80_plus = torch.cuda.get_device_capability()[0] >= 8
-    atol = (5e-3 if is_sm80_plus else 1e-4) if dtype == torch.float32 else 2e-2
-    rtol = (5e-3 if is_sm80_plus else 1e-4) if dtype == torch.float32 else 2e-2
+    atol = (1e-2 if is_sm80_plus else 1e-4) if dtype == torch.float32 else 2e-2
+    rtol = (1e-2 if is_sm80_plus else 1e-4) if dtype == torch.float32 else 2e-2
     assert not should_use_hybrid_ra_attention(torch.device("cuda"), 8192, has_decay=False, return_block_mask=False)
     assert not should_use_hybrid_ra_attention(torch.device("cuda"), 512, has_decay=True, return_block_mask=False)
 

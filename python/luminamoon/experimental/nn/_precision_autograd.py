@@ -8,7 +8,7 @@ import torch.nn.functional as F
 from torch.nn.grad import conv2d_input, conv2d_weight
 
 from .._quant_common import _get_grid
-from ._e8m0_kernels import triton_quantize_e8m0_tensor
+from ._e8m0_kernels import triton_fp8_scaled_linear_fwd, triton_quantize_e8m0_tensor
 from .hadamard import hadamard_transform
 
 PrecisionMode = Literal["auto", "w8a8g8", "w4a8g8", "w4a4g8", "w4a4g4", "fp16_e8m0"]
@@ -257,17 +257,17 @@ class _ScaleResilientLinearFn(torch.autograd.Function):
             x_rot = x32
             w_rot = w32
 
-        x_q = quantize_e8m0_tensor(x_rot, a_fmt, block_size=block_size, stochastic=False)
-        w_q = quantize_e8m0_tensor(w_rot, w_fmt, block_size=block_size, stochastic=False)
-
-        # BF16 preserves normal FP8/FP4 E8M0 values without mantissa truncation while using BF16 Tensor Cores on CUDA.
-        use_bf16_tc = x.is_cuda and orig_dtype == torch.bfloat16
-        if use_bf16_tc:
-            b_tc = bias.to(torch.bfloat16) if bias is not None else None
-            out = F.linear(x_q.to(torch.bfloat16), w_q.to(torch.bfloat16), b_tc).to(torch.float32)
-        else:
-            b32 = bias.to(torch.float32) if bias is not None else None
-            out = F.linear(x_q, w_q, b32)
+        out = triton_fp8_scaled_linear_fwd(x_rot, w_rot, bias, orig_dtype) if (can_h16 and w_fmt == "fp8" and a_fmt == "fp8") else None
+        if out is None:
+            x_q = quantize_e8m0_tensor(x_rot, a_fmt, block_size=block_size, stochastic=False)
+            w_q = quantize_e8m0_tensor(w_rot, w_fmt, block_size=block_size, stochastic=False)
+            # BF16 preserves normal FP8/FP4 E8M0 values without mantissa truncation while using BF16 Tensor Cores on CUDA.
+            if x.is_cuda and orig_dtype == torch.bfloat16:
+                b_tc = bias.to(torch.bfloat16) if bias is not None else None
+                out = F.linear(x_q.to(torch.bfloat16), w_q.to(torch.bfloat16), b_tc).to(torch.float32)
+            else:
+                b32 = bias.to(torch.float32) if bias is not None else None
+                out = F.linear(x_q, w_q, b32)
 
         ctx.save_for_backward(x, weight)
         ctx.bias_dtype = bias.dtype if bias is not None else None

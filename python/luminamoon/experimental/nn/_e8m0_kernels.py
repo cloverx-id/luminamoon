@@ -19,6 +19,7 @@ from luminamoon.nn.kernels._base import (
 )
 
 _E8M0_CK_CACHE: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
+_FP8_SM89_CACHE: dict[int, bool] = {}
 
 if TYPE_CHECKING:
     _quantize_e8m0_kernel: Any = None
@@ -80,7 +81,9 @@ elif HAS_TRITON:
             scale = tl.where(max_abs > 0.0, tl.exp2(exp_val), tl.full((), 1.0, tl.float32))[:, None]
             inv_scale = tl.where(max_abs > 0.0, tl.exp2(-exp_val), tl.full((), 1.0, tl.float32))[:, None]
             fp8_max = tl.full((), 448.0, tl.float32)
-            q_scaled = tl.minimum(tl.maximum(x * inv_scale, -fp8_max), fp8_max).to(tl.float8e4nv).to(tl.float32)
+            q_scaled = tl.minimum(tl.maximum(x * inv_scale, -fp8_max), fp8_max).to(
+                tl.float8e4nv, fp_downcast_rounding="rtne"
+            ).to(tl.float32)
             deq = tl.minimum(tl.maximum(q_scaled * scale, -f32_max), f32_max)
         else:
             exp_raw = tl.ceil(tl.log2(safe_max))
@@ -139,4 +142,58 @@ def triton_quantize_e8m0_tensor(
     return out
 
 
-__all__ = ["triton_quantize_e8m0_tensor"]
+def triton_fp8_scaled_linear_fwd(
+    x_rot: torch.Tensor,
+    w_rot: torch.Tensor,
+    bias: Optional[torch.Tensor],
+    orig_dtype: torch.dtype,
+) -> Optional[torch.Tensor]:
+    """FP8 Tensor Core GEMM on sm_89+ via torch._scaled_mm with power-of-two E8M0 scales."""
+    if not (
+        x_rot.is_cuda
+        and getattr(torch.version, "hip", None) is None
+        and orig_dtype in (torch.bfloat16, torch.float16)
+        and hasattr(torch, "_scaled_mm")
+        and hasattr(torch, "float8_e4m3fn")
+    ):
+        return None
+    idx = _dev_idx(x_rot.device)
+    has_fp8_tc = _FP8_SM89_CACHE.get(idx)
+    if has_fp8_tc is None:
+        try:
+            has_fp8_tc = torch.cuda.get_device_capability(idx) >= (8, 9)
+        except Exception:
+            has_fp8_tc = False
+        _FP8_SM89_CACHE[idx] = has_fp8_tc
+    if not has_fp8_tc:
+        return None
+
+    out_shape = (*x_rot.shape[:-1], int(w_rot.shape[0]))
+    x2d = x_rot.reshape(-1, int(x_rot.shape[-1]))
+    m, k = int(x2d.shape[0]), int(x2d.shape[1])
+    n = int(w_rot.shape[0])
+    if m < 256 or k < 1024 or n < 1024 or (m % 16) != 0 or (k % 16) != 0 or (n % 16) != 0:
+        return None
+
+    x_fin = torch.where(torch.isfinite(x2d), x2d.abs(), torch.zeros_like(x2d))
+    w_fin = torch.where(torch.isfinite(w_rot), w_rot.abs(), torch.zeros_like(w_rot))
+    mx = x_fin.amax()
+    mw = w_fin.amax()
+    ex = torch.ceil(torch.log2(torch.clamp(mx, min=1e-38) / 448.0)).clamp(-126.0, 127.0)
+    ew = torch.ceil(torch.log2(torch.clamp(mw, min=1e-38) / 448.0)).clamp(-126.0, 127.0)
+    sx = torch.where(mx > 0.0, torch.pow(2.0, ex), torch.ones_like(ex)).to(torch.float32)
+    sw = torch.where(mw > 0.0, torch.pow(2.0, ew), torch.ones_like(ew)).to(torch.float32)
+
+    x_fp8 = (x2d / sx).clamp(-448.0, 448.0).to(torch.float8_e4m3fn).contiguous()
+    w_fp8 = (w_rot / sw).clamp(-448.0, 448.0).to(torch.float8_e4m3fn).contiguous()
+    b_tc = bias.to(orig_dtype).contiguous() if bias is not None else None
+    try:
+        out = torch._scaled_mm(
+            x_fp8, w_fp8.t(), scale_a=sx, scale_b=sw, bias=b_tc, out_dtype=orig_dtype,
+        )
+    except Exception:
+        return None
+    return out.reshape(out_shape)
+
+
+__all__ = ["triton_fp8_scaled_linear_fwd", "triton_quantize_e8m0_tensor"]
