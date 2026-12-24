@@ -1,6 +1,8 @@
 use hashbrown::{HashMap, HashSet};
 use rayon::prelude::*;
 
+use crate::quality_fast::{ascii_char_word_stats, streaming_repetition_ratio_ascii};
+
 #[derive(Debug, Clone)]
 pub struct QualityConfig {
     pub min_chars: usize,
@@ -209,31 +211,7 @@ fn single_pass_char_stats(text: &str) -> (usize, f64, f64) {
     }
 
     if text.is_ascii() {
-        let mut freq = [0u64; 256];
-        let mut visible = 0u64;
-        let mut symbols = 0u64;
-        for &b in text.as_bytes() {
-            freq[b as usize] += 1;
-            if !is_ascii_ws(b) {
-                visible += 1;
-                if !b.is_ascii_alphanumeric() {
-                    symbols += 1;
-                }
-            }
-        }
-        let n = text.len() as f64;
-        let mut entropy = 0.0;
-        for &count in &freq {
-            if count > 0 {
-                let p = (count as f64) / n;
-                entropy -= p * p.log2();
-            }
-        }
-        let symbol_ratio = if visible == 0 {
-            0.0
-        } else {
-            (symbols as f64) / (visible as f64)
-        };
+        let (_, entropy, symbol_ratio) = ascii_char_word_stats(text.as_bytes(), true);
         return (text.len(), entropy, symbol_ratio);
     }
 
@@ -370,15 +348,36 @@ pub fn passes_quality_fast(text: &str, cfg: &QualityConfig) -> bool {
             return false;
         }
     }
-    if cfg.min_words > 0 {
-        let word_count = if ascii {
-            text.split(ASCII_WS_CHARS).filter(|w| !w.is_empty()).count()
-        } else {
-            text.split_whitespace().count()
-        };
-        if word_count < cfg.min_words {
+    if ascii {
+        let bytes = text.as_bytes();
+        let need_entropy = !cfg.min_entropy.is_nan() && cfg.min_entropy > 0.0;
+        if cfg.min_words > 0 || cfg.needs_char_stats() {
+            let (word_count, entropy, symbol_ratio) = ascii_char_word_stats(bytes, need_entropy);
+            if (cfg.min_words > 0 && word_count < cfg.min_words)
+                || (need_entropy && entropy < cfg.min_entropy)
+                || (!cfg.max_symbol_ratio.is_nan()
+                    && cfg.max_symbol_ratio < 1.0
+                    && symbol_ratio > cfg.max_symbol_ratio)
+            {
+                return false;
+            }
+        }
+        if cfg.needs_line_heuristics() {
+            let (punct, dup, short) = compute_line_heuristics(text);
+            if !line_heuristics_pass(punct, dup, short, cfg) {
+                return false;
+            }
+        }
+        if cfg.needs_repetition()
+            && streaming_repetition_ratio_ascii(bytes) > cfg.max_repetition_ratio
+        {
             return false;
         }
+        return true;
+    }
+
+    if cfg.min_words > 0 && text.split_whitespace().count() < cfg.min_words {
+        return false;
     }
     if cfg.needs_char_stats() {
         let (_, entropy, symbol_ratio) = single_pass_char_stats(text);
@@ -397,7 +396,7 @@ pub fn passes_quality_fast(text: &str, cfg: &QualityConfig) -> bool {
         }
     }
     if cfg.needs_repetition() {
-        let words = collect_words(text, ascii);
+        let words = collect_words(text, false);
         if calculate_repetition_ratio(&words) > cfg.max_repetition_ratio {
             return false;
         }

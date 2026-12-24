@@ -8,6 +8,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .._warnings import warn_experimental
+from ._quaternion_kernels import build_hamilton_weight
 
 
 def quaternion_linear(
@@ -17,7 +18,7 @@ def quaternion_linear(
     *,
     warn: bool = False,
 ) -> torch.Tensor:
-    """Zero-materialization Hamilton product linear layer.
+    """Hamilton product linear layer via 4x4 block matrix assembly.
 
     Args:
         x: Input tensor of shape ``(..., in_features)`` with ``in_features % 4 == 0``.
@@ -36,18 +37,9 @@ def quaternion_linear(
             f"Input quarter-dim ({x.shape[-1] // 4}) does not match weight in-dim ({weight.shape[2]})."
         )
 
-    xr, xi, xj, xk = x.chunk(4, dim=-1)
-    wr, wi, wj, wk = weight[0], weight[1], weight[2], weight[3]
-
-    yr = F.linear(xr, wr) - F.linear(xi, wi) - F.linear(xj, wj) - F.linear(xk, wk)
-    yi = F.linear(xr, wi) + F.linear(xi, wr) + F.linear(xj, wk) - F.linear(xk, wj)
-    yj = F.linear(xr, wj) - F.linear(xi, wk) + F.linear(xj, wr) + F.linear(xk, wi)
-    yk = F.linear(xr, wk) + F.linear(xi, wj) - F.linear(xj, wi) + F.linear(xk, wr)
-
-    out = torch.cat((yr, yi, yj, yk), dim=-1)
-    if bias is not None:
-        out = out + bias
-    return out
+    # Assemble the 4x4 Hamilton block matrix in a single fused Triton pass on CUDA (or eager cat on CPU).
+    w_ham = build_hamilton_weight(weight)
+    return F.linear(x, w_ham, bias)
 
 
 class QuaternionLinear(nn.Module):

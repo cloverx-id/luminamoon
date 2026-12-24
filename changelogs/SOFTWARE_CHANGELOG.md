@@ -12,6 +12,60 @@ For the mathematical and kernel evolution of the **LuminaV Optimizer** specifica
 
 ---
 
+## [2.1.4rc1] - 2026-12-24
+
+Pre-release candidate (`2.1.4rc1`) for the `2.1.x` line introducing broad GPU (Triton / CUDA / ROCm), CPU (AVX-512 SIMD), and `luminamoon.data` throughput upgrades across `luminamoon.nn`, `luminamoon.experimental.nn`, `luminamoon.optimizer`, and `luminamoon.data` without changing `LuminaV.MATH_VERSION` (`2.0.0`), existing public defaults, or numerical parity.
+
+### Pre-Release Installation
+Because `2.1.4rc1` is a pre-release, `pip install luminamoon` skips it by default. Install this release candidate explicitly with:
+
+```bash
+pip install --pre --upgrade luminamoon==2.1.4rc1
+```
+
+Or with `uv`:
+
+```bash
+uv pip install --pre luminamoon==2.1.4rc1
+```
+
+### Internal Measurement Notice
+All latency, bandwidth, and throughput numbers reported below are **internal engineering measurements** collected on specific test hardware (single NVIDIA L4 `sm_89` with PyTorch `2.14.1+cu130` and Triton `3.8.0`; Linux Xeon 12-vCPU AVX-512 and local 12-thread x86_64 AVX-512 CPUs) during development verification. They are **not published or standardized public benchmarks**, and actual results vary by GPU/CPU architecture, batch size, sequence length, data distribution, and software stack.
+
+### Added
+- **Triton AOT ELF64 Targets (`optimizer/crates/luminav-triton-aot/`)**: Compiled and registered Triton AOT ELF64 binaries for `sm_121` and 5 ROCm targets (`#259`).
+- **`torch.compile(fullgraph=True)` Custom Ops & NHWC Kernels (`python/luminamoon/nn/`)**: Added `@torch.library.triton_op` wrappers for core `luminamoon.nn` Triton kernels and `channels_last` (NHWC) Triton paths for `RaBatchNorm2d` (`#261`).
+- **AVX-512 CPU SIMD Kernels (`optimizer/crates/luminav-simd/`, `optimizer/src/`)**: Added AVX-512 CPU kernels for Ra-Family layers (`RaNorm`, `DynamicRaTanh`, `RaTanh`, `RaGELU`, `ra_glu`, `ra_swiglu`, `pos_ra_gate`, `ra_softmax`, `DynamicRaErf`, `HadamardRaNorm`, `quantize_e8m0_tensor`, `quantize_fp4_2d_block`, `TMac2BitLinear`), QRoPE with coarse Rayon chunking, and tuned `LuminaV` parallel chunking (`#268`, `#269`, `#270`).
+- **Zero-Copy `StringTensor` Support Across `luminamoon.data` (`data/src/`, `python/luminamoon/data/`)**: Added zero-copy `StringTensor` input/output paths for `fused_pipeline_process_batch`, `QualityFilter.filter_batch`, `QualityFilter.filter_flags`, and `MinHashDeduplicator.filter_batch`, while keeping full `list[str]` compatibility (`#271`, `#278`).
+- **GPU Eager Fallback Warning (`python/luminamoon/optimizer/backends/`)**: Emits a one-time warning when `execution="auto"` falls back to eager PyTorch on GPU tensors because Triton is unavailable (`#260`).
+
+### Changed
+- **Fused SM-Agnostic GPU Kernels for `luminamoon.nn` & `luminamoon.experimental.nn` (`#262`, `#263`, `#264`, `#265`, `#266`, `#273`, `#274`, `#275`)**:
+  * Fused elementwise, normalization, gating, softmax, and batch-norm kernels across `luminamoon.nn` and `luminamoon.experimental.nn` (`RaNorm`, `DynamicRaTanh`, `RaTanh`, `RaGELU`, `ra_glu`, `ra_swiglu`, `pos_ra_gate`, `ra_softmax`, `RaBatchNorm2d` NCHW/NHWC, `DynamicRaErf`, `ra_erf`, `HadamardRaNorm`, `DistanceDecayBias`, `quantize_e8m0_tensor`, `quantize_fp4_2d_block`).
+  * Optimized `QRoPE` (`128-bit` vectorization and shared-trig 4-head reuse), `FlashRaAttention` (unblocked `num_stages` pipelining in Pass 2 and inference `save_stats=False` fast path while preserving $O(N)$ SRAM memory), `RaMoE` (SM-aware grouped GEMM), `LinearCrossEntropy` (hardware `exp2`/`log2` and autotuned chunking), `QuaternionLinear` (single-pass fused Hamilton 4x4 expand and backward fold), and `quantize_e8m0_tensor` FP8 (Triton `tl.float8e4nv` with RTNE rounding plus `sm_89+` `torch._scaled_mm` fast path).
+- **Optimizer Kernel & PyTorch 2.14 Compatibility (`#267`, `#274`)**:
+  * Avoided BF16 stochastic-rounding conversion overhead and unintended FP64 literal promotion in `LuminaV` Triton kernels, and opted into `torch.optim.preserve_state_dtype_on_load()` when available to silence PyTorch 2.14+ `load_state_dict` `FutureWarning`s.
+- **High-Throughput `luminamoon.data` Pipeline (`#271`, `#272`, `#276`, `#277`, `#278`, `#279`)**:
+  * Replaced $O(L \cdot P)$ MinHash with Densified One-Permutation Hashing ($O(L + P)$), parallel per-band LSH probing/insertion with `IdentityU64Hasher`, and zero-copy `StringTensor` support.
+  * Fused ASCII `QualityFilter` statistics into a single byte pass with a stack-backed streaming 64-bit trigram repetition filter (promoting to `HashSet<u64>` above 256 unique trigrams).
+  * Stored `SequencePacker` segments as 1D `int64`/`bool` NumPy arrays, replaced front-slicing with `collections.deque`, and skipped unused `snapshot_state()` serialization on `pop_ready_batches` / `flush`.
+
+### Internal Verification Summary (Not Published Benchmarks)
+- **GPU Memory-Bound Kernels (NVIDIA L4 `sm_89`, `256 MB` HBM sweep above `48 MB` L2, `torch.copy_` ceiling `231.0 GB/s`)**: `RaNorm`, `DynamicRaTanh`, `RaGELU`, `HadamardRaNorm`, and `ra_softmax` measured `233.6–239.2 GB/s` (`101.2%–103.6%` of `torch.copy_`); `LuminaV` across FP32, BF16 (`none`/`semi`/`full`/`buf=1`), and FP16 measured `90.2%–92.6%` of the `247.8 GB/s` L4 ceiling (`LuminaV BF16 buf=1`: `1.290 ms` vs. `AdamW(fused=True)` `3.540 ms`, `0` `FutureWarning`s).
+- **GPU Compute & Quantization Kernels (NVIDIA L4 `sm_89`)**:
+  * `quantize_e8m0_tensor` FP8 (`4096^2`): `8.129 ms` (`12.4 GB/s`) -> `0.418 ms` (`240.9 GB/s`, `19.5x` faster).
+  * `QuaternionLinear (4096, 2048^2)` vs. `nn.Linear`: `1.01x` (FP16), `1.02x` (BF16), `1.04x` (TF32).
+  * `ra_attention` Causal (`T=2048`) vs. PyTorch SDPA: `1.32x` (BF16), `1.46x` (FP16), `0.48x` (TF32, `2.07x` faster than SDPA) with $O(N)$ SRAM footprint.
+  * End-to-end 12-layer `135.3M` BF16 decoder on WikiText-2 raw (`B=8, T=512`): Full LuminaMoon reached lower loss at steps 10–50 (`s10=4.031 -> s50=2.312` vs. PyTorch baseline `s10=5.188 -> s50=2.359`), with `5/5` odd-shape (`7x333x777`) & non-contiguous Fwd+Bwd parity checks and `5/5` `torch.compile(fullgraph=True)` checks passing.
+- **`luminamoon.data` CPU Throughput (`4,000` 1 KB docs / `512k` `int64` tokens)**:
+  * `fused_pipeline(StringTensor)`: `3,125–3,886 MB/s` (`3.1–3.9 GB/s`).
+  * `MinHashDeduplicator (num_perm=128, StringTensor)`: `56–74 MB/s` -> `1,014.4 MB/s` (Colab Xeon 12-vCPU) and `1,843.3 MB/s` (local 12-thread CPU); `num_perm=64`: `1,449.8 MB/s` (Colab Xeon) and `1,744.0 MB/s` (local).
+  * `QualityFilter (StringTensor)`: `397–408 MB/s` -> `703.6 MB/s` (Colab Xeon) and `1,101–1,347 MB/s` (local).
+  * `TokenRingBuffer`: `1,650.2 MB/s` (`206.3 Mtok/s`).
+  * `SequencePacker (512k int64 -> 2048)`: `207.97 ms` (`2.46 Mtok/s`) -> `17.04 ms` (`30.05 Mtok/s`, `best_fit`) and `13.78 ms` (`37.17 Mtok/s`, `concat`).
+
+---
+
 ## [2.1.3] - 2026-12-15
 
 Patch release for the `2.1.x` line fixing multi-GPU CUDA context overwriting in the Rust `CudaDriver` probe/execution path, adding scoped device restoration for `HipDriver`, and avoiding unnecessary Rust GPU driver probing on explicit CPU and PyTorch accelerator paths (such as DeepSpeed ZeRO CPU-Offload) without changing `LuminaV.MATH_VERSION` (`2.0.0`), public API signatures, defaults, or numerical parity.

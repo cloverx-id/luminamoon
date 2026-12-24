@@ -8,33 +8,61 @@ from dataclasses import dataclass, field
 from typing import Any
 
 
+_NUMPY_MOD: Any = None
+_TORCH_SENTINEL: Any = object()
+_TORCH_MOD: Any = _TORCH_SENTINEL
+
+
 def import_numpy() -> Any:
+    global _NUMPY_MOD
+    if _NUMPY_MOD is not None:
+        return _NUMPY_MOD
     try:
         import numpy as np
     except ImportError as exc:
         raise ImportError(
             'NumPy is required for sequence packing. Install it via `pip install "luminamoon[numpy]"` or `pip install numpy`.'
         ) from exc
+    _NUMPY_MOD = np
     return np
 
 
 def try_import_torch() -> Any | None:
+    global _TORCH_MOD
+    if _TORCH_MOD is not _TORCH_SENTINEL:
+        return _TORCH_MOD
     try:
         import torch
 
-        return torch
+        _TORCH_MOD = torch
     except ImportError:
-        return None
+        _TORCH_MOD = None
+    return _TORCH_MOD
+
+
+def _to_1d_array(values: Any, dtype: Any) -> Any:
+    np = import_numpy()
+    raw = values.detach().cpu().numpy() if hasattr(values, "detach") else values
+    arr = raw.astype(dtype, copy=False) if isinstance(raw, np.ndarray) else np.asarray(raw, dtype=dtype)
+    return arr if arr.ndim == 1 else arr.ravel()
+
+
+def to_int64_array(tokens: Any) -> Any:
+    return _to_1d_array(tokens, import_numpy().int64)
+
+
+def to_bool_array(mask: Any) -> Any:
+    return _to_1d_array(mask, import_numpy().bool_)
 
 
 @dataclass
 class _PackedSegment:
-    tokens: list[int]
+    tokens: Any
     source_name: str
     row_idx: int
     pos_offset: int = 0
     is_final: bool = True
-    loss_mask: list[bool] | None = None
+    loss_mask: Any | None = None
     next_token: int | None = None
     next_loss_mask: bool = True
     prefix_mask_len: int = 0
@@ -56,16 +84,15 @@ class _ContinueLane:
 
 
 def segment_to_state(seg: _PackedSegment) -> dict[str, Any]:
+    toks = seg.tokens.tolist() if hasattr(seg.tokens, "tolist") else [int(t) for t in seg.tokens]
+    lm = None if seg.loss_mask is None else (
+        seg.loss_mask.tolist() if hasattr(seg.loss_mask, "tolist") else list(seg.loss_mask)
+    )
     return {
-        "tokens": list(seg.tokens),
-        "source_name": seg.source_name,
-        "row_idx": int(seg.row_idx),
-        "pos_offset": int(seg.pos_offset),
-        "is_final": bool(seg.is_final),
-        "loss_mask": list(seg.loss_mask) if seg.loss_mask is not None else None,
+        "tokens": toks, "source_name": seg.source_name, "row_idx": int(seg.row_idx),
+        "pos_offset": int(seg.pos_offset), "is_final": bool(seg.is_final), "loss_mask": lm,
         "next_token": int(seg.next_token) if seg.next_token is not None else None,
-        "next_loss_mask": bool(seg.next_loss_mask),
-        "prefix_mask_len": int(seg.prefix_mask_len),
+        "next_loss_mask": bool(seg.next_loss_mask), "prefix_mask_len": int(seg.prefix_mask_len),
         "is_continuation": bool(seg.is_continuation),
     }
 
@@ -74,12 +101,12 @@ def segment_from_state(data: dict[str, Any]) -> _PackedSegment:
     lm = data.get("loss_mask")
     nt = data.get("next_token")
     return _PackedSegment(
-        tokens=[int(t) for t in data["tokens"]],
+        tokens=to_int64_array(data["tokens"]),
         source_name=str(data["source_name"]),
         row_idx=int(data["row_idx"]),
         pos_offset=int(data.get("pos_offset", 0)),
         is_final=bool(data.get("is_final", True)),
-        loss_mask=[bool(m) for m in lm] if lm is not None else None,
+        loss_mask=to_bool_array(lm) if lm is not None else None,
         next_token=int(nt) if nt is not None else None,
         next_loss_mask=bool(data.get("next_loss_mask", True)),
         prefix_mask_len=int(data.get("prefix_mask_len", 0)),
@@ -118,7 +145,7 @@ def split_long_segment(
     while start < total:
         end = min(start + max_len, total)
         has_next = end < total
-        next_tok = seg.tokens[end] if (carry_boundary_label and has_next) else (seg.next_token if not has_next else None)
+        next_tok = int(seg.tokens[end]) if (carry_boundary_label and has_next) else (seg.next_token if not has_next else None)
         if carry_boundary_label and has_next:
             next_lm = True if lm is None else bool(lm[end])
         else:
@@ -148,7 +175,7 @@ def pack_best_fit_rows(
     """Best-Fit Decreasing bin packing: avoids intra-window splits for docs <= seq_len."""
     expanded: list[_PackedSegment] = []
     for seg in segments:
-        if seg.tokens:
+        if len(seg.tokens) > 0:
             expanded.extend(split_long_segment(seg, seq_len, carry_boundary_label=carry_boundary_label))
 
     # Stable sort descending by length so longer documents anchor bins first.
@@ -177,7 +204,7 @@ def pack_best_fit_rows(
 def pack_pad_rows(segments: Sequence[_PackedSegment], seq_len: int) -> list[_PackedRow]:
     rows: list[_PackedRow] = []
     for seg in segments:
-        if not seg.tokens:
+        if len(seg.tokens) == 0:
             continue
         clipped = seg.tokens[:seq_len]
         lm = seg.loss_mask[:seq_len] if seg.loss_mask is not None else None
@@ -245,8 +272,17 @@ class ContinueLaneScheduler:
             take_new = min(max_new, total - lane.offset)
             start = lane.offset - ov
             end = lane.offset + take_new
-            chunk_toks = ([cont_tok] + toks[start:end]) if cont_tok is not None else toks[start:end]
-            chunk_lm = None if lm is None else (([False] + lm[start:end]) if has_cont else lm[start:end])
+            if cont_tok is not None:
+                np = import_numpy()
+                chunk_toks = np.concatenate((np.array([cont_tok], dtype=np.int64), toks[start:end]))
+                chunk_lm = (
+                    None
+                    if lm is None
+                    else np.concatenate((np.array([False], dtype=np.bool_), lm[start:end]))
+                )
+            else:
+                chunk_toks = toks[start:end]
+                chunk_lm = None if lm is None else lm[start:end]
             # Mask prefix targets already supervised in the prior chunk (and the cont_token_id slot).
             prefix_mask = (1 if has_cont else 0) + (ov if self.carry_boundary_label else max(ov - 1, 0))
             # Align real document tokens to their true document offsets when a continuation token is prepended.
@@ -261,7 +297,7 @@ class ContinueLaneScheduler:
             pos_off = seg.pos_offset + start
 
         has_next = end < total
-        next_tok = toks[end] if (self.carry_boundary_label and has_next) else (seg.next_token if not has_next else None)
+        next_tok = int(toks[end]) if (self.carry_boundary_label and has_next) else (seg.next_token if not has_next else None)
         if self.carry_boundary_label and has_next:
             next_lm = True if lm is None else bool(lm[end])
         else:
@@ -403,6 +439,8 @@ __all__ = [
     "segment_from_state",
     "segment_to_state",
     "split_long_segment",
+    "to_bool_array",
+    "to_int64_array",
     "try_import_torch",
     "validate_packing_options",
 ]

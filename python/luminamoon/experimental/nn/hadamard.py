@@ -7,8 +7,15 @@ import torch
 import torch.nn as nn
 
 from luminamoon.nn import RaNorm
+from luminamoon.nn._simd_ops import _cpu_hadamard_h16_fwd, _cpu_hadamard_ranorm_h16_fwd
 from .._warnings import warn_experimental
-from .kernels import is_triton_h16_available, triton_h16_transform
+from ._exp_quant_kernels import triton_hadamard_kv_dequant_h16, triton_hadamard_kv_quant_h16
+from .kernels import (
+    can_use_triton_hadamard_ranorm,
+    is_triton_h16_available,
+    triton_h16_transform,
+    triton_hadamard_ranorm,
+)
 
 
 def _validate_block_size(block_size: int, last_dim: int) -> int:
@@ -42,6 +49,10 @@ def hadamard_transform(
         return x.clone()
     if block_size == 16 and x.is_cuda and x.dtype in (torch.float32, torch.bfloat16, torch.float16) and is_triton_h16_available():
         return triton_h16_transform(x)
+    if block_size == 16:
+        cpu_out = _cpu_hadamard_h16_fwd(x)
+        if cpu_out is not None:
+            return cpu_out
 
     orig_dtype = x.dtype
     work_dtype = torch.float32 if orig_dtype in (torch.bfloat16, torch.float16) else orig_dtype
@@ -94,6 +105,16 @@ class HadamardRaNorm(nn.Module):
         self.norm = RaNorm(normalized_shape, eps=eps)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if can_use_triton_hadamard_ranorm(x, self.norm.weight, self.norm.bias, self.block_size):
+            return triton_hadamard_ranorm(
+                x, self.norm.weight, self.norm.bias, self.norm.eps, self.inverse_transform,
+            )
+        if self.block_size == 16:
+            cpu_out = _cpu_hadamard_ranorm_h16_fwd(
+                x, self.norm.weight, self.norm.bias, self.normalized_shape, self.norm.eps, self.inverse_transform,
+            )
+            if cpu_out is not None:
+                return cpu_out
         rotated = hadamard_transform(x, block_size=self.block_size, warn=False)
         normed = self.norm(rotated)
         if self.inverse_transform:
@@ -115,6 +136,10 @@ class HadamardKVCacheQuantizer:
         if tensor.numel() == 0:
             n_blk = tensor.shape[-1] // self.block_size
             return torch.empty(tensor.shape, dtype=torch.int8, device=tensor.device), torch.empty((*tensor.shape[:-1], n_blk), dtype=torch.float32, device=tensor.device)
+        if self.block_size == 16 and tensor.is_cuda:
+            fused = triton_hadamard_kv_quant_h16(tensor)
+            if fused is not None:
+                return fused
         # Keep finite headroom for butterfly sums so ±inf inputs never trigger Inf - Inf = NaN.
         safe_in = torch.nan_to_num(tensor.to(torch.float32), nan=0.0, posinf=1e36, neginf=-1e36).clamp(-1e36, 1e36)
         rot = hadamard_transform(safe_in, block_size=self.block_size, warn=False)
@@ -136,6 +161,10 @@ class HadamardKVCacheQuantizer:
         """Dequantize INT8 KV tensor and optionally invert the Hadamard transform."""
         if q_int8.numel() == 0:
             return torch.empty(q_int8.shape, dtype=dtype or torch.float32, device=q_int8.device)
+        if self.block_size == 16 and q_int8.is_cuda:
+            fused = triton_hadamard_kv_dequant_h16(q_int8, scales, invert, dtype)
+            if fused is not None:
+                return fused
         blocks = q_int8.to(torch.float32).reshape(*q_int8.shape[:-1], -1, self.block_size)
         rot = (blocks * scales.unsqueeze(-1)).reshape(q_int8.shape)
         out = hadamard_transform(rot, block_size=self.block_size, warn=False) if invert else rot

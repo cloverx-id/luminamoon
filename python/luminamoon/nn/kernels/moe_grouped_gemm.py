@@ -3,10 +3,11 @@ from __future__ import annotations
 import threading
 from typing import TYPE_CHECKING, Any, Optional, Tuple
 
-from ._base import HAS_TRITON, _HAS_TORCH, tl, torch, triton
+from ._base import HAS_TRITON, _HAS_TORCH, _dev_idx, tl, torch, triton
 
 _SM_COUNT_LOCK = threading.Lock()
 _SM_COUNT_CACHE: dict[int, int] = {}
+_CUBLAS_GROUPED_CACHE: dict[int, bool] = {}
 
 if TYPE_CHECKING:
     _moe_m_grouped_gemm_kernel: Any = None
@@ -388,7 +389,39 @@ def _launch_k_grouped_dw(
     return dw
 
 
+def _needs_cublas_grouped_gemm(device: Any, dtype: Any) -> bool:
+    # Triton 3.x lowers tl.dot to scalar FMA on CUDA compute capability < 8.0;
+    # dispatch to per-expert cuBLAS GEMMs there while keeping Triton on sm_80+ and ROCm.
+    if dtype not in (torch.float16, torch.bfloat16) or getattr(torch.version, "hip", None) is not None:
+        return False
+    idx = _dev_idx(device)
+    cached = _CUBLAS_GROUPED_CACHE.get(idx)
+    if cached is not None:
+        return cached
+    try:
+        use_cublas = int(torch.cuda.get_device_capability(idx)[0]) < 8
+    except Exception:
+        use_cublas = False
+    _CUBLAS_GROUPED_CACHE[idx] = use_cublas
+    return use_cublas
+
+
+def _cublas_grouped_mm_fwd(x_perm: Any, w: Any, offs_list: list[int]) -> Any:
+    out = torch.empty((x_perm.shape[0], w.shape[2]), device=x_perm.device, dtype=x_perm.dtype)
+    if x_perm.shape[0] == 0 or w.shape[0] == 0 or w.shape[2] == 0:
+        return out
+    if w.shape[1] == 0:
+        return out.zero_()
+    prev = 0
+    for e, end in enumerate(offs_list):
+        if end > prev:
+            torch.mm(x_perm[prev:end], w[e], out=out[prev:end])
+        prev = end
+    return out
+
+
 _TritonGroupedMMFunction: Any = None
+_CuBLASGroupedMMFunction: Any = None
 _TritonRaGatedPackedFunction: Any = None
 
 if _HAS_TORCH and torch is not None:
@@ -425,6 +458,44 @@ if _HAS_TORCH and torch is not None:
             return dx, dw, None, None
 
     _TritonGroupedMMFunction = _TritonGroupedMMFunctionImpl
+
+    class _CuBLASGroupedMMFunctionImpl(torch.autograd.Function):
+        @staticmethod
+        def forward(ctx: Any, x: Any, w: Any, offs: Any, gather_idx: Optional[Any]) -> Any:
+            x_perm = x.index_select(0, gather_idx) if gather_idx is not None else x
+            offs_list = offs.tolist()
+            out = _cublas_grouped_mm_fwd(x_perm, w, offs_list)
+            ctx.offs_list, ctx.orig_m, ctx.has_gather = offs_list, x.shape[0], (gather_idx is not None)
+            ctx.save_for_backward(*( (x_perm, w, gather_idx) if gather_idx is not None else (x_perm, w) ))
+            return out
+
+        @staticmethod
+        def backward(ctx: Any, grad_out: Any) -> Tuple[Optional[Any], Optional[Any], None, None]:  # type: ignore[override]
+            x_perm, w = ctx.saved_tensors[0], ctx.saved_tensors[1]
+            gather_idx = ctx.saved_tensors[2] if ctx.has_gather else None
+            dy = grad_out if grad_out.dtype == w.dtype else grad_out.to(w.dtype)
+            dx_perm = torch.empty_like(x_perm) if ctx.needs_input_grad[0] else None
+            dw = torch.empty_like(w) if ctx.needs_input_grad[1] else None
+            prev = 0
+            for e, end in enumerate(ctx.offs_list):
+                if end > prev:
+                    if dx_perm is not None:
+                        torch.mm(dy[prev:end], w[e].t(), out=dx_perm[prev:end])
+                    if dw is not None:
+                        torch.mm(x_perm[prev:end].t(), dy[prev:end], out=dw[e])
+                elif dw is not None:
+                    dw[e].zero_()
+                prev = end
+            dx = None
+            if dx_perm is not None:
+                if gather_idx is not None:
+                    dx = torch.zeros((ctx.orig_m, x_perm.shape[1]), device=x_perm.device, dtype=x_perm.dtype)
+                    dx.index_add_(0, gather_idx, dx_perm)
+                else:
+                    dx = dx_perm
+            return dx, dw, None, None
+
+    _CuBLASGroupedMMFunction = _CuBLASGroupedMMFunctionImpl
 
     class _TritonRaGatedPackedFunctionImpl(torch.autograd.Function):
         @staticmethod
@@ -484,6 +555,10 @@ def triton_grouped_gemm(x: Any, w: Any, offs: Any, gather_idx: Optional[Any] = N
     """Dispatches 2-kernel persistent Triton grouped GEMM with optional zero-copy gather."""
     if not can_use_triton_grouped_gemm(x, w):
         return None
+    if _needs_cublas_grouped_gemm(x.device, x.dtype):
+        if torch.is_grad_enabled() and (x.requires_grad or w.requires_grad) and _CuBLASGroupedMMFunction is not None:
+            return _CuBLASGroupedMMFunction.apply(x, w, offs, gather_idx)
+        return _cublas_grouped_mm_fwd(x.index_select(0, gather_idx) if gather_idx is not None else x, w, offs.tolist())
     if torch.is_grad_enabled() and (x.requires_grad or w.requires_grad) and _TritonGroupedMMFunction is not None:
         return _TritonGroupedMMFunction.apply(x, w, offs, gather_idx)
     x_c = x if x.is_contiguous() else x.contiguous()

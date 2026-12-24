@@ -243,7 +243,12 @@ def import_state_dict(opt: Any, state_dict: Dict[str, Any], super_load_fn: Calla
                         for k, v in st_entry.items()
                     }
     torch_sd = {"state": state_dict["state"], "param_groups": state_dict["param_groups"]} if ("state" in state_dict and "param_groups" in state_dict) else state_dict
-    super_load_fn(torch_sd)
+    preserve_ctx = getattr(torch.optim, "preserve_state_dtype_on_load", None) if (HAS_TORCH and torch is not None) else None
+    if preserve_ctx is not None:
+        with preserve_ctx():
+            super_load_fn(torch_sd)
+    else:
+        super_load_fn(torch_sd)
     if not isinstance(opt.state, ParamStateDict):
         opt.state = ParamStateDict(opt.state)
 

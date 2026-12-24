@@ -35,7 +35,8 @@ def _dev_idx(dev: Any) -> int:
 
 def _int_spec(v: int) -> int:
     iv = int(v)
-    return 0 if iv == 1 else (1 if (iv & 15) == 0 else 2)
+    spec = 0 if iv == 1 else (1 if (iv & 15) == 0 else 2)
+    return spec | (4 if (iv < -0x80000000 or iv > 0x7FFFFFFF) else 0)
 
 
 def _ptr_aligned(*tensors: Any) -> int:

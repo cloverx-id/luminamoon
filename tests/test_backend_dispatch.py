@@ -376,3 +376,74 @@ def test_new_backend_modules_respect_line_limits() -> None:
     ):
         n = len((ROOT_PYTHON / rel).read_text(encoding="utf-8").splitlines())
         assert n <= lim, f"{rel} has {n} lines (limit {lim})"
+
+
+def test_gpu_triton_fallback_warning_once_and_suppression(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import types
+    import warnings
+    from luminamoon.optimizer.backends import gpu as gpu_mod
+
+    class _FakeCudaParam:
+        def __init__(self) -> None:
+            self.device = types.SimpleNamespace(type="cuda", index=0)
+            self.dtype = torch.float32
+
+    monkeypatch.delenv("LUMINAMOON_SUPPRESS_WARNINGS", raising=False)
+    monkeypatch.setattr(gpu_mod, "step_eager_group", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        gpu_mod,
+        "prepare_fsdp_local_views",
+        lambda p, g, m, v, mp, **kw: (p, g, m, v, mp, [], [0]),
+    )
+
+    def _run_step(opt: Any, execution: str = "auto") -> list[warnings.WarningMessage]:
+        param = _FakeCudaParam()
+        group = LuminaV([torch.zeros(1)], execution=execution).param_groups[0]  # type: ignore[arg-type]
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", UserWarning)
+            gpu_mod.step_gpu_group(
+                opt, group, [param], [param], [param], [None], [None], [param], [1]  # type: ignore[list-item]
+            )
+        return [w for w in caught if issubclass(w.category, UserWarning)]
+
+    # 1. Missing Triton on GPU with execution='auto' warns once with OS install hint
+    monkeypatch.setattr(gpu_mod, "HAS_TRITON", False)
+    monkeypatch.setattr(gpu_mod.sys, "platform", "win32")
+    opt_win = types.SimpleNamespace(seed=1337)
+    w1 = _run_step(opt_win, execution="auto")
+    assert len(w1) == 1
+    assert "pip install triton-windows" in str(w1[0].message)
+    assert len(_run_step(opt_win, execution="auto")) == 0
+
+    monkeypatch.setattr(gpu_mod.sys, "platform", "linux")
+    opt_lin = types.SimpleNamespace(seed=1337)
+    w_lin = _run_step(opt_lin, execution="auto")
+    assert len(w_lin) == 1
+    assert "pip install triton)" in str(w_lin[0].message)
+
+    # 2. Explicit execution='eager' stays silent
+    opt_eager = types.SimpleNamespace(seed=1337)
+    assert len(_run_step(opt_eager, execution="eager")) == 0
+
+    # 3. Deterministic mode stays silent
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: True)
+    opt_det = types.SimpleNamespace(seed=1337)
+    assert len(_run_step(opt_det, execution="auto")) == 0
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+
+    # 4. LUMINAMOON_SUPPRESS_WARNINGS=1 silences the warning
+    monkeypatch.setenv("LUMINAMOON_SUPPRESS_WARNINGS", "1")
+    opt_sup = types.SimpleNamespace(seed=1337)
+    assert len(_run_step(opt_sup, execution="auto")) == 0
+    monkeypatch.delenv("LUMINAMOON_SUPPRESS_WARNINGS", raising=False)
+
+    # 5. Installed Triton with failed runtime probe warns once with probe detail
+    monkeypatch.setattr(gpu_mod, "HAS_TRITON", True)
+    monkeypatch.setattr(gpu_mod, "probe_triton_runtime", lambda dev: (False, "ptxas not found"))
+    opt_probe = types.SimpleNamespace(seed=1337)
+    w_probe = _run_step(opt_probe, execution="auto")
+    assert len(w_probe) == 1
+    assert "ptxas not found" in str(w_probe[0].message)
+    assert len(_run_step(opt_probe, execution="auto")) == 0

@@ -4,6 +4,7 @@ from collections import OrderedDict
 import math
 from typing import TYPE_CHECKING, Any, Optional, Tuple
 
+from ._attn_hybrid import should_use_hybrid_ra_attention, triton_hybrid_ra_attention_bwd
 from ._attn_schedule import _swizzle_gqa_lpt_pid
 from ._base import HAS_FDIV_APPROX, HAS_TRITON, _HAS_TORCH, _dev_idx, _int_spec, _launch_attn_bwd_cached, _ptr_aligned, tl, torch, triton
 from .attention_fwd import _attn_seq_bucket, _compute_causal_valid, _compute_decay_bias
@@ -462,10 +463,8 @@ def triton_flash_ra_attention_backward(
 ) -> Optional[Tuple[Any, Any, Any]]:
     """Dispatches fused tiled Rational Attention backward pass to Triton SRAM kernels."""
     if not (
-        HAS_TRITON and _HAS_TORCH
-        and all(isinstance(t, torch.Tensor) for t in (q, k, v, grad_out, out, m, l, m_idx))
-        and q.is_cuda and all(t.device == q.device for t in (k, v, grad_out, out, m, l, m_idx))
-        and q.ndim == 4 and k.ndim == 4 and v.ndim == 4
+        HAS_TRITON and _HAS_TORCH and q.is_cuda and q.ndim == 4 and k.ndim == 4 and v.ndim == 4
+        and all(isinstance(t, torch.Tensor) and t.device == q.device for t in (q, k, v, grad_out, out, m, l, m_idx))
         and q.dtype in (torch.float16, torch.bfloat16, torch.float32)
         and k.dtype == q.dtype and v.dtype == q.dtype and out.dtype == q.dtype
     ):
@@ -518,6 +517,12 @@ def triton_flash_ra_attention_backward(
 
     if sm_scale is None:
         sm_scale = 1.0 / math.sqrt(D)
+    if should_use_hybrid_ra_attention(q.device, N_K, has_decay=has_decay, return_block_mask=False):
+        return triton_hybrid_ra_attention_bwd(
+            grad_out, q, k, v, out, m, l, m_idx, is_causal=bool(is_causal),
+            sm_scale=float(sm_scale), ra_scale=float(ra_scale), doc_ids=doc_c if has_doc else None,
+            preprocess_kernel=_flash_ra_attn_bwd_preprocess_kernel,
+        )
 
     q_c = q if q.stride(-1) == 1 else q.contiguous()
     k_c = k if k.stride(-1) == 1 else k.contiguous()

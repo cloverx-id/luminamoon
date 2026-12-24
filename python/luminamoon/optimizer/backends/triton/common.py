@@ -66,7 +66,9 @@ if HAS_TRITON:
         rounded_abs = tl.minimum((abs_int + noise) & -65536, 0x7F7F0000)
         sign_bit = p_int & -2147483648
         out_int = tl.where(is_nan, (p_int | 0x00400000) & -65536, sign_bit | rounded_abs)
-        return out_int.to(tl.float32, bitcast=True).to(tl.bfloat16)
+        # Upper 16 bits already hold the BF16 representation; shift+bitcast avoids
+        # redundant FP32->BF16 RNE conversion instructions while staying bit-identical.
+        return (out_int >> 16).to(tl.int16).to(tl.bfloat16, bitcast=True)
 
     @triton.jit
     def _sr_fp16_bits(val_f32, seed, offsets, step_offset):
@@ -81,7 +83,7 @@ if HAS_TRITON:
         noise = (raw_rand >> (32 - total_shift)) & mask_bits
         # Unbiased stochastic rounding across (0, 2^-24) toward FP16 minimum subnormal (0x33800000).
         rand24 = ((raw_rand >> 8) & 0x00FFFFFF).to(tl.float32)
-        thresh = rand24 * 3.552713678800501e-15
+        thresh = rand24 * tl.full((), 3.5527137e-15, tl.float32)
         sub_under = tl.where(abs_int.to(tl.float32, bitcast=True) > thresh, 0x33800000, 0)
         rounded_abs = tl.where(exp_f32 < 103, sub_under, (abs_int + noise) & (~mask_bits))
         rounded_abs = tl.minimum(rounded_abs, 0x477FE000)
@@ -102,10 +104,12 @@ if HAS_TRITON:
                 tl.store(p_ptr + offsets, p_val, mask=mask)
         else:
             if dtype_mode == 1:
-                p_clamped = tl.where(p_val == p_val, tl.maximum(tl.minimum(p_val, 3.3895313892515355e38), -3.3895313892515355e38), p_val)
+                bf16_max = tl.full((), 3.3895314e38, tl.float32)
+                p_clamped = tl.where(p_val == p_val, tl.maximum(tl.minimum(p_val, bf16_max), -bf16_max), p_val)
                 tl.store(p_ptr + offsets, p_clamped.to(tl.bfloat16), mask=mask)
             elif dtype_mode == 2:
-                p_clamped = tl.where(p_val == p_val, tl.maximum(tl.minimum(p_val, 65504.0), -65504.0), p_val)
+                fp16_max = tl.full((), 65504.0, tl.float32)
+                p_clamped = tl.where(p_val == p_val, tl.maximum(tl.minimum(p_val, fp16_max), -fp16_max), p_val)
                 tl.store(p_ptr + offsets, p_clamped.to(tl.float16), mask=mask)
             else:
                 tl.store(p_ptr + offsets, p_val, mask=mask)
@@ -126,7 +130,8 @@ if HAS_TRITON:
     def _rne_bf16_in_fp16_container(val_f32):
         raw_int = val_f32.to(tl.int32, bitcast=True)
         is_nan = (raw_int & 0x7FFFFFFF) > 0x7F800000
-        val_clamped = tl.maximum(tl.minimum(val_f32, 3.3895313892515355e38), -3.3895313892515355e38)
+        bf16_max = tl.full((), 3.3895314e38, tl.float32)
+        val_clamped = tl.maximum(tl.minimum(val_f32, bf16_max), -bf16_max)
         p_int = val_clamped.to(tl.int32, bitcast=True)
         abs_int = p_int & 0x7FFFFFFF
         sign_bit = p_int & -2147483648
@@ -157,7 +162,8 @@ if HAS_TRITON:
                 tl.store(ptr + offsets, val, mask=mask)
         else:
             if state_dtype_mode == 1:
-                val_clamped = tl.where(val == val, tl.maximum(tl.minimum(val, 3.3895313892515355e38), -3.3895313892515355e38), val)
+                bf16_max = tl.full((), 3.3895314e38, tl.float32)
+                val_clamped = tl.where(val == val, tl.maximum(tl.minimum(val, bf16_max), -bf16_max), val)
                 tl.store(ptr + offsets, val_clamped.to(tl.bfloat16), mask=mask)
             elif state_dtype_mode == 2:
                 tl.store(ptr + offsets, _rne_bf16_in_fp16_container(val), mask=mask)

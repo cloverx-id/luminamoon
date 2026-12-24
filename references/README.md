@@ -30,7 +30,7 @@ To keep all documentation grounded in implemented code and formulas:
 
 - **Empirical Benchmark Scope**: Formal comparative training benchmarks, throughput measurements, and large-scale ablation results against external baselines are not yet published in this documentation. Statements here describe the implemented mathematical definitions, algebraic properties, memory layouts, and architectural differences neutrally without claiming empirical superiority over prior methods.
 - **Formal vs. Empirical Scope**: The 28 Z3 SMT solver queries in `eval/` verify boundedness, non-division-by-zero, and algebraic invariants of `LuminaV` update formulas over real/floating-point abstractions; they do not constitute a general non-convex convergence proof across arbitrary data distributions.
-- **Hardware Coverage**: Pre-compiled Triton AOT binaries currently ship **182 ELF64 kernels** across **13 targets** (`13 × 14`): 8 NVIDIA (`sm_75`, `sm_80`, `sm_86`, `sm_89`, `sm_90`, `sm_100`, `sm_103`, `sm_120`) and 5 AMD (`gfx908`, `gfx90a`, `gfx942`, `gfx1100`, `gfx1103`). Newer targets (such as `sm_107`, `sm_110`, `sm_121`, `gfx950`, `gfx1200`/`gfx1201`) fall back to Triton JIT, CubeCL, or CPU SIMD until added in future AOT builds.
+- **Hardware Coverage**: Pre-compiled Triton AOT binaries currently ship **266 ELF64 kernels** across **19 targets** (`19 × 14`): 9 NVIDIA (`sm_75`, `sm_80`, `sm_86`, `sm_89`, `sm_90`, `sm_100`, `sm_103`, `sm_120`, `sm_121`) and 10 AMD (`gfx908`, `gfx90a`, `gfx942`, `gfx950`, `gfx1100`, `gfx1103`, `gfx1151`, `gfx1200`, `gfx1201`, `gfx1250`). Newer targets requiring newer toolchains (such as `sm_107` and `sm_110`) fall back to Triton JIT, CubeCL, or CPU SIMD until added in future AOT builds.
 
 ---
 

@@ -133,16 +133,16 @@ impl StringTensor {
         }
     }
 
-    pub fn try_from_strings<I, S>(strings: I) -> Result<Self>
+    fn try_from_iter_with_cap<I, S>(iter: I, byte_cap: usize) -> Result<Self>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
-        let iter = strings.into_iter();
+        let iter = iter.into_iter();
         let (lower, _) = iter.size_hint();
         let mut views = Vec::with_capacity(lower);
         let mut buffers: Vec<Arc<Vec<u8>>> = Vec::new();
-        let mut cur_buf: Vec<u8> = Vec::new();
+        let mut cur_buf: Vec<u8> = Vec::with_capacity(byte_cap.min(MAX_BUFFER_BYTES));
 
         for s in iter {
             let str_ref = s.as_ref();
@@ -174,6 +174,23 @@ impl StringTensor {
             buffers.push(Arc::new(cur_buf));
         }
         Ok(Self { views, buffers })
+    }
+
+    pub fn try_from_str_slice<S: AsRef<str>>(strings: &[S]) -> Result<Self> {
+        let total: usize = strings
+            .iter()
+            .map(|s| s.as_ref().len())
+            .filter(|&n| n > StringView16::INLINE_CAPACITY)
+            .sum();
+        Self::try_from_iter_with_cap(strings.iter(), total)
+    }
+
+    pub fn try_from_strings<I, S>(strings: I) -> Result<Self>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        Self::try_from_iter_with_cap(strings, 0)
     }
 
     pub fn from_strings<I, S>(strings: I) -> Self

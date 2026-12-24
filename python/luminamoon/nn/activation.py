@@ -3,15 +3,10 @@ from __future__ import annotations
 import math
 from typing import Any, Optional, Tuple
 
-from ._compat import (
-    BaseModule, _HAS_NUMPY, _HAS_RUST_SIMD, _HAS_TORCH, _HAS_TRITON,
-    _can_use_cubecl_nn, _init_linear_np, _is_torch_compiling, _linear_np, _rs_engine, nn, np, torch,
-)
-from ._simd_ops import _cpu_ra_gated_bwd, _cpu_ra_gated_fwd, _cpu_ra_tanh_bwd, _cpu_ra_tanh_fwd
-from .kernels import (
-    triton_ra_gelu, triton_ra_gelu_backward, triton_ra_glu, triton_ra_glu_backward,
-    triton_ra_swiglu, triton_ra_swiglu_backward, triton_ra_tanh, triton_ra_tanh_backward,
-)
+from ._compat import BaseModule, _HAS_NUMPY, _HAS_RUST_SIMD, _HAS_TORCH, _HAS_TRITON, _can_use_cubecl_nn, _init_linear_np, _is_torch_compiling, _linear_np, _rs_engine, nn, np, torch
+from ._simd_ops import _cpu_pos_ra_gate_fwd, _cpu_ra_gated_bwd, _cpu_ra_gated_fwd, _cpu_ra_gelu_bwd, _cpu_ra_gelu_fwd, _cpu_ra_tanh_bwd, _cpu_ra_tanh_fwd
+from .kernels._gate_kernels import triton_pos_ra_gate
+from .kernels import triton_ra_gelu, triton_ra_gelu_backward, triton_ra_glu, triton_ra_glu_backward, triton_ra_swiglu, triton_ra_swiglu_backward, triton_ra_tanh, triton_ra_tanh_backward
 
 _SQRT_2_OVER_PI: float = math.sqrt(2.0 / math.pi)
 _RaTanhFunction: Any = None
@@ -183,7 +178,7 @@ if _HAS_TORCH and torch is not None:
         @staticmethod
         def forward(ctx: Any, x: Any) -> Any:
             ctx.save_for_backward(x)
-            out = triton_ra_gelu(x)
+            out = triton_ra_gelu(x) if x.is_cuda else _cpu_ra_gelu_fwd(x)
             return out if out is not None else _ra_gelu_torch_stable(x)
 
         @staticmethod
@@ -191,9 +186,9 @@ if _HAS_TORCH and torch is not None:
             (x,) = ctx.saved_tensors
             if not ctx.needs_input_grad[0]:
                 return (None,)
-            dx_triton = triton_ra_gelu_backward(grad_out, x)
-            if dx_triton is not None:
-                return (dx_triton.reshape(x.shape),)
+            dx = triton_ra_gelu_backward(grad_out, x) if x.is_cuda else _cpu_ra_gelu_bwd(grad_out, x)
+            if dx is not None:
+                return (dx.reshape(x.shape),)
             x_f32 = x.to(torch.float32) if x.dtype in (torch.float16, torch.bfloat16) else x
             g_f32 = grad_out.to(torch.float32) if grad_out.dtype in (torch.float16, torch.bfloat16) else grad_out
             z = _SQRT_2_OVER_PI * x_f32
@@ -275,10 +270,9 @@ def ra_gelu(x: Any) -> Any:
         if not _is_torch_compiling():
             if torch.is_grad_enabled() and x.requires_grad and _RaGELUFunction is not None:
                 return _RaGELUFunction.apply(x)
-            if _HAS_TRITON and x.is_cuda:
-                triton_out = triton_ra_gelu(x)
-                if triton_out is not None:
-                    return triton_out
+            out = triton_ra_gelu(x) if (_HAS_TRITON and x.is_cuda) else _cpu_ra_gelu_fwd(x)
+            if out is not None:
+                return out
         return _ra_gelu_torch_stable(x)
     if _HAS_NUMPY and isinstance(x, np.ndarray):
         is_neg_inf = np.isneginf(x)
@@ -301,6 +295,10 @@ def pos_ra_gate(z: Any, b: float = 1.0) -> Any:
     """Strictly positive rational gate on (0, 1), cancellation-free across all z."""
     b_val = _validate_positive_b(b)
     if _HAS_TORCH and isinstance(z, torch.Tensor):
+        if not _is_torch_compiling():
+            out = triton_pos_ra_gate(z, b_val) if (_HAS_TRITON and z.is_cuda) else _cpu_pos_ra_gate_fwd(z, b_val)
+            if out is not None:
+                return out
         return _pos_ra_gate_torch(z.to(torch.float32), b_val).to(z.dtype) if z.dtype in (torch.float16, torch.bfloat16) else _pos_ra_gate_torch(z, b_val)
     if _HAS_NUMPY and isinstance(z, np.ndarray):
         z_w = z.astype(np.float32, copy=False) if z.dtype == np.float16 else z

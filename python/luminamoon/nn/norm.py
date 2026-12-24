@@ -6,6 +6,7 @@ from ._compat import (
     BaseModule, _HAS_NUMPY, _HAS_RUST_SIMD, _HAS_TORCH, _HAS_TRITON,
     _as_numpy, _can_use_cubecl_nn, _is_torch_compiling, _rs_engine, nn, np, torch,
 )
+from ._compile_ops import HAS_COMPILE_CUSTOM_OPS, _update_bn2d_running_stats, compiled_ra_batch_norm2d, compiled_ra_norm
 from ._simd_ops import _cpu_ra_norm_bwd, _cpu_ra_norm_fwd
 from .kernels import (
     triton_ra_batch_norm2d, triton_ra_batch_norm2d_backward, triton_ra_norm, triton_ra_norm_backward,
@@ -14,21 +15,6 @@ from .kernels import (
 _RaNormFunction: Any = None
 _RaBatchNorm2dFunction: Any = None
 
-
-def _update_bn2d_running_stats(
-    running_mean: Any, running_mad: Any, num_batches_tracked: Any,
-    mean_1d: Any, mad_1d: Any, momentum: Optional[float],
-) -> None:
-    if running_mean is None or running_mad is None:
-        return
-    with torch.no_grad():
-        if num_batches_tracked is not None:
-            num_batches_tracked += 1
-            exp_avg = momentum if momentum is not None else 1.0 / float(num_batches_tracked)
-        else:
-            exp_avg = momentum if momentum is not None else 1.0
-        running_mean.lerp_(mean_1d.to(running_mean.dtype), exp_avg)
-        running_mad.lerp_(mad_1d.to(running_mad.dtype), exp_avg)
 
 def _safe_cast(t: Any, dt: Any) -> Any:
     return t.clamp(-65504.0, 65504.0).to(dt) if dt == torch.float16 else (t.to(dt) if t.dtype != dt else t)
@@ -233,6 +219,8 @@ class RaNorm(BaseModule):
                 or (self.weight is not None and self.weight.requires_grad)
                 or (self.bias is not None and self.bias.requires_grad)
             )
+            if n_dims == 1 and _is_torch_compiling() and HAS_COMPILE_CUSTOM_OPS and x.is_cuda and x.dtype in (torch.float16, torch.bfloat16, torch.float32) and 0 < x.shape[-1] <= 8192:
+                return compiled_ra_norm(x, self.weight, self.bias, _eff_eps(self.eps, x.dtype))
             if n_dims == 1 and needs_grad and not _is_torch_compiling() and _RaNormFunction is not None:
                 return _RaNormFunction.apply(x, self.weight, self.bias, self.eps)
             if _HAS_TRITON and not _is_torch_compiling() and x.is_cuda and n_dims == 1 and 0 < x.shape[-1] <= 8192:
@@ -338,6 +326,16 @@ class RaBatchNorm2d(BaseModule):
                 raise RuntimeError("Running statistics not tracked in eval mode.")
             if x.numel() == 0:
                 return x.clone()
+
+            if (
+                _is_torch_compiling() and HAS_COMPILE_CUSTOM_OPS and x.is_cuda
+                and x.dtype in (torch.float16, torch.bfloat16, torch.float32) and x.numel() > 0
+            ):
+                return compiled_ra_batch_norm2d(
+                    x, self.weight, self.bias, self.running_mean, self.running_mad,
+                    self.num_batches_tracked, use_batch_stats, self.track_running_stats,
+                    self.momentum, _eff_eps(self.eps, x.dtype),
+                )
 
             if (
                 _HAS_TRITON and not _is_torch_compiling() and x.is_cuda

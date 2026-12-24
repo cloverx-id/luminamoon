@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use rayon::prelude::*;
 use serde_json::Value;
 
@@ -115,50 +117,70 @@ fn normalize_newlines_single_pass(input: &str) -> String {
     out
 }
 
-pub fn process_single_record(raw: &str, cfg: &PostProcessConfig) -> Option<String> {
-    let extracted: Option<String>;
-    let mut working: &str = if let Some(key) = &cfg.json_extract_key {
+pub fn process_single_record_cow<'a>(
+    raw: &'a str,
+    cfg: &PostProcessConfig,
+) -> Option<Cow<'a, str>> {
+    let mut working: Cow<'a, str> = if let Some(key) = &cfg.json_extract_key {
         let parsed: Value = serde_json::from_str(raw).ok()?;
         let val = extract_json_value_by_path(&parsed, key)?;
-        extracted = Some(json_value_to_extracted_string(val)?);
-        extracted.as_deref().unwrap()
+        Cow::Owned(json_value_to_extracted_string(val)?)
     } else {
-        raw
+        Cow::Borrowed(raw)
     };
 
-    let normalized_storage: Option<String>;
     if cfg.normalize_newlines && crate::simd_cpu::contains_byte_fast(working.as_bytes(), b'\r') {
-        normalized_storage = Some(normalize_newlines_single_pass(working));
-        working = normalized_storage.as_deref().unwrap();
+        working = Cow::Owned(normalize_newlines_single_pass(&working));
     }
 
-    if cfg.trim_whitespace {
-        working = working.trim();
-    }
-
-    if cfg.min_byte_len > 0 && working.len() < cfg.min_byte_len {
-        return None;
-    }
-
-    if cfg.max_byte_len > 0 && working.len() > cfg.max_byte_len {
-        if cfg.truncate_over_max {
-            let mut cut = cfg.max_byte_len;
-            while cut > 0 && !working.is_char_boundary(cut) {
-                cut -= 1;
-            }
-            working = &working[..cut];
-            if cfg.trim_whitespace {
-                working = working.trim();
-            }
-            if cfg.min_byte_len > 0 && working.len() < cfg.min_byte_len {
-                return None;
-            }
-        } else {
+    let apply_slice = |s: &str| -> Option<(usize, usize)> {
+        let base_ptr = s.as_ptr() as usize;
+        let mut sub = if cfg.trim_whitespace { s.trim() } else { s };
+        if cfg.min_byte_len > 0 && sub.len() < cfg.min_byte_len {
             return None;
         }
-    }
+        if cfg.max_byte_len > 0 && sub.len() > cfg.max_byte_len {
+            if cfg.truncate_over_max {
+                let mut cut = cfg.max_byte_len;
+                while cut > 0 && !sub.is_char_boundary(cut) {
+                    cut -= 1;
+                }
+                sub = &sub[..cut];
+                if cfg.trim_whitespace {
+                    sub = sub.trim();
+                }
+                if cfg.min_byte_len > 0 && sub.len() < cfg.min_byte_len {
+                    return None;
+                }
+            } else {
+                return None;
+            }
+        }
+        let start = (sub.as_ptr() as usize) - base_ptr;
+        Some((start, start + sub.len()))
+    };
 
-    Some(working.to_owned())
+    match working {
+        Cow::Borrowed(s) => {
+            let (start, end) = apply_slice(s)?;
+            Some(Cow::Borrowed(&s[start..end]))
+        }
+        Cow::Owned(mut s) => {
+            let (start, end) = apply_slice(&s)?;
+            if start == 0 && end == s.len() {
+                Some(Cow::Owned(s))
+            } else if start == 0 {
+                s.truncate(end);
+                Some(Cow::Owned(s))
+            } else {
+                Some(Cow::Owned(s[start..end].to_owned()))
+            }
+        }
+    }
+}
+
+pub fn process_single_record(raw: &str, cfg: &PostProcessConfig) -> Option<String> {
+    process_single_record_cow(raw, cfg).map(Cow::into_owned)
 }
 
 pub fn process_batch_parallel(raw_records: &[String], cfg: &PostProcessConfig) -> Vec<String> {
