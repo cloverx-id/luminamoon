@@ -74,7 +74,9 @@ def quantize_fp4_2d_block(
     else:
         q_mag = torch.where(frac >= 0.5, hi, lo)
 
-    q_tiles = torch.where(torch.isnan(tiles), tiles, sgn * q_mag * scale)
+    f32_max = torch.finfo(torch.float32).max
+    q_finite = (sgn * q_mag * scale).clamp(-f32_max, f32_max)
+    q_tiles = torch.where(torch.isnan(tiles), tiles, q_finite)
     out = q_tiles.permute(0, 2, 1, 3).reshape(tr * block_size, tc * block_size)
     return out[:rows, :cols]
 
@@ -92,7 +94,11 @@ class _FP42DLinearFn(torch.autograd.Function):
         w_q = quantize_fp4_2d_block(weight, block_size=block_size, stochastic=False)
         use_lp = x.is_cuda and orig_dtype in (torch.float16, torch.bfloat16)
         if use_lp:
-            w_mm = w_q.to(orig_dtype)
+            if orig_dtype == torch.float16:
+                f16_max = torch.finfo(torch.float16).max
+                w_mm = w_q.clamp(-f16_max, f16_max).to(orig_dtype)
+            else:
+                w_mm = w_q.to(orig_dtype)
             b_mm = bias.to(orig_dtype) if bias is not None else None
             out = F.linear(x, w_mm, b_mm)
             ctx.save_for_backward(x, w_mm)

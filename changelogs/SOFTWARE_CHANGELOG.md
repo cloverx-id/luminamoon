@@ -29,8 +29,7 @@ Or with `uv`:
 uv pip install --pre luminamoon==2.1.4rc1
 ```
 
-### Internal Measurement Notice
-All latency, bandwidth, and throughput numbers reported below are **internal engineering measurements** collected on specific test hardware (single NVIDIA L4 `sm_89` with PyTorch `2.14.1+cu130` and Triton `3.8.0`; Linux Xeon 12-vCPU AVX-512 and local 12-thread x86_64 AVX-512 CPUs) during development verification. They are **not published or standardized public benchmarks**, and actual results vary by GPU/CPU architecture, batch size, sequence length, data distribution, and software stack.
+> **Internal Measurement Notice:** All latency, bandwidth, and throughput numbers reported below are **internal engineering measurements** collected on specific test hardware (single NVIDIA L4 `sm_89` 24 GB GDDR6 with PyTorch `2.14.1+cu130` and Triton `3.8.0`; Linux Xeon 12-vCPU AVX-512 and local 12-thread x86_64 AVX-512 CPUs) during development verification. They are **not published or standardized public benchmarks**, and actual results vary by GPU/CPU architecture, batch size, sequence length, data distribution, and software stack.
 
 ### Added
 - **Triton AOT ELF64 Targets (`optimizer/crates/luminav-triton-aot/`)**: Compiled and registered Triton AOT ELF64 binaries for `sm_121` and 5 ROCm targets (`#259`).
@@ -51,18 +50,28 @@ All latency, bandwidth, and throughput numbers reported below are **internal eng
   * Stored `SequencePacker` segments as 1D `int64`/`bool` NumPy arrays, replaced front-slicing with `collections.deque`, and skipped unused `snapshot_state()` serialization on `pop_ready_batches` / `flush`.
 
 ### Internal Verification Summary (Not Published Benchmarks)
-- **GPU Memory-Bound Kernels (NVIDIA L4 `sm_89`, `256 MB` HBM sweep above `48 MB` L2, `torch.copy_` ceiling `231.0 GB/s`)**: `RaNorm`, `DynamicRaTanh`, `RaGELU`, `HadamardRaNorm`, and `ra_softmax` measured `233.6–239.2 GB/s` (`101.2%–103.6%` of `torch.copy_`); `LuminaV` across FP32, BF16 (`none`/`semi`/`full`/`buf=1`), and FP16 measured `90.2%–92.6%` of the `247.8 GB/s` L4 ceiling (`LuminaV BF16 buf=1`: `1.290 ms` vs. `AdamW(fused=True)` `3.540 ms`, `0` `FutureWarning`s).
-- **GPU Compute & Quantization Kernels (NVIDIA L4 `sm_89`)**:
-  * `quantize_e8m0_tensor` FP8 (`4096^2`): `8.129 ms` (`12.4 GB/s`) -> `0.418 ms` (`240.9 GB/s`, `19.5x` faster).
-  * `QuaternionLinear (4096, 2048^2)` vs. `nn.Linear`: `1.01x` (FP16), `1.02x` (BF16), `1.04x` (TF32).
-  * `ra_attention` Causal (`T=2048`) vs. PyTorch SDPA: `1.32x` (BF16), `1.46x` (FP16), `0.48x` (TF32, `2.07x` faster than SDPA) with $O(N)$ SRAM footprint.
-  * End-to-end 12-layer `135.3M` BF16 decoder on WikiText-2 raw (`B=8, T=512`): Full LuminaMoon reached lower loss at steps 10–50 (`s10=4.031 -> s50=2.312` vs. PyTorch baseline `s10=5.188 -> s50=2.359`), with `5/5` odd-shape (`7x333x777`) & non-contiguous Fwd+Bwd parity checks and `5/5` `torch.compile(fullgraph=True)` checks passing.
-- **`luminamoon.data` CPU Throughput (`4,000` 1 KB docs / `512k` `int64` tokens)**:
-  * `fused_pipeline(StringTensor)`: `3,125–3,886 MB/s` (`3.1–3.9 GB/s`).
-  * `MinHashDeduplicator (num_perm=128, StringTensor)`: `56–74 MB/s` -> `1,014.4 MB/s` (Colab Xeon 12-vCPU) and `1,843.3 MB/s` (local 12-thread CPU); `num_perm=64`: `1,449.8 MB/s` (Colab Xeon) and `1,744.0 MB/s` (local).
-  * `QualityFilter (StringTensor)`: `397–408 MB/s` -> `703.6 MB/s` (Colab Xeon) and `1,101–1,347 MB/s` (local).
-  * `TokenRingBuffer`: `1,650.2 MB/s` (`206.3 Mtok/s`).
-  * `SequencePacker (512k int64 -> 2048)`: `207.97 ms` (`2.46 Mtok/s`) -> `17.04 ms` (`30.05 Mtok/s`, `best_fit`) and `13.78 ms` (`37.17 Mtok/s`, `concat`).
+
+#### GPU Kernels (NVIDIA L4 `sm_89`, 24 GB GDDR6, `48 MB` L2)
+
+| Workload | Internal Measurement | Reference / Notes |
+| :--- | :--- | :--- |
+| Memory-bound `RaNorm`, `DynamicRaTanh`, `RaGELU`, `HadamardRaNorm`, `ra_softmax` (`256 MB` GDDR6 sweep) | `233.6–239.2 GB/s` | `101.2%–103.6%` of `torch.copy_` ceiling (`231.0 GB/s`) |
+| `LuminaV` (`FP32`, `BF16` `none`/`semi`/`full`/`buf=1`, `FP16`) | `90.2%–92.6%` ceiling (`BF16 buf=1`: `1.290 ms`) | vs. `AdamW(fused=True)` `3.540 ms`, `0` `FutureWarning`s |
+| `quantize_e8m0_tensor` FP8 (`4096^2`) | `8.129 ms` -> `0.418 ms` (`240.9 GB/s`) | `19.5x` faster |
+| `QuaternionLinear (4096, 2048^2)` vs. `nn.Linear` | `1.01x` (FP16), `1.02x` (BF16), `1.04x` (TF32) | Single-pass fused Hamilton expand + backward fold |
+| `ra_attention` Causal (`T=2048`) vs. PyTorch SDPA | `1.32x` (BF16), `1.46x` (FP16), `0.48x` (TF32) | `2.07x` faster than SDPA in TF32; $O(N)$ SRAM footprint |
+| 12-layer `135.3M` BF16 decoder (WikiText-2 raw, `B=8, T=512`) | `s10=4.031 -> s50=2.312` | vs. PyTorch baseline `s10=5.188 -> s50=2.359`; `5/5` odd-shape parity & `5/5` `torch.compile(fullgraph=True)` PASS |
+
+#### CPU `luminamoon.data` Throughput (`4,000` 1 KB docs / `512k` `int64` tokens)
+
+| Workload | Before | `2.1.4rc1` (Colab Xeon 12-vCPU) | `2.1.4rc1` (Local 12-thread CPU) |
+| :--- | :--- | :--- | :--- |
+| `fused_pipeline(StringTensor)` | — | `3,886 MB/s` | `3,125 MB/s` |
+| `MinHashDeduplicator (p=128, StringTensor)` | `56–74 MB/s` | `1,014.4 MB/s` | `1,843.3 MB/s` |
+| `MinHashDeduplicator (p=64, StringTensor)` | `95–98 MB/s` | `1,449.8 MB/s` | `1,744.0 MB/s` |
+| `QualityFilter (StringTensor)` | `397–408 MB/s` | `703.6 MB/s` | `1,101–1,347 MB/s` |
+| `TokenRingBuffer` | — | — | `1,650.2 MB/s` (`206.3 Mtok/s`) |
+| `SequencePacker (512k -> 2048)` | `207.97 ms` (`2.46 Mtok/s`) | — | `17.04 ms` (`30.05 Mtok/s` `best_fit`) / `13.78 ms` (`37.17 Mtok/s` `concat`) |
 
 ---
 

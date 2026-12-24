@@ -307,31 +307,51 @@ impl MinHashDeduplicator {
                     cands[local_i].push(cand);
                 }
             }
-            let mut winner: Vec<Option<CandRef>> = vec![None; n];
+            // Tracks docs that collided on a band hash in this batch yet survived (sim < threshold),
+            // preserving sequential is_unique() parity without O(N^2) overhead on identical duplicates.
+            let mut extra_kept: hashbrown::HashMap<(usize, u64), Vec<usize>> =
+                hashbrown::HashMap::new();
             for local_i in 0..n {
                 if cands[local_i].is_empty() {
                     continue;
                 }
                 let sig = &sigs[local_i];
                 for &raw_cand in &cands[local_i] {
-                    let cand = match raw_cand {
-                        CandRef::Batch(prev_j) if !keep_rem[prev_j] => match winner[prev_j] {
-                            Some(w) => w,
-                            None => continue,
-                        },
-                        other => other,
-                    };
-                    let sim = match cand {
+                    let sim = match raw_cand {
                         CandRef::Existing(eid) => self
                             .signatures
                             .get(eid)
                             .map_or(0.0, |s| sig.jaccard_similarity(s)),
-                        CandRef::Batch(prev_j) => sig.jaccard_similarity(&sigs[prev_j]),
+                        CandRef::Batch(prev_j) => {
+                            // Dropped docs are never inserted into LSH buckets in sequential mode.
+                            if !keep_rem[prev_j] {
+                                continue;
+                            }
+                            sig.jaccard_similarity(&sigs[prev_j])
+                        }
                     };
                     if sim >= self.threshold {
                         keep_rem[local_i] = false;
-                        winner[local_i] = Some(cand);
                         break;
+                    }
+                }
+                if keep_rem[local_i] && !extra_kept.is_empty() {
+                    'extra: for b in 0..num_bands {
+                        let bh = all_bands[local_i * num_bands + b];
+                        if let Some(prev_list) = extra_kept.get(&(b, bh)) {
+                            for &prev_kept in prev_list {
+                                if sig.jaccard_similarity(&sigs[prev_kept]) >= self.threshold {
+                                    keep_rem[local_i] = false;
+                                    break 'extra;
+                                }
+                            }
+                        }
+                    }
+                }
+                if keep_rem[local_i] {
+                    for b in 0..num_bands {
+                        let bh = all_bands[local_i * num_bands + b];
+                        extra_kept.entry((b, bh)).or_default().push(local_i);
                     }
                 }
             }

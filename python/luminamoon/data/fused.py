@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from ._ffi import (
     fused_pipeline_process_batch as _raw_fused_pipeline,
@@ -38,7 +38,7 @@ def _resolve_filter_quality(
 
 
 def fused_process_batch(
-    records: Sequence[str],
+    records: Sequence[str] | StringTensor,
     *,
     trim_whitespace: bool = True,
     normalize_newlines: bool = True,
@@ -73,8 +73,9 @@ def fused_process_batch(
     )
     raw_dedup = deduplicator._raw if deduplicator is not None and hasattr(deduplicator, "_raw") else None
 
+    raw_records: Any = records._raw if isinstance(records, StringTensor) and hasattr(records, "_raw") else list(records)
     raw_result = _raw_fused_pipeline(
-        records=list(records),
+        records=raw_records,
         trim_whitespace=trim_whitespace,
         normalize_newlines=normalize_newlines,
         min_byte_len=0 if min_byte_len is None else max(0, min_byte_len),
@@ -147,7 +148,7 @@ class FusedPipeline:
 
     def process_indexed(
         self,
-        records: Sequence[str],
+        records: Sequence[str] | StringTensor,
         *,
         include_dedup: bool = True,
         batch_id: int = 1,
@@ -156,8 +157,11 @@ class FusedPipeline:
         dedup = self.deduplicator if include_dedup else None
         raw_dedup = dedup._raw if dedup is not None and hasattr(dedup, "_raw") else None
         commit = self.commit_dedup if include_dedup else False
+        raw_records: Any = (
+            records._raw if isinstance(records, StringTensor) and hasattr(records, "_raw") else list(records)
+        )
         raw_st, indices = _raw_fused_pipeline_indexed(
-            records=list(records),
+            records=raw_records,
             trim_whitespace=self.trim_whitespace,
             normalize_newlines=self.normalize_newlines,
             min_byte_len=0 if self.min_byte_len is None else max(0, self.min_byte_len),
@@ -179,7 +183,7 @@ class FusedPipeline:
             dedup.save_wal()
         return StringTensor(raw_st), list(indices)
 
-    def __call__(self, records: Sequence[str], *, batch_id: int = 1) -> StringTensor:
+    def __call__(self, records: Sequence[str] | StringTensor, *, batch_id: int = 1) -> StringTensor:
         """Processes a batch of records via fused single-pass execution."""
         return fused_process_batch(
             records,
