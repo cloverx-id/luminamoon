@@ -1,4 +1,4 @@
-# LuminaV Optimizer v2.0.0 (luminamoon v2.1.1)
+# LuminaV Optimizer v2.0.0 (luminamoon v2.1.4)
 
 LuminaV is a numerical optimization library for low-precision training (native BF16 without FP32 master weights, and FP16 with Bitwise-BF16 internal state encoding alongside `GradScaler` for external model passes). Using MurmurHash3-style + 3D Weyl-Kronecker bitwise stochastic rounding, it supports hardware execution across CPU SIMD (AVX-512, AVX2, ARM64 NEON), CubeCL portable GPU compute (`wgpu`, Vulkan, Metal, CUDA, HIP), and Triton AOT/JIT GPU kernels, with buffer interoperability for NumPy and PyTorch.
 
@@ -48,7 +48,7 @@ optimizer/
 ├── src/
 │   ├── lib.rs              # Rust crate entry point
 │   ├── optimizer.rs        # Rust LuminaVOptimizer struct and batch step dispatch
-│   └── python_ffi/         # Python-Rust FFI bridge (mod.rs, config_parser.rs, cubecl_ffi.rs, extract.rs, ra_ffi.rs, ra_bwd_ffi.rs, worker.rs)
+│   └── python_ffi/         # Python-Rust FFI bridge (mod.rs, config_parser.rs, cubecl_ffi.rs, extract.rs, ra_ffi.rs, ra_bwd_ffi.rs, ra_ext_ffi.rs, worker.rs)
 ├── crates/
 │   ├── luminav-core/       # Mathematical formulas, MurmurHash3-style + 3D Weyl-Kronecker PRNG, and state structs
 │   ├── luminav-simd/       # AVX-512, AVX2, and ARM64 NEON explicit SIMD intrinsics

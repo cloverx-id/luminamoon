@@ -28,6 +28,8 @@ def test_parse_docs_slot_valid_and_invalid() -> None:
     assert mod.parse_docs_slot("v2.0.0.post2") == ("2.0", "2.0", True)
     assert mod.parse_docs_slot("2.1.0rc1") == ("2.1-rc", "2.1 (rc)", False)
     assert mod.parse_docs_slot("v2.1.0-rc.2") == ("2.1-rc", "2.1 (rc)", False)
+    assert mod.parse_docs_slot("2.1.4rc1") == ("2.1-rc", "2.1.4 (rc)", False)
+    assert mod.parse_docs_slot("v2.1.4-rc.2") == ("2.1-rc", "2.1.4 (rc)", False)
     assert mod.parse_docs_slot("2.2.0a1") == ("2.2-rc", "2.2 (rc)", False)
 
     for bad in ("", "latest", "../2.0", "2.0/../../etc", "dev"):
