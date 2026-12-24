@@ -114,7 +114,7 @@ elif HAS_TRITON:
             has_overlap = True
 
         if has_overlap:
-            k_ptrs = k_base + offs_n[:, None] * stride_kn + offs_d[None, :]
+            k_ptrs = k_base + offs_n[:, None].to(tl.int64) * stride_kn + offs_d[None, :]
             if MASK_N:
                 mask_n = offs_n < N_K
                 k_mask = mask_n[:, None] if EVEN_D else (mask_n[:, None] & mask_d[None, :])
@@ -203,7 +203,7 @@ elif HAS_TRITON:
             has_overlap = True
 
         if has_overlap:
-            k_ptrs = k_base + offs_n[:, None] * stride_kn + offs_d[None, :]
+            k_ptrs = k_base + offs_n[:, None].to(tl.int64) * stride_kn + offs_d[None, :]
             if MASK_N:
                 mask_n = offs_n < N_K
                 kv_mask = mask_n[:, None] if EVEN_D else (mask_n[:, None] & mask_d[None, :])
@@ -249,7 +249,7 @@ elif HAS_TRITON:
                     tl.store(bm_base + q_blk1 * n_k_blk + k_blk, one_u8, mask=(act1 & (q_blk1 < n_q_blk)))
                     any_active = act0 | act1
                 if any_active:
-                    v_ptrs = v_base + offs_n[:, None] * stride_vn + offs_d[None, :]
+                    v_ptrs = v_base + offs_n[:, None].to(tl.int64) * stride_vn + offs_d[None, :]
                     v = tl.load(v_ptrs, mask=kv_mask, other=0.0) if MASK_N else (tl.load(v_ptrs) if EVEN_D else tl.load(v_ptrs, mask=mask_d[None, :], other=0.0))
                     safe_u = tl.where(active, u, 0.0)
                     q_rat = tl.fdiv(1.0 - safe_u, 1.0 + safe_u, approx=True) if USE_APPROX_DIV else tl.fdiv(1.0 - safe_u, 1.0 + safe_u)
@@ -260,7 +260,7 @@ elif HAS_TRITON:
                     acc += tl.dot(phi.to(v.dtype), v)
             else:
                 # Unconditional V load keeps Triton num_stages async pipelining unblocked on dense tiles.
-                v_ptrs = v_base + offs_n[:, None] * stride_vn + offs_d[None, :]
+                v_ptrs = v_base + offs_n[:, None].to(tl.int64) * stride_vn + offs_d[None, :]
                 v = tl.load(v_ptrs, mask=kv_mask, other=0.0) if MASK_N else (tl.load(v_ptrs) if EVEN_D else tl.load(v_ptrs, mask=mask_d[None, :], other=0.0))
                 safe_u = tl.where(active, u, 0.0)
                 q_rat = tl.fdiv(1.0 - safe_u, 1.0 + safe_u, approx=True) if USE_APPROX_DIV else tl.fdiv(1.0 - safe_u, 1.0 + safe_u)
@@ -351,7 +351,7 @@ elif HAS_TRITON:
         mask_m = offs_m < N_Q
         mask_d = offs_d < HEAD_DIM
 
-        q_ptrs = q_base + offs_m[:, None] * stride_qn + offs_d[None, :]
+        q_ptrs = q_base + offs_m[:, None].to(tl.int64) * stride_qn + offs_d[None, :]
         q_mask = mask_m[:, None] if EVEN_D else (mask_m[:, None] & mask_d[None, :])
         q = tl.load(q_ptrs, mask=q_mask, other=0.0)
         doc_m = (
@@ -424,7 +424,7 @@ elif HAS_TRITON:
         safe_l = tl.where(l_i > 0.0, l_i, 1.0)
         out = acc / safe_l[:, None]
 
-        o_ptrs = o_base + offs_m[:, None] * stride_on + offs_d[None, :]
+        o_ptrs = o_base + offs_m[:, None].to(tl.int64) * stride_on + offs_d[None, :]
         tl.store(o_ptrs, out, mask=q_mask)
         if SAVE_STATS:
             tl.store(m_ptr + stat_offset + offs_m, m_i, mask=mask_m)

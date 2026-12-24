@@ -32,7 +32,7 @@ elif HAS_TRITON:
     @triton.jit
     def _ra_erf_fwd_kernel(x_ptr, out_ptr, n_elements, BLOCK_SIZE: tl.constexpr):
         pid = tl.program_id(0)
-        offs = pid * BLOCK_SIZE + tl.arange(0, BLOCK_SIZE)
+        offs = pid.to(tl.int64) * BLOCK_SIZE + tl.arange(0, BLOCK_SIZE)
         mask = offs < n_elements
         x = tl.load(x_ptr + offs, mask=mask, other=0.0).to(tl.float32)
         az = tl.minimum(tl.abs(x), 256.0)
@@ -46,7 +46,7 @@ elif HAS_TRITON:
     @triton.jit
     def _ra_erf_bwd_kernel(g_ptr, x_ptr, dx_ptr, n_elements, BLOCK_SIZE: tl.constexpr):
         pid = tl.program_id(0)
-        offs = pid * BLOCK_SIZE + tl.arange(0, BLOCK_SIZE)
+        offs = pid.to(tl.int64) * BLOCK_SIZE + tl.arange(0, BLOCK_SIZE)
         mask = offs < n_elements
         g = tl.load(g_ptr + offs, mask=mask, other=0.0).to(tl.float32)
         x = tl.load(x_ptr + offs, mask=mask, other=0.0).to(tl.float32)
@@ -74,9 +74,11 @@ elif HAS_TRITON:
         tile_wide = tl.load(w_ptr + offs, mask=mask, other=0.0).to(tl.float32)
 
         t3 = tl.reshape(tile_wide, (BLOCK, TILES_C, BLOCK))
-        max_abs = tl.max(tl.max(tl.abs(t3), axis=0), axis=1)
+        abs_t3 = tl.abs(t3)
+        fin_abs = tl.where((t3 == t3) & (abs_t3 < float("inf")), abs_t3, 0.0)
+        max_abs = tl.max(tl.max(fin_abs, axis=0), axis=1)
         safe_max = tl.maximum(max_abs, tl.full((), 1e-38, tl.float32))
-        exp_raw = tl.ceil(tl.log2(safe_max * tl.full((), 1.0 / 6.0, tl.float32)))
+        exp_raw = tl.ceil(tl.log2(safe_max / tl.full((), 6.0, tl.float32)))
         exp_val = tl.minimum(
             tl.maximum(exp_raw, tl.full((), -126.0, tl.float32)),
             tl.full((), 127.0, tl.float32),
@@ -107,7 +109,8 @@ elif HAS_TRITON:
                 ),
             ),
         )
-        out_wide = tl.reshape(sgn * q_mag * scale, (BLOCK, BLOCK * TILES_C))
+        q_out = tl.where(t3 == t3, sgn * q_mag * scale, t3)
+        out_wide = tl.reshape(q_out, (BLOCK, BLOCK * TILES_C))
         tl.store(out_ptr + offs, out_wide, mask=mask)
 
     @triton.jit
@@ -336,7 +339,8 @@ def triton_hadamard_kv_dequant_h16(
     out_dt = dtype if dtype is not None else torch.float32
     if not (
         HAS_TRITON and _hadamard_kv_dequant_h16_kernel is not None
-        and q_int8.is_cuda and scales.is_cuda and q_int8.shape[-1] % 16 == 0
+        and q_int8.is_cuda and scales.is_cuda and q_int8.device == scales.device
+        and q_int8.dtype == torch.int8 and q_int8.shape[-1] % 16 == 0
         and out_dt in (torch.float16, torch.bfloat16, torch.float32)
     ):
         return None
@@ -349,7 +353,7 @@ def triton_hadamard_kv_dequant_h16(
     blk_g = 64
     grid = (triton.cdiv(n_blocks, blk_g), 1, 1)
     args = (q_c, s_c, out, n_blocks)
-    key = ("kvd_h16", _dev_idx(q_c.device), out_dt, bool(invert), blk_g, _ptr_aligned(q_c, s_c, out), _int_spec(n_blocks))
+    key = ("kvd_h16", _dev_idx(q_c.device), q_c.dtype, s_c.dtype, out_dt, bool(invert), blk_g, _ptr_aligned(q_c, s_c, out), _int_spec(n_blocks))
     if not _launch_ck_direct(_EXP_Q_CK_CACHE, key, q_c.device, grid, args):
         with torch.cuda.device(q_c.device):
             ck = _hadamard_kv_dequant_h16_kernel[(grid[0],)](
@@ -370,7 +374,8 @@ def triton_tmac_2bit_gemv_lut(
     if not (
         HAS_TRITON and _tmac_2bit_gemv_kernel is not None
         and x.is_cuda and packed_weights.is_cuda and row_scales.is_cuda
-        and (bias is None or bias.is_cuda)
+        and x.device == packed_weights.device == row_scales.device
+        and (bias is None or (bias.is_cuda and bias.device == x.device))
         and x.dtype in (torch.float16, torch.bfloat16, torch.float32)
         and packed_weights.dtype == torch.uint8 and packed_weights.ndim == 2
     ):
@@ -389,10 +394,13 @@ def triton_tmac_2bit_gemv_lut(
         return y.reshape(*orig_shape, Out)
     blk_o = 16 if B <= 4 else 32
     blk_p = 128 if packed_cols >= 128 else 64
-    grid = (B, triton.cdiv(Out, blk_o), 1)
+    out_tiles = triton.cdiv(Out, blk_o)
+    if out_tiles > 65535:
+        return None
+    grid = (B, out_tiles, 1)
     args = (x_c, pw_c, sc_c, b_c, y, B, Out, in_features, packed_cols, x_c.stride(0), pw_c.stride(0), y.stride(0))
     key = (
-        "tmac2", _dev_idx(x_c.device), x_c.dtype, b_c.dtype, has_bias, blk_o, blk_p,
+        "tmac2", _dev_idx(x_c.device), x_c.dtype, sc_c.dtype, b_c.dtype, has_bias, blk_o, blk_p,
         _ptr_aligned(x_c, pw_c, sc_c, b_c, y), tuple(_int_spec(v) for v in args[5:]),
     )
     if not _launch_ck_direct(_EXP_Q_CK_CACHE, key, x_c.device, grid, args):
