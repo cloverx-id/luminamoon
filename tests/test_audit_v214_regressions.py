@@ -34,6 +34,33 @@ def test_quantize_fp4_2d_block_nan_and_inf_finite_lane_preservation() -> None:
     torch.testing.assert_close(q[finite_mask], q_clean[finite_mask], atol=1e-5, rtol=1e-5)
 
 
+def test_quantize_fp4_2d_block_eager_fallback_nan_inf_and_stochastic(monkeypatch) -> None:
+    import luminamoon.nn._simd_ops as simd_ops
+
+    # Force the pure-PyTorch eager path regardless of Rust/Triton availability.
+    monkeypatch.setattr(simd_ops, "_cpu_quantize_fp4_2d", lambda *args, **kwargs: None)
+
+    w = torch.linspace(-2.0, 2.0, 32 * 32, dtype=torch.float32).reshape(32, 32)
+    w_clean = w.clone()
+    w[0, 0] = float("nan")
+    w[0, 1] = float("inf")
+    w[0, 2] = float("-inf")
+
+    q_det = quantize_fp4_2d_block(w, block_size=32, stochastic=False)
+    q_clean = quantize_fp4_2d_block(w_clean, block_size=32, stochastic=False)
+    finite_mask = torch.isfinite(w)
+    assert torch.isnan(q_det[0, 0])
+    assert torch.isfinite(q_det[0, 1]) and float(q_det[0, 1]) > 0.0
+    assert torch.isfinite(q_det[0, 2]) and float(q_det[0, 2]) < 0.0
+    torch.testing.assert_close(q_det[finite_mask], q_clean[finite_mask], atol=1e-5, rtol=1e-5)
+
+    torch.manual_seed(0)
+    q_stoch = quantize_fp4_2d_block(w, block_size=32, stochastic=True)
+    assert torch.isnan(q_stoch[0, 0])
+    assert torch.isfinite(q_stoch[finite_mask]).all()
+    assert float(q_stoch[finite_mask].abs().max()) > 1.0
+
+
 def test_tmac_2bit_linear_basic_forward_cpu() -> None:
     layer = TMac2BitLinear(32, 16, bias=True, warn=False)
     x = torch.randn(4, 32, dtype=torch.float32)
