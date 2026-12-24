@@ -305,7 +305,8 @@ fn quantize_fp4_2d_tile_scalar(
             } else {
                 let scaled = x * inv_scale;
                 let sgn = if scaled < 0.0_f32 { -1.0_f32 } else { 1.0_f32 };
-                sgn * snap_fp4_mag_scalar(scaled.abs().min(6.0_f32)) * scale
+                (sgn * snap_fp4_mag_scalar(scaled.abs().min(6.0_f32)) * scale)
+                    .clamp(-f32::MAX, f32::MAX)
             };
         }
     }

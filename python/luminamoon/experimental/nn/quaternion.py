@@ -58,7 +58,7 @@ class QuaternionLinear(nn.Module):
         super().__init__()
         warn_experimental(
             "luminamoon.experimental.nn.QuaternionLinear",
-            "Eager PyTorch path; packed Triton grouped GEMM is planned for later evaluation.",
+            "Experimental quaternion layer using fused Triton Hamilton assembly on CUDA and eager fallback on CPU.",
             warn=warn,
             stacklevel=3,
         )

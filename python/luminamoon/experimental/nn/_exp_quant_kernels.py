@@ -109,7 +109,9 @@ elif HAS_TRITON:
                 ),
             ),
         )
-        q_out = tl.where(t3 == t3, sgn * q_mag * scale, t3)
+        f32_max = tl.full((), 3.4028234663852886e38, tl.float32)
+        q_finite = tl.maximum(tl.minimum(sgn * q_mag * scale, f32_max), -f32_max)
+        q_out = tl.where(t3 == t3, q_finite, t3)
         out_wide = tl.reshape(q_out, (BLOCK, BLOCK * TILES_C))
         tl.store(out_ptr + offs, out_wide, mask=mask)
 

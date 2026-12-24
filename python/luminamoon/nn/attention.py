@@ -86,7 +86,6 @@ def ra_attention(
                 torch.full((), float("-inf"), device=attn_mask.device, dtype=q.dtype),
             )
         sm_scale = float(scale) if scale is not None else (1.0 / math.sqrt(D))
-        ra_scale = float(ra_scale)
 
         N_Q, N_K = q.shape[-2], k.shape[-2]
         doc_ids_t = _normalize_doc_ids_torch(doc_ids, q.shape[0], N_Q, N_K, q.device) if doc_ids is not None else None

@@ -3,7 +3,7 @@
 <p align="left">
   <a href="https://doi.org/10.5281/zenodo.23973325"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.23973325.svg" alt="DOI"></a>
   <a href="https://pypi.org/project/luminamoon/"><img src="https://img.shields.io/pypi/v/luminamoon.svg?color=4f46e5" alt="PyPI version"></a>
-  <a href="https://github.com/cloverx-id/luminamoon/releases"><img src="https://img.shields.io/badge/pre--release-none-6b7280" alt="Pre-release"></a>
+  <a href="https://github.com/cloverx-id/luminamoon/releases"><img src="https://img.shields.io/badge/pre--release-v2.1.4rc1-f59e0b" alt="Pre-release"></a>
   <a href="https://github.com/cloverx-id/luminamoon/actions/workflows/ci.yml"><img src="https://github.com/cloverx-id/luminamoon/actions/workflows/ci.yml/badge.svg" alt="CI Status"></a>
   <a href="eval/LSE_Methodology.pdf"><img src="https://img.shields.io/badge/Eval_Methodology-PDF-b31b1b" alt="Eval Methodology"></a>
   <a href="https://cloverx-id.github.io/luminamoon/"><img src="https://img.shields.io/badge/docs-GitHub_Pages-06b6d4" alt="Documentation"></a>
@@ -34,6 +34,8 @@ Written in Rust and Python, it includes:
 ### Installation
 
 Install the latest `2.1.x` release from PyPI. Python 3.10 remains supported through `2.0.x` and `2.1.x`, with support scheduled to end in `2.2.0`. Because the core package declares `dependencies = []`, include the optional extras matching your workflow:
+
+> **Pre-Release (`2.1.4rc1`):** To test the `2.1.4rc1` release candidate explicitly, run `pip install --pre --upgrade luminamoon==2.1.4rc1`.
 
 ```bash
 pip install luminamoon               # Core Rust/Python package (no mandatory deps)
