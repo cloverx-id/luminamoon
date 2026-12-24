@@ -311,7 +311,7 @@ Most setups work straight from a prebuilt wheel; building from source is only ne
     - `--features cubecl` (`cubecl-wgpu`, `cubecl-cuda`, `cubecl-hip`, `cubecl-metal`, `cubecl-vulkan`, `cubecl-cpu`): Kept opt-in so the default wheel doesn't triple in size.
     - `--features experimental`: Enables experimental Rust kernels alongside `luminamoon.experimental.*` (which emits a one-time `LuminaExperimentalWarning`, silenceable via `warn=False`, `LUMINAMOON_SUPPRESS_EXPERIMENTAL_WARNINGS=1`, or `LUMINAMOON_SUPPRESS_WARNINGS=1`).
 
-### Any known caveats in `2.1.1` I should know before jumping in?
+### Any known caveats in `2.1.x` I should know before jumping in?
 
 Always better to hear the rough edges up front:
 
