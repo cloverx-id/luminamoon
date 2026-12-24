@@ -89,8 +89,6 @@ pub fn tmac_2bit_gemv_batch_f32(
     #[cfg(target_arch = "x86_64")]
     let use_avx512 = std::arch::is_x86_feature_detected!("avx512f")
         && std::arch::is_x86_feature_detected!("fma");
-    #[cfg(not(target_arch = "x86_64"))]
-    let use_avx512 = false;
 
     let num_pairs = packed_cols * 2;
     let par_rows = out_features >= 128 && (out_features * packed_cols) >= 16_384;
