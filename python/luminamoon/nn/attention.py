@@ -5,7 +5,8 @@ from typing import Any, Optional
 
 from ._attention_dispatch import get_attention_backend, use_attention_backend
 from ._attention_gqa import _gqa_matmul_pv, _gqa_matmul_qk
-from ._attention_ops import _FlashRaAttentionFunction
+from ._attention_ops import _FlashRaAttentionFunction, _should_prefer_triton_attn
+from .kernels import triton_flash_ra_attention
 from ._compat import (
     BaseModule,
     _HAS_NUMPY,
@@ -126,6 +127,21 @@ def ra_attention(
             and (q.shape[0] * h_q * N_Q * N_K <= 33_554_432)
         )
         if dropout_p <= 0.0 and not use_compile_graph:
+            if (
+                not (torch.is_grad_enabled() and (q.requires_grad or k.requires_grad or v.requires_grad))
+                and not _is_torch_compiling()
+                and _HAS_TRITON
+                and q.is_cuda
+                and attn_mask is None
+                and (doc_ids_t is not None or _should_prefer_triton_attn(q.shape[0], h_q, N_Q, N_K, q_chunk_size))
+            ):
+                triton_res = triton_flash_ra_attention(
+                    q, k, v, is_causal=bool(is_causal), sm_scale=sm_scale, ra_scale=ra_scale,
+                    doc_ids=doc_ids_t, return_block_mask=False, save_stats=False,
+                )
+                if triton_res is not None:
+                    out = triton_res[0]
+                    return out.squeeze(1) if squeeze_head else out
             if _is_torch_compiling():
                 if k is q:
                     k = k.clone()

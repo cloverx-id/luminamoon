@@ -78,7 +78,7 @@ def quantize_e8m0_tensor(
     numel = int(x.numel())
     if numel == 0:
         return x.to(torch.float32)
-    if not stochastic and x.is_cuda and fmt in ("fp4", "fp16"):
+    if not stochastic and x.is_cuda and fmt in ("fp4", "fp8", "fp16"):
         fused = triton_quantize_e8m0_tensor(x, fmt, block_size=block_size)
         if fused is not None:
             return fused

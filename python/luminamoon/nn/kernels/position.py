@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     _qrope_spin4_kernel: Any = None
     _qrope_spin4_qk_kernel: Any = None
     _qrope_spin4_contig_pow2_kernel: Any = None
+    _qrope_spin4_shared_trig_pow2_kernel: Any = None
     _qrope_spin4_qk_contig_pow2_kernel: Any = None
 elif HAS_TRITON:
 
@@ -203,6 +204,56 @@ elif HAS_TRITON:
         tl.store(out_ptr + offs, out_vec, mask=row_mask[:, None])
 
     @triton.jit
+    def _qrope_spin4_shared_trig_pow2_kernel(
+        x_ptr, out_ptr, cos_l_ptr, sin_l_ptr, cos_r_ptr, sin_r_ptr,
+        heads, seq_len, stride_trig,
+        SIGN: tl.constexpr, BLOCK_Q: tl.constexpr, POS_PER_CTA: tl.constexpr, HEADS_PER_CTA: tl.constexpr,
+    ):
+        pid_pos = tl.program_id(axis=0)
+        pid_bh = tl.program_id(axis=1)
+        h_groups = tl.cdiv(heads, HEADS_PER_CTA)
+        b_idx = pid_bh // h_groups
+        h_base = (pid_bh % h_groups) * HEADS_PER_CTA
+
+        pos_offs = pid_pos * POS_PER_CTA + tl.arange(0, POS_PER_CTA)
+        pos_mask = pos_offs < seq_len
+        quat_offs = tl.arange(0, BLOCK_Q)
+        trig_offs = pos_offs[:, None].to(tl.int64) * stride_trig + quat_offs[None, :]
+        # Load shared (S, Q) trig tables once into registers and reuse across HEADS_PER_CTA heads.
+        cl = tl.load(cos_l_ptr + trig_offs, mask=pos_mask[:, None], other=1.0).to(tl.float32)
+        sl = tl.load(sin_l_ptr + trig_offs, mask=pos_mask[:, None], other=0.0).to(tl.float32) * SIGN
+        cr = tl.load(cos_r_ptr + trig_offs, mask=pos_mask[:, None], other=1.0).to(tl.float32)
+        sr = tl.load(sin_r_ptr + trig_offs, mask=pos_mask[:, None], other=0.0).to(tl.float32) * SIGN
+
+        BLOCK_D: tl.constexpr = BLOCK_Q * 4
+        d_offs = tl.arange(0, BLOCK_D)[None, :]
+        seq_i64 = tl.full((), seq_len, tl.int64)
+        b_head_base = b_idx.to(tl.int64) * heads
+        pos_i64 = pos_offs[:, None].to(tl.int64)
+
+        for h_i in tl.static_range(0, HEADS_PER_CTA):
+            h_cur = h_base + h_i
+            if h_cur < heads:
+                offs = ((b_head_base + h_cur.to(tl.int64)) * seq_i64 + pos_i64) * BLOCK_D + d_offs
+                x_vec = tl.load(x_ptr + offs, mask=pos_mask[:, None], other=0.0).to(tl.float32)
+                even, odd = tl.split(tl.reshape(x_vec, (POS_PER_CTA, BLOCK_Q, 2, 2)))
+                w, j = tl.split(even)
+                i, k = tl.split(odd)
+
+                yw = cl * w - sl * (i + j + k)
+                yi = cl * i + sl * (w + k - j)
+                yj = cl * j + sl * (w + i - k)
+                yk = cl * k + sl * (w + j - i)
+
+                ow = cr * yw - sr * (yi - yj)
+                oi = cr * yi + sr * (yw + yk)
+                oj = cr * yj + sr * (yk - yw)
+                ok = cr * yk - sr * (yi + yj)
+
+                out_vec = tl.reshape(tl.join(tl.join(ow, oj), tl.join(oi, ok)), (POS_PER_CTA, BLOCK_D))
+                tl.store(out_ptr + offs, out_vec, mask=pos_mask[:, None])
+
+    @triton.jit
     def _qrope_spin4_qk_contig_pow2_kernel(
         q_ptr, k_ptr, oq_ptr, ok_ptr, cos_l_ptr, sin_l_ptr, cos_r_ptr, sin_r_ptr,
         n_rows_q, n_rows_k, heads_q, heads_k, seq_len, stride_trig_b, stride_trig,
@@ -258,6 +309,7 @@ else:
     _qrope_spin4_kernel: Any = None
     _qrope_spin4_qk_kernel: Any = None
     _qrope_spin4_contig_pow2_kernel: Any = None
+    _qrope_spin4_shared_trig_pow2_kernel: Any = None
     _qrope_spin4_qk_contig_pow2_kernel: Any = None
 
 
@@ -333,6 +385,34 @@ def _launch_qrope(
 
     block_q = triton.next_power_of_2(num_quaternions)
     rows_per_cta, num_warps = _select_qrope_launch_cfg(block_q, n_rows)
+    if (
+        x_in.is_contiguous()
+        and num_quaternions == block_q
+        and stride_trig_b == 0
+        and block_q <= 64
+        and heads >= 4
+        and (batch * triton.cdiv(heads, 4) <= 65535)
+        and _qrope_spin4_shared_trig_pow2_kernel is not None
+    ):
+        pos_per_cta = 16 if block_q <= 16 else (8 if block_q == 32 else 4)
+        heads_per_cta = 4
+        grid_2d = (triton.cdiv(seq_len, pos_per_cta), batch * triton.cdiv(heads, heads_per_cta), 1)
+        sh_args = (x_in, out, cl_c, sl_c, cr_c, sr_c, heads, seq_len, stride_trig)
+        ck_key = (
+            "q_sh", _dev_idx(x_in.device), x_in.dtype, cl_c.dtype, sl_c.dtype, cr_c.dtype, sr_c.dtype,
+            float(sign), block_q, pos_per_cta, heads_per_cta, _ptr_aligned(x_in, out, cl_c, sl_c, cr_c, sr_c),
+            tuple(_int_spec(v) for v in sh_args[6:]),
+        )
+        if not _launch_ck_direct(_QROPE_CK_CACHE, ck_key, x_in.device, grid_2d, sh_args):
+            with torch.cuda.device(x_in.device):
+                ck = _qrope_spin4_shared_trig_pow2_kernel[(grid_2d[0], grid_2d[1])](
+                    *sh_args, SIGN=sign, BLOCK_Q=block_q, POS_PER_CTA=pos_per_cta,
+                    HEADS_PER_CTA=heads_per_cta, num_warps=4, enable_fp_fusion=True,
+                )
+            if hasattr(ck, "__getitem__"):
+                _store_ck(_QROPE_CK_CACHE, ck_key, ck)
+        return out
+
     grid = (triton.cdiv(n_rows, rows_per_cta), 1, 1)
     if x_in.is_contiguous() and num_quaternions == block_q and _qrope_spin4_contig_pow2_kernel is not None:
         cp_args = (x_in, out, cl_c, sl_c, cr_c, sr_c, n_rows, heads, seq_len, stride_trig_b, stride_trig)
