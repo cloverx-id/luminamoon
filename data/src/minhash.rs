@@ -1,7 +1,11 @@
 use hashbrown::{HashMap, HashSet};
 use rayon::prelude::*;
 
-use crate::minhash_oph::{densify_large, densify_small, fast_bin, for_each_shingle, hash_bands};
+use crate::minhash_oph::{
+    CandRef, IdentityBuildHasher, LshBucket, compute_oph_small, densify_large, fast_bin,
+    for_each_shingle, hash_bands, hash_bands_into, probe_single_band,
+};
+use crate::string_tensor::StringTensor;
 
 pub const DEFAULT_MINHASH_PERMUTATIONS: usize = 64;
 
@@ -13,26 +17,17 @@ pub struct MinHashSignature {
 
 impl MinHashSignature {
     pub fn compute_char_shingles(text: &str, k: usize, num_perm: usize) -> Self {
-        let mut mins = vec![u64::MAX; num_perm];
         if text.is_empty() || num_perm == 0 {
             return Self {
-                values: mins,
+                values: vec![u64::MAX; num_perm],
                 is_empty_doc: text.is_empty(),
             };
         }
 
-        if num_perm <= 128 {
-            let mut has_mask: u128 = 0;
-            for_each_shingle(text, k, |h| {
-                let b = fast_bin(h, num_perm);
-                let bit = 1u128 << b;
-                if (has_mask & bit) == 0 || h < mins[b] {
-                    mins[b] = h;
-                    has_mask |= bit;
-                }
-            });
-            densify_small(&mut mins, has_mask);
+        let mins = if num_perm <= 128 {
+            compute_oph_small(text, k, num_perm)
         } else {
+            let mut mins = vec![u64::MAX; num_perm];
             let mut has = vec![false; num_perm];
             let mut any_filled = false;
             for_each_shingle(text, k, |h| {
@@ -44,7 +39,8 @@ impl MinHashSignature {
                 }
             });
             densify_large(&mut mins, &has, any_filled);
-        }
+            mins
+        };
 
         Self {
             values: mins,
@@ -100,23 +96,6 @@ pub fn choose_optimal_lsh_params(num_perm: usize, threshold: f64) -> (usize, usi
     (best_b, best_r)
 }
 
-enum LshBucket {
-    Single(usize),
-    Many(Vec<usize>),
-}
-
-impl LshBucket {
-    #[inline]
-    fn push(&mut self, id: usize) {
-        match self {
-            LshBucket::Single(first) => {
-                *self = LshBucket::Many(vec![*first, id]);
-            }
-            LshBucket::Many(vec) => vec.push(id),
-        }
-    }
-}
-
 pub struct MinHashDeduplicator {
     threshold: f64,
     k_shingle: usize,
@@ -124,7 +103,7 @@ pub struct MinHashDeduplicator {
     num_bands: usize,
     rows_per_band: usize,
     signatures: Vec<MinHashSignature>,
-    lsh_bands: Vec<HashMap<u64, LshBucket>>,
+    lsh_bands: Vec<HashMap<u64, LshBucket, IdentityBuildHasher>>,
 }
 
 impl MinHashDeduplicator {
@@ -144,7 +123,9 @@ impl MinHashDeduplicator {
             num_bands,
             rows_per_band,
             signatures: Vec::new(),
-            lsh_bands: (0..num_bands).map(|_| HashMap::new()).collect(),
+            lsh_bands: (0..num_bands)
+                .map(|_| HashMap::with_hasher(IdentityBuildHasher::default()))
+                .collect(),
         }
     }
 
@@ -269,62 +250,153 @@ impl MinHashDeduplicator {
         self.insert_if_unique_with_bands(sig, band_hashes)
     }
 
-    /// Computes MinHash signatures and LSH band hashes in parallel with Rayon, then filters sequentially.
-    pub fn filter_batch(&mut self, texts: &[String]) -> Vec<String> {
+    /// Parallel OPH hashing + parallel per-band LSH probing/insertion returning a keep-mask.
+    fn dedup_batch_keep_mask<'a, F>(&mut self, n: usize, get_text: F) -> Vec<bool>
+    where
+        F: Fn(usize) -> &'a str + Sync,
+    {
+        if n == 0 {
+            return Vec::new();
+        }
+        let mut keep = vec![false; n];
+        if n < 64 || self.signatures.len() + n <= 128 {
+            for (i, slot) in keep.iter_mut().enumerate() {
+                *slot = self.is_unique(get_text(i));
+            }
+            return keep;
+        }
+
+        // Phase 1: Parallel OPH signatures and flat band hashes for all N docs.
         let k = self.k_shingle;
         let num_perm = self.num_perm;
         let num_bands = self.num_bands;
         let rows_per_band = self.rows_per_band;
-        let prepared: Vec<(MinHashSignature, Vec<u64>)> = texts
-            .par_iter()
-            .map(|t| {
-                let sig = MinHashSignature::compute_char_shingles(t, k, num_perm);
-                let bands = hash_bands(&sig.values, num_bands, rows_per_band);
-                (sig, bands)
+
+        let mut all_bands = vec![0u64; n * num_bands];
+        let sigs: Vec<MinHashSignature> = all_bands
+            .par_chunks_exact_mut(num_bands)
+            .enumerate()
+            .map(|(i, band_out)| {
+                let sig = MinHashSignature::compute_char_shingles(get_text(i), k, num_perm);
+                hash_bands_into(&sig.values, num_bands, rows_per_band, band_out);
+                sig
             })
             .collect();
 
-        let reserve_hint = texts.len().min(1024);
-        self.signatures.reserve(reserve_hint);
-        for band_map in &mut self.lsh_bands {
-            band_map.reserve(reserve_hint);
-        }
-        let mut out = Vec::with_capacity(texts.len());
-        for (text, (sig, bands)) in texts.iter().zip(prepared) {
-            if self.insert_if_unique_with_bands(sig, bands) {
-                out.push(text.clone());
+        // Phase 2: Parallel per-band probe against existing LSH tables and earlier batch items.
+        let per_band_cands: Vec<Vec<(usize, CandRef)>> = self
+            .lsh_bands
+            .par_iter()
+            .enumerate()
+            .map(|(b, band_map)| probe_single_band(band_map, &all_bands, b, n, num_bands))
+            .collect();
+
+        // Phase 3: Signature Jaccard verification only for documents with at least one band hit.
+        let any_hits = per_band_cands.iter().any(|v| !v.is_empty());
+        let mut keep_rem = vec![true; n];
+        if any_hits {
+            let mut cands: Vec<Vec<CandRef>> = vec![Vec::new(); n];
+            for band_pairs in per_band_cands {
+                for (local_i, cand) in band_pairs {
+                    cands[local_i].push(cand);
+                }
+            }
+            let mut winner: Vec<Option<CandRef>> = vec![None; n];
+            for local_i in 0..n {
+                if cands[local_i].is_empty() {
+                    continue;
+                }
+                let sig = &sigs[local_i];
+                for &raw_cand in &cands[local_i] {
+                    let cand = match raw_cand {
+                        CandRef::Batch(prev_j) if !keep_rem[prev_j] => match winner[prev_j] {
+                            Some(w) => w,
+                            None => continue,
+                        },
+                        other => other,
+                    };
+                    let sim = match cand {
+                        CandRef::Existing(eid) => self
+                            .signatures
+                            .get(eid)
+                            .map_or(0.0, |s| sig.jaccard_similarity(s)),
+                        CandRef::Batch(prev_j) => sig.jaccard_similarity(&sigs[prev_j]),
+                    };
+                    if sim >= self.threshold {
+                        keep_rem[local_i] = false;
+                        winner[local_i] = Some(cand);
+                        break;
+                    }
+                }
             }
         }
-        out
+
+        // Phase 4: Commit kept signatures and insert into all LSH band tables in parallel.
+        let base_id = self.signatures.len();
+        let kept_count = keep_rem.iter().filter(|&&k_flag| k_flag).count();
+        self.signatures.reserve(kept_count);
+        let mut kept_pairs: Vec<(usize, usize)> = Vec::with_capacity(kept_count);
+        for (local_i, (sig, &kept)) in sigs.into_iter().zip(keep_rem.iter()).enumerate() {
+            keep[local_i] = kept;
+            if kept {
+                let doc_id = base_id + kept_pairs.len();
+                kept_pairs.push((local_i, doc_id));
+                self.signatures.push(sig);
+            }
+        }
+        if !kept_pairs.is_empty() {
+            self.lsh_bands
+                .par_iter_mut()
+                .enumerate()
+                .for_each(|(b, band_map)| {
+                    band_map.reserve(kept_pairs.len());
+                    for &(local_i, doc_id) in &kept_pairs {
+                        let bh = all_bands[local_i * num_bands + b];
+                        band_map
+                            .entry(bh)
+                            .and_modify(|bucket| bucket.push(doc_id))
+                            .or_insert(LshBucket::Single(doc_id));
+                    }
+                });
+        }
+        keep
+    }
+
+    /// Computes MinHash signatures and LSH band hashes in parallel with Rayon, then filters.
+    pub fn filter_batch(&mut self, texts: &[String]) -> Vec<String> {
+        let keep = self.dedup_batch_keep_mask(texts.len(), |i| texts[i].as_str());
+        texts
+            .iter()
+            .zip(keep)
+            .filter(|&(_, k)| k)
+            .map(|(t, _)| t.clone())
+            .collect()
     }
 
     /// Owned-input variant avoiding per-document String clones when called from Python.
     pub fn filter_batch_owned(&mut self, texts: Vec<String>) -> Vec<String> {
-        let k = self.k_shingle;
-        let num_perm = self.num_perm;
-        let num_bands = self.num_bands;
-        let rows_per_band = self.rows_per_band;
-        let prepared: Vec<(MinHashSignature, Vec<u64>)> = texts
-            .par_iter()
-            .map(|t| {
-                let sig = MinHashSignature::compute_char_shingles(t, k, num_perm);
-                let bands = hash_bands(&sig.values, num_bands, rows_per_band);
-                (sig, bands)
-            })
-            .collect();
+        let keep = self.dedup_batch_keep_mask(texts.len(), |i| texts[i].as_str());
+        texts
+            .into_iter()
+            .zip(keep)
+            .filter_map(|(t, k)| k.then_some(t))
+            .collect()
+    }
 
-        let reserve_hint = texts.len().min(1024);
-        self.signatures.reserve(reserve_hint);
-        for band_map in &mut self.lsh_bands {
-            band_map.reserve(reserve_hint);
+    /// Zero-copy `StringTensor` deduplication sharing the original backing buffers.
+    pub fn filter_string_tensor(&mut self, tensor: &StringTensor) -> StringTensor {
+        let views = tensor.views();
+        let buffers = tensor.buffers();
+        let keep = self.dedup_batch_keep_mask(views.len(), |i| views[i].as_str(buffers));
+        let kept_views = views
+            .iter()
+            .zip(keep)
+            .filter_map(|(&v, k)| k.then_some(v))
+            .collect();
+        StringTensor {
+            views: kept_views,
+            buffers: buffers.to_vec(),
         }
-        let mut out = Vec::with_capacity(texts.len());
-        for (text, (sig, bands)) in texts.into_iter().zip(prepared) {
-            if self.insert_if_unique_with_bands(sig, bands) {
-                out.push(text);
-            }
-        }
-        out
     }
 
     pub fn count(&self) -> usize {
