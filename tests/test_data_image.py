@@ -5,7 +5,6 @@ from pathlib import Path
 import tempfile
 
 import numpy as np
-from PIL import Image
 import pytest
 import torch
 
@@ -29,6 +28,7 @@ from luminamoon.data.image import (
 
 
 def _make_blob(w: int, h: int, fmt: str = "JPEG", mode: str = "RGB", seed: int = 0) -> bytes:
+    pil_image = pytest.importorskip("PIL.Image")
     rng = np.random.default_rng(seed)
     if mode == "L":
         arr = rng.integers(0, 256, size=(h, w), dtype=np.uint8)
@@ -45,7 +45,7 @@ def _make_blob(w: int, h: int, fmt: str = "JPEG", mode: str = "RGB", seed: int =
         )
         arr = np.stack([r, g, b], axis=-1)
     buf = io.BytesIO()
-    Image.fromarray(arr, mode=mode).save(buf, format=fmt)
+    pil_image.fromarray(arr, mode=mode).save(buf, format=fmt)
     return buf.getvalue()
 
 
@@ -155,16 +155,17 @@ def test_decode_resize_files_to_torch() -> None:
 
 
 def test_dhash_near_duplicate_and_distinct() -> None:
+    pil_image = pytest.importorskip("PIL.Image")
     b_orig = _make_blob(256, 256, "PNG", seed=7)
     # Re-encode the same image as JPEG at lower resolution -> near-duplicate should have low Hamming distance.
-    with Image.open(io.BytesIO(b_orig)) as im:
+    with pil_image.open(io.BytesIO(b_orig)) as im:
         buf = io.BytesIO()
         im.resize((128, 128)).save(buf, format="JPEG", quality=80)
         b_near = buf.getvalue()
     # Horizontally flipped gradient should produce a clearly different dHash.
-    with Image.open(io.BytesIO(b_orig)) as im:
+    with pil_image.open(io.BytesIO(b_orig)) as im:
         buf2 = io.BytesIO()
-        im.transpose(Image.Transpose.FLIP_LEFT_RIGHT).save(buf2, format="PNG")
+        im.transpose(pil_image.Transpose.FLIP_LEFT_RIGHT).save(buf2, format="PNG")
         b_flip = buf2.getvalue()
 
     hashes = dhash_image_blobs([b_orig, b_near, b_flip])
