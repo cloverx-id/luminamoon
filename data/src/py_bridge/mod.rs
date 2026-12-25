@@ -1,6 +1,7 @@
 mod pipeline;
 mod state;
 mod text;
+mod tokenizer;
 mod wal;
 
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
@@ -15,6 +16,7 @@ pub use pipeline::{
 };
 pub use state::{PyStateTracker, PyStreamCoordinate, PyStreamDeduplicator};
 pub use text::{PyMinHashDeduplicator, PyQualityFilter, PyStringTensor};
+pub use tokenizer::{PyEncodedTokenBuffer, PyFastBPETokenizer};
 
 pub(super) fn to_py_err(err: DataLoaderError) -> PyErr {
     match err {
@@ -33,6 +35,8 @@ pub fn register_dataloader_module(parent_module: &Bound<'_, PyModule>) -> PyResu
     parent_module.add_class::<PyQualityFilter>()?;
     parent_module.add_class::<PyMinHashDeduplicator>()?;
     parent_module.add_class::<PyStringTensor>()?;
+    parent_module.add_class::<PyFastBPETokenizer>()?;
+    parent_module.add_class::<PyEncodedTokenBuffer>()?;
     parent_module.add_function(wrap_pyfunction!(dataloader_cpu_isa, parent_module)?)?;
     parent_module.add_function(wrap_pyfunction!(suggest_closest_matches, parent_module)?)?;
     parent_module.add_function(wrap_pyfunction!(serialize_table_to_bytes, parent_module)?)?;

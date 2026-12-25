@@ -1,0 +1,170 @@
+from __future__ import annotations
+
+from collections.abc import Sequence
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from ._ffi import FastBPETokenizer as _RawFastBPETokenizer
+from .string_tensor import StringTensor
+
+if TYPE_CHECKING:
+    import numpy as np
+    import torch
+
+
+class FastBPETokenizer:
+    """High-throughput Rust Byte-Level BPE tokenizer operating directly over `StringTensor` or `str`.
+
+    Loads standard Hugging Face `tokenizer.json` files (ByteLevel BPE) or explicit vocab/merges,
+    runs parallel Rayon tokenization with a lock-free per-thread inline piece cache, and exports
+    flat contiguous token buffers directly to NumPy or PyTorch without per-token Python `int` overhead.
+    """
+
+    def __init__(self, raw: Any) -> None:
+        self._raw: Any = raw
+
+    @classmethod
+    def from_file(cls, path: str | Path) -> FastBPETokenizer:
+        """Loads a Hugging Face `tokenizer.json` file."""
+        if _RawFastBPETokenizer is None:
+            raise RuntimeError("FastBPETokenizer requires the native Rust extension.")
+        return cls(_RawFastBPETokenizer.from_file(str(path)))
+
+    @classmethod
+    def from_json(cls, json_str: str) -> FastBPETokenizer:
+        """Loads a Hugging Face `tokenizer.json` payload from a JSON string."""
+        if _RawFastBPETokenizer is None:
+            raise RuntimeError("FastBPETokenizer requires the native Rust extension.")
+        return cls(_RawFastBPETokenizer.from_json(json_str))
+
+    @classmethod
+    def from_hf_tokenizer(cls, hf_tokenizer: Any) -> FastBPETokenizer:
+        """Converts an in-memory Hugging Face `tokenizers.Tokenizer` or `PreTrainedTokenizerFast`."""
+        backend = getattr(hf_tokenizer, "backend_tokenizer", hf_tokenizer)
+        if not hasattr(backend, "to_str"):
+            raise TypeError("Expected a Hugging Face `tokenizers.Tokenizer` or `PreTrainedTokenizerFast`")
+        return cls.from_json(backend.to_str())
+
+    @classmethod
+    def from_parts(
+        cls,
+        vocab: Sequence[tuple[bytes, int]],
+        merges: Sequence[tuple[int, int, int]],
+        *,
+        special_tokens: Sequence[tuple[str, int]] | None = None,
+        pretokenizer: str = "gpt2",
+        add_prefix_space: bool = False,
+        unk_id: int | None = None,
+    ) -> FastBPETokenizer:
+        """Constructs a tokenizer from raw byte vocabulary, ranked merges, and optional special tokens."""
+        if _RawFastBPETokenizer is None:
+            raise RuntimeError("FastBPETokenizer requires the native Rust extension.")
+        return cls(
+            _RawFastBPETokenizer.from_parts(
+                list(vocab),
+                list(merges),
+                special_tokens=list(special_tokens) if special_tokens is not None else None,
+                pretokenizer=pretokenizer,
+                add_prefix_space=add_prefix_space,
+                unk_id=unk_id,
+            )
+        )
+
+    @property
+    def vocab_size(self) -> int:
+        return self._raw.vocab_size
+
+    def token_to_id(self, token: str) -> int | None:
+        return self._raw.token_to_id(token)
+
+    def id_to_token(self, token_id: int) -> str | None:
+        return self._raw.id_to_token(int(token_id))
+
+    def encode(self, text: str) -> list[int]:
+        return self._raw.encode(text)
+
+    def encode_batch(self, texts: Sequence[str] | StringTensor) -> list[list[int]]:
+        """Tokenizes a `StringTensor` (zero-copy in Rust Rayon) or sequence of strings."""
+        target = texts._raw if isinstance(texts, StringTensor) else texts
+        return self._raw.encode_batch(target)
+
+    def encode_batch_flat(self, texts: Sequence[str] | StringTensor) -> tuple[bytes, list[int]]:
+        """Tokenizes directly into `(raw_uint32_bytes, offsets)` with zero Python `int` allocation per token."""
+        target = texts._raw if isinstance(texts, StringTensor) else texts
+        return self._raw.encode_batch_flat(target)
+
+    def encode_batch_to_numpy(
+        self,
+        texts: Sequence[str] | StringTensor,
+        *,
+        copy: bool = False,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Tokenizes directly into flat `(tokens_u32, offsets_i64)` NumPy arrays (zero-copy when `copy=False`)."""
+        import numpy as np
+
+        target = texts._raw if isinstance(texts, StringTensor) else texts
+        if hasattr(self._raw, "encode_batch_buffer"):
+            buf = self._raw.encode_batch_buffer(target)
+            tokens = np.asarray(buf)
+            if copy:
+                tokens = tokens.copy()
+            return tokens, np.asarray(buf.offsets, dtype=np.int64)
+        raw, offsets = self.encode_batch_flat(texts)
+        tokens = np.frombuffer(raw, dtype=np.uint32).copy()
+        return tokens, np.asarray(offsets, dtype=np.int64)
+
+    def encode_batch_to_torch(
+        self,
+        texts: Sequence[str] | StringTensor,
+        *,
+        dtype: Any | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Tokenizes directly into flat `(tokens, offsets)` PyTorch tensors (`int32` or `int64`)."""
+        import torch
+
+        if dtype is None:
+            dtype = torch.int32
+        target = texts._raw if isinstance(texts, StringTensor) else texts
+        if hasattr(self._raw, "encode_batch_buffer"):
+            import numpy as np
+
+            buf = self._raw.encode_batch_buffer(target)
+            arr = np.asarray(buf).view(np.int32)
+            t_i32 = torch.from_numpy(arr.copy()) if len(arr) > 0 else torch.empty((0,), dtype=torch.int32)
+            tokens = t_i32 if dtype == torch.int32 else t_i32.to(dtype)
+            return tokens, torch.tensor(buf.offsets, dtype=torch.int64)
+        raw, offsets = self.encode_batch_flat(texts)
+        if len(raw) == 0:
+            tokens = torch.empty((0,), dtype=dtype)
+        else:
+            t_i32 = torch.frombuffer(bytearray(raw), dtype=torch.int32)
+            tokens = t_i32 if dtype == torch.int32 else t_i32.to(dtype)
+        return tokens, torch.tensor(offsets, dtype=torch.int64)
+
+    def decode(self, ids: Sequence[int]) -> str:
+        return self._raw.decode(list(ids))
+
+    def decode_batch(self, batches: Sequence[Sequence[int]]) -> list[str]:
+        return self._raw.decode_batch([list(b) for b in batches])
+
+    def decode_flat(self, tokens: Any, offsets: Sequence[int] | Any) -> StringTensor:
+        """Zero-copy parallel decode from flat `uint32`/`int32` NumPy or PyTorch tokens directly into a `StringTensor`."""
+        off_list = [int(x) for x in offsets]
+        if hasattr(tokens, "data_ptr"):
+            import torch
+
+            t = tokens.detach().cpu()
+            if t.dtype not in (torch.int32, torch.uint32):
+                t = t.to(torch.int32)
+            t = t.contiguous()
+            return StringTensor(self._raw.decode_flat_ptr(t.data_ptr(), t.numel(), off_list))
+        import numpy as np
+
+        arr = np.ascontiguousarray(tokens, dtype=np.uint32)
+        return StringTensor(self._raw.decode_flat_ptr(arr.ctypes.data, arr.size, off_list))
+
+    def __repr__(self) -> str:
+        return repr(self._raw)
+
+
+__all__ = ["FastBPETokenizer"]

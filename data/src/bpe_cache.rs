@@ -1,0 +1,187 @@
+use std::cell::RefCell;
+use std::hash::{BuildHasherDefault, Hasher};
+
+use hashbrown::HashMap;
+
+pub(crate) const INLINE_KEY_CAP: usize = 24;
+pub(crate) const INLINE_VAL_CAP: usize = 8;
+pub(crate) const TLS_CACHE_LIMIT: usize = 32_768;
+
+/// Fast 1-multiply FxHash for 3x u64 inline keys and u64 pair keys.
+#[derive(Default)]
+pub(crate) struct FastU64Hasher(u64);
+
+impl Hasher for FastU64Hasher {
+    #[inline(always)]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    #[inline(always)]
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0.rotate_left(5) ^ (b as u64)).wrapping_mul(0x517C_C1B7_2722_0A95);
+        }
+    }
+    #[inline(always)]
+    fn write_u64(&mut self, i: u64) {
+        self.0 = (self.0.rotate_left(5) ^ i).wrapping_mul(0x517C_C1B7_2722_0A95);
+    }
+}
+
+pub(crate) type FastMap<K, V> = HashMap<K, V, BuildHasherDefault<FastU64Hasher>>;
+
+/// 24-byte piece packed into 3 `u64` words + `len` for 3-instruction compare and hash.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct InlinePieceKey {
+    pub w0: u64,
+    pub w1: u64,
+    pub w2: u64,
+    pub len: u8,
+}
+
+impl std::hash::Hash for InlinePieceKey {
+    #[inline(always)]
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        state.write_u64(self.w0 ^ ((self.len as u64) << 56));
+        if self.len > 8 {
+            state.write_u64(self.w1);
+        }
+        if self.len > 16 {
+            state.write_u64(self.w2);
+        }
+    }
+}
+
+impl InlinePieceKey {
+    #[inline(always)]
+    pub fn from_slice(piece: &[u8]) -> Self {
+        let mut buf = [0u8; 24];
+        buf[..piece.len()].copy_from_slice(piece);
+        Self {
+            w0: u64::from_ne_bytes(buf[0..8].try_into().unwrap()),
+            w1: u64::from_ne_bytes(buf[8..16].try_into().unwrap()),
+            w2: u64::from_ne_bytes(buf[16..24].try_into().unwrap()),
+            len: piece.len() as u8,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct InlineTokenVal {
+    pub len: u8,
+    pub ids: [u32; INLINE_VAL_CAP],
+}
+
+pub(crate) struct TlsBpeScratch {
+    pub tok_id: u64,
+    pub cache: FastMap<InlinePieceKey, InlineTokenVal>,
+    pub work: Vec<u32>,
+}
+
+impl TlsBpeScratch {
+    fn new() -> Self {
+        Self {
+            tok_id: 0,
+            cache: FastMap::with_capacity_and_hasher(4096, Default::default()),
+            work: Vec::with_capacity(128),
+        }
+    }
+}
+
+thread_local! {
+    pub(crate) static TLS_BPE: RefCell<TlsBpeScratch> = RefCell::new(TlsBpeScratch::new());
+}
+
+#[inline]
+pub(crate) fn cache_insert(
+    cache: &mut FastMap<InlinePieceKey, InlineTokenVal>,
+    key: InlinePieceKey,
+    slice: &[u32],
+) {
+    if cache.len() >= TLS_CACHE_LIMIT {
+        cache.clear();
+    }
+    let mut ids = [0u32; INLINE_VAL_CAP];
+    ids[..slice.len()].copy_from_slice(slice);
+    cache.insert(
+        key,
+        InlineTokenVal {
+            len: slice.len() as u8,
+            ids,
+        },
+    );
+}
+
+pub(crate) fn merge_chunks(
+    chunks: Vec<(Vec<u32>, Vec<u32>)>,
+    n_docs: usize,
+) -> (Vec<u32>, Vec<u64>) {
+    let total_toks: usize = chunks.iter().map(|(ids, _)| ids.len()).sum();
+    let mut flat = Vec::with_capacity(total_toks);
+    let mut offsets = Vec::with_capacity(n_docs + 1);
+    offsets.push(0u64);
+    for (ids, lens) in chunks {
+        flat.extend_from_slice(&ids);
+        let mut cur = *offsets.last().unwrap();
+        for l in lens {
+            cur += l as u64;
+            offsets.push(cur);
+        }
+    }
+    (flat, offsets)
+}
+
+#[inline(always)]
+pub(crate) fn pair_key(left: u32, right: u32) -> u64 {
+    ((left as u64) << 32) | (right as u64)
+}
+
+pub(crate) fn bpe_merge_into_work(
+    byte_to_id: &[u32; 256],
+    has_byte: &[bool; 256],
+    unk_id: Option<u32>,
+    pair_ranks: &FastMap<u64, (u32, u32)>,
+    piece: &[u8],
+    work: &mut Vec<u32>,
+) {
+    work.clear();
+    for &b in piece {
+        if has_byte[b as usize] {
+            work.push(byte_to_id[b as usize]);
+        } else if let Some(u) = unk_id {
+            work.push(u);
+        }
+    }
+    while work.len() >= 2 {
+        let mut best_rank = u32::MAX;
+        let mut best_idx = usize::MAX;
+        let mut best_merged = 0u32;
+        for i in 0..(work.len() - 1) {
+            let pk = ((work[i] as u64) << 32) | (work[i + 1] as u64);
+            if let Some(&(rank, merged)) = pair_ranks.get(&pk)
+                && rank < best_rank
+            {
+                best_rank = rank;
+                best_idx = i;
+                best_merged = merged;
+            }
+        }
+        if best_idx == usize::MAX {
+            break;
+        }
+        let lt = work[best_idx];
+        let rt = work[best_idx + 1];
+        let (mut read, mut write, n) = (0, 0, work.len());
+        while read < n {
+            if read + 1 < n && work[read] == lt && work[read + 1] == rt {
+                work[write] = best_merged;
+                read += 2;
+            } else {
+                work[write] = work[read];
+                read += 1;
+            }
+            write += 1;
+        }
+        work.truncate(write);
+    }
+}
