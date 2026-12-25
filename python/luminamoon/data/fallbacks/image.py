@@ -388,3 +388,10 @@ def dhash_image_blobs(blobs: Sequence[bytes], max_pixels: int = DEFAULT_MAX_IMAG
 
 def dhash_hamming(a: int, b: int) -> int:
     return (int(a) ^ int(b)).bit_count()
+
+
+fused_image_preprocess_cpu: Any = None
+fused_mixup_cpu: Any = None
+fused_cutmix_cpu: Any = None
+pack_image_shard: Any = None
+ImageShardReader: Any = None
