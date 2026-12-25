@@ -24,6 +24,7 @@ from .serialization import (
     serialize_to_parquet,
 )
 from .string_tensor import StringTensor
+from .unigram import UnigramTokenizer
 
 __all__ = [
     "DataPipeline",
@@ -41,6 +42,7 @@ __all__ = [
     "TextCleaner",
     "TokenBatch",
     "TokenRingBuffer",
+    "UnigramTokenizer",
     "clean_batch",
     "clean_text",
     "collate",
