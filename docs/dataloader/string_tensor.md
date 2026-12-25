@@ -43,7 +43,7 @@ To keep expectations clear: `StringTensor` is a ragged UTF-8 byte container with
 ## 3. How It Works Internally
 
 ```mermaid
-flowchart LR
+flowchart TD
     In["Python list[str] / Arrow Array / GPU Buffers"] --> Build["StringTensor (Rust)"]
     subgraph MEM["Dual-Layout Storage (data/src/string_tensor.rs)"]
         Views["views: StringView16 array\n16 bytes per string"]
@@ -79,9 +79,9 @@ pub struct StringView16 {
 
 ### 3.2 Zero-Copy Interoperability
 
-- **Apache Arrow & Polars**: `StringTensor` implements `__arrow_c_schema__()` and `__arrow_c_array__()` (the Arrow C-Data Interface PyCapsule protocol), allowing `to_arrow()` and `to_polars()` to hand off `Utf8View` buffers without copying string bytes.
+- **Apache Arrow & Polars**: `StringTensor` implements `__arrow_c_schema__()` and `__arrow_c_array__()` (the Arrow C-Data Interface PyCapsule protocol), allowing `to_arrow()` and `to_polars()` to exchange `Utf8View` arrays across the Rust-to-Python boundary without materializing Python `str` objects.
 - **NumPy & PyTorch**: `to_gpu_buffers()` emits `(offsets_bytes, payload_bytes)` where `offsets` is a `uint32` array of length $N + 1$ and `payload` is a flat `uint8` UTF-8 buffer. `to_numpy_gpu()` and `to_torch_gpu(device=...)` expose those buffers directly as NumPy arrays or PyTorch tensors (`torch.int32` offsets + `torch.uint8` payload).
-- **Zero-Copy Curation Stages (`v2.1.4rc1+`)**: `fused_pipeline_process_batch`, `QualityFilter.filter_batch`, `QualityFilter.filter_flags`, and `MinHashDeduplicator.filter_batch` accept and return `StringTensor` directly while releasing the GIL (`py.detach()`) and processing in parallel with Rayon.
+- **Zero-Copy Curation Stages (`v2.1.4rc1+`)**: `FusedPipeline` / `fused_process_batch`, `QualityFilter.filter_batch`, `QualityFilter.filter_flags`, and `MinHashDeduplicator.filter_batch` accept and return `StringTensor` directly while releasing the GIL (`py.detach()`) and processing in parallel with Rayon.
 
 ---
 
@@ -102,7 +102,7 @@ For users on the **`2.1` release line** evaluating **`2.1.4rc1`** (installable w
 
 ### Why `v2.1.4rc1` Is Faster
 
-1. **Zero-copy `StringTensor` handoff**: Eliminates repeated `list[str]` ↔ Rust FFI marshalling between `fused_pipeline_process_batch`, `QualityFilter`, and `MinHashDeduplicator` while releasing the GIL (`py.detach()`).
+1. **Zero-copy `StringTensor` handoff**: Eliminates repeated `list[str]` ↔ Rust FFI marshalling between `FusedPipeline` (`fused_process_batch`), `QualityFilter`, and `MinHashDeduplicator` while releasing the GIL (`py.detach()`).
 2. **`MinHashDeduplicator` ($O(L \cdot P) \to O(L + P)$)**: Replaced per-shingle full permutation sweeps with Densified One-Permutation Hashing and parallel per-band LSH probing/insertion using `IdentityU64Hasher`.
 3. **`QualityFilter` single-pass ASCII fusion**: Merged ASCII character statistics into one byte pass with a stack-backed streaming 64-bit trigram repetition tracker (promoting to `HashSet<u64>` only above 256 unique trigrams).
 4. **`SequencePacker` NumPy + `deque` storage**: Replaced Python list front-slicing with 1D `int64`/`bool` NumPy arrays and `collections.deque`, and skipped unused `snapshot_state()` serialization inside `pop_ready_batches` and `flush`.
@@ -149,4 +149,4 @@ arrow_arr = unique_st.to_arrow()        # Arrow C-Data Interface (Utf8View)
 
 - [05. StringTensor, Packing & Pipelines](preram/README.md)
 - [Data Engine Architecture Index](README.md)
-- [Software Release Changelog (`2.1.4rc1` & `2.1.3`)](../changelogs/SOFTWARE_CHANGELOG.md)
+- [Software Release Changelog (`2.1.4rc1` & `2.1.3`)](../../changelogs/SOFTWARE_CHANGELOG.md)
