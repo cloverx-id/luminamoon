@@ -42,6 +42,7 @@ from .memory import CausalMemoryTap, DirectiveGate, OrthogonalHub, TwoTierMemory
 from .moe import RaMoE, permute_tokens_by_expert
 from .norm import RaBatchNorm2d, RaNorm
 from .position import DistanceDecayBias, QRoPE, Sinusoidal3DEmbedding, qrope
+from .position_2d import QRoPE2D
 from .softmax import ra_softmax
 
 __all__ = [
@@ -80,6 +81,7 @@ __all__ = [
     # Positional Encoding & Distance Bias
     "qrope",
     "QRoPE",
+    "QRoPE2D",
     "DistanceDecayBias",
     "Sinusoidal3DEmbedding",
     # Softmax & Attention
