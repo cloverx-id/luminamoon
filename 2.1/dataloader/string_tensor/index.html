@@ -1628,6 +1628,39 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#41-test-environment" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        4.1 Test Environment
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#42-text-curation-hashing-mbs-higher-is-faster" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        4.2 Text Curation &amp; Hashing (<code>MB/s</code>, higher is faster)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#43-long-context-sequencepacker-mtoks-higher-is-faster" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        4.3 Long-Context <code>SequencePacker</code> (<code>Mtok/s</code>, higher is faster)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#why-v214rc1-is-faster" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2829,6 +2862,39 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#41-test-environment" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        4.1 Test Environment
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#42-text-curation-hashing-mbs-higher-is-faster" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        4.2 Text Curation &amp; Hashing (<code>MB/s</code>, higher is faster)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#43-long-context-sequencepacker-mtoks-higher-is-faster" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        4.3 Long-Context <code>SequencePacker</code> (<code>Mtok/s</code>, higher is faster)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#why-v214rc1-is-faster" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -3024,60 +3090,180 @@
 <h2 id="4-v213-vs-v214-214rc1-luminamoondata-benchmarks">4. <code>v2.1.3</code> vs <code>v2.1.4</code> (<code>2.1.4rc1</code>) <code>luminamoon.data</code> Benchmarks<a class="headerlink" href="#4-v213-vs-v214-214rc1-luminamoondata-benchmarks" title="Permanent link">&para;</a></h2>
 <p>For users on the <strong><code>2.1</code> release line</strong> evaluating <strong><code>2.1.4rc1</code></strong> (installable with <code>pip install --pre --upgrade luminamoon==2.1.4rc1</code> or <code>uv pip install --pre luminamoon==2.1.4rc1</code>), upgrading preserves all existing <code>luminamoon.data</code> API signatures and <code>list[str]</code> compatibility while adding zero-copy <code>StringTensor</code> paths and faster curation/packing kernels.</p>
 <blockquote>
-<p><strong>Internal Measurement Notice:</strong> All throughput and latency figures below are <strong>internal engineering measurements</strong> collected during development verification on specific CPU test hardware (Colab Xeon 12-vCPU AVX-512 and a local 12-thread x86_64 AVX-512 workstation) using <code>4,000</code> 1 KB text documents and <code>512k</code> <code>int64</code> tokens. They are <strong>not published or standardized public benchmarks</strong>; actual results vary by CPU architecture, thread count, document length distribution, and pipeline configuration.</p>
+<p><strong>Internal Synthetic Measurement Notice:</strong> All throughput and speedup figures below are <strong>internal engineering measurements collected on synthetic data</strong> (a deterministic synthetic text corpus with <code>10%</code> near-duplicates and synthetic random token streams), <strong>not published or open standardized benchmarks</strong>. Actual results will vary depending on CPU architecture, core/thread count, RAM bandwidth, real-world data distribution, batch size, sequence length, and software versions.</p>
 </blockquote>
+<h3 id="41-test-environment">4.1 Test Environment<a class="headerlink" href="#41-test-environment" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
 <tr>
-<th style="text-align: left;">Workload</th>
-<th style="text-align: left;"><code>v2.1.3</code> (Before)</th>
-<th style="text-align: left;"><code>v2.1.4rc1</code> (Colab Xeon 12-vCPU)</th>
-<th style="text-align: left;"><code>v2.1.4rc1</code> (Local 12-thread CPU)</th>
-<th style="text-align: left;">Speedup vs. <code>v2.1.3</code></th>
+<th style="text-align: left;">Component</th>
+<th style="text-align: left;">Specification</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td style="text-align: left;"><code>fused_pipeline(StringTensor)</code></td>
-<td style="text-align: left;">—</td>
-<td style="text-align: left;"><code>3,886 MB/s</code></td>
-<td style="text-align: left;"><code>3,125 MB/s</code></td>
-<td style="text-align: left;">Zero-copy <code>StringTensor</code> path added</td>
+<td style="text-align: left;"><strong>CPU / ISA</strong></td>
+<td style="text-align: left;">AMD Ryzen 5 7540U (6 cores / 12 threads, AVX-512)</td>
 </tr>
 <tr>
-<td style="text-align: left;"><code>MinHashDeduplicator (p=128, StringTensor)</code></td>
-<td style="text-align: left;"><code>56–74 MB/s</code></td>
-<td style="text-align: left;"><code>1,014.4 MB/s</code></td>
-<td style="text-align: left;"><code>1,843.3 MB/s</code></td>
-<td style="text-align: left;"><strong>~14x–25x</strong></td>
+<td style="text-align: left;"><strong>RAM / OS</strong></td>
+<td style="text-align: left;">16 GB (15.3 GB usable), Windows 11 (AMD64)</td>
 </tr>
 <tr>
-<td style="text-align: left;"><code>MinHashDeduplicator (p=64, StringTensor)</code></td>
-<td style="text-align: left;"><code>95–98 MB/s</code></td>
-<td style="text-align: left;"><code>1,449.8 MB/s</code></td>
-<td style="text-align: left;"><code>1,744.0 MB/s</code></td>
-<td style="text-align: left;"><strong>~15x–18x</strong></td>
+<td style="text-align: left;"><strong>Toolchain</strong></td>
+<td style="text-align: left;">Python <code>3.13.1</code>, <code>rustc 1.99.0</code> (<code>--release</code>), NumPy <code>2.4.6</code>, PyTorch <code>2.14.1+cpu</code></td>
 </tr>
 <tr>
-<td style="text-align: left;"><code>QualityFilter (StringTensor)</code></td>
-<td style="text-align: left;"><code>397–408 MB/s</code></td>
-<td style="text-align: left;"><code>703.6 MB/s</code></td>
-<td style="text-align: left;"><code>1,101–1,347 MB/s</code></td>
-<td style="text-align: left;"><strong>~1.7x–3.3x</strong></td>
+<td style="text-align: left;"><strong>Protocol</strong></td>
+<td style="text-align: left;">Median of 5–7 runs (<code>4k</code> docs, <code>4.99 MB</code>) and 3 runs (<code>20k</code> docs, <code>24.88 MB</code>; <code>4.19M</code> tokens) after warmup, measured sequentially on isolated <code>v2.1.3</code> and <code>v2.1.4rc1</code> worktrees</td>
+</tr>
+</tbody>
+</table>
+<p><img alt="luminamoon.data v2.1.3 vs v2.1.4rc1 local internal measurements" src="../../assets/data_v213_vs_v214_benchmarks.svg" /></p>
+<h3 id="42-text-curation-hashing-mbs-higher-is-faster">4.2 Text Curation &amp; Hashing (<code>MB/s</code>, higher is faster)<a class="headerlink" href="#42-text-curation-hashing-mbs-higher-is-faster" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Workload</th>
+<th style="text-align: left;">Batch Size</th>
+<th style="text-align: center;"><code>v2.1.3</code></th>
+<th style="text-align: center;"><code>v2.1.4rc1</code></th>
+<th style="text-align: center;">Speedup</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>FusedPipeline</code> (<code>StringTensor</code>)</td>
+<td style="text-align: left;"><code>4k</code> docs (<code>4.99 MB</code>)</td>
+<td style="text-align: center;"><code>454.6 MB/s</code></td>
+<td style="text-align: center;"><code>2,052.2 MB/s</code></td>
+<td style="text-align: center;"><strong><code>4.5×</code></strong></td>
 </tr>
 <tr>
-<td style="text-align: left;"><code>TokenRingBuffer</code></td>
-<td style="text-align: left;">—</td>
-<td style="text-align: left;">—</td>
-<td style="text-align: left;"><code>1,650.2 MB/s</code> (<code>206.3 Mtok/s</code>)</td>
-<td style="text-align: left;">Double-buffered host ring</td>
+<td style="text-align: left;"><code>FusedPipeline</code> (<code>StringTensor</code>)</td>
+<td style="text-align: left;"><code>20k</code> docs (<code>24.88 MB</code>)</td>
+<td style="text-align: center;"><code>376.0 MB/s</code></td>
+<td style="text-align: center;"><code>2,023.8 MB/s</code></td>
+<td style="text-align: center;"><strong><code>5.4×</code></strong></td>
 </tr>
 <tr>
-<td style="text-align: left;"><code>SequencePacker (512k -&gt; 2048)</code></td>
-<td style="text-align: left;"><code>207.97 ms</code> (<code>2.46 Mtok/s</code>)</td>
-<td style="text-align: left;">—</td>
-<td style="text-align: left;"><code>17.04 ms</code> (<code>30.05 Mtok/s</code> <code>best_fit</code>) / <code>13.78 ms</code> (<code>37.17 Mtok/s</code> <code>concat</code>)</td>
-<td style="text-align: left;"><strong>~12.2x–15.1x</strong></td>
+<td style="text-align: left;"><code>QualityFilter</code> (<code>StringTensor</code>)</td>
+<td style="text-align: left;"><code>4k</code> docs (<code>4.99 MB</code>)</td>
+<td style="text-align: center;"><code>1,371.7 MB/s</code> <em>(list)</em></td>
+<td style="text-align: center;"><code>11,927.5 MB/s</code></td>
+<td style="text-align: center;"><strong><code>8.7×</code></strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>QualityFilter</code> (<code>StringTensor</code>)</td>
+<td style="text-align: left;"><code>20k</code> docs (<code>24.88 MB</code>)</td>
+<td style="text-align: center;"><code>1,006.0 MB/s</code> <em>(list)</em></td>
+<td style="text-align: center;"><code>21,707.7 MB/s</code></td>
+<td style="text-align: center;"><strong><code>21.6×</code></strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>MinHashDeduplicator</code> (<code>p=64</code>, <code>StringTensor</code>)</td>
+<td style="text-align: left;"><code>4k</code> docs (<code>4.99 MB</code>)</td>
+<td style="text-align: center;"><code>49.6 MB/s</code> <em>(list)</em></td>
+<td style="text-align: center;"><code>1,427.3 MB/s</code></td>
+<td style="text-align: center;"><strong><code>28.8×</code></strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>MinHashDeduplicator</code> (<code>p=128</code>, <code>StringTensor</code>)</td>
+<td style="text-align: left;"><code>4k</code> docs (<code>4.99 MB</code>)</td>
+<td style="text-align: center;"><code>25.8 MB/s</code> <em>(list)</em></td>
+<td style="text-align: center;"><code>1,439.3 MB/s</code></td>
+<td style="text-align: center;"><strong><code>55.8×</code></strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>MinHashDeduplicator</code> (<code>p=128</code>, <code>StringTensor</code>)</td>
+<td style="text-align: left;"><code>20k</code> docs (<code>24.88 MB</code>)</td>
+<td style="text-align: center;"><code>21.5 MB/s</code> <em>(list)</em></td>
+<td style="text-align: center;"><code>934.5 MB/s</code></td>
+<td style="text-align: center;"><strong><code>43.5×</code></strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>StreamDeduplicator</code> (<code>XXH3-128</code>, <code>list</code>)</td>
+<td style="text-align: left;"><code>20k</code> docs (<code>24.88 MB</code>)</td>
+<td style="text-align: center;"><code>873.6 MB/s</code></td>
+<td style="text-align: center;"><code>867.4 MB/s</code></td>
+<td style="text-align: center;"><code>0.99×</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>StringTensor.hash_all</code> (<code>XXH3-64</code>)</td>
+<td style="text-align: left;"><code>20k</code> docs (<code>24.88 MB</code>)</td>
+<td style="text-align: center;"><code>14,880.0 MB/s</code></td>
+<td style="text-align: center;"><code>13,581.7 MB/s</code></td>
+<td style="text-align: center;"><code>0.91×</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="43-long-context-sequencepacker-mtoks-higher-is-faster">4.3 Long-Context <code>SequencePacker</code> (<code>Mtok/s</code>, higher is faster)<a class="headerlink" href="#43-long-context-sequencepacker-mtoks-higher-is-faster" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Context Length</th>
+<th style="text-align: left;">Mode</th>
+<th style="text-align: center;"><code>v2.1.3</code></th>
+<th style="text-align: center;"><code>v2.1.4rc1</code></th>
+<th style="text-align: center;">Speedup</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>2k</code> (<code>504k</code> tokens)</td>
+<td style="text-align: left;"><code>concat</code></td>
+<td style="text-align: center;"><code>2.5 Mtok/s</code></td>
+<td style="text-align: center;"><code>12.8 Mtok/s</code></td>
+<td style="text-align: center;"><strong><code>5.1×</code></strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2k</code> (<code>504k</code> tokens)</td>
+<td style="text-align: left;"><code>best_fit</code></td>
+<td style="text-align: center;"><code>2.7 Mtok/s</code></td>
+<td style="text-align: center;"><code>11.7 Mtok/s</code></td>
+<td style="text-align: center;"><strong><code>4.3×</code></strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>256k</code> (<code>4.19M</code> tokens)</td>
+<td style="text-align: left;"><code>concat</code></td>
+<td style="text-align: center;"><code>7.3 Mtok/s</code></td>
+<td style="text-align: center;"><code>18.5 Mtok/s</code></td>
+<td style="text-align: center;"><strong><code>2.5×</code></strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>256k</code> (<code>4.19M</code> tokens)</td>
+<td style="text-align: left;"><code>best_fit</code></td>
+<td style="text-align: center;"><code>7.5 Mtok/s</code></td>
+<td style="text-align: center;"><code>18.5 Mtok/s</code></td>
+<td style="text-align: center;"><strong><code>2.5×</code></strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>1M</code> (<code>4.19M</code> tokens)</td>
+<td style="text-align: left;"><code>concat</code></td>
+<td style="text-align: center;"><code>8.8 Mtok/s</code></td>
+<td style="text-align: center;"><code>20.3 Mtok/s</code></td>
+<td style="text-align: center;"><strong><code>2.3×</code></strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>1M</code> (<code>4.19M</code> tokens)</td>
+<td style="text-align: left;"><code>best_fit</code></td>
+<td style="text-align: center;"><code>7.4 Mtok/s</code></td>
+<td style="text-align: center;"><code>17.9 Mtok/s</code></td>
+<td style="text-align: center;"><strong><code>2.4×</code></strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2M</code> (<code>4.19M</code> tokens)</td>
+<td style="text-align: left;"><code>concat</code></td>
+<td style="text-align: center;"><code>9.1 Mtok/s</code></td>
+<td style="text-align: center;"><code>18.8 Mtok/s</code></td>
+<td style="text-align: center;"><strong><code>2.1×</code></strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>2M</code> (<code>4.19M</code> tokens)</td>
+<td style="text-align: left;"><code>best_fit</code></td>
+<td style="text-align: center;"><code>5.8 Mtok/s</code></td>
+<td style="text-align: center;"><code>14.2 Mtok/s</code></td>
+<td style="text-align: center;"><strong><code>2.4×</code></strong></td>
 </tr>
 </tbody>
 </table>
@@ -3087,6 +3273,7 @@
 <li><strong><code>MinHashDeduplicator</code> (<span class="arithmatex">\(O(L \cdot P) \to O(L + P)\)</span>)</strong>: Replaced per-shingle full permutation sweeps with Densified One-Permutation Hashing and parallel per-band LSH probing/insertion using <code>IdentityU64Hasher</code>.</li>
 <li><strong><code>QualityFilter</code> single-pass ASCII fusion</strong>: Merged ASCII character statistics into one byte pass with a stack-backed streaming 64-bit trigram repetition tracker (promoting to <code>HashSet&lt;u64&gt;</code> only above 256 unique trigrams).</li>
 <li><strong><code>SequencePacker</code> NumPy + <code>deque</code> storage</strong>: Replaced Python list front-slicing with 1D <code>int64</code>/<code>bool</code> NumPy arrays and <code>collections.deque</code>, and skipped unused <code>snapshot_state()</code> serialization inside <code>pop_ready_batches</code> and <code>flush</code>.</li>
+<li><strong>Unchanged / bandwidth-bound stages</strong>: <code>StreamDeduplicator</code> (<code>list[str]</code>) and <code>StringTensor.hash_all</code> (<code>XXH3-64</code>) already operate near FFI and L3/DRAM bandwidth limits on <code>v2.1.3</code>, so <code>v2.1.4rc1</code> stays within normal run-to-run variance on those workloads.</li>
 </ol>
 <hr />
 <h2 id="5-practical-usage-when-to-use-stringtensor">5. Practical Usage &amp; When to Use <code>StringTensor</code><a class="headerlink" href="#5-practical-usage-when-to-use-stringtensor" title="Permanent link">&para;</a></h2>
