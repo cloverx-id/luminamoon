@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 import math
 from typing import Any, Optional
 
 from ._compat import BaseModule, _HAS_TORCH, _HAS_TRITON, _is_torch_compiling, torch
 from ._custom_ops import _HAS_CUSTOM_OP, compiled_qrope_qk
-from ._position_ops import _compute_qrope_2d_trig
+from ._position_ops import _DEFAULT_QROPE_CACHE_CAP, _compute_qrope_2d_trig
 from .kernels.position import triton_qrope_qk_forward
 from .position import _QRoPEQKFunction, qrope
 
@@ -81,6 +82,7 @@ class QRoPE2D(BaseModule):
         self.num_quaternions = self.head_dim // 4
         self.base = float(base)
         self.freq_ratio = float(freq_ratio)
+        self._trig_cache: OrderedDict[tuple[int, int, float, str, Any], tuple[Any, Any, Any, Any]] = OrderedDict()
 
     def _compute_trig(
         self,
@@ -93,8 +95,29 @@ class QRoPE2D(BaseModule):
         x_coords: Optional[Any],
         stride: float,
     ) -> tuple[Any, Any, Any, Any]:
-        yc, xc = _resolve_2d_coords(seq_len, batch_size, device, grid_hw, y_coords, x_coords, stride)
         out_dtype = torch.float64 if x_dtype == torch.float64 else torch.float32
+        if (
+            grid_hw is not None
+            and y_coords is None
+            and x_coords is None
+            and len(grid_hw) == 2
+            and not _is_torch_compiling()
+        ):
+            h, w = int(grid_hw[0]), int(grid_hw[1])
+            s_val = float(stride)
+            if h > 0 and w > 0 and h * w == seq_len and math.isfinite(s_val) and s_val > 0.0:
+                key = (h, w, s_val, str(device), out_dtype)
+                cached = self._trig_cache.get(key)
+                if cached is not None:
+                    self._trig_cache.move_to_end(key)
+                    return cached
+                yc, xc = _resolve_2d_coords(seq_len, batch_size, device, grid_hw, None, None, s_val)
+                trig = _compute_qrope_2d_trig(yc, xc, self.num_quaternions, self.base, self.freq_ratio, out_dtype)
+                self._trig_cache[key] = trig
+                if len(self._trig_cache) > _DEFAULT_QROPE_CACHE_CAP:
+                    self._trig_cache.popitem(last=False)
+                return trig
+        yc, xc = _resolve_2d_coords(seq_len, batch_size, device, grid_hw, y_coords, x_coords, stride)
         return _compute_qrope_2d_trig(yc, xc, self.num_quaternions, self.base, self.freq_ratio, out_dtype)
 
     def forward(
