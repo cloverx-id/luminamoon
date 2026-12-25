@@ -89,16 +89,45 @@ pub struct StringView16 {
 
 For users on the **`2.1` release line** evaluating **`2.1.4rc1`** (installable with `pip install --pre --upgrade luminamoon==2.1.4rc1` or `uv pip install --pre luminamoon==2.1.4rc1`), upgrading preserves all existing `luminamoon.data` API signatures and `list[str]` compatibility while adding zero-copy `StringTensor` paths and faster curation/packing kernels.
 
-> **Internal Measurement Notice:** All throughput and latency figures below are **internal engineering measurements** collected during development verification on specific CPU test hardware (Colab Xeon 12-vCPU AVX-512 and a local 12-thread x86_64 AVX-512 workstation) using `4,000` 1 KB text documents and `512k` `int64` tokens. They are **not published or standardized public benchmarks**; actual results vary by CPU architecture, thread count, document length distribution, and pipeline configuration.
+> **Internal Synthetic Measurement Notice:** All throughput and speedup figures below are **internal engineering measurements collected on synthetic data** (a deterministic synthetic text corpus with `10%` near-duplicates and synthetic random token streams), **not published or open standardized benchmarks**. Actual results will vary depending on CPU architecture, core/thread count, RAM bandwidth, real-world data distribution, batch size, sequence length, and software versions.
 
-| Workload | `v2.1.3` (Before) | `v2.1.4rc1` (Colab Xeon 12-vCPU) | `v2.1.4rc1` (Local 12-thread CPU) | Speedup vs. `v2.1.3` |
-| :--- | :--- | :--- | :--- | :--- |
-| `fused_pipeline(StringTensor)` | — | `3,886 MB/s` | `3,125 MB/s` | Zero-copy `StringTensor` path added |
-| `MinHashDeduplicator (p=128, StringTensor)` | `56–74 MB/s` | `1,014.4 MB/s` | `1,843.3 MB/s` | **~14x–25x** |
-| `MinHashDeduplicator (p=64, StringTensor)` | `95–98 MB/s` | `1,449.8 MB/s` | `1,744.0 MB/s` | **~15x–18x** |
-| `QualityFilter (StringTensor)` | `397–408 MB/s` | `703.6 MB/s` | `1,101–1,347 MB/s` | **~1.7x–3.3x** |
-| `TokenRingBuffer` | — | — | `1,650.2 MB/s` (`206.3 Mtok/s`) | Double-buffered host ring |
-| `SequencePacker (512k -> 2048)` | `207.97 ms` (`2.46 Mtok/s`) | — | `17.04 ms` (`30.05 Mtok/s` `best_fit`) / `13.78 ms` (`37.17 Mtok/s` `concat`) | **~12.2x–15.1x** |
+### 4.1 Test Environment
+
+| Component | Specification |
+| :--- | :--- |
+| **CPU / ISA** | AMD Ryzen 5 7540U (6 cores / 12 threads, AVX-512) |
+| **RAM / OS** | 16 GB (15.3 GB usable), Windows 11 (AMD64) |
+| **Toolchain** | Python `3.13.1`, `rustc 1.99.0` (`--release`), NumPy `2.4.6`, PyTorch `2.14.1+cpu` |
+| **Protocol** | Median of 5–7 runs (`4k` docs, `4.99 MB`) and 3 runs (`20k` docs, `24.88 MB`; `4.19M` tokens) after warmup, measured sequentially on isolated `v2.1.3` and `v2.1.4rc1` worktrees |
+
+![luminamoon.data v2.1.3 vs v2.1.4rc1 local internal measurements](../assets/data_v213_vs_v214_benchmarks.svg)
+
+### 4.2 Text Curation & Hashing (`MB/s`, higher is faster)
+
+| Workload | Batch Size | `v2.1.3` | `v2.1.4rc1` | Speedup |
+| :--- | :--- | :---: | :---: | :---: |
+| `FusedPipeline` (`StringTensor`) | `4k` docs (`4.99 MB`) | `454.6 MB/s` | `2,052.2 MB/s` | **`4.5×`** |
+| `FusedPipeline` (`StringTensor`) | `20k` docs (`24.88 MB`) | `376.0 MB/s` | `2,023.8 MB/s` | **`5.4×`** |
+| `QualityFilter` (`StringTensor`) | `4k` docs (`4.99 MB`) | `1,371.7 MB/s` *(list)* | `11,927.5 MB/s` | **`8.7×`** |
+| `QualityFilter` (`StringTensor`) | `20k` docs (`24.88 MB`) | `1,006.0 MB/s` *(list)* | `21,707.7 MB/s` | **`21.6×`** |
+| `MinHashDeduplicator` (`p=64`, `StringTensor`) | `4k` docs (`4.99 MB`) | `49.6 MB/s` *(list)* | `1,427.3 MB/s` | **`28.8×`** |
+| `MinHashDeduplicator` (`p=128`, `StringTensor`) | `4k` docs (`4.99 MB`) | `25.8 MB/s` *(list)* | `1,439.3 MB/s` | **`55.8×`** |
+| `MinHashDeduplicator` (`p=128`, `StringTensor`) | `20k` docs (`24.88 MB`) | `21.5 MB/s` *(list)* | `934.5 MB/s` | **`43.5×`** |
+| `StreamDeduplicator` (`XXH3-128`, `list`) | `20k` docs (`24.88 MB`) | `873.6 MB/s` | `867.4 MB/s` | `0.99×` |
+| `StringTensor.hash_all` (`XXH3-64`) | `20k` docs (`24.88 MB`) | `14,880.0 MB/s` | `13,581.7 MB/s` | `0.91×` |
+
+### 4.3 Long-Context `SequencePacker` (`Mtok/s`, higher is faster)
+
+| Context Length | Mode | `v2.1.3` | `v2.1.4rc1` | Speedup |
+| :--- | :--- | :---: | :---: | :---: |
+| `2k` (`504k` tokens) | `concat` | `2.5 Mtok/s` | `12.8 Mtok/s` | **`5.1×`** |
+| `2k` (`504k` tokens) | `best_fit` | `2.7 Mtok/s` | `11.7 Mtok/s` | **`4.3×`** |
+| `256k` (`4.19M` tokens) | `concat` | `7.3 Mtok/s` | `18.5 Mtok/s` | **`2.5×`** |
+| `256k` (`4.19M` tokens) | `best_fit` | `7.5 Mtok/s` | `18.5 Mtok/s` | **`2.5×`** |
+| `1M` (`4.19M` tokens) | `concat` | `8.8 Mtok/s` | `20.3 Mtok/s` | **`2.3×`** |
+| `1M` (`4.19M` tokens) | `best_fit` | `7.4 Mtok/s` | `17.9 Mtok/s` | **`2.4×`** |
+| `2M` (`4.19M` tokens) | `concat` | `9.1 Mtok/s` | `18.8 Mtok/s` | **`2.1×`** |
+| `2M` (`4.19M` tokens) | `best_fit` | `5.8 Mtok/s` | `14.2 Mtok/s` | **`2.4×`** |
 
 ### Why `v2.1.4rc1` Is Faster
 
@@ -106,6 +135,7 @@ For users on the **`2.1` release line** evaluating **`2.1.4rc1`** (installable w
 2. **`MinHashDeduplicator` ($O(L \cdot P) \to O(L + P)$)**: Replaced per-shingle full permutation sweeps with Densified One-Permutation Hashing and parallel per-band LSH probing/insertion using `IdentityU64Hasher`.
 3. **`QualityFilter` single-pass ASCII fusion**: Merged ASCII character statistics into one byte pass with a stack-backed streaming 64-bit trigram repetition tracker (promoting to `HashSet<u64>` only above 256 unique trigrams).
 4. **`SequencePacker` NumPy + `deque` storage**: Replaced Python list front-slicing with 1D `int64`/`bool` NumPy arrays and `collections.deque`, and skipped unused `snapshot_state()` serialization inside `pop_ready_batches` and `flush`.
+5. **Unchanged / bandwidth-bound stages**: `StreamDeduplicator` (`list[str]`) and `StringTensor.hash_all` (`XXH3-64`) already operate near FFI and L3/DRAM bandwidth limits on `v2.1.3`, so `v2.1.4rc1` stays within normal run-to-run variance on those workloads.
 
 ---
 
