@@ -42,19 +42,7 @@ To keep expectations clear: `StringTensor` is a ragged UTF-8 byte container with
 
 ## 3. How It Works Internally
 
-```mermaid
-flowchart TD
-    In["Python list[str] / Arrow Array / GPU Buffers"] --> Build["StringTensor (Rust)"]
-    subgraph MEM["Dual-Layout Storage (data/src/string_tensor.rs)"]
-        Views["views: StringView16 array\n16 bytes per string"]
-        Pools["buffers: contiguous UTF-8 byte pools\nup to i32::MAX bytes each"]
-        Views -->|"len > 12: buffer_id + offset"| Pools
-    end
-    Build --> MEM
-    MEM -->|"Zero-copy FFI (py.detach + Rayon)"| Stages["FusedPipeline / QualityFilter / MinHashDeduplicator"]
-    MEM -->|"__arrow_c_array__ PyCapsule"| Arrow["PyArrow / Polars (Utf8View)"]
-    MEM -->|"to_gpu_buffers / to_torch_gpu"| GPU["Contiguous offsets + uint8 payload"]
-```
+![StringTensor dual-layout memory architecture](../assets/string_tensor_architecture.svg)
 
 ### 3.1 CPU Layout: `StringView16`
 
