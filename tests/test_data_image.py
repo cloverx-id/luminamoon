@@ -301,3 +301,42 @@ def test_packed_image_shard_optional_preresize_and_prefetcher() -> None:
         )
         collected = [lbls.tolist() for _, lbls in prefetcher]
         assert collected == [[0, 1, 2, 3], [4, 0, 1, 2]]
+
+
+def test_webp_bmp_hf_dicts_and_tensor_constructors() -> None:
+    b_webp_rgb = _make_blob(96, 64, "WEBP", mode="RGB", seed=1)
+    b_webp_rgba = _make_blob(80, 60, "WEBP", mode="RGBA", seed=2)
+    b_bmp = _make_blob(48, 32, "BMP", mode="RGB", seed=3)
+
+    headers = inspect_image_headers([b_webp_rgb, b_webp_rgba, b_bmp])
+    assert headers == [
+        (True, 96, 64, "webp"),
+        (True, 80, 60, "webp"),
+        (True, 48, 32, "bmp"),
+    ]
+
+    it = ImageTensor.decode_batch([b_webp_rgb, b_webp_rgba, b_bmp])
+    assert it.shapes == [(64, 96, 3), (60, 80, 3), (32, 48, 3)]
+
+    # Hugging Face `Image(decode=False)` dict rows (`bytes` + `path` fallback).
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "sample.webp"
+        p.write_bytes(b_webp_rgb)
+        hf_rows = [{"bytes": b_bmp, "path": None}, {"bytes": None, "path": str(p)}]
+        t_hf = ImageTensor.decode_resize_to_torch(hf_rows, 32, mode="resize")
+        assert t_hf.shape == (2, 32, 32, 3)
+
+    # NumPy & PyTorch uint8 constructors + Rust resize.
+    arr = np.full((2, 32, 32, 3), 120, dtype=np.uint8)
+    it_np = ImageTensor.from_numpy(arr).resize(16)
+    assert it_np.uniform_shape == (2, 16, 16, 3)
+
+    t_nchw = torch.full((2, 3, 32, 32), 77, dtype=torch.uint8)
+    it_th = ImageTensor.from_torch(t_nchw).resize(16)
+    assert it_th.uniform_shape == (2, 16, 16, 3)
+
+    # Optional Arrow BinaryArray zero-loop import when pyarrow is installed.
+    pa = pytest.importorskip("pyarrow")
+    pa_arr = pa.array([b_webp_rgb, b_bmp], type=pa.binary())
+    t_arrow = ImageTensor.decode_resize_to_torch(pa_arr, 32, mode="center_crop")
+    assert t_arrow.shape == (2, 32, 32, 3)

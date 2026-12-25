@@ -1,4 +1,5 @@
 mod image;
+mod image_blobs;
 mod image_funcs;
 mod pipeline;
 mod state;

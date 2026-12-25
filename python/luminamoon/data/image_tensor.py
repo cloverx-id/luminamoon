@@ -44,13 +44,46 @@ class ImageTensor:
         self._raw = raw
 
     @classmethod
+    def from_numpy(cls, array: Any) -> ImageTensor:
+        """Constructs a uniform `[B, H, W, 3]` ImageTensor from a `uint8` NumPy array."""
+        import numpy as np
+
+        arr = np.ascontiguousarray(array, dtype=np.uint8)
+        if arr.ndim == 3 and arr.shape[-1] == 3:
+            arr = arr[None, ...]
+        if arr.ndim != 4 or arr.shape[-1] != 3:
+            raise ValueError(f"Expected uint8 [B, H, W, 3] or [H, W, 3] array, got {arr.shape}")
+        b, h, w, _ = arr.shape
+        return cls(_RawImageTensor.from_uniform_ptr(arr.ctypes.data, arr.nbytes, b, h, w))
+
+    @classmethod
+    def from_torch(cls, tensor: torch.Tensor) -> ImageTensor:
+        """Constructs a uniform `[B, H, W, 3]` ImageTensor from a CPU `uint8` PyTorch tensor (`NHWC` or `NCHW`)."""
+        import torch
+
+        t = tensor.detach().cpu()
+        if t.dtype != torch.uint8:
+            raise ValueError(f"Expected uint8 tensor, got {t.dtype}")
+        if t.ndim == 3:
+            t = t.unsqueeze(0)
+        if t.ndim != 4:
+            raise ValueError(f"Expected 3D or 4D uint8 tensor, got shape {tuple(t.shape)}")
+        if t.shape[-1] != 3 and t.shape[1] == 3:
+            t = t.permute(0, 2, 3, 1)
+        if t.shape[-1] != 3:
+            raise ValueError(f"Expected 3-channel RGB tensor, got shape {tuple(t.shape)}")
+        t = t.contiguous()
+        b, h, w, _ = t.shape
+        return cls(_RawImageTensor.from_uniform_ptr(t.data_ptr(), t.numel(), b, h, w))
+
+    @classmethod
     def decode_batch(
         cls,
         blobs: Sequence[bytes],
         *,
         max_pixels: int = DEFAULT_MAX_IMAGE_PIXELS,
     ) -> ImageTensor:
-        """Decodes JPEG/PNG byte blobs in parallel into a contiguous ImageTensor."""
+        """Decodes JPEG/PNG/WebP/BMP byte blobs (or Arrow/HF dicts) in parallel into a contiguous ImageTensor."""
         return cls(_RawImageTensor.decode_batch(blobs, max_pixels=max_pixels))
 
     @classmethod

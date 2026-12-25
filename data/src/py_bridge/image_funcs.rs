@@ -8,7 +8,8 @@ use crate::image_tensor::{
     filter_image_headers_batch, inspect_header,
 };
 
-use super::image::{extract_blobs, parse_resize_mode};
+use super::image::parse_resize_mode;
+use super::image_blobs::extract_blobs;
 use super::to_py_err;
 
 #[pyfunction]

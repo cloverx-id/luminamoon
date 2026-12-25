@@ -30,4 +30,5 @@ hashbrown.workspace = true
 parking_lot.workspace = true
 zune-jpeg.workspace = true
 zune-png.workspace = true
+image-webp.workspace = true
 fast_image_resize.workspace = true

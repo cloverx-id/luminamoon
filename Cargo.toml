@@ -32,6 +32,7 @@ hashbrown = "0.17.1"
 parking_lot = "0.12.5"
 zune-jpeg = "0.5"
 zune-png = "0.5"
+image-webp = "0.2"
 fast_image_resize = "6.0"
 
 [profile.release]

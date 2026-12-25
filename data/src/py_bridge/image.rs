@@ -1,11 +1,12 @@
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyList, PyTuple};
+use pyo3::types::{PyBytes, PyDict, PyTuple};
 
 use crate::error::DataLoaderError;
 use crate::image_ops::{ImageFilter, ResizeMode};
 use crate::image_tensor::{DEFAULT_MAX_IMAGE_PIXELS, ImageTensor};
 
+use super::image_blobs::extract_blobs;
 use super::to_py_err;
 
 pub(super) fn parse_resize_mode(
@@ -47,63 +48,6 @@ pub(super) fn parse_resize_mode(
     }
 }
 
-pub(super) enum BlobEntry {
-    PyBytes {
-        _owner: Py<PyBytes>,
-        ptr: *const u8,
-        len: usize,
-    },
-    Owned(Vec<u8>),
-}
-
-// SAFETY: `Py<PyBytes>` keeps the immutable Python `bytes` buffer alive while Rayon reads it.
-unsafe impl Send for BlobEntry {}
-unsafe impl Sync for BlobEntry {}
-
-impl BlobEntry {
-    #[inline]
-    pub(super) fn as_slice(&self) -> &[u8] {
-        match self {
-            Self::PyBytes { ptr, len, .. } => {
-                if *len == 0 {
-                    &[]
-                } else {
-                    unsafe { std::slice::from_raw_parts(*ptr, *len) }
-                }
-            }
-            Self::Owned(v) => v.as_slice(),
-        }
-    }
-}
-
-pub(super) fn extract_blobs<'py>(blobs: &Bound<'py, PyAny>) -> PyResult<Vec<BlobEntry>> {
-    let mut out = Vec::new();
-    let push_item = |item: Bound<'py, PyAny>, dst: &mut Vec<BlobEntry>| -> PyResult<()> {
-        if let Ok(b) = item.cast::<PyBytes>() {
-            let slice = b.as_bytes();
-            dst.push(BlobEntry::PyBytes {
-                ptr: slice.as_ptr(),
-                len: slice.len(),
-                _owner: b.clone().unbind(),
-            });
-        } else {
-            dst.push(BlobEntry::Owned(item.extract::<Vec<u8>>()?));
-        }
-        Ok(())
-    };
-    if let Ok(list) = blobs.cast::<PyList>() {
-        out.reserve(list.len());
-        for item in list.iter() {
-            push_item(item, &mut out)?;
-        }
-    } else {
-        for item in blobs.try_iter()? {
-            push_item(item?, &mut out)?;
-        }
-    }
-    Ok(out)
-}
-
 #[pyclass(frozen, name = "ImageTensor")]
 #[derive(Clone)]
 pub struct PyImageTensor {
@@ -112,6 +56,32 @@ pub struct PyImageTensor {
 
 #[pymethods]
 impl PyImageTensor {
+    #[staticmethod]
+    pub fn from_uniform_ptr(
+        py: Python<'_>,
+        src_ptr: usize,
+        src_len: usize,
+        batch: usize,
+        height: u32,
+        width: u32,
+    ) -> PyResult<Self> {
+        if src_len == 0 {
+            if batch == 0 {
+                return Ok(Self { inner: ImageTensor::empty() });
+            }
+            return Err(PyValueError::new_err("src_len is 0 for non-empty batch"));
+        }
+        if src_ptr == 0 {
+            return Err(PyValueError::new_err("src_ptr must not be null"));
+        }
+        let inner = py
+            .detach(|| {
+                let src = unsafe { std::slice::from_raw_parts(src_ptr as *const u8, src_len) };
+                ImageTensor::from_uniform_rgb(src.to_vec(), batch, height, width)
+            })
+            .map_err(to_py_err)?;
+        Ok(Self { inner })
+    }
     #[staticmethod]
     #[pyo3(signature = (blobs, max_pixels = DEFAULT_MAX_IMAGE_PIXELS))]
     pub fn decode_batch(

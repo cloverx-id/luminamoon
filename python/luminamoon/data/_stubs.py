@@ -211,7 +211,9 @@ def fused_pipeline_process_batch_indexed(
 
 class ImageTensor:
     @staticmethod
-    def decode_batch(blobs: Sequence[bytes], max_pixels: int = 67_108_864) -> ImageTensor: ...
+    def from_uniform_ptr(src_ptr: int, src_len: int, batch: int, height: int, width: int) -> ImageTensor: ...
+    @staticmethod
+    def decode_batch(blobs: Any, max_pixels: int = 67_108_864) -> ImageTensor: ...
     @staticmethod
     def decode_resize_batch(
         blobs: Sequence[bytes],
