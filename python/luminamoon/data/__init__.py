@@ -4,12 +4,28 @@ from ._ffi import (
     dataloader_cpu_isa as data_cpu_isa,
     suggest_closest_matches,
 )
-from . import collate, loader, packing, pipeline, ring_buffer
+from . import collate, image, loader, packing, pipeline, ring_buffer
 from .checkpoint import StateTracker, StreamCoordinate
 from .cleaner import TextCleaner, clean_batch, clean_text
 from .collate import create_resumable_collate
 from .dedup import StreamDeduplicator, hash_record
 from .fused import FusedPipeline, fused_process_batch
+from .image import (
+    IMAGENET_MEAN,
+    IMAGENET_STD,
+    ImagePrefetcher,
+    ImageShardReader,
+    ImageTensor,
+    dhash_hamming,
+    dhash_image_blobs,
+    filter_image_headers,
+    fused_image_preprocess,
+    fused_mixup_cutmix,
+    inspect_image_headers,
+    pack_image_shard,
+    patchify_images,
+    unpatchify_images,
+)
 from .loader import DataPipeline
 from .masker import PIIMasker, mask_pii
 from .minhash import MinHashDeduplicator, jaccard_similarity
@@ -29,6 +45,11 @@ __all__ = [
     "DataPipeline",
     "FusedPipeline",
     "HashPinFilter",
+    "IMAGENET_MEAN",
+    "IMAGENET_STD",
+    "ImagePrefetcher",
+    "ImageShardReader",
+    "ImageTensor",
     "MinHashDeduplicator",
     "PIIMasker",
     "QualityFilter",
@@ -46,20 +67,30 @@ __all__ = [
     "collate",
     "create_resumable_collate",
     "data_cpu_isa",
+    "dhash_hamming",
+    "dhash_image_blobs",
+    "filter_image_headers",
     "filter_quality",
+    "fused_image_preprocess",
+    "fused_mixup_cutmix",
     "fused_process_batch",
     "hash_record",
+    "image",
+    "inspect_image_headers",
     "is_high_quality",
     "jaccard_similarity",
     "loader",
     "mask_pii",
+    "pack_image_shard",
     "packing",
+    "patchify_images",
     "pipeline",
     "ring_buffer",
     "serialize_to_arrow",
     "serialize_to_jsonl",
     "serialize_to_parquet",
     "suggest_closest_matches",
+    "unpatchify_images",
     "verify_causal_label_alignment",
 ]
 
