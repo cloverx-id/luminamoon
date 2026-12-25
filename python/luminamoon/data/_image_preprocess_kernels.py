@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from ._ffi import fused_image_preprocess_cpu as _rust_image_preprocess_cpu
+
 if TYPE_CHECKING:
     import torch
 
@@ -230,6 +232,62 @@ def fused_image_preprocess(
             OUT_MODE=out_mode,
             PATCH_SIZE=p_const,
             BLOCK_PIX=block_pix,
+        )
+        return out
+
+    # Fast Rust Rayon LUT single-pass CPU path for uint8 NHWC -> float32/bfloat16.
+    if (
+        _rust_image_preprocess_cpu is not None
+        and not images.is_cuda
+        and images.dtype == torch.uint8
+        and is_nhwc
+        and images.is_contiguous()
+        and B > 0
+        and H > 0
+        and W > 0
+        and dtype in (torch.float32, torch.bfloat16)
+    ):
+        out_dtype_code = 0 if dtype == torch.float32 else 1
+        if patch_size is not None:
+            num_patches = (H // patch_size) * (W // patch_size)
+            patch_dim = patch_size * patch_size * 3
+            out = torch.empty((B, num_patches, patch_dim), dtype=dtype)
+            out_mode = 2
+            p_val = int(patch_size)
+        elif layout == "channels_last":
+            out = torch.empty((B, 3, H, W), dtype=dtype, memory_format=torch.channels_last)
+            out_mode = 0
+            p_val = 1
+        elif layout == "nhwc":
+            out = torch.empty((B, H, W, 3), dtype=dtype)
+            out_mode = 0
+            p_val = 1
+        else:
+            out = torch.empty((B, 3, H, W), dtype=dtype)
+            out_mode = 1
+            p_val = 1
+
+        flip_ptr = flip_mask.data_ptr() if flip_mask is not None else 0
+        flip_len = flip_mask.numel() if flip_mask is not None else 0
+        _rust_image_preprocess_cpu(
+            images.data_ptr(),
+            images.numel(),
+            out.data_ptr(),
+            out.numel() * out.element_size(),
+            flip_ptr,
+            flip_len,
+            B,
+            H,
+            W,
+            scale0,
+            scale1,
+            scale2,
+            bias0,
+            bias1,
+            bias2,
+            out_mode,
+            p_val,
+            out_dtype_code,
         )
         return out
 

@@ -5,7 +5,9 @@ use rayon::prelude::*;
 
 use crate::error::{DataLoaderError, Result};
 use crate::image_codec::decode_rgb;
-use crate::image_ops::{ImageFilter, ResizeMode, compute_dhash_rgb, resize_rgb_into};
+use crate::image_ops::{
+    ImageFilter, ResizeMode, compute_dhash_rgb, decode_and_resize_one, resize_rgb_into,
+};
 
 pub use crate::image_codec::{
     DEFAULT_MAX_IMAGE_DIM, DEFAULT_MAX_IMAGE_PIXELS, ImageFormat, ImageHeaderInfo, inspect_header,
@@ -146,8 +148,7 @@ impl ImageTensor {
         dst.par_chunks_exact_mut(stride)
             .enumerate()
             .try_for_each(|(idx, slot)| {
-                let (w, h, rgb) = decode_rgb(blobs[idx], max_pixels)?;
-                resize_rgb_into(&rgb, w, h, slot, out_w, out_h, mode, filter, idx)
+                decode_and_resize_one(blobs[idx], slot, out_w, out_h, mode, filter, max_pixels, idx)
             })
     }
 
@@ -193,8 +194,7 @@ impl ImageTensor {
                         paths[idx]
                     ))
                 })?;
-                let (w, h, rgb) = decode_rgb(&bytes, max_pixels)?;
-                resize_rgb_into(&rgb, w, h, slot, out_w, out_h, mode, filter, idx)
+                decode_and_resize_one(&bytes, slot, out_w, out_h, mode, filter, max_pixels, idx)
             })
     }
 

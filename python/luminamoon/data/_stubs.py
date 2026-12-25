@@ -323,6 +323,26 @@ def filter_image_headers(
 ) -> list[bool]: ...
 def dhash_image_blobs(blobs: Sequence[bytes], max_pixels: int = 67_108_864) -> list[int]: ...
 def dhash_hamming(a: int, b: int) -> int: ...
+def fused_image_preprocess_cpu(
+    src_ptr: int,
+    src_len: int,
+    dst_ptr: int,
+    dst_len: int,
+    flip_ptr: int,
+    flip_len: int,
+    batch: int,
+    height: int,
+    width: int,
+    scale0: float,
+    scale1: float,
+    scale2: float,
+    bias0: float,
+    bias1: float,
+    bias2: float,
+    out_mode: int,
+    patch_size: int,
+    out_dtype: int,
+) -> None: ...
 
 
 __all__ = [

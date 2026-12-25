@@ -4,10 +4,7 @@ use pyo3::types::{PyBytes, PyDict, PyList, PyTuple};
 
 use crate::error::DataLoaderError;
 use crate::image_ops::{ImageFilter, ResizeMode};
-use crate::image_tensor::{
-    DEFAULT_MAX_IMAGE_PIXELS, ImageTensor, dhash_blobs_batch, dhash_hamming_distance,
-    filter_image_headers_batch, inspect_header,
-};
+use crate::image_tensor::{DEFAULT_MAX_IMAGE_PIXELS, ImageTensor};
 
 use super::to_py_err;
 
@@ -50,28 +47,61 @@ fn parse_resize_mode(
     }
 }
 
-fn extract_blobs<'py>(blobs: &Bound<'py, PyAny>) -> PyResult<Vec<Vec<u8>>> {
-    let mut owned = Vec::new();
-    if let Ok(list) = blobs.cast::<PyList>() {
-        owned.reserve(list.len());
-        for item in list.iter() {
-            if let Ok(b) = item.cast::<PyBytes>() {
-                owned.push(b.as_bytes().to_vec());
-            } else {
-                owned.push(item.extract::<Vec<u8>>()?);
+pub(super) enum BlobEntry {
+    PyBytes {
+        _owner: Py<PyBytes>,
+        ptr: *const u8,
+        len: usize,
+    },
+    Owned(Vec<u8>),
+}
+
+// SAFETY: `Py<PyBytes>` keeps the immutable Python `bytes` buffer alive while Rayon reads it.
+unsafe impl Send for BlobEntry {}
+unsafe impl Sync for BlobEntry {}
+
+impl BlobEntry {
+    #[inline]
+    pub(super) fn as_slice(&self) -> &[u8] {
+        match self {
+            Self::PyBytes { ptr, len, .. } => {
+                if *len == 0 {
+                    &[]
+                } else {
+                    unsafe { std::slice::from_raw_parts(*ptr, *len) }
+                }
             }
+            Self::Owned(v) => v.as_slice(),
+        }
+    }
+}
+
+pub(super) fn extract_blobs<'py>(blobs: &Bound<'py, PyAny>) -> PyResult<Vec<BlobEntry>> {
+    let mut out = Vec::new();
+    let push_item = |item: Bound<'py, PyAny>, dst: &mut Vec<BlobEntry>| -> PyResult<()> {
+        if let Ok(b) = item.cast::<PyBytes>() {
+            let slice = b.as_bytes();
+            dst.push(BlobEntry::PyBytes {
+                ptr: slice.as_ptr(),
+                len: slice.len(),
+                _owner: b.clone().unbind(),
+            });
+        } else {
+            dst.push(BlobEntry::Owned(item.extract::<Vec<u8>>()?));
+        }
+        Ok(())
+    };
+    if let Ok(list) = blobs.cast::<PyList>() {
+        out.reserve(list.len());
+        for item in list.iter() {
+            push_item(item, &mut out)?;
         }
     } else {
         for item in blobs.try_iter()? {
-            let item = item?;
-            if let Ok(b) = item.cast::<PyBytes>() {
-                owned.push(b.as_bytes().to_vec());
-            } else {
-                owned.push(item.extract::<Vec<u8>>()?);
-            }
+            push_item(item?, &mut out)?;
         }
     }
-    Ok(owned)
+    Ok(out)
 }
 
 #[pyclass(frozen, name = "ImageTensor")]
@@ -365,62 +395,4 @@ impl PyImageTensor {
             ),
         }
     }
-}
-
-#[pyfunction]
-pub fn inspect_image_headers(
-    py: Python<'_>,
-    blobs: &Bound<'_, PyAny>,
-) -> PyResult<Vec<(bool, u32, u32, &'static str)>> {
-    let owned = extract_blobs(blobs)?;
-    Ok(py.detach(|| {
-        owned
-            .iter()
-            .map(|b| {
-                let info = inspect_header(b);
-                (info.valid, info.width, info.height, info.format.as_str())
-            })
-            .collect()
-    }))
-}
-
-#[pyfunction]
-#[pyo3(signature = (blobs, min_width = 1, min_height = 1, max_width = 0, max_height = 0, min_aspect = 0.0, max_aspect = 0.0))]
-pub fn filter_image_headers(
-    py: Python<'_>,
-    blobs: &Bound<'_, PyAny>,
-    min_width: u32,
-    min_height: u32,
-    max_width: u32,
-    max_height: u32,
-    min_aspect: f64,
-    max_aspect: f64,
-) -> PyResult<Vec<bool>> {
-    let owned = extract_blobs(blobs)?;
-    Ok(py.detach(|| {
-        let refs: Vec<&[u8]> = owned.iter().map(|v| v.as_slice()).collect();
-        filter_image_headers_batch(
-            &refs, min_width, min_height, max_width, max_height, min_aspect, max_aspect,
-        )
-    }))
-}
-
-#[pyfunction]
-#[pyo3(signature = (blobs, max_pixels = DEFAULT_MAX_IMAGE_PIXELS))]
-pub fn dhash_image_blobs(
-    py: Python<'_>,
-    blobs: &Bound<'_, PyAny>,
-    max_pixels: usize,
-) -> PyResult<Vec<u64>> {
-    let owned = extract_blobs(blobs)?;
-    py.detach(|| {
-        let refs: Vec<&[u8]> = owned.iter().map(|v| v.as_slice()).collect();
-        dhash_blobs_batch(&refs, max_pixels)
-    })
-    .map_err(to_py_err)
-}
-
-#[pyfunction]
-pub fn dhash_hamming(a: u64, b: u64) -> u32 {
-    dhash_hamming_distance(a, b)
 }

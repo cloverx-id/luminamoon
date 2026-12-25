@@ -4,6 +4,7 @@ pub mod dedup;
 pub mod error;
 pub mod image_codec;
 pub mod image_ops;
+pub mod image_preprocess;
 pub mod image_tensor;
 pub mod metadata;
 pub mod minhash;

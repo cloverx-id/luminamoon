@@ -5,7 +5,7 @@ use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer
 use rayon::prelude::*;
 
 use crate::error::{DataLoaderError, Result};
-use crate::image_codec::{decode_rgb, inspect_header};
+use crate::image_codec::{choose_jpeg_scale, inspect_header, with_decoded_rgb};
 
 /// Resize / crop policy executed in a single fused SIMD pass inside Rayon.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -102,7 +102,7 @@ impl SplitMix64 {
     }
 }
 
-fn compute_crop_box(
+pub fn compute_crop_box(
     src_w: u32,
     src_h: u32,
     out_w: u32,
@@ -175,7 +175,7 @@ fn compute_crop_box(
 }
 
 /// Resizes one RGB image into `dst_slice` (`out_h * out_w * 3` bytes) using thread-local SIMD `Resizer`.
-pub fn resize_rgb_into(
+pub fn resize_rgb_with_crop_into(
     src_rgb: &[u8],
     src_w: u32,
     src_h: u32,
@@ -183,8 +183,8 @@ pub fn resize_rgb_into(
     out_w: u32,
     out_h: u32,
     mode: ResizeMode,
+    crop: Option<(f64, f64, f64, f64)>,
     filter: ImageFilter,
-    sample_idx: usize,
 ) -> Result<()> {
     let expected_dst = (out_w as usize) * (out_h as usize) * 3;
     if dst_slice.len() != expected_dst {
@@ -234,7 +234,6 @@ pub fn resize_rgb_into(
         return Ok(());
     }
 
-    let crop = compute_crop_box(src_w, src_h, out_w, out_h, mode, sample_idx);
     if crop.is_none() && src_w == out_w && src_h == out_h {
         dst_slice.copy_from_slice(src_rgb);
         return Ok(());
@@ -253,6 +252,59 @@ pub fn resize_rgb_into(
         cell.borrow_mut()
             .resize(&src_img, &mut dst_img, Some(&opts))
             .map_err(|e| DataLoaderError::InvalidConfig(format!("fast_image_resize failed: {e}")))
+    })
+}
+
+pub fn resize_rgb_into(
+    src_rgb: &[u8],
+    src_w: u32,
+    src_h: u32,
+    dst_slice: &mut [u8],
+    out_w: u32,
+    out_h: u32,
+    mode: ResizeMode,
+    filter: ImageFilter,
+    sample_idx: usize,
+) -> Result<()> {
+    let crop = compute_crop_box(src_w, src_h, out_w, out_h, mode, sample_idx);
+    resize_rgb_with_crop_into(src_rgb, src_w, src_h, dst_slice, out_w, out_h, mode, crop, filter)
+}
+
+/// Fused decode (with zero-alloc TLS buffer + single header parse + automatic JPEG IDCT downscale) + crop/resize.
+pub fn decode_and_resize_one(
+    blob: &[u8],
+    dst_slot: &mut [u8],
+    out_w: u32,
+    out_h: u32,
+    mode: ResizeMode,
+    filter: ImageFilter,
+    max_pixels: usize,
+    sample_idx: usize,
+) -> Result<()> {
+    let scale_fn = |ow: u32, oh: u32| {
+        let crop = compute_crop_box(ow, oh, out_w, out_h, mode, sample_idx);
+        let (cw, ch) = crop.map_or((ow as f64, oh as f64), |c| (c.2, c.3));
+        choose_jpeg_scale(cw, ch, out_w, out_h)
+    };
+
+    with_decoded_rgb(blob, max_pixels, scale_fn, |orig_w, orig_h, dec_w, dec_h, rgb| {
+        let orig_crop = compute_crop_box(orig_w, orig_h, out_w, out_h, mode, sample_idx);
+        let crop = if let Some((l, t, cw, ch)) = orig_crop {
+            if dec_w == orig_w && dec_h == orig_h {
+                Some((l, t, cw, ch))
+            } else {
+                let sx = (dec_w as f64) / (orig_w as f64);
+                let sy = (dec_h as f64) / (orig_h as f64);
+                let sl = (l * sx).clamp(0.0, (dec_w.saturating_sub(1)) as f64);
+                let st = (t * sy).clamp(0.0, (dec_h.saturating_sub(1)) as f64);
+                let scw = (cw * sx).clamp(1.0, (dec_w as f64) - sl);
+                let sch = (ch * sy).clamp(1.0, (dec_h as f64) - st);
+                Some((sl, st, scw, sch))
+            }
+        } else {
+            None
+        };
+        resize_rgb_with_crop_into(rgb, dec_w, dec_h, dst_slot, out_w, out_h, mode, crop, filter)
     })
 }
 
@@ -326,13 +378,17 @@ pub fn filter_image_headers_batch(
         .collect()
 }
 
-/// Parallel `dHash` computation directly from raw JPEG/PNG blobs.
+/// Parallel `dHash` computation directly from raw JPEG/PNG blobs using 1/8 IDCT scaling when eligible.
 pub fn dhash_blobs_batch(blobs: &[&[u8]], max_pixels: usize) -> Result<Vec<u64>> {
     blobs
         .par_iter()
         .map(|b| {
-            let (w, h, rgb) = decode_rgb(b, max_pixels)?;
-            compute_dhash_rgb(&rgb, w, h)
+            with_decoded_rgb(
+                b,
+                max_pixels,
+                |ow, oh| choose_jpeg_scale(ow as f64, oh as f64, 9, 8),
+                |_ow, _oh, dw, dh, rgb| compute_dhash_rgb(rgb, dw, dh),
+            )
         })
         .collect()
 }

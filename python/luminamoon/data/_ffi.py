@@ -19,6 +19,7 @@ if TYPE_CHECKING:
         dhash_hamming,
         dhash_image_blobs,
         filter_image_headers,
+        fused_image_preprocess_cpu,
         fused_pipeline_process_batch,
         fused_pipeline_process_batch_indexed,
         inspect_image_headers,
@@ -68,6 +69,7 @@ else:
         filter_image_headers = _rs_mod.filter_image_headers
         dhash_image_blobs = _rs_mod.dhash_image_blobs
         dhash_hamming = _rs_mod.dhash_hamming
+        fused_image_preprocess_cpu = getattr(_rs_mod, "fused_image_preprocess_cpu", None)
         dataloader_cpu_isa = _rs_mod.dataloader_cpu_isa
         suggest_closest_matches = _rs_mod.suggest_closest_matches
         serialize_table_to_bytes = _rs_mod.serialize_table_to_bytes
@@ -102,6 +104,7 @@ else:
             serialize_table_to_bytes,
             suggest_closest_matches,
         )
+        fused_image_preprocess_cpu = None
 
 __all__ = [
     "ImageTensor",
@@ -117,6 +120,7 @@ __all__ = [
     "dhash_hamming",
     "dhash_image_blobs",
     "filter_image_headers",
+    "fused_image_preprocess_cpu",
     "inspect_image_headers",
     "fused_pipeline_process_batch",
     "fused_pipeline_process_batch_indexed",

@@ -139,12 +139,13 @@ class ImageTensor:
         pad_value: int = 0,
         pin_memory: bool = False,
         layout: str = "nhwc",
+        out: torch.Tensor | None = None,
         max_pixels: int = DEFAULT_MAX_IMAGE_PIXELS,
     ) -> torch.Tensor:
         """Zero-copy parallel decode + crop/resize directly into a `uint8` PyTorch tensor.
 
-        When `pin_memory=True` on CUDA hosts, Rayon writes directly into page-locked memory
-        for asynchronous `tensor.to("cuda", non_blocking=True)` transfer with zero extra copy.
+        When `out` is provided (`uint8`, contiguous `[B, H, W, 3]`), Rayon writes directly
+        into the caller's reusable buffer with zero allocation.
         """
         import torch
 
@@ -153,8 +154,16 @@ class ImageTensor:
         if layout not in ("nhwc", "nchw"):
             raise ValueError(f"Unsupported layout '{layout}'. Expected 'nhwc' or 'nchw'.")
 
-        use_pin = bool(pin_memory and torch.cuda.is_available())
-        buf = torch.empty((batch, out_h, out_w, 3), dtype=torch.uint8, pin_memory=use_pin)
+        if out is not None:
+            if out.dtype != torch.uint8 or not out.is_contiguous() or tuple(out.shape) != (batch, out_h, out_w, 3):
+                raise ValueError(
+                    f"out buffer must be contiguous uint8 of shape {(batch, out_h, out_w, 3)}, "
+                    f"got {out.dtype} {tuple(out.shape)}"
+                )
+            buf = out
+        else:
+            use_pin = bool(pin_memory and torch.cuda.is_available())
+            buf = torch.empty((batch, out_h, out_w, 3), dtype=torch.uint8, pin_memory=use_pin)
         if batch > 0:
             _RawImageTensor.decode_resize_into(
                 blobs,
