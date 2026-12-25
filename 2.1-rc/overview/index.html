@@ -3041,8 +3041,9 @@
 </table>
 <h2 id="quickstart">Quickstart<a class="headerlink" href="#quickstart" title="Permanent link">&para;</a></h2>
 <h3 id="installation">Installation<a class="headerlink" href="#installation" title="Permanent link">&para;</a></h3>
-<p>Install the latest <code>2.1.x</code> release from PyPI. Python 3.10 remains supported through <code>2.0.x</code> and <code>2.1.x</code>, with support scheduled to end in <code>2.2.0</code>. Because the core package declares <code>dependencies = []</code>, include the optional extras matching your workflow:</p>
+<p>Install the latest <code>2.1.x</code> release from PyPI. Python 3.10 remains supported through <code>2.0.x</code> and <code>2.1.x</code>, with support scheduled to end in <code>2.2.0</code>.</p>
 <blockquote>
+<p><strong>Full-Feature Dependencies:</strong> The base <code>luminamoon</code> package declares <code>dependencies = []</code> (Rust/Python core only). To use the full feature set (GPU Triton kernels, <code>torch.compile</code>, all <code>luminamoon.nn</code> layers, and <code>SequencePacker</code> in <code>luminamoon.data</code>), install with <code>numpy</code>, <code>torch</code>, and <code>triton</code> (<code>triton-windows</code> on Windows), for example via <code>pip install "luminamoon[all]"</code>.</p>
 <p><strong>Pre-Release (<code>2.1.4rc1</code>):</strong> To test the <code>2.1.4rc1</code> release candidate explicitly, run <code>pip install --pre --upgrade luminamoon==2.1.4rc1</code>.</p>
 </blockquote>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pip<span class="w"> </span>install<span class="w"> </span>luminamoon<span class="w">               </span><span class="c1"># Core Rust/Python package (no mandatory deps)</span>

@@ -2985,6 +2985,9 @@
 </li>
 </ul>
 <h2 id="installation">Installation<a class="headerlink" href="#installation" title="Permanent link">&para;</a></h2>
+<blockquote>
+<p><strong>Full-Feature Dependencies:</strong> The base <code>luminamoon</code> package declares <code>dependencies = []</code>. To use the full feature set (GPU Triton kernels, <code>torch.compile</code>, all <code>luminamoon.nn</code> layers, and <code>SequencePacker</code> in <code>luminamoon.data</code>), install with <code>numpy</code>, <code>torch</code>, and <code>triton</code> (<code>triton-windows</code> on Windows), for example via <code>pip install "luminamoon[all]"</code>.</p>
+</blockquote>
 <h3 id="1-standard-installation">1. Standard Installation<a class="headerlink" href="#1-standard-installation" title="Permanent link">&para;</a></h3>
 <p>The core <code>luminamoon</code> package has no mandatory Python dependencies (<code>dependencies = []</code>), providing <code>LuminaV</code>, <code>luminamoon.nn</code>, <code>luminamoon.data</code>, and the <code>luminamoon</code> CLI:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pip<span class="w"> </span>install<span class="w"> </span>luminamoon
