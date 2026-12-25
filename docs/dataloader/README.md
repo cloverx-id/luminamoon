@@ -8,16 +8,7 @@ Technical architecture and module reference for the **Lumina Moon Data Engine (`
 
 The Data Engine consists of a modular Python interface (`python/luminamoon/data/` with pure-Python `fallbacks/`), a `PyO3 0.30.1` (`abi3t`) FFI bridge (`data/src/py_bridge/`), and a Rust SIMD, deduplication, and columnar processing crate (`data/src/`):
 
-```mermaid
-flowchart TD
-    Input["Raw Text / Iterable / HF Stream"] --> Cleaner["1. SIMD TextCleaner & PostProcess (AVX-512BW / AVX2 / NEON)"]
-    Cleaner --> Quality["2. QualityFilter (Shannon Entropy, Trigram Repetition & Symbol Ratio)"]
-    Quality --> Dedup["3. TwoStageDeduplicator (XXH3-128 LMWL v2) & MinHash LSH"]
-    Dedup --> Masker["4. PIIMasker (Code-Safe Sanitizer)"]
-    Masker --> Tensor["5. StringTensor (StringView16 + Arrow PyCapsule / GPU) & SequencePacker"]
-    Tensor --> Export["TokenBatch / Arrow IPC / Polars / Parquet"]
-    Tensor --> Meta["6. StateTracker (256B LMDL v2 Ping-Pong CRC32 & .dedup WAL)"]
-```
+![Lumina Moon Data Engine 6-stage SIMD and zero-copy pipeline](../assets/diagrams/data_engine_pipeline.svg)
 
 ---
 

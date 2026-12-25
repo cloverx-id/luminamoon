@@ -34,15 +34,6 @@
 
 `TextCleaner` and `FusedPipeline` run parallel per-record sanitization across raw text batches:
 
-```mermaid
-flowchart LR
-    Input["Raw Shard Bytes"] --> Scan["SIMD Newline Scan (AVX-512BW / AVX2 / NEON)"]
-    Scan --> Extract["Rayon Parallel JSON Field Extraction"]
-    Extract --> Clean["Fast CRLF Normalization & Whitespace Trim"]
-    Clean --> Output["Valid Length: Normalized UTF-8 Batch"]
-    Clean --> Truncate["Exceeds Max: Snap to UTF-8 Boundary"]
-    Truncate --> Output
-    Clean --> Drop["Below Min / Empty: Filter Out Record"]
-```
+![SIMD scanner and parallel post-processing pipeline](../../assets/diagrams/dataloader_simd_postprocess.svg)
 
 - **Order-Preserving Parallel Execution**: `process_batch_parallel_indexed` uses Rayon's indexed `par_iter().map(...)` to normalize batches across all CPU cores while preserving deterministic record ordering for `StreamCoordinate` progression.

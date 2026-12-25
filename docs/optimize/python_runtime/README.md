@@ -6,13 +6,7 @@ The Python layer (`python/luminamoon/optimizer/`) integrates `LuminaV` with PyTo
 
 ## 1. Module & Dispatch Structure
 
-```mermaid
-flowchart TD
-    Torch["TorchOptimizer (PyTorch Installed)"] --> LuminaV["LuminaV (luminav.py)"]
-    Standalone["StandaloneOptimizer (NumPy Mode)"] --> LuminaV
-    LuminaV --> GPU["backends/gpu.py (Triton JIT, Eager & FSDP)"]
-    LuminaV --> CPU["PyO3 Rust Dispatcher (luminav.py) / backends/numpy_backend.py"]
-```
+![LuminaV Python runtime and dual-mode optimizer hierarchy](../../assets/diagrams/optimize_python_runtime.svg)
 
 ---
 
