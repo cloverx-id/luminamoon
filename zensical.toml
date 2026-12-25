@@ -56,6 +56,7 @@ nav = [
   { "Data Engine" = [
     { "Standalone Guide" = "dataloader/standalone_guide.md" },
     { "Developer Architecture Index" = "dataloader/README.md" },
+    { "StringTensor: Concept & Benchmarks" = "dataloader/string_tensor.md" },
     { "01. Stream Coordinates & Checkpoints" = "dataloader/coord_and_metadata/README.md" },
     { "02. Exact XXH3-128 Deduplication" = "dataloader/dedup/README.md" },
     { "03. SIMD Scanner & Post-Processing" = "dataloader/simd_and_postprocess/README.md" },
