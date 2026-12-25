@@ -103,10 +103,19 @@ pub(crate) fn cache_insert(
     }
     let mut ids = [0u32; INLINE_VAL_CAP];
     ids[..slice.len()].copy_from_slice(slice);
-    cache.insert(key, InlineTokenVal { len: slice.len() as u8, ids });
+    cache.insert(
+        key,
+        InlineTokenVal {
+            len: slice.len() as u8,
+            ids,
+        },
+    );
 }
 
-pub(crate) fn merge_chunks(chunks: Vec<(Vec<u32>, Vec<u32>)>, n_docs: usize) -> (Vec<u32>, Vec<u64>) {
+pub(crate) fn merge_chunks(
+    chunks: Vec<(Vec<u32>, Vec<u32>)>,
+    n_docs: usize,
+) -> (Vec<u32>, Vec<u64>) {
     let total_toks: usize = chunks.iter().map(|(ids, _)| ids.len()).sum();
     let mut flat = Vec::with_capacity(total_toks);
     let mut offsets = Vec::with_capacity(n_docs + 1);
@@ -120,4 +129,59 @@ pub(crate) fn merge_chunks(chunks: Vec<(Vec<u32>, Vec<u32>)>, n_docs: usize) -> 
         }
     }
     (flat, offsets)
+}
+
+#[inline(always)]
+pub(crate) fn pair_key(left: u32, right: u32) -> u64 {
+    ((left as u64) << 32) | (right as u64)
+}
+
+pub(crate) fn bpe_merge_into_work(
+    byte_to_id: &[u32; 256],
+    has_byte: &[bool; 256],
+    unk_id: Option<u32>,
+    pair_ranks: &FastMap<u64, (u32, u32)>,
+    piece: &[u8],
+    work: &mut Vec<u32>,
+) {
+    work.clear();
+    for &b in piece {
+        if has_byte[b as usize] {
+            work.push(byte_to_id[b as usize]);
+        } else if let Some(u) = unk_id {
+            work.push(u);
+        }
+    }
+    while work.len() >= 2 {
+        let mut best_rank = u32::MAX;
+        let mut best_idx = usize::MAX;
+        let mut best_merged = 0u32;
+        for i in 0..(work.len() - 1) {
+            let pk = ((work[i] as u64) << 32) | (work[i + 1] as u64);
+            if let Some(&(rank, merged)) = pair_ranks.get(&pk)
+                && rank < best_rank
+            {
+                best_rank = rank;
+                best_idx = i;
+                best_merged = merged;
+            }
+        }
+        if best_idx == usize::MAX {
+            break;
+        }
+        let lt = work[best_idx];
+        let rt = work[best_idx + 1];
+        let (mut read, mut write, n) = (0, 0, work.len());
+        while read < n {
+            if read + 1 < n && work[read] == lt && work[read + 1] == rt {
+                work[write] = best_merged;
+                read += 2;
+            } else {
+                work[write] = work[read];
+                read += 1;
+            }
+            write += 1;
+        }
+        work.truncate(write);
+    }
 }

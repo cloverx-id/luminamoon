@@ -59,7 +59,7 @@ pub fn gpt2_byte_to_char_table() -> &'static [char; 256] {
             }
         }
         let mut out = ['\0'; 256];
-        for (b, c) in bs.into_iter().zip(cs.into_iter()) {
+        for (b, c) in bs.into_iter().zip(cs) {
             out[b as usize] = char::from_u32(c).unwrap_or('\0');
         }
         out
@@ -141,14 +141,26 @@ fn match_contraction_ascii(bytes: &[u8], i: usize, case_insensitive: bool) -> us
     }
     let rem = bytes.len() - i;
     if rem >= 3 {
-        let a = if case_insensitive { bytes[i + 1].to_ascii_lowercase() } else { bytes[i + 1] };
-        let b = if case_insensitive { bytes[i + 2].to_ascii_lowercase() } else { bytes[i + 2] };
+        let a = if case_insensitive {
+            bytes[i + 1].to_ascii_lowercase()
+        } else {
+            bytes[i + 1]
+        };
+        let b = if case_insensitive {
+            bytes[i + 2].to_ascii_lowercase()
+        } else {
+            bytes[i + 2]
+        };
         if matches!((a, b), (b'r', b'e') | (b'v', b'e') | (b'l', b'l')) {
             return 3;
         }
     }
     if rem >= 2 {
-        let a = if case_insensitive { bytes[i + 1].to_ascii_lowercase() } else { bytes[i + 1] };
+        let a = if case_insensitive {
+            bytes[i + 1].to_ascii_lowercase()
+        } else {
+            bytes[i + 1]
+        };
         if matches!(a, b's' | b't' | b'm' | b'd') {
             return 2;
         }
@@ -175,7 +187,8 @@ fn split_gpt2(text: &str, emit: &mut impl FnMut(&[u8])) {
         // 2. Fast ASCII path
         let b0 = bytes[i];
         if b0 < 0x80 {
-            let has_lead_space = b0 == b' ' && i + 1 < n && bytes[i + 1] < 0x80 && !is_ascii_ws(bytes[i + 1]);
+            let has_lead_space =
+                b0 == b' ' && i + 1 < n && bytes[i + 1] < 0x80 && !is_ascii_ws(bytes[i + 1]);
             if has_lead_space || !is_ascii_ws(b0) {
                 let start = i;
                 if has_lead_space {
@@ -187,10 +200,18 @@ fn split_gpt2(text: &str, emit: &mut impl FnMut(&[u8])) {
                     while i < n {
                         let bx = bytes[i];
                         if bx < 0x80 {
-                            if is_ascii_letter(bx) { i += 1; } else { break; }
+                            if is_ascii_letter(bx) {
+                                i += 1;
+                            } else {
+                                break;
+                            }
                         } else {
                             let ch = text[i..].chars().next().unwrap();
-                            if ch.is_alphabetic() { i += ch.len_utf8(); } else { break; }
+                            if ch.is_alphabetic() {
+                                i += ch.len_utf8();
+                            } else {
+                                break;
+                            }
                         }
                     }
                     emit(&bytes[start..i]);
@@ -248,17 +269,29 @@ fn split_gpt2(text: &str, emit: &mut impl FnMut(&[u8])) {
         if ch0.is_alphabetic() {
             while i < n {
                 let ch = text[i..].chars().next().unwrap();
-                if ch.is_alphabetic() { i += ch.len_utf8(); } else { break; }
+                if ch.is_alphabetic() {
+                    i += ch.len_utf8();
+                } else {
+                    break;
+                }
             }
         } else if ch0.is_numeric() {
             while i < n {
                 let ch = text[i..].chars().next().unwrap();
-                if ch.is_numeric() { i += ch.len_utf8(); } else { break; }
+                if ch.is_numeric() {
+                    i += ch.len_utf8();
+                } else {
+                    break;
+                }
             }
         } else if ch0.is_whitespace() {
             while i < n {
                 let ch = text[i..].chars().next().unwrap();
-                if ch.is_whitespace() { i += ch.len_utf8(); } else { break; }
+                if ch.is_whitespace() {
+                    i += ch.len_utf8();
+                } else {
+                    break;
+                }
             }
         } else {
             while i < n {
@@ -320,9 +353,16 @@ pub fn detect_hf_pretokenizer(root: &Value) -> (PreTokenizerMode, bool, bool) {
     };
     let pt_type = pt.get("type").and_then(Value::as_str).unwrap_or("");
     if pt_type == "ByteLevel" {
-        let add_prefix = pt.get("add_prefix_space").and_then(Value::as_bool).unwrap_or(false);
+        let add_prefix = pt
+            .get("add_prefix_space")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let use_regex = pt.get("use_regex").and_then(Value::as_bool).unwrap_or(true);
-        let mode = if use_regex { PreTokenizerMode::Gpt2 } else { PreTokenizerMode::None };
+        let mode = if use_regex {
+            PreTokenizerMode::Gpt2
+        } else {
+            PreTokenizerMode::None
+        };
         return (mode, add_prefix, true);
     }
     if pt_type == "Sequence"
@@ -335,9 +375,15 @@ pub fn detect_hf_pretokenizer(root: &Value) -> (PreTokenizerMode, bool, bool) {
             let st = sub.get("type").and_then(Value::as_str).unwrap_or("");
             if st == "ByteLevel" {
                 is_byte_level = true;
-                add_prefix = sub.get("add_prefix_space").and_then(Value::as_bool).unwrap_or(false);
+                add_prefix = sub
+                    .get("add_prefix_space")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
             } else if st == "Split"
-                && let Some(pat) = sub.get("pattern").and_then(|p| p.get("Regex")).and_then(Value::as_str)
+                && let Some(pat) = sub
+                    .get("pattern")
+                    .and_then(|p| p.get("Regex"))
+                    .and_then(Value::as_str)
                 && pat.contains("{1,3}")
             {
                 mode = PreTokenizerMode::Llama3;

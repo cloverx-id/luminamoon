@@ -122,7 +122,11 @@ impl PyFastBPETokenizer {
         py.detach(|| self.inner.encode(text))
     }
 
-    pub fn encode_batch(&self, py: Python<'_>, texts: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<u32>>> {
+    pub fn encode_batch(
+        &self,
+        py: Python<'_>,
+        texts: &Bound<'_, PyAny>,
+    ) -> PyResult<Vec<Vec<u32>>> {
         if let Ok(st) = texts.extract::<PyRef<'_, PyStringTensor>>() {
             let st_clone = st.inner.clone();
             return Ok(py.detach(|| self.inner.encode_string_tensor(&st_clone)));
@@ -208,7 +212,9 @@ fn extract_strings(obj: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
             if let Ok(s) = item.cast::<PyString>() {
                 out.push(s.to_str()?.to_owned());
             } else {
-                return Err(PyValueError::new_err("Expected sequence of str or StringTensor"));
+                return Err(PyValueError::new_err(
+                    "Expected sequence of str or StringTensor",
+                ));
             }
         }
     } else {

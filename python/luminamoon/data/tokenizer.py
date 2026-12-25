@@ -20,8 +20,8 @@ class FastBPETokenizer:
     flat contiguous token buffers directly to NumPy or PyTorch without per-token Python `int` overhead.
     """
 
-    def __init__(self, raw: _RawFastBPETokenizer) -> None:
-        self._raw = raw
+    def __init__(self, raw: Any) -> None:
+        self._raw: Any = raw
 
     @classmethod
     def from_file(cls, path: str | Path) -> FastBPETokenizer:
