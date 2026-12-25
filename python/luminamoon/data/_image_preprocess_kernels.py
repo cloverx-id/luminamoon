@@ -23,7 +23,59 @@ except Exception:
 
 if TYPE_CHECKING:
     _fused_image_preprocess_kernel: Any = None
+    _fused_image_preprocess_coalesced_kernel: Any = None
 elif _TRITON_AVAILABLE:
+
+    @triton.jit
+    def _fused_image_preprocess_coalesced_kernel(
+        x_ptr, out_ptr, flip_ptr, H, W, s_b, s_h, s_w, s_c,
+        scale0, scale1, scale2, bias0, bias1, bias2,
+        HAS_FLIP: tl.constexpr, IS_PATCH: tl.constexpr,
+        PATCH_SIZE: tl.constexpr, BLOCK_ELEMS: tl.constexpr,
+    ):
+        # 2D grid eliminates per-element // hw and // W divisions.
+        pid_row = tl.program_id(0)
+        pid_col = tl.program_id(1)
+        col = pid_col * BLOCK_ELEMS + tl.arange(0, BLOCK_ELEMS)
+
+        if IS_PATCH:
+            grid_w = W // PATCH_SIZE
+            grid_h = H // PATCH_SIZE
+            num_patches = grid_h * grid_w
+            patch_dim = PATCH_SIZE * PATCH_SIZE * 3
+            mask = col < patch_dim
+            b = pid_row // num_patches
+            patch_idx = pid_row - b * num_patches
+            py = patch_idx // grid_w
+            px = patch_idx - py * grid_w
+            local_pix = col // 3
+            c = col - local_pix * 3
+            ly = local_pix // PATCH_SIZE
+            lx = local_pix - ly * PATCH_SIZE
+            y = py * PATCH_SIZE + ly
+            x = px * PATCH_SIZE + lx
+            out_off = pid_row.to(tl.int64) * patch_dim + col
+        else:
+            row_len = W * 3
+            mask = col < row_len
+            b = pid_row // H
+            y = pid_row - b * H
+            x = col // 3
+            c = col - x * 3
+            out_off = pid_row.to(tl.int64) * row_len + col
+
+        scale = tl.where(c == 0, scale0, tl.where(c == 1, scale1, scale2))
+        bias = tl.where(c == 0, bias0, tl.where(c == 1, bias1, bias2))
+
+        if HAS_FLIP:
+            do_flip = tl.load(flip_ptr + b)
+            src_x = tl.where(do_flip != 0, (W - 1) - x, x)
+        else:
+            src_x = x
+
+        src_off = b.to(tl.int64) * s_b + y.to(tl.int64) * s_h + src_x.to(tl.int64) * s_w + c * s_c
+        val = tl.load(x_ptr + src_off, mask=mask, other=0).to(tl.float32) * scale + bias
+        tl.store(out_ptr + out_off, val, mask=mask)
 
     @triton.jit
     def _fused_image_preprocess_kernel(
@@ -44,8 +96,6 @@ elif _TRITON_AVAILABLE:
         bias1,
         bias2,
         HAS_FLIP: tl.constexpr,
-        OUT_MODE: tl.constexpr,  # 0 = channels_last/NHWC, 1 = NCHW, 2 = patchify [B, N, P*P*3]
-        PATCH_SIZE: tl.constexpr,
         BLOCK_PIX: tl.constexpr,
     ):
         pid = tl.program_id(0)
@@ -69,31 +119,10 @@ elif _TRITON_AVAILABLE:
         g = tl.load(x_ptr + base + s_c, mask=mask, other=0).to(tl.float32) * scale1 + bias1
         bl = tl.load(x_ptr + base + 2 * s_c, mask=mask, other=0).to(tl.float32) * scale2 + bias2
 
-        if OUT_MODE == 0:
-            out_base = idx * 3
-            tl.store(out_ptr + out_base, r, mask=mask)
-            tl.store(out_ptr + out_base + 1, g, mask=mask)
-            tl.store(out_ptr + out_base + 2, bl, mask=mask)
-        elif OUT_MODE == 1:
-            c_base = b * (3 * hw) + rem
-            tl.store(out_ptr + c_base, r, mask=mask)
-            tl.store(out_ptr + c_base + hw, g, mask=mask)
-            tl.store(out_ptr + c_base + 2 * hw, bl, mask=mask)
-        else:
-            grid_w = W // PATCH_SIZE
-            grid_h = H // PATCH_SIZE
-            num_patches = grid_h * grid_w
-            patch_dim = PATCH_SIZE * PATCH_SIZE * 3
-            py = y // PATCH_SIZE
-            px = x // PATCH_SIZE
-            ly = y - py * PATCH_SIZE
-            lx = x - px * PATCH_SIZE
-            patch_idx = py * grid_w + px
-            local_idx = ly * PATCH_SIZE + lx
-            out_base = (b * num_patches + patch_idx) * patch_dim + local_idx * 3
-            tl.store(out_ptr + out_base, r, mask=mask)
-            tl.store(out_ptr + out_base + 1, g, mask=mask)
-            tl.store(out_ptr + out_base + 2, bl, mask=mask)
+        c_base = b * (3 * hw) + rem
+        tl.store(out_ptr + c_base, r, mask=mask)
+        tl.store(out_ptr + c_base + hw, g, mask=mask)
+        tl.store(out_ptr + c_base + 2 * hw, bl, mask=mask)
 
 
 def _infer_input_nhwc(images: torch.Tensor) -> tuple[bool, int, int, int]:
@@ -209,32 +238,32 @@ def fused_image_preprocess(
             out_mode = 1
             p_const = 1
 
-        total_pixels = B * H * W
-        block_pix = 256
-        grid = (triton.cdiv(total_pixels, block_pix),)
         dummy_flip = flip_mask if flip_mask is not None else images
-        _fused_image_preprocess_kernel[grid](
-            images,
-            out,
-            dummy_flip,
-            total_pixels,
-            H,
-            W,
-            s_b,
-            s_h,
-            s_w,
-            s_c,
-            scale0,
-            scale1,
-            scale2,
-            bias0,
-            bias1,
-            bias2,
-            HAS_FLIP=flip_mask is not None,
-            OUT_MODE=out_mode,
-            PATCH_SIZE=p_const,
-            BLOCK_PIX=block_pix,
-        )
+        if out_mode in (0, 2):
+            if out_mode == 2:
+                num_patches = (H // p_const) * (W // p_const)
+                patch_dim = p_const * p_const * 3
+                block_elems = 256 if patch_dim <= 512 else 512
+                grid = (B * num_patches, triton.cdiv(patch_dim, block_elems))
+            else:
+                row_len = W * 3
+                block_elems = 256 if row_len <= 1024 else 512
+                grid = (B * H, triton.cdiv(row_len, block_elems))
+            _fused_image_preprocess_coalesced_kernel[grid](
+                images, out, dummy_flip, H, W, s_b, s_h, s_w, s_c,
+                scale0, scale1, scale2, bias0, bias1, bias2,
+                HAS_FLIP=flip_mask is not None, IS_PATCH=(out_mode == 2),
+                PATCH_SIZE=p_const, BLOCK_ELEMS=block_elems, num_warps=4,
+            )
+        else:
+            total_pixels = B * H * W
+            block_pix = 512
+            grid = (triton.cdiv(total_pixels, block_pix),)
+            _fused_image_preprocess_kernel[grid](
+                images, out, dummy_flip, total_pixels, H, W, s_b, s_h, s_w, s_c,
+                scale0, scale1, scale2, bias0, bias1, bias2,
+                HAS_FLIP=flip_mask is not None, BLOCK_PIX=block_pix, num_warps=8,
+            )
         return out
 
     # Fast Rust Rayon LUT single-pass CPU path for uint8 NHWC -> float32/bfloat16.

@@ -392,12 +392,8 @@ pub fn filter_image_headers_batch(
                 return false;
             }
             let aspect = (info.width as f64) / (info.height as f64);
-            if (min_aspect > 0.0 && aspect < min_aspect)
-                || (max_aspect > 0.0 && aspect > max_aspect)
-            {
-                return false;
-            }
-            true
+            !((min_aspect > 0.0 && aspect < min_aspect)
+                || (max_aspect > 0.0 && aspect > max_aspect))
         })
         .collect()
 }

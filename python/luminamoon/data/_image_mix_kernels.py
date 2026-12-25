@@ -27,36 +27,34 @@ if TYPE_CHECKING:
     _fused_cutmix_kernel: Any = None
 elif _TRITON_AVAILABLE:
 
-    @triton.jit
+    @triton.jit(do_not_specialize=("total_elems", "sample_stride", "B"))
     def _fused_mixup_kernel(
         x_ptr,
         out_ptr,
-        perm_ptr,
+        B,
         total_elems,
         sample_stride,
         lam,
         one_minus_lam,
         BLOCK_SIZE: tl.constexpr,
     ):
-        pid = tl.program_id(0)
-        idx = pid * BLOCK_SIZE + tl.arange(0, BLOCK_SIZE)
-        mask = idx < total_elems
+        pid_b = tl.program_id(0)
+        pid_x = tl.program_id(1)
+        offs = pid_x * BLOCK_SIZE + tl.arange(0, BLOCK_SIZE)
+        mask = offs < sample_stride
 
-        b = idx // sample_stride
-        within = idx - b * sample_stride
-        pb = tl.load(perm_ptr + b, mask=mask, other=0)
+        pb = (B - 1) - pid_b
+        base_a = pid_b.to(tl.int64) * sample_stride + offs
+        base_b = pb.to(tl.int64) * sample_stride + offs
+        va = tl.load(x_ptr + base_a, mask=mask, other=0.0).to(tl.float32)
+        vb = tl.load(x_ptr + base_b, mask=mask, other=0.0).to(tl.float32)
+        tl.store(out_ptr + base_a, va * lam + vb * one_minus_lam, mask=mask)
 
-        va = tl.load(x_ptr + idx, mask=mask, other=0.0).to(tl.float32)
-        vb = tl.load(x_ptr + pb * sample_stride + within, mask=mask, other=0.0).to(tl.float32)
-        out = va * lam + vb * one_minus_lam
-        tl.store(out_ptr + idx, out, mask=mask)
-
-    @triton.jit
+    @triton.jit(do_not_specialize=("B", "C", "H", "W", "y1", "y2", "x1", "x2"))
     def _fused_cutmix_kernel(
         x_ptr,
         out_ptr,
-        perm_ptr,
-        total_elems,
+        B,
         C,
         H,
         W,
@@ -71,36 +69,41 @@ elif _TRITON_AVAILABLE:
         IS_NHWC: tl.constexpr,
         BLOCK_SIZE: tl.constexpr,
     ):
-        pid = tl.program_id(0)
-        idx = pid * BLOCK_SIZE + tl.arange(0, BLOCK_SIZE)
-        mask = idx < total_elems
+        # 2D grid: (B * H, cdiv(W * C, BLOCK_SIZE)) for NHWC or (B * C * H, cdiv(W, BLOCK_SIZE)) for NCHW.
+        pid_row = tl.program_id(0)
+        pid_col = tl.program_id(1)
+        col = pid_col * BLOCK_SIZE + tl.arange(0, BLOCK_SIZE)
 
         if IS_NHWC:
-            hwc = H * W * C
-            b = idx // hwc
-            rem = idx - b * hwc
-            wc = W * C
-            y = rem // wc
-            rem2 = rem - y * wc
-            x = rem2 // C
-            c = rem2 - x * C
+            row_len = W * C
+            mask = col < row_len
+            b = pid_row // H
+            y = pid_row - b * H
+            x = col // C
+            c = col - x * C
+            pb = (B - 1) - b
+            in_box = (y >= y1) & (y < y2) & (x >= x1) & (x < x2)
+            src_b = tl.where(in_box, pb, b)
+            dst_off = b.to(tl.int64) * s_b + y.to(tl.int64) * s_h + col
+            src_off = src_b.to(tl.int64) * s_b + y.to(tl.int64) * s_h + col
+            val = tl.load(x_ptr + src_off, mask=mask, other=0.0)
+            tl.store(out_ptr + dst_off, val, mask=mask)
         else:
-            chw = C * H * W
-            b = idx // chw
-            rem = idx - b * chw
-            hw = H * W
-            c = rem // hw
-            rem2 = rem - c * hw
-            y = rem2 // W
-            x = rem2 - y * W
-
-        pb = tl.load(perm_ptr + b, mask=mask, other=0)
-        in_box = (y >= y1) & (y < y2) & (x >= x1) & (x < x2)
-        src_b = tl.where(in_box, pb, b)
-        src_off = src_b * s_b + c * s_c + y * s_h + x * s_w
-        dst_off = b * s_b + c * s_c + y * s_h + x * s_w
-        val = tl.load(x_ptr + src_off, mask=mask, other=0.0)
-        tl.store(out_ptr + dst_off, val, mask=mask)
+            mask = col < W
+            ch = C * H
+            b = pid_row // ch
+            rem = pid_row - b * ch
+            c = rem // H
+            y = rem - c * H
+            pb = (B - 1) - b
+            in_y = (y >= y1) & (y < y2)
+            in_box = in_y & (col >= x1) & (col < x2)
+            src_b = tl.where(in_box, pb, b)
+            row_off = c.to(tl.int64) * s_c + y.to(tl.int64) * s_h + col
+            dst_off = b.to(tl.int64) * s_b + row_off
+            src_off = src_b.to(tl.int64) * s_b + row_off
+            val = tl.load(x_ptr + src_off, mask=mask, other=0.0)
+            tl.store(out_ptr + dst_off, val, mask=mask)
 
 
 def _sample_beta(alpha: float, generator: Any | None) -> float:
@@ -132,8 +135,8 @@ def _smooth_one_hot(labels: torch.Tensor, num_classes: int, label_smoothing: flo
 def fused_mixup_cutmix(
     images: torch.Tensor,
     labels: torch.Tensor,
-    num_classes: int,
     *,
+    num_classes: int,
     mixup_alpha: float = 0.8,
     cutmix_alpha: float = 1.0,
     prob: float = 1.0,
@@ -141,21 +144,19 @@ def fused_mixup_cutmix(
     label_smoothing: float = 0.1,
     generator: Any | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Fused single-pass GPU Triton (or PyTorch CPU) MixUp / CutMix with soft-label smoothing.
-
-    Supports both `NCHW` and `channels_last` (`NHWC`) 4D tensors (`bf16`/`fp16`/`fp32`)
-    without allocating intermediate rolled or mask tensors on GPU.
-    """
+    """Single-pass GPU Triton / CPU fused Mixup & CutMix with label smoothing."""
     import torch
 
     if images.ndim != 4:
-        raise ValueError(f"Expected 4D image tensor [B, C, H, W], got shape {tuple(images.shape)}")
+        raise ValueError(f"Expected 4D image batch [B, C, H, W], got shape {tuple(images.shape)}")
+    B, C, H, W = (int(images.shape[0]), int(images.shape[1]), int(images.shape[2]), int(images.shape[3]))
+    if labels.shape[0] != B:
+        raise ValueError(f"labels batch size {labels.shape[0]} != images batch size {B}")
     if num_classes <= 0:
-        raise ValueError("num_classes must be positive")
+        raise ValueError("num_classes must be > 0")
     if not (0.0 <= label_smoothing < 1.0):
         raise ValueError("label_smoothing must be in [0.0, 1.0)")
 
-    B, C, H, W = images.shape
     targets = _smooth_one_hot(labels, num_classes, label_smoothing)
 
     use_mixup = mixup_alpha > 0.0
@@ -172,8 +173,7 @@ def fused_mixup_cutmix(
     else:
         do_cutmix = use_cutmix
 
-    perm = torch.arange(B - 1, -1, -1, device=images.device, dtype=torch.int64)
-    targets_b = targets.index_select(0, perm)
+    targets_b = targets.flip(0)
 
     if do_cutmix:
         lam_raw = _sample_beta(cutmix_alpha, generator)
@@ -202,27 +202,15 @@ def fused_mixup_cutmix(
         if use_triton:
             out = torch.empty_like(images)
             s_b, s_c, s_h, s_w = images.stride()
-            total_elems = images.numel()
-            block_size = 512
-            grid = (triton.cdiv(total_elems, block_size),)
+            if is_nhwc:
+                block_size = 256 if (W * C) <= 1024 else 512
+                grid = (B * H, triton.cdiv(W * C, block_size))
+            else:
+                block_size = 256 if W <= 512 else 512
+                grid = (B * C * H, triton.cdiv(W, block_size))
             _fused_cutmix_kernel[grid](
-                images,
-                out,
-                perm,
-                total_elems,
-                C,
-                H,
-                W,
-                s_b,
-                s_c,
-                s_h,
-                s_w,
-                y1,
-                y2,
-                x1,
-                x2,
-                IS_NHWC=is_nhwc,
-                BLOCK_SIZE=block_size,
+                images, out, B, C, H, W, s_b, s_c, s_h, s_w,
+                y1, y2, x1, x2, IS_NHWC=is_nhwc, BLOCK_SIZE=block_size, num_warps=4,
             )
             return out, mixed_targets
 
@@ -233,29 +221,17 @@ def fused_mixup_cutmix(
         ):
             out = torch.empty_like(images)
             _rust_cutmix_cpu(
-                images.data_ptr(),
-                out.data_ptr(),
-                images.numel() * images.element_size(),
-                B,
-                C,
-                H,
-                W,
-                y1,
-                y2,
-                x1,
-                x2,
-                is_nhwc,
-                images.element_size(),
+                images.data_ptr(), out.data_ptr(), images.numel() * images.element_size(),
+                B, C, H, W, y1, y2, x1, x2, is_nhwc, images.element_size(),
             )
             return out, mixed_targets
 
         out = images.clone()
-        out[:, :, y1:y2, x1:x2] = images.index_select(0, perm)[:, :, y1:y2, x1:x2]
+        out[:, :, y1:y2, x1:x2] = images.flip(0)[:, :, y1:y2, x1:x2]
         return out, mixed_targets
 
     lam = _sample_beta(mixup_alpha, generator)
     mixed_targets = targets * lam + targets_b * (1.0 - lam)
-
     is_nhwc = images.is_contiguous(memory_format=torch.channels_last)
     use_triton = (
         _TRITON_AVAILABLE
@@ -265,19 +241,12 @@ def fused_mixup_cutmix(
     )
     if use_triton:
         out = torch.empty_like(images)
-        total_elems = images.numel()
         sample_stride = C * H * W
-        block_size = 512
-        grid = (triton.cdiv(total_elems, block_size),)
+        block_size = 1024
+        grid = (B, triton.cdiv(sample_stride, block_size))
         _fused_mixup_kernel[grid](
-            images,
-            out,
-            perm,
-            total_elems,
-            sample_stride,
-            lam,
-            1.0 - lam,
-            BLOCK_SIZE=block_size,
+            images, out, B, images.numel(), sample_stride,
+            float(lam), float(1.0 - lam), BLOCK_SIZE=block_size, num_warps=8,
         )
         return out, mixed_targets
 
@@ -290,20 +259,13 @@ def fused_mixup_cutmix(
         out = torch.empty_like(images)
         dtype_code = 0 if images.dtype == torch.float32 else 1
         _rust_mixup_cpu(
-            images.data_ptr(),
-            out.data_ptr(),
-            images.numel() * images.element_size(),
-            B,
-            C * H * W,
-            float(lam),
-            dtype_code,
+            images.data_ptr(), out.data_ptr(), images.numel() * images.element_size(),
+            B, C * H * W, float(lam), dtype_code,
         )
         return out, mixed_targets
 
-    out = (images.to(torch.float32) * lam + images.index_select(0, perm).to(torch.float32) * (1.0 - lam)).to(
-        images.dtype
-    )
-    return out, mixed_targets
+    out = images.to(torch.float32) * lam + images.flip(0).to(torch.float32) * (1.0 - lam)
+    return out.to(images.dtype), mixed_targets
 
 
 __all__ = ["fused_mixup_cutmix"]
