@@ -3,25 +3,21 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use hashbrown::HashMap;
 use rayon::prelude::*;
-use serde_json::Value;
 
+pub use crate::bpe_cache::TokenizerConfig;
 use crate::bpe_cache::{
-    FastMap, INLINE_KEY_CAP, INLINE_VAL_CAP, InlinePieceKey, TLS_BPE, TlsBpeScratch, cache_insert,
-    merge_chunks,
+    FastMap, INLINE_KEY_CAP, INLINE_VAL_CAP, InlinePieceKey, TLS_BPE, TlsBpeScratch,
+    bpe_merge_into_work, cache_insert, merge_chunks, pair_key,
 };
-use crate::bpe_pretok::{
-    PreTokenizerMode, bytes_to_gpt2_token, detect_hf_pretokenizer, for_each_piece,
-    gpt2_token_to_bytes,
+use crate::bpe_norm::{
+    NormalizerMode, normalize_text, parse_hex_byte_token, parse_hf_tokenizer_json,
 };
+use crate::bpe_pretok::{bytes_to_gpt2_token, for_each_piece};
 use crate::error::{DataLoaderError, Result};
 use crate::string_tensor::StringTensor;
 
 static NEXT_TOKENIZER_ID: AtomicU64 = AtomicU64::new(1);
-
-#[inline(always)]
-fn pair_key(left: u32, right: u32) -> u64 {
-    ((left as u64) << 32) | (right as u64)
-}
+const MAX_MERGE_PIECE_BYTES: usize = 2048;
 
 /// High-throughput Rust Byte-Level BPE tokenizer compatible with
 /// Hugging Face `tokenizer.json` and explicit byte-level vocabularies.
@@ -31,14 +27,12 @@ pub struct FastBPETokenizer {
     byte_to_id: [u32; 256],
     has_byte: [bool; 256],
     pair_ranks: FastMap<u64, (u32, u32)>,
-    /// Flat contiguous vocab byte pool + `(offset, len)` spans for cache-local decoding (zero pointer chasing).
     vocab_pool: Vec<u8>,
     vocab_spans: Vec<(u32, u16)>,
     token_to_id: HashMap<String, u32>,
     special_tokens: Vec<(String, u32)>,
-    pretokenizer: PreTokenizerMode,
-    add_prefix_space: bool,
-    unk_id: Option<u32>,
+    special_ids: FastMap<u32, ()>,
+    cfg: TokenizerConfig,
 }
 
 impl FastBPETokenizer {
@@ -46,9 +40,7 @@ impl FastBPETokenizer {
         vocab: Vec<(Vec<u8>, u32)>,
         merges: Vec<(u32, u32, u32)>,
         special_tokens: Vec<(String, u32)>,
-        pretokenizer: PreTokenizerMode,
-        add_prefix_space: bool,
-        unk_id: Option<u32>,
+        cfg: TokenizerConfig,
     ) -> Result<Self> {
         let max_id = vocab
             .iter()
@@ -68,21 +60,34 @@ impl FastBPETokenizer {
                 byte_to_id[raw[0] as usize] = id;
                 has_byte[raw[0] as usize] = true;
             }
-            token_to_id.insert(bytes_to_gpt2_token(&raw), id);
             if let Ok(s) = std::str::from_utf8(&raw) {
+                if cfg.byte_fallback
+                    && let Some(hex_b) = parse_hex_byte_token(s)
+                    && !has_byte[hex_b as usize]
+                {
+                    byte_to_id[hex_b as usize] = id;
+                    has_byte[hex_b as usize] = true;
+                    tmp_bytes[idx] = vec![hex_b];
+                    token_to_id.insert(s.to_owned(), id);
+                    continue;
+                }
                 token_to_id.entry(s.to_owned()).or_insert(id);
             }
+            token_to_id.insert(bytes_to_gpt2_token(&raw), id);
             tmp_bytes[idx] = raw;
         }
+
+        let mut special_ids =
+            FastMap::with_capacity_and_hasher(special_tokens.len(), Default::default());
         for (st, id) in &special_tokens {
             token_to_id.insert(st.clone(), *id);
+            special_ids.insert(*id, ());
             let idx = *id as usize;
             if idx < tmp_bytes.len() && tmp_bytes[idx].is_empty() {
                 tmp_bytes[idx] = st.as_bytes().to_vec();
             }
         }
 
-        // Pack all token byte strings into one contiguous cache-friendly pool.
         let total_pool: usize = tmp_bytes.iter().map(Vec::len).sum();
         let mut vocab_pool = Vec::with_capacity(total_pool);
         let mut vocab_spans = Vec::with_capacity(tmp_bytes.len());
@@ -109,111 +114,111 @@ impl FastBPETokenizer {
             vocab_spans,
             token_to_id,
             special_tokens: sorted_specials,
-            pretokenizer,
-            add_prefix_space,
-            unk_id,
+            special_ids,
+            cfg,
         })
     }
 
-    pub fn from_hf_json_file(path: &str) -> Result<Self> {
+    pub fn from_hf_json_file(
+        path: &str,
+        normalizer_override: Option<NormalizerMode>,
+        lowercase_override: Option<bool>,
+        byte_fallback: bool,
+        split_digits_override: Option<bool>,
+        split_punctuation_override: Option<bool>,
+    ) -> Result<Self> {
         let content = fs::read_to_string(path).map_err(|e| {
             DataLoaderError::InvalidConfig(format!("Failed to read tokenizer JSON '{path}': {e}"))
         })?;
-        Self::from_hf_json_str(&content)
+        Self::from_hf_json_str(
+            &content,
+            normalizer_override,
+            lowercase_override,
+            byte_fallback,
+            split_digits_override,
+            split_punctuation_override,
+        )
     }
 
-    pub fn from_hf_json_str(json: &str) -> Result<Self> {
-        let root: Value = serde_json::from_str(json)
-            .map_err(|e| DataLoaderError::InvalidConfig(format!("Invalid tokenizer JSON: {e}")))?;
-        let model = root.get("model").ok_or_else(|| {
-            DataLoaderError::InvalidConfig("Missing 'model' in tokenizer.json".to_owned())
-        })?;
-        let vocab_obj = model.get("vocab").and_then(Value::as_object).ok_or_else(|| {
-            DataLoaderError::InvalidConfig("Missing 'model.vocab' object".to_owned())
-        })?;
-        let (pretokenizer, add_prefix_space, is_byte_level) = detect_hf_pretokenizer(&root);
-        let mut raw_vocab = Vec::with_capacity(vocab_obj.len());
-        let mut str_to_id: HashMap<String, u32> = HashMap::with_capacity(vocab_obj.len());
-        for (tok_str, id_val) in vocab_obj {
-            let id = id_val.as_u64().ok_or_else(|| {
-                DataLoaderError::InvalidConfig(format!("Non-integer vocab id for '{tok_str}'"))
-            })? as u32;
-            str_to_id.insert(tok_str.clone(), id);
-            let bytes = if is_byte_level {
-                gpt2_token_to_bytes(tok_str).unwrap_or_else(|| tok_str.as_bytes().to_vec())
-            } else {
-                tok_str.as_bytes().to_vec()
-            };
-            raw_vocab.push((bytes, id));
-        }
-        let merges_arr = model.get("merges").and_then(Value::as_array).ok_or_else(|| {
-            DataLoaderError::InvalidConfig("Missing 'model.merges' array".to_owned())
-        })?;
-        let mut merges = Vec::with_capacity(merges_arr.len());
-        for entry in merges_arr {
-            let (a, b) = if let Some(s) = entry.as_str() {
-                let mut parts = s.splitn(2, ' ');
-                (parts.next().unwrap_or(""), parts.next().unwrap_or(""))
-            } else if let Some(pair) = entry.as_array()
-                && pair.len() == 2
-                && let (Some(a), Some(b)) = (pair[0].as_str(), pair[1].as_str())
-            {
-                (a, b)
-            } else {
-                continue;
-            };
-            if let (Some(&lid), Some(&rid)) = (str_to_id.get(a), str_to_id.get(b)) {
-                let combined = format!("{a}{b}");
-                if let Some(&mid) = str_to_id.get(&combined) {
-                    merges.push((lid, rid, mid));
-                }
-            }
-        }
-        let mut special_tokens = Vec::new();
-        if let Some(added) = root.get("added_tokens").and_then(Value::as_array) {
-            for item in added {
-                if let (Some(c), Some(id)) = (item.get("content").and_then(Value::as_str), item.get("id").and_then(Value::as_u64)) {
-                    special_tokens.push((c.to_owned(), id as u32));
-                }
-            }
-        }
-        let unk_id = model.get("unk_token").and_then(Value::as_str).and_then(|u| str_to_id.get(u).copied());
-        Self::from_parts(raw_vocab, merges, special_tokens, pretokenizer, add_prefix_space, unk_id)
+    pub fn from_hf_json_str(
+        json: &str,
+        normalizer_override: Option<NormalizerMode>,
+        lowercase_override: Option<bool>,
+        byte_fallback: bool,
+        split_digits_override: Option<bool>,
+        split_punctuation_override: Option<bool>,
+    ) -> Result<Self> {
+        let p = parse_hf_tokenizer_json(
+            json,
+            normalizer_override,
+            lowercase_override,
+            byte_fallback,
+            split_digits_override,
+            split_punctuation_override,
+        )?;
+        let cfg = TokenizerConfig {
+            pretokenizer: p.pretokenizer,
+            normalizer: p.normalizer,
+            lowercase: p.lowercase,
+            add_prefix_space: p.add_prefix_space,
+            byte_fallback: p.byte_fallback,
+            split_digits: p.split_digits,
+            split_punctuation: p.split_punctuation,
+            unk_id: p.unk_id,
+            bos_id: None,
+            eos_id: None,
+        };
+        Self::from_parts(p.vocab, p.merges, p.special_tokens, cfg)
     }
 
     #[inline]
-    pub fn vocab_size(&self) -> usize { self.vocab_spans.len() }
+    pub fn vocab_size(&self) -> usize {
+        self.vocab_spans.len()
+    }
 
     #[inline]
-    pub fn token_to_id(&self, token: &str) -> Option<u32> { self.token_to_id.get(token).copied() }
+    pub fn token_to_id(&self, token: &str) -> Option<u32> {
+        self.token_to_id.get(token).copied()
+    }
 
     #[inline]
     fn token_bytes(&self, id: u32) -> &[u8] {
-        self.vocab_spans.get(id as usize).map_or(&[], |&(o, l)| &self.vocab_pool[o as usize..o as usize + l as usize])
+        self.vocab_spans.get(id as usize).map_or(&[], |&(o, l)| {
+            &self.vocab_pool[o as usize..o as usize + l as usize]
+        })
     }
 
     #[inline]
     pub fn id_to_token(&self, id: u32) -> Option<String> {
         let b = self.token_bytes(id);
-        if b.is_empty() { None } else { Some(String::from_utf8_lossy(b).into_owned()) }
+        if b.is_empty() {
+            None
+        } else {
+            Some(String::from_utf8_lossy(b).into_owned())
+        }
     }
 
     pub fn encode_into(&self, text: &str, out_ids: &mut Vec<u32>) {
-        if text.is_empty() {
-            return;
+        if let Some(bos) = self.cfg.bos_id {
+            out_ids.push(bos);
         }
-        TLS_BPE.with(|cell| {
-            let mut scratch = cell.borrow_mut();
-            if scratch.tok_id != self.id {
-                scratch.cache.clear();
-                scratch.tok_id = self.id;
-            }
-            if self.special_tokens.is_empty() {
-                self.encode_segment(text, &mut scratch, out_ids);
-            } else {
-                self.encode_with_specials(text, &mut scratch, out_ids);
-            }
-        });
+        if !text.is_empty() {
+            TLS_BPE.with(|cell| {
+                let mut scratch = cell.borrow_mut();
+                if scratch.tok_id != self.id {
+                    scratch.cache.clear();
+                    scratch.tok_id = self.id;
+                }
+                if self.special_tokens.is_empty() {
+                    self.encode_segment(text, &mut scratch, out_ids);
+                } else {
+                    self.encode_with_specials(text, &mut scratch, out_ids);
+                }
+            });
+        }
+        if let Some(eos) = self.cfg.eos_id {
+            out_ids.push(eos);
+        }
     }
 
     pub fn encode(&self, text: &str) -> Vec<u32> {
@@ -247,7 +252,6 @@ impl FastBPETokenizer {
         merge_chunks(chunks, texts.len())
     }
 
-    /// Zero-copy chunked Rayon encoding directly over a [`StringTensor`].
     pub fn encode_string_tensor_flat(&self, st: &StringTensor) -> (Vec<u32>, Vec<u64>) {
         let n = st.len();
         if n == 0 {
@@ -280,9 +284,12 @@ impl FastBPETokenizer {
             .collect()
     }
 
-    pub fn decode(&self, ids: &[u32]) -> String {
+    pub fn decode(&self, ids: &[u32], skip_special_tokens: bool) -> String {
         let mut bytes = Vec::with_capacity(ids.len() * 4);
         for &id in ids {
+            if skip_special_tokens && self.special_ids.contains_key(&id) {
+                continue;
+            }
             bytes.extend_from_slice(self.token_bytes(id));
         }
         match String::from_utf8(bytes) {
@@ -291,12 +298,19 @@ impl FastBPETokenizer {
         }
     }
 
-    pub fn decode_batch(&self, batches: &[Vec<u32>]) -> Vec<String> {
-        batches.par_iter().map(|ids| self.decode(ids)).collect()
+    pub fn decode_batch(&self, batches: &[Vec<u32>], skip_special_tokens: bool) -> Vec<String> {
+        batches
+            .par_iter()
+            .map(|ids| self.decode(ids, skip_special_tokens))
+            .collect()
     }
 
-    /// Parallel decode from a flat contiguous `u32` token slice + document `offsets` directly into a [`StringTensor`].
-    pub fn decode_flat_to_string_tensor(&self, flat_ids: &[u32], offsets: &[u64]) -> Result<StringTensor> {
+    pub fn decode_flat_to_string_tensor(
+        &self,
+        flat_ids: &[u32],
+        offsets: &[u64],
+        skip_special_tokens: bool,
+    ) -> Result<StringTensor> {
         if offsets.is_empty() {
             return StringTensor::try_from_strings(Vec::<String>::new());
         }
@@ -309,7 +323,7 @@ impl FastBPETokenizer {
                 if start >= end {
                     String::new()
                 } else {
-                    self.decode(&flat_ids[start..end])
+                    self.decode(&flat_ids[start..end], skip_special_tokens)
                 }
             })
             .collect();
@@ -343,17 +357,27 @@ impl FastBPETokenizer {
     }
 
     fn encode_segment(&self, text: &str, scratch: &mut TlsBpeScratch, out: &mut Vec<u32>) {
-        if self.add_prefix_space && !text.starts_with(' ') {
-            let mut prefixed = String::with_capacity(text.len() + 1);
+        let norm = normalize_text(text, self.cfg.normalizer, self.cfg.lowercase);
+        let seg = norm.as_ref();
+        if self.cfg.add_prefix_space && !seg.starts_with(' ') {
+            let mut prefixed = String::with_capacity(seg.len() + 1);
             prefixed.push(' ');
-            prefixed.push_str(text);
-            for_each_piece(&prefixed, self.pretokenizer, |piece| {
-                self.encode_piece(piece, scratch, out);
-            });
+            prefixed.push_str(seg);
+            for_each_piece(
+                &prefixed,
+                self.cfg.pretokenizer,
+                self.cfg.split_digits,
+                self.cfg.split_punctuation,
+                |piece| self.encode_piece(piece, scratch, out),
+            );
         } else {
-            for_each_piece(text, self.pretokenizer, |piece| {
-                self.encode_piece(piece, scratch, out);
-            });
+            for_each_piece(
+                seg,
+                self.cfg.pretokenizer,
+                self.cfg.split_digits,
+                self.cfg.split_punctuation,
+                |piece| self.encode_piece(piece, scratch, out),
+            );
         }
     }
 
@@ -367,7 +391,7 @@ impl FastBPETokenizer {
             let b = piece[0] as usize;
             if self.has_byte[b] {
                 out.push(self.byte_to_id[b]);
-            } else if let Some(u) = self.unk_id {
+            } else if let Some(u) = self.cfg.unk_id {
                 out.push(u);
             }
             return;
@@ -391,56 +415,30 @@ impl FastBPETokenizer {
                 }
                 return;
             }
-            self.bpe_merge_into_work(piece, &mut scratch.work);
+            bpe_merge_into_work(
+                piece,
+                &self.has_byte,
+                &self.byte_to_id,
+                self.cfg.unk_id,
+                &self.pair_ranks,
+                &mut scratch.work,
+            );
             out.extend_from_slice(&scratch.work);
             if scratch.work.len() <= INLINE_VAL_CAP {
                 cache_insert(&mut scratch.cache, key, &scratch.work);
             }
             return;
         }
-        self.bpe_merge_into_work(piece, &mut scratch.work);
-        out.extend_from_slice(&scratch.work);
-    }
-
-    fn bpe_merge_into_work(&self, piece: &[u8], work: &mut Vec<u32>) {
-        work.clear();
-        for &b in piece {
-            if self.has_byte[b as usize] {
-                work.push(self.byte_to_id[b as usize]);
-            } else if let Some(u) = self.unk_id {
-                work.push(u);
-            }
-        }
-        while work.len() >= 2 {
-            let mut best_rank = u32::MAX;
-            let mut best_idx = usize::MAX;
-            let mut best_merged = 0u32;
-            for i in 0..(work.len() - 1) {
-                if let Some(&(rank, merged)) = self.pair_ranks.get(&pair_key(work[i], work[i + 1]))
-                    && rank < best_rank
-                {
-                    best_rank = rank;
-                    best_idx = i;
-                    best_merged = merged;
-                }
-            }
-            if best_idx == usize::MAX {
-                break;
-            }
-            let lt = work[best_idx];
-            let rt = work[best_idx + 1];
-            let (mut read, mut write, n) = (0, 0, work.len());
-            while read < n {
-                if read + 1 < n && work[read] == lt && work[read + 1] == rt {
-                    work[write] = best_merged;
-                    read += 2;
-                } else {
-                    work[write] = work[read];
-                    read += 1;
-                }
-                write += 1;
-            }
-            work.truncate(write);
+        for chunk in piece.chunks(MAX_MERGE_PIECE_BYTES) {
+            bpe_merge_into_work(
+                chunk,
+                &self.has_byte,
+                &self.byte_to_id,
+                self.cfg.unk_id,
+                &self.pair_ranks,
+                &mut scratch.work,
+            );
+            out.extend_from_slice(&scratch.work);
         }
     }
 }

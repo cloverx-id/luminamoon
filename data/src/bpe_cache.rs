@@ -3,6 +3,46 @@ use std::hash::{BuildHasherDefault, Hasher};
 
 use hashbrown::HashMap;
 
+use crate::bpe_norm::NormalizerMode;
+use crate::bpe_pretok::PreTokenizerMode;
+
+/// Optional configuration controlling normalization, byte fallback, and BOS/EOS handling.
+#[derive(Clone, Copy, Debug)]
+pub struct TokenizerConfig {
+    pub pretokenizer: PreTokenizerMode,
+    pub normalizer: NormalizerMode,
+    pub lowercase: bool,
+    pub add_prefix_space: bool,
+    pub byte_fallback: bool,
+    pub split_digits: bool,
+    pub split_punctuation: bool,
+    pub unk_id: Option<u32>,
+    pub bos_id: Option<u32>,
+    pub eos_id: Option<u32>,
+}
+
+impl Default for TokenizerConfig {
+    fn default() -> Self {
+        Self {
+            pretokenizer: PreTokenizerMode::ByteLevel,
+            normalizer: NormalizerMode::None,
+            lowercase: false,
+            add_prefix_space: false,
+            byte_fallback: true,
+            split_digits: true,
+            split_punctuation: true,
+            unk_id: None,
+            bos_id: None,
+            eos_id: None,
+        }
+    }
+}
+
+#[inline(always)]
+pub(crate) fn pair_key(left: u32, right: u32) -> u64 {
+    ((left as u64) << 32) | (right as u64)
+}
+
 pub(crate) const INLINE_KEY_CAP: usize = 24;
 pub(crate) const INLINE_VAL_CAP: usize = 8;
 pub(crate) const TLS_CACHE_LIMIT: usize = 32_768;
@@ -103,10 +143,19 @@ pub(crate) fn cache_insert(
     }
     let mut ids = [0u32; INLINE_VAL_CAP];
     ids[..slice.len()].copy_from_slice(slice);
-    cache.insert(key, InlineTokenVal { len: slice.len() as u8, ids });
+    cache.insert(
+        key,
+        InlineTokenVal {
+            len: slice.len() as u8,
+            ids,
+        },
+    );
 }
 
-pub(crate) fn merge_chunks(chunks: Vec<(Vec<u32>, Vec<u32>)>, n_docs: usize) -> (Vec<u32>, Vec<u64>) {
+pub(crate) fn merge_chunks(
+    chunks: Vec<(Vec<u32>, Vec<u32>)>,
+    n_docs: usize,
+) -> (Vec<u32>, Vec<u64>) {
     let total_toks: usize = chunks.iter().map(|(ids, _)| ids.len()).sum();
     let mut flat = Vec::with_capacity(total_toks);
     let mut offsets = Vec::with_capacity(n_docs + 1);
@@ -120,4 +169,52 @@ pub(crate) fn merge_chunks(chunks: Vec<(Vec<u32>, Vec<u32>)>, n_docs: usize) -> 
         }
     }
     (flat, offsets)
+}
+
+pub(crate) fn bpe_merge_into_work(
+    piece: &[u8],
+    has_byte: &[bool; 256],
+    byte_to_id: &[u32; 256],
+    unk_id: Option<u32>,
+    pair_ranks: &FastMap<u64, (u32, u32)>,
+    work: &mut Vec<u32>,
+) {
+    work.clear();
+    for &b in piece {
+        if has_byte[b as usize] {
+            work.push(byte_to_id[b as usize]);
+        } else if let Some(u) = unk_id {
+            work.push(u);
+        }
+    }
+    while work.len() >= 2 {
+        let mut best_rank = u32::MAX;
+        let mut best_idx = usize::MAX;
+        let mut best_merged = 0u32;
+        for i in 0..(work.len() - 1) {
+            if let Some(&(rank, merged)) = pair_ranks.get(&pair_key(work[i], work[i + 1]))
+                && rank < best_rank
+            {
+                best_rank = rank;
+                best_idx = i;
+                best_merged = merged;
+            }
+        }
+        if best_idx == usize::MAX {
+            break;
+        }
+        let (lt, rt) = (work[best_idx], work[best_idx + 1]);
+        let (mut read, mut write, n) = (0, 0, work.len());
+        while read < n {
+            if read + 1 < n && work[read] == lt && work[read + 1] == rt {
+                work[write] = best_merged;
+                read += 2;
+            } else {
+                work[write] = work[read];
+                read += 1;
+            }
+            write += 1;
+        }
+        work.truncate(write);
+    }
 }

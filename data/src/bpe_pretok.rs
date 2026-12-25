@@ -7,10 +7,10 @@ use crate::error::{DataLoaderError, Result};
 /// Pre-tokenization splitting strategy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PreTokenizerMode {
-    /// GPT-2 / SmolLM2 / standard ByteLevel regex splitting.
-    Gpt2,
-    /// Llama-3 / Qwen / cl100k style splitting (max 3-digit numbers, case-insensitive contractions).
-    Llama3,
+    /// Standard Byte-Level BPE splitting (leading-space words, contractions, digits, punctuation).
+    ByteLevel,
+    /// Byte-Level BPE splitting with 1..3-digit numeric chunking and case-insensitive contractions.
+    Digit3,
     /// Fast ASCII/Unicode whitespace splitting.
     Whitespace,
     /// No pre-splitting (treat entire string as one piece, matching `ByteLevel(use_regex=False)`).
@@ -20,12 +20,12 @@ pub enum PreTokenizerMode {
 impl PreTokenizerMode {
     pub fn parse(name: &str) -> Result<Self> {
         match name.to_ascii_lowercase().as_str() {
-            "gpt2" | "bytelevel" | "byte_level" => Ok(Self::Gpt2),
-            "llama3" | "cl100k" | "qwen" => Ok(Self::Llama3),
+            "byte_level" | "bytelevel" | "gpt2" => Ok(Self::ByteLevel),
+            "digit3" | "modern" | "llama3" | "cl100k" | "qwen" => Ok(Self::Digit3),
             "whitespace" | "space" => Ok(Self::Whitespace),
             "none" | "raw" => Ok(Self::None),
             other => Err(DataLoaderError::InvalidConfig(format!(
-                "Unsupported pretokenizer '{other}'. Expected one of: gpt2, llama3, whitespace, none"
+                "Unsupported pretokenizer '{other}'. Expected one of: byte_level, digit3, whitespace, none"
             ))),
         }
     }
@@ -110,12 +110,27 @@ fn is_ascii_ws(b: u8) -> bool {
 }
 
 /// Fast zero-allocation pre-tokenizer calling `emit(&piece_bytes)` for every piece.
-pub fn for_each_piece(text: &str, mode: PreTokenizerMode, mut emit: impl FnMut(&[u8])) {
+/// When `split_digits` is `true`, each ASCII digit is emitted as an isolated single-digit piece.
+/// When `split_punctuation` is `true`, each ASCII punctuation character is emitted as an isolated piece.
+pub fn for_each_piece(
+    text: &str,
+    mode: PreTokenizerMode,
+    split_digits: bool,
+    split_punctuation: bool,
+    mut emit: impl FnMut(&[u8]),
+) {
     if text.is_empty() {
         return;
     }
+    let mut wrapped = |piece: &[u8]| {
+        if !split_digits && !split_punctuation {
+            emit(piece);
+            return;
+        }
+        split_isolated_chars(piece, split_digits, split_punctuation, &mut emit);
+    };
     match mode {
-        PreTokenizerMode::None => emit(text.as_bytes()),
+        PreTokenizerMode::None => wrapped(text.as_bytes()),
         PreTokenizerMode::Whitespace => {
             let bytes = text.as_bytes();
             let mut i = 0;
@@ -127,11 +142,42 @@ pub fn for_each_piece(text: &str, mode: PreTokenizerMode, mut emit: impl FnMut(&
                 while i < n && is_ascii_ws(bytes[i]) == ws {
                     i += 1;
                 }
-                emit(&bytes[start..i]);
+                wrapped(&bytes[start..i]);
             }
         }
-        PreTokenizerMode::Gpt2 => split_gpt2(text, &mut emit),
-        PreTokenizerMode::Llama3 => split_llama3(text, &mut emit),
+        PreTokenizerMode::ByteLevel => split_byte_level(text, &mut wrapped),
+        PreTokenizerMode::Digit3 => split_digit3(text, &mut wrapped),
+    }
+}
+
+/// Splits isolated ASCII digits and/or ASCII punctuation characters into standalone pieces.
+#[inline]
+fn split_isolated_chars(
+    piece: &[u8],
+    split_digits: bool,
+    split_punctuation: bool,
+    emit: &mut impl FnMut(&[u8]),
+) {
+    let n = piece.len();
+    let mut start = 0;
+    let mut i = 0;
+    while i < n {
+        let b = piece[i];
+        let isolate =
+            (split_digits && b.is_ascii_digit()) || (split_punctuation && b.is_ascii_punctuation());
+        if isolate {
+            if i > start {
+                emit(&piece[start..i]);
+            }
+            emit(&piece[i..i + 1]);
+            i += 1;
+            start = i;
+        } else {
+            i += 1;
+        }
+    }
+    if start < n {
+        emit(&piece[start..n]);
     }
 }
 
@@ -141,14 +187,26 @@ fn match_contraction_ascii(bytes: &[u8], i: usize, case_insensitive: bool) -> us
     }
     let rem = bytes.len() - i;
     if rem >= 3 {
-        let a = if case_insensitive { bytes[i + 1].to_ascii_lowercase() } else { bytes[i + 1] };
-        let b = if case_insensitive { bytes[i + 2].to_ascii_lowercase() } else { bytes[i + 2] };
+        let a = if case_insensitive {
+            bytes[i + 1].to_ascii_lowercase()
+        } else {
+            bytes[i + 1]
+        };
+        let b = if case_insensitive {
+            bytes[i + 2].to_ascii_lowercase()
+        } else {
+            bytes[i + 2]
+        };
         if matches!((a, b), (b'r', b'e') | (b'v', b'e') | (b'l', b'l')) {
             return 3;
         }
     }
     if rem >= 2 {
-        let a = if case_insensitive { bytes[i + 1].to_ascii_lowercase() } else { bytes[i + 1] };
+        let a = if case_insensitive {
+            bytes[i + 1].to_ascii_lowercase()
+        } else {
+            bytes[i + 1]
+        };
         if matches!(a, b's' | b't' | b'm' | b'd') {
             return 2;
         }
@@ -156,9 +214,8 @@ fn match_contraction_ascii(bytes: &[u8], i: usize, case_insensitive: bool) -> us
     0
 }
 
-/// Hand-written GPT-2 regex scanner:
-/// `'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+`
-fn split_gpt2(text: &str, emit: &mut impl FnMut(&[u8])) {
+/// Hand-written standard Byte-Level BPE scanner.
+fn split_byte_level(text: &str, emit: &mut impl FnMut(&[u8])) {
     let bytes = text.as_bytes();
     let n = bytes.len();
     let mut i = 0;
@@ -175,7 +232,8 @@ fn split_gpt2(text: &str, emit: &mut impl FnMut(&[u8])) {
         // 2. Fast ASCII path
         let b0 = bytes[i];
         if b0 < 0x80 {
-            let has_lead_space = b0 == b' ' && i + 1 < n && bytes[i + 1] < 0x80 && !is_ascii_ws(bytes[i + 1]);
+            let has_lead_space =
+                b0 == b' ' && i + 1 < n && bytes[i + 1] < 0x80 && !is_ascii_ws(bytes[i + 1]);
             if has_lead_space || !is_ascii_ws(b0) {
                 let start = i;
                 if has_lead_space {
@@ -187,10 +245,18 @@ fn split_gpt2(text: &str, emit: &mut impl FnMut(&[u8])) {
                     while i < n {
                         let bx = bytes[i];
                         if bx < 0x80 {
-                            if is_ascii_letter(bx) { i += 1; } else { break; }
+                            if is_ascii_letter(bx) {
+                                i += 1;
+                            } else {
+                                break;
+                            }
                         } else {
                             let ch = text[i..].chars().next().unwrap();
-                            if ch.is_alphabetic() { i += ch.len_utf8(); } else { break; }
+                            if ch.is_alphabetic() {
+                                i += ch.len_utf8();
+                            } else {
+                                break;
+                            }
                         }
                     }
                     emit(&bytes[start..i]);
@@ -248,17 +314,29 @@ fn split_gpt2(text: &str, emit: &mut impl FnMut(&[u8])) {
         if ch0.is_alphabetic() {
             while i < n {
                 let ch = text[i..].chars().next().unwrap();
-                if ch.is_alphabetic() { i += ch.len_utf8(); } else { break; }
+                if ch.is_alphabetic() {
+                    i += ch.len_utf8();
+                } else {
+                    break;
+                }
             }
         } else if ch0.is_numeric() {
             while i < n {
                 let ch = text[i..].chars().next().unwrap();
-                if ch.is_numeric() { i += ch.len_utf8(); } else { break; }
+                if ch.is_numeric() {
+                    i += ch.len_utf8();
+                } else {
+                    break;
+                }
             }
         } else if ch0.is_whitespace() {
             while i < n {
                 let ch = text[i..].chars().next().unwrap();
-                if ch.is_whitespace() { i += ch.len_utf8(); } else { break; }
+                if ch.is_whitespace() {
+                    i += ch.len_utf8();
+                } else {
+                    break;
+                }
             }
         } else {
             while i < n {
@@ -274,8 +352,8 @@ fn split_gpt2(text: &str, emit: &mut impl FnMut(&[u8])) {
     }
 }
 
-/// Hand-written Llama-3 / Qwen / cl100k style scanner (3-digit number chunks, case-insensitive contractions).
-fn split_llama3(text: &str, emit: &mut impl FnMut(&[u8])) {
+/// Hand-written Byte-Level BPE scanner with 3-digit numeric chunking and case-insensitive contractions.
+fn split_digit3(text: &str, emit: &mut impl FnMut(&[u8])) {
     let bytes = text.as_bytes();
     let n = bytes.len();
     let mut i = 0;
@@ -298,9 +376,8 @@ fn split_llama3(text: &str, emit: &mut impl FnMut(&[u8])) {
             emit(&bytes[start..i]);
             continue;
         }
-        // Delegate remaining token classes to GPT-2 scanner for a single piece.
         let mut emitted_one = false;
-        split_gpt2(&text[i..], &mut |piece| {
+        split_byte_level(&text[i..], &mut |piece| {
             if !emitted_one {
                 emit(piece);
                 i += piece.len();
@@ -316,13 +393,20 @@ fn split_llama3(text: &str, emit: &mut impl FnMut(&[u8])) {
 /// Detects pre-tokenizer mode, `add_prefix_space`, and ByteLevel encoding from HF `tokenizer.json`.
 pub fn detect_hf_pretokenizer(root: &Value) -> (PreTokenizerMode, bool, bool) {
     let Some(pt) = root.get("pre_tokenizer") else {
-        return (PreTokenizerMode::Gpt2, false, true);
+        return (PreTokenizerMode::ByteLevel, false, true);
     };
     let pt_type = pt.get("type").and_then(Value::as_str).unwrap_or("");
     if pt_type == "ByteLevel" {
-        let add_prefix = pt.get("add_prefix_space").and_then(Value::as_bool).unwrap_or(false);
+        let add_prefix = pt
+            .get("add_prefix_space")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let use_regex = pt.get("use_regex").and_then(Value::as_bool).unwrap_or(true);
-        let mode = if use_regex { PreTokenizerMode::Gpt2 } else { PreTokenizerMode::None };
+        let mode = if use_regex {
+            PreTokenizerMode::ByteLevel
+        } else {
+            PreTokenizerMode::None
+        };
         return (mode, add_prefix, true);
     }
     if pt_type == "Sequence"
@@ -330,20 +414,26 @@ pub fn detect_hf_pretokenizer(root: &Value) -> (PreTokenizerMode, bool, bool) {
     {
         let mut is_byte_level = false;
         let mut add_prefix = false;
-        let mut mode = PreTokenizerMode::Gpt2;
+        let mut mode = PreTokenizerMode::ByteLevel;
         for sub in items {
             let st = sub.get("type").and_then(Value::as_str).unwrap_or("");
             if st == "ByteLevel" {
                 is_byte_level = true;
-                add_prefix = sub.get("add_prefix_space").and_then(Value::as_bool).unwrap_or(false);
+                add_prefix = sub
+                    .get("add_prefix_space")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
             } else if st == "Split"
-                && let Some(pat) = sub.get("pattern").and_then(|p| p.get("Regex")).and_then(Value::as_str)
+                && let Some(pat) = sub
+                    .get("pattern")
+                    .and_then(|p| p.get("Regex"))
+                    .and_then(Value::as_str)
                 && pat.contains("{1,3}")
             {
-                mode = PreTokenizerMode::Llama3;
+                mode = PreTokenizerMode::Digit3;
             }
         }
         return (mode, add_prefix, is_byte_level);
     }
-    (PreTokenizerMode::Gpt2, false, true)
+    (PreTokenizerMode::ByteLevel, false, true)
 }

@@ -1,4 +1,5 @@
 mod bpe_cache;
+pub mod bpe_norm;
 pub mod bpe_pretok;
 pub mod bpe_tokenizer;
 pub mod constants;

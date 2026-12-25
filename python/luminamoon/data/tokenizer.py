@@ -15,35 +15,87 @@ if TYPE_CHECKING:
 class FastBPETokenizer:
     """High-throughput Rust Byte-Level BPE tokenizer operating directly over `StringTensor` or `str`.
 
-    Loads standard Hugging Face `tokenizer.json` files (ByteLevel BPE) or explicit vocab/merges,
-    runs parallel Rayon tokenization with a lock-free per-thread inline piece cache, and exports
-    flat contiguous token buffers directly to NumPy or PyTorch without per-token Python `int` overhead.
+    Supports optional Unicode normalization (`nfc`, `nfkc`, `nfd`, `nfkd`, `lowercase`) with a
+    zero-allocation ASCII fast path, hex byte fallback (`<0x00>..<0xFF>`), special-token filtering
+    on decode, and flat contiguous NumPy/PyTorch token export.
     """
 
     def __init__(self, raw: _RawFastBPETokenizer) -> None:
         self._raw = raw
 
     @classmethod
-    def from_file(cls, path: str | Path) -> FastBPETokenizer:
-        """Loads a Hugging Face `tokenizer.json` file."""
+    def from_file(
+        cls,
+        path: str | Path,
+        *,
+        normalizer: str | None = None,
+        lowercase: bool | None = None,
+        byte_fallback: bool = True,
+        split_digits: bool | None = None,
+        split_punctuation: bool | None = None,
+    ) -> FastBPETokenizer:
+        """Loads a Hugging Face `tokenizer.json` file (auto-detecting normalizer/split flags when `None`)."""
         if _RawFastBPETokenizer is None:
             raise RuntimeError("FastBPETokenizer requires the native Rust extension.")
-        return cls(_RawFastBPETokenizer.from_file(str(path)))
+        return cls(
+            _RawFastBPETokenizer.from_file(
+                str(path),
+                normalizer=normalizer,
+                lowercase=lowercase,
+                byte_fallback=byte_fallback,
+                split_digits=split_digits,
+                split_punctuation=split_punctuation,
+            )
+        )
 
     @classmethod
-    def from_json(cls, json_str: str) -> FastBPETokenizer:
+    def from_json(
+        cls,
+        json_str: str,
+        *,
+        normalizer: str | None = None,
+        lowercase: bool | None = None,
+        byte_fallback: bool = True,
+        split_digits: bool | None = None,
+        split_punctuation: bool | None = None,
+    ) -> FastBPETokenizer:
         """Loads a Hugging Face `tokenizer.json` payload from a JSON string."""
         if _RawFastBPETokenizer is None:
             raise RuntimeError("FastBPETokenizer requires the native Rust extension.")
-        return cls(_RawFastBPETokenizer.from_json(json_str))
+        return cls(
+            _RawFastBPETokenizer.from_json(
+                json_str,
+                normalizer=normalizer,
+                lowercase=lowercase,
+                byte_fallback=byte_fallback,
+                split_digits=split_digits,
+                split_punctuation=split_punctuation,
+            )
+        )
 
     @classmethod
-    def from_hf_tokenizer(cls, hf_tokenizer: Any) -> FastBPETokenizer:
+    def from_hf_tokenizer(
+        cls,
+        hf_tokenizer: Any,
+        *,
+        normalizer: str | None = None,
+        lowercase: bool | None = None,
+        byte_fallback: bool = True,
+        split_digits: bool | None = None,
+        split_punctuation: bool | None = None,
+    ) -> FastBPETokenizer:
         """Converts an in-memory Hugging Face `tokenizers.Tokenizer` or `PreTrainedTokenizerFast`."""
         backend = getattr(hf_tokenizer, "backend_tokenizer", hf_tokenizer)
         if not hasattr(backend, "to_str"):
             raise TypeError("Expected a Hugging Face `tokenizers.Tokenizer` or `PreTrainedTokenizerFast`")
-        return cls.from_json(backend.to_str())
+        return cls.from_json(
+            backend.to_str(),
+            normalizer=normalizer,
+            lowercase=lowercase,
+            byte_fallback=byte_fallback,
+            split_digits=split_digits,
+            split_punctuation=split_punctuation,
+        )
 
     @classmethod
     def from_parts(
@@ -52,11 +104,22 @@ class FastBPETokenizer:
         merges: Sequence[tuple[int, int, int]],
         *,
         special_tokens: Sequence[tuple[str, int]] | None = None,
-        pretokenizer: str = "gpt2",
+        pretokenizer: str = "byte_level",
+        normalizer: str = "none",
+        lowercase: bool = False,
         add_prefix_space: bool = False,
+        byte_fallback: bool = True,
+        split_digits: bool = True,
+        split_punctuation: bool = True,
         unk_id: int | None = None,
+        bos_id: int | None = None,
+        eos_id: int | None = None,
     ) -> FastBPETokenizer:
-        """Constructs a tokenizer from raw byte vocabulary, ranked merges, and optional special tokens."""
+        """Constructs a tokenizer from raw byte vocabulary, ranked merges, and optional configuration.
+
+        By default `split_digits=True` and `split_punctuation=True` isolate individual ASCII digits
+        and punctuation marks as standalone tokens.
+        """
         if _RawFastBPETokenizer is None:
             raise RuntimeError("FastBPETokenizer requires the native Rust extension.")
         return cls(
@@ -65,8 +128,15 @@ class FastBPETokenizer:
                 list(merges),
                 special_tokens=list(special_tokens) if special_tokens is not None else None,
                 pretokenizer=pretokenizer,
+                normalizer=normalizer,
+                lowercase=lowercase,
                 add_prefix_space=add_prefix_space,
+                byte_fallback=byte_fallback,
+                split_digits=split_digits,
+                split_punctuation=split_punctuation,
                 unk_id=unk_id,
+                bos_id=bos_id,
+                eos_id=eos_id,
             )
         )
 
@@ -141,14 +211,28 @@ class FastBPETokenizer:
             tokens = t_i32 if dtype == torch.int32 else t_i32.to(dtype)
         return tokens, torch.tensor(offsets, dtype=torch.int64)
 
-    def decode(self, ids: Sequence[int]) -> str:
-        return self._raw.decode(list(ids))
+    def decode(self, ids: Sequence[int], *, skip_special_tokens: bool = False) -> str:
+        return self._raw.decode(list(ids), skip_special_tokens=skip_special_tokens)
 
-    def decode_batch(self, batches: Sequence[Sequence[int]]) -> list[str]:
-        return self._raw.decode_batch([list(b) for b in batches])
+    def decode_batch(
+        self,
+        batches: Sequence[Sequence[int]],
+        *,
+        skip_special_tokens: bool = False,
+    ) -> list[str]:
+        return self._raw.decode_batch(
+            [list(b) for b in batches],
+            skip_special_tokens=skip_special_tokens,
+        )
 
-    def decode_flat(self, tokens: Any, offsets: Sequence[int] | Any) -> StringTensor:
-        """Zero-copy parallel decode from flat `uint32`/`int32` NumPy or PyTorch tokens directly into a `StringTensor`."""
+    def decode_flat(
+        self,
+        tokens: Any,
+        offsets: Sequence[int] | Any,
+        *,
+        skip_special_tokens: bool = False,
+    ) -> StringTensor:
+        """Zero-copy parallel decode from flat `uint32`/`int32` NumPy or PyTorch tokens into a `StringTensor`."""
         off_list = [int(x) for x in offsets]
         if hasattr(tokens, "data_ptr"):
             import torch
@@ -157,11 +241,19 @@ class FastBPETokenizer:
             if t.dtype not in (torch.int32, torch.uint32):
                 t = t.to(torch.int32)
             t = t.contiguous()
-            return StringTensor(self._raw.decode_flat_ptr(t.data_ptr(), t.numel(), off_list))
+            return StringTensor(
+                self._raw.decode_flat_ptr(
+                    t.data_ptr(), t.numel(), off_list, skip_special_tokens=skip_special_tokens
+                )
+            )
         import numpy as np
 
         arr = np.ascontiguousarray(tokens, dtype=np.uint32)
-        return StringTensor(self._raw.decode_flat_ptr(arr.ctypes.data, arr.size, off_list))
+        return StringTensor(
+            self._raw.decode_flat_ptr(
+                arr.ctypes.data, arr.size, off_list, skip_special_tokens=skip_special_tokens
+            )
+        )
 
     def __repr__(self) -> str:
         return repr(self._raw)
