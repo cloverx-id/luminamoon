@@ -3495,51 +3495,9 @@
 <p><strong>Interactive Explorer</strong>: Open the <a href="architecture/">Interactive Architecture Explorer</a> on the documentation site to click through all 10 modules, inspect tensor shapes, compare Reversible DKD forward and analytic inverse mechanics, and view the acronym glossary.</p>
 </blockquote>
 <p><strong>Example Pipeline</strong></p>
-<pre class="mermaid"><code>flowchart TB
-    subgraph IN["1. Input and Prefix Hub"]
-        TOK["Token States [B, S, D]"]
-        HUB["OrthogonalHub [B, H, D]"]
-        CAT["Prefix Concat [B, H+S, D]"]
-        TOK --&gt; CAT
-        HUB --&gt; CAT
-    end
-
-    subgraph CORE["2. Reversible DKD Core"]
-        SPLIT["Split (q, p) [B, H+S, D/2]"]
-        STACK["ReversibleDKDStack (LatentKV + QRoPE + RaSwiGLU/RaMoE)"]
-        MERGE["Concat (q, p) and Slice Hub [:, H:] -&gt; [B, S, D]"]
-        SPLIT --&gt; STACK --&gt; MERGE
-    end
-
-    subgraph OUT["3. Readout and Next-Chunk Causal Memory"]
-        ROLL["ResidualRollout -&gt; RaNorm (Current Chunk)"]
-        SLOT["SlotCrossAttention (Past Chunk -&gt; Slots)"]
-        MEM["TwoTierMemory (L1 + Multi-Head L2)"]
-        GATE["DirectiveGate"]
-        NEXT["Next-Chunk Conditioning (CausalMemoryTap)"]
-        SLOT --&gt; MEM --&gt; GATE --&gt; NEXT
-    end
-
-    CAT --&gt; SPLIT
-    MERGE --&gt; ROLL
-    MERGE -. "past chunk only" .-&gt; SLOT</code></pre>
+<p><img alt="Ra-Family backbone reversible DKD and causal memory architecture" src="../assets/diagrams/nn_reversible_dkd_pipeline.svg" /></p>
 <p><strong>Single <code>ReversibleDKDBlock</code> Step (Drift-Kick-Drift; total length <span class="arithmatex">\(L = H + S\)</span> when prefixed by <code>OrthogonalHub</code>)</strong></p>
-<pre class="mermaid"><code>flowchart TD
-    Q0["q [B, L, D/2]"]
-    P0["p [B, L, D/2]"]
-    D1["Drift 1: 0.5 * dt * drift_ffn(norm_p(p))"]
-    QH["q_half = q + D1"]
-    KICK["Kick: dt * LatentKVAttention(norm_q(q_half))"]
-    P1["p_next = p + KICK"]
-    D2["Drift 2: 0.5 * dt * drift_ffn(norm_p(p_next))"]
-    Q1["q_next = q_half + D2"]
-
-    P0 --&gt; D1 --&gt; QH
-    Q0 -. "+" .-&gt; QH
-    QH --&gt; KICK --&gt; P1
-    P0 -. "+" .-&gt; P1
-    P1 --&gt; D2 --&gt; Q1
-    QH -. "+" .-&gt; Q1</code></pre>
+<p><img alt="ReversibleDKDBlock symplectic Drift-Kick-Drift leapfrog step" src="../assets/diagrams/nn_dkd_leapfrog_step.svg" /></p>
 <blockquote>
 <p><strong>Chunked Long-Context Sizing Note</strong>: When chaining <code>ReversibleDKDStack</code> with <code>SlotCrossAttention</code> and <code>TwoTierMemory</code> across chunks of length <span class="arithmatex">\(L _ {\text{chunk}}\)</span>, keep <code>hub_size</code> at or below <span class="arithmatex">\(15\%\)</span> of <span class="arithmatex">\(L _ {\text{chunk}}\)</span>, use <span class="arithmatex">\(T\)</span> terminals (<code>num_terminals</code>) and <span class="arithmatex">\(K = 4\)</span> slots per terminal (<code>slots_per_terminal</code>) with a compression ratio <span class="arithmatex">\(R = L _ {\text{chunk}} / (T \cdot K) \in [4, 16]\)</span>, and cache past slot keys via <code>TwoTierMemory.encode_keys(...)</code> during repeated retrieval.</p>
 </blockquote>

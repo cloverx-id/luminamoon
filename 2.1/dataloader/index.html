@@ -2776,14 +2776,7 @@
 <hr />
 <h2 id="1-subsystem-architecture-modularity">1. Subsystem Architecture &amp; Modularity<a class="headerlink" href="#1-subsystem-architecture-modularity" title="Permanent link">&para;</a></h2>
 <p>The Data Engine consists of a modular Python interface (<code>python/luminamoon/data/</code> with pure-Python <code>fallbacks/</code>), a <code>PyO3 0.30.1</code> (<code>abi3t</code>) FFI bridge (<code>data/src/py_bridge/</code>), and a Rust SIMD, deduplication, and columnar processing crate (<code>data/src/</code>):</p>
-<pre class="mermaid"><code>flowchart TD
-    Input["Raw Text / Iterable / HF Stream"] --&gt; Cleaner["1. SIMD TextCleaner &amp; PostProcess (AVX-512BW / AVX2 / NEON)"]
-    Cleaner --&gt; Quality["2. QualityFilter (Shannon Entropy, Trigram Repetition &amp; Symbol Ratio)"]
-    Quality --&gt; Dedup["3. TwoStageDeduplicator (XXH3-128 LMWL v2) &amp; MinHash LSH"]
-    Dedup --&gt; Masker["4. PIIMasker (Code-Safe Sanitizer)"]
-    Masker --&gt; Tensor["5. StringTensor (StringView16 + Arrow PyCapsule / GPU) &amp; SequencePacker"]
-    Tensor --&gt; Export["TokenBatch / Arrow IPC / Polars / Parquet"]
-    Tensor --&gt; Meta["6. StateTracker (256B LMDL v2 Ping-Pong CRC32 &amp; .dedup WAL)"]</code></pre>
+<p><img alt="Lumina Moon Data Engine 6-stage SIMD and zero-copy pipeline" src="../assets/diagrams/data_engine_pipeline.svg" /></p>
 <hr />
 <h2 id="2-directory-navigation-technical-specs">2. Directory Navigation &amp; Technical Specs<a class="headerlink" href="#2-directory-navigation-technical-specs" title="Permanent link">&para;</a></h2>
 <table>

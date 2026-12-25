@@ -2766,23 +2766,11 @@
 <hr />
 <h2 id="1-hardware-detection-engine-srcdetectorrs">1. Hardware Detection Engine (<code>src/detector.rs</code>)<a class="headerlink" href="#1-hardware-detection-engine-srcdetectorrs" title="Permanent link">&para;</a></h2>
 <p>The static probe method <code>LuminaV.detect_hardware()</code> queries host capabilities without throwing exceptions:</p>
-<pre class="mermaid"><code>flowchart LR
-    Probe["LuminaV.detect_hardware()"] --&gt; CPU["CPU ISA Probe"]
-    Probe --&gt; CubeCL["CubeCL Backend Probe (Optional Feature)"]
-    Probe --&gt; GPU["GPU Driver Probe (libloading)"]
-    CPU --&gt; ISA["AVX-512 / AVX2 / NEON / Scalar"]
-    CubeCL --&gt; Portable["WGPU / Vulkan / Metal / CUDA / HIP / CPU"]
-    GPU --&gt; Driver["CUDA (nvcuda) / ROCm (amdhip64)"]</code></pre>
+<p><img alt="LuminaV detect_hardware runtime capability probing" src="../../assets/diagrams/optimize_hardware_probe.svg" /></p>
 <hr />
 <h2 id="2-dynamic-routing-heuristic-srcrouterrs">2. Dynamic Routing Heuristic (<code>src/router.rs</code>)<a class="headerlink" href="#2-dynamic-routing-heuristic-srcrouterrs" title="Permanent link">&para;</a></h2>
 <p>When <code>execution = "auto"</code>, execution paths are selected dynamically:</p>
-<pre class="mermaid"><code>flowchart TD
-    Input["Input Tensor (Length N)"] --&gt; Router["Execution Mode Router"]
-    Router --&gt; Manual["Explicit Mode: Selected Target Backend"]
-    Router --&gt; GPU["Auto (N &gt;= 16,384): Triton AOT -&gt; CubeCL (if enabled)"]
-    Router --&gt; CPU["Auto (N &lt; 16,384): CPU Dispatch"]
-    CPU --&gt; SIMD["Rayon Parallel CPU SIMD (AVX-512 / AVX2 / NEON)"]
-    CPU --&gt; Scalar["Reference Scalar Core (Portable Fallback)"]</code></pre>
+<p><img alt="luminav-dispatch execution mode and threshold router" src="../../assets/diagrams/optimize_dispatch_router.svg" /></p>
 <h3 id="the-16384-threshold-heuristic-gpu_dispatch_threshold-explicit-fail-fast">The 16,384 Threshold Heuristic (<code>GPU_DISPATCH_THRESHOLD</code>) &amp; Explicit Fail-Fast<a class="headerlink" href="#the-16384-threshold-heuristic-gpu_dispatch_threshold-explicit-fail-fast" title="Permanent link">&para;</a></h3>
 <p>For small and medium tensors (<span class="arithmatex">\(N &lt; 16{,}384\)</span> elements, defined by <code>GPU_DISPATCH_THRESHOLD = 16_384</code>), GPU command submission and synchronization latencies outweigh compute speedups, so multi-threaded CPU SIMD runs directly. For large tensors (<span class="arithmatex">\(N \ge 16{,}384\)</span>), <code>Auto</code> tries <code>TritonAotEngine</code> first for all four buffer modes (<code>Dual</code>, <code>TdClm</code>, <code>T1</code>, <code>T2</code>), then tries <code>CubeClLuminaEngine</code> if compiled with a <code>cubecl-*</code> backend feature (e.g., <code>cubecl-wgpu</code>), and falls back to multi-threaded CPU SIMD (<code>luminav_simd::step</code>) if no GPU backend matches.</p>
 <p>When an explicit GPU backend (<code>ExecutionMode::Triton</code> or <code>ExecutionMode::CubeCl</code>) is requested while unavailable, <code>LuminaDispatcher::step</code> fails fast with <code>DispatchError::BackendUnavailable</code> instead of silently falling back (the Python layer wraps this with OS-aware setup guidance and offers <code>AutoTune(model)</code> to measure steady-state backend speed directly on your model).</p>

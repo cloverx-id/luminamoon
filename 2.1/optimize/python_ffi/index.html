@@ -2758,12 +2758,7 @@
 <li><strong>NumPy 2.x</strong>: <code>tensor.__array_interface__['data'][0]</code> or <code>ctypes.data</code>.</li>
 <li><strong>PyTorch</strong>: <code>tensor.data_ptr()</code>.</li>
 </ul>
-<pre class="mermaid"><code>flowchart LR
-    PyTorch["PyTorch Tensor (data_ptr)"] --&gt; Validate["Verify Alignment &amp; Anti-Aliasing"]
-    NumPy["NumPy Array (__array_interface__)"] --&gt; Validate
-    Validate --&gt; Detach["Valid Pointers: Release GIL (py.detach)"]
-    Validate --&gt; Error["Aliased / Misaligned: Raise ValueError"]
-    Detach --&gt; Mutate["In-Place Rust Slice Update (&amp;mut [f32])"]</code></pre>
+<p><img alt="PyO3 abi3t FFI bridge pointer validation and GIL-free mutation" src="../../assets/diagrams/optimize_pyo3_ffi.svg" /></p>
 <hr />
 <h2 id="2-pointer-anti-aliasing-buffer-contiguity-guards">2. Pointer Anti-Aliasing &amp; Buffer Contiguity Guards<a class="headerlink" href="#2-pointer-anti-aliasing-buffer-contiguity-guards" title="Permanent link">&para;</a></h2>
 <p>To prevent memory corruption, data races, and undefined behavior during concurrent Rayon execution:</p>

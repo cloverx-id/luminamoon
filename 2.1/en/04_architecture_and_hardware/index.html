@@ -2932,54 +2932,11 @@
 <hr />
 <h2 id="0-unified-system-architecture-luminamoon-v211">0. Unified System Architecture (<code>luminamoon</code> <code>v2.1.1</code>)<a class="headerlink" href="#0-unified-system-architecture-luminamoon-v211" title="Permanent link">&para;</a></h2>
 <p><code>luminamoon</code> is structured as three composable core subsystems (<code>luminamoon.data</code>, <code>luminamoon.nn</code>, <code>luminamoon.optimizer</code>), an offline/diagnostic CLI (<code>luminamoon.cli</code>), and an isolated opt-in research namespace (<code>luminamoon.experimental</code>) that reuses production primitives one-way without altering stable <code>2.x</code> contracts:</p>
-<pre class="mermaid"><code>flowchart LR
-    subgraph PY["Python Public Layer (Lazy PEP 562 Imports)"]
-        DATA_PY["luminamoon.data\nDataPipeline, SequencePacker, TokenBatch"]
-        NN_PY["luminamoon.nn\nRa-Family, QRoPE, ReversibleDKD, CausalMemoryTap"]
-        OPT_PY["luminamoon.optimizer\nLuminaV, AutoTune, InBackwardController"]
-        CLI_PY["luminamoon.cli\nhelp, doctor, setup"]
-        EXP_PY["luminamoon.experimental (Opt-In)\nOne-Way Reuse -&gt; Production"]
-    end
-
-    subgraph GPU["Python GPU Execution (CUDA / ROCm / XPU / MPS)"]
-        NN_TRITON["Triton JIT Kernels (nn/kernels/) &amp; cuBLAS LCE"]
-        OPT_GPU["backends/gpu.py -&gt; Triton JIT Multi-Tensor / PyTorch Eager + FSDP Sync"]
-    end
-
-    subgraph RUST["Shared Native Extension (_luminamoon_optimizer_rs, PyO3 abi3t, py.detach)"]
-        DATA_RS["luminamoon-dataloader\nSIMD Clean, Quality, XXH3-128 WAL, StringTensor, LMDL v2"]
-        OPT_RS["luminav-dispatch\nTriton AOT (182 ELF64) | CubeCL (opt-in) | Rayon SIMD | Scalar"]
-    end
-
-    DATA_PY --&gt;|"TokenBatch (input_ids, doc_ids, pos_ids)"| NN_PY
-    NN_PY --&gt;|"Parameter Gradients"| OPT_PY
-    DATA_PY --&gt; DATA_RS
-    NN_PY --&gt; NN_TRITON
-    NN_PY --&gt;|"FP32 CPU SIMD / CubeCL"| OPT_RS
-    OPT_PY --&gt;|"GPU Tensors"| OPT_GPU
-    OPT_PY --&gt;|"Host CPU Tensors / NumPy"| OPT_RS
-    EXP_PY -. "one-way reuse" .-&gt; DATA_PY
-    EXP_PY -. "one-way reuse" .-&gt; NN_PY
-    EXP_PY -. "one-way reuse" .-&gt; OPT_PY
-    CLI_PY -. "probes" .-&gt; OPT_GPU
-    CLI_PY -. "probes" .-&gt; OPT_RS</code></pre>
+<p><img alt="Lumina Moon unified system architecture" src="../../assets/diagrams/unified_system_architecture.svg" /></p>
 <p>For an interactive layer-by-layer schematic of the <code>luminamoon.nn</code> backbone and training loop, see the <a href="../../nn/architecture/">Ra-Family Architecture Explorer</a>.</p>
 <hr />
 <h2 id="1-luminav-optimizer-architecture-dispatch-optimizer">1. LuminaV Optimizer Architecture &amp; Dispatch (<code>optimizer/</code>)<a class="headerlink" href="#1-luminav-optimizer-architecture-dispatch-optimizer" title="Permanent link">&para;</a></h2>
-<pre class="mermaid"><code>flowchart TD
-    PyGPU["PyTorch GPU Tensors (CUDA / ROCm / XPU / MPS)"] --&gt; GPUDir["Python GPU Dispatcher (backends/gpu.py + FSDP Sync)"]
-    GPUDir --&gt; TritonJIT["Triton JIT Multi-Tensor Kernels (CUDA / ROCm / XPU)"]
-    GPUDir --&gt; Eager["PyTorch Eager Fallback (Any PyTorch Device)"]
-
-    PyCPU["PyTorch CPU Tensors (Host Memory)"] --&gt; FFI["LuminaV PyO3 abi3t FFI (py.detach)"]
-    NumPy["NumPy 2.x Arrays (Buffer Protocol)"] --&gt; FFI
-    FFI --&gt; Dispatcher["Rust Hardware Capability Dispatcher (luminav-dispatch)"]
-    Dispatcher --&gt; TritonAOT["Triton AOT ELF64 GPU (CUDA / ROCm, N &gt;= 16,384, cautious=True)"]
-    Dispatcher --&gt; CubeCL["CubeCL Portable GPU (WGPU/Vulkan/Metal/CUDA/HIP, N &gt;= 16,384)"]
-    Dispatcher --&gt; SIMD["Rayon CPU SIMD (AVX-512 / AVX2 / NEON)"]
-    Dispatcher --&gt; Scalar["Reference Scalar Core (Fallback)"]
-
-    TritonJIT &amp; Eager &amp; TritonAOT &amp; CubeCL &amp; SIMD &amp; Scalar --&gt; Math["CLM, TD-CLM &amp; Triangle Family (T1/T2) Update (Math v2.0.0)"]</code></pre>
+<p><img alt="LuminaV Optimizer multi-backend execution and dispatch hierarchy" src="../../assets/diagrams/optimizer_architecture_dispatch.svg" /></p>
 <h3 id="optimizer-rust-workspace-crates-optimizercrates">Optimizer Rust Workspace Crates (<code>optimizer/crates/</code>)<a class="headerlink" href="#optimizer-rust-workspace-crates-optimizercrates" title="Permanent link">&para;</a></h3>
 <ol>
 <li><strong><code>luminav-core</code></strong>: Mathematical formulas (CLM, TD-CLM, Triangle Family <code>T1</code>/<code>T2</code>, CWD, RTV, opt-in pairwise Cayley <code>momentum_type="rpm"</code>, and <code>bound_floor</code> in <code>reference_cpu/{dual,t2,tdclm}.rs</code>), state structs (<code>ParamState</code>), mode enums (<code>config/{mod,modes}.rs</code>), 32-bit MurmurHash3-style spatial hashing (<code>_prng</code>) + 3D Weyl-Kronecker step offsets (<code>_prng_weyl</code>), and numeric conversions (<code>f32_to_f16_bits_rne</code>, <code>f16_bits_to_f32</code>).</li>
@@ -2991,14 +2948,7 @@
 </ol>
 <hr />
 <h2 id="2-lumina-moon-data-engine-architecture-simd-core-data">2. Lumina Moon Data Engine Architecture &amp; SIMD Core (<code>data/</code>)<a class="headerlink" href="#2-lumina-moon-data-engine-architecture-simd-core-data" title="Permanent link">&para;</a></h2>
-<pre class="mermaid"><code>flowchart TD
-    Raw["Raw Text Batch / Document Stream"] --&gt; Cleaner["1. TextCleaner (AVX-512 / AVX2 / NEON SIMD)"]
-    Cleaner --&gt; Quality["2. QualityFilter (Shannon Entropy &amp; Symbol Ratio)"]
-    Quality --&gt; Dedup["3. StreamDeduplicator (XXH3-128 WAL) &amp; MinHash"]
-    Dedup --&gt; Masker["4. PIIMasker (Code-Safe Sanitizer)"]
-    Masker --&gt; Tensor["5. StringTensor (StringView16 + Arrow PyCapsule / GPU)"]
-    Tensor --&gt; Export["Arrow IPC / Polars / PyTorch / SequencePacker"]
-    Tensor --&gt; Checkpoint["6. StateTracker (256B LMDL v2 Ping-Pong CRC32)"]</code></pre>
+<p><img alt="Lumina Moon Data Engine 6-stage SIMD and zero-copy pipeline" src="../../assets/diagrams/data_engine_pipeline.svg" /></p>
 <h3 id="data-engine-rust-modules-datasrc">Data Engine Rust Modules (<code>data/src/</code>)<a class="headerlink" href="#data-engine-rust-modules-datasrc" title="Permanent link">&para;</a></h3>
 <ol>
 <li><strong><code>constants.rs</code> &amp; <code>error.rs</code></strong>: Centralized magic bytes, buffer bounds, and <code>DataLoaderError</code> with Damerau-Levenshtein suggestions (<code>did_you_mean</code>).</li>

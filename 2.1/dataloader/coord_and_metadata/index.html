@@ -2856,13 +2856,7 @@
 <hr />
 <h2 id="2-256-byte-lmdl-v2-ping-pong-checkpoint-file-srcmetadatars">2. 256-Byte <code>LMDL v2</code> Ping-Pong Checkpoint File (<code>src/metadata.rs</code>)<a class="headerlink" href="#2-256-byte-lmdl-v2-ping-pong-checkpoint-file-srcmetadatars" title="Permanent link">&para;</a></h2>
 <p>To prevent checkpoint corruption from sudden power loss or process interruption, <code>DualMetadataManager</code> maintains a fixed 256-byte <code>.meta</code> file divided into two 128-byte slots (<code>Slot A</code> at <code>0..128</code> and <code>Slot B</code> at <code>128..256</code>):</p>
-<pre class="mermaid"><code>flowchart LR
-    Commit["commit_gpu_batch(batch_id)"] --&gt; WAL["Append Hashes to LMWL v2 .dedup WAL"]
-    WAL --&gt; Epoch["Increment Epoch Counter"]
-    Epoch --&gt; SlotA["Odd Epoch: Slot A (Bytes 0..128 + CRC32)"]
-    Epoch --&gt; SlotB["Even Epoch: Slot B (Bytes 128..256 + CRC32)"]
-    SlotA --&gt; Recover["Verify CRC32 &amp; Select max(epoch)"]
-    SlotB --&gt; Recover</code></pre>
+<p><img alt="StateTracker 256-byte LMDL v2 ping-pong crash-safe checkpointing" src="../../assets/diagrams/dataloader_lmdl_pingpong.svg" /></p>
 <h3 id="128-byte-diskslot-wire-format-lmdl-v2">128-Byte <code>DiskSlot</code> Wire Format (<code>LMDL v2</code>)<a class="headerlink" href="#128-byte-diskslot-wire-format-lmdl-v2" title="Permanent link">&para;</a></h3>
 <table>
 <thead>

@@ -2754,12 +2754,7 @@
 <hr />
 <h2 id="1-dynamic-driver-probing-architecture-resolution">1. Dynamic Driver Probing &amp; Architecture Resolution<a class="headerlink" href="#1-dynamic-driver-probing-architecture-resolution" title="Permanent link">&para;</a></h2>
 <p>To avoid mandatory linked GPU driver dependencies at build time, the crate probes driver shared libraries at runtime using <code>libloading</code>:</p>
-<pre class="mermaid"><code>flowchart LR
-    Probe["libloading Runtime Probe"] --&gt; CUDA["NVIDIA CUDA Driver (nvcuda: sm_75..sm_120 .cubin)"]
-    Probe --&gt; ROCm["AMD ROCm HIP Driver (amdhip64: gfx908..gfx1103 .hsaco)"]
-    Probe --&gt; Fallback["No GPU Driver: Fallback to CubeCL / CPU SIMD"]
-    CUDA --&gt; Launch["ELF64 &amp; Constexpr Check -&gt; Kernel Launch"]
-    ROCm --&gt; Launch</code></pre>
+<p><img alt="luminav-triton-aot dynamic GPU driver probe and ELF64 launch" src="../../assets/diagrams/optimize_triton_aot.svg" /></p>
 <hr />
 <h2 id="2-aot-manifest-artifact-inspection-srcmanifestrs-srcsteprs">2. AOT Manifest &amp; Artifact Inspection (<code>src/manifest.rs</code> &amp; <code>src/step.rs</code>)<a class="headerlink" href="#2-aot-manifest-artifact-inspection-srcmanifestrs-srcsteprs" title="Permanent link">&para;</a></h2>
 <p>182 GPU ELF64 binaries (14 kernels across 8 NVIDIA CUDA targets <code>sm_75..sm_120</code> and 5 AMD ROCm targets <code>gfx908</code>, <code>gfx90a</code>, <code>gfx942</code>, <code>gfx1100</code>, <code>gfx1103</code>) are pre-compiled by <code>optimizer/tools/aot_compiler/compile_triton_aot.py</code> and indexed in <code>artifacts/manifest.json</code> (<code>schema_version = "2.0.0"</code>, <code>math_version = "2.0.0"</code>):</p>

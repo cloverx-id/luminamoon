@@ -2814,12 +2814,7 @@
 <div class="arithmatex">\[
 \mathcal{H} _ {\text{committed}} \cap \mathcal{H} _ {\text{staged}} = \emptyset
 \]</div>
-<pre class="mermaid"><code>flowchart LR
-    Record["Candidate Record"] --&gt; Hash["Compute XXH3-128 (IdentityHasher)"]
-    Hash --&gt; Drop["Duplicate Digest: Drop Record"]
-    Hash --&gt; Stage["Unique Digest: Insert into staged_lookup"]
-    Stage --&gt; Commit["commit_batch: Promote to committed_hashes &amp; O(delta) WAL"]
-    Stage --&gt; Evict["rollback_batch: Evict from staged_lookup"]</code></pre>
+<p><img alt="TwoStageDeduplicator transactional XXH3-128 deduplication and WAL" src="../../assets/diagrams/dataloader_twostage_dedup.svg" /></p>
 <h3 id="core-operations">Core Operations<a class="headerlink" href="#core-operations" title="Permanent link">&para;</a></h3>
 <ol>
 <li><strong><code>try_stage(batch_id, payload) -&gt; Option&lt;u128&gt;</code></strong>:<ul>

@@ -3058,20 +3058,7 @@
 </ul>
 <h2 id="architecture-dispatch">Architecture &amp; Dispatch<a class="headerlink" href="#architecture-dispatch" title="Permanent link">&para;</a></h2>
 <p>The runtime dispatcher selects the execution backend based on tensor device, memory size, and available hardware:</p>
-<pre class="mermaid"><code>flowchart TD
-    PyGPU["PyTorch GPU Tensors (CUDA / ROCm / XPU / MPS)"] --&gt; GPUDir["Python GPU Dispatcher (backends/gpu.py + FSDP Sync)"]
-    GPUDir --&gt; TritonJIT["Triton JIT Multi-Tensor Kernels (CUDA / ROCm / XPU)"]
-    GPUDir --&gt; Eager["PyTorch Eager Fallback (Any PyTorch Device)"]
-
-    PyCPU["PyTorch CPU Tensors (Host Memory)"] --&gt; FFI["LuminaV PyO3 abi3t FFI (py.detach)"]
-    NumPy["NumPy 2.x Arrays (Buffer Protocol)"] --&gt; FFI
-    FFI --&gt; Dispatcher["Rust Hardware Capability Dispatcher (luminav-dispatch)"]
-    Dispatcher --&gt; TritonAOT["Triton AOT ELF64 GPU (CUDA / ROCm, N &gt;= 16,384, cautious=True)"]
-    Dispatcher --&gt; CubeCL["CubeCL Portable GPU (WGPU/Vulkan/Metal/CUDA/HIP, N &gt;= 16,384)"]
-    Dispatcher --&gt; SIMD["Rayon CPU SIMD (AVX-512 / AVX2 / NEON)"]
-    Dispatcher --&gt; Scalar["Reference Scalar Core (Fallback)"]
-
-    TritonJIT &amp; Eager &amp; TritonAOT &amp; CubeCL &amp; SIMD &amp; Scalar --&gt; Math["CLM, TD-CLM &amp; Triangle Family (T1/T2) Update (Math v2.0.0)"]</code></pre>
+<p><img alt="LuminaV Optimizer multi-backend execution and dispatch hierarchy" src="../../assets/diagrams/optimizer_architecture_dispatch.svg" /></p>
 <h2 id="workspace-crate-structure">Workspace Crate Structure<a class="headerlink" href="#workspace-crate-structure" title="Permanent link">&para;</a></h2>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>optimizer/
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>├── Cargo.toml
