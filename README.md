@@ -33,7 +33,9 @@ Written in Rust and Python, it includes:
 
 ### Installation
 
-Install the latest `2.1.x` release from PyPI. Python 3.10 remains supported through `2.0.x` and `2.1.x`, with support scheduled to end in `2.2.0`. Because the core package declares `dependencies = []`, include the optional extras matching your workflow:
+Install the latest `2.1.x` release from PyPI. Python 3.10 remains supported through `2.0.x` and `2.1.x`, with support scheduled to end in `2.2.0`.
+
+> **Full-Feature Dependencies:** The base `luminamoon` package declares `dependencies = []` (Rust/Python core only). To use the full feature set (GPU Triton kernels, `torch.compile`, all `luminamoon.nn` layers, and `SequencePacker` in `luminamoon.data`), install with `numpy`, `torch`, and `triton` (`triton-windows` on Windows), for example via `pip install "luminamoon[all]"`.
 
 > **Pre-Release (`2.1.4rc1`):** To test the `2.1.4rc1` release candidate explicitly, run `pip install --pre --upgrade luminamoon==2.1.4rc1`.
 

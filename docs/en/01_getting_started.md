@@ -16,6 +16,8 @@ Setup guide, system requirements, source compilation, hardware verification, and
 
 ## Installation
 
+> **Full-Feature Dependencies:** The base `luminamoon` package declares `dependencies = []`. To use the full feature set (GPU Triton kernels, `torch.compile`, all `luminamoon.nn` layers, and `SequencePacker` in `luminamoon.data`), install with `numpy`, `torch`, and `triton` (`triton-windows` on Windows), for example via `pip install "luminamoon[all]"`.
+
 ### 1. Standard Installation
 
 The core `luminamoon` package has no mandatory Python dependencies (`dependencies = []`), providing `LuminaV`, `luminamoon.nn`, `luminamoon.data`, and the `luminamoon` CLI:
