@@ -120,17 +120,30 @@ pub fn fused_image_preprocess_u8_cpu(
 
 #[inline]
 fn write_nhwc_f32(src: &[u8], dst: &mut [u8], h: usize, w: usize, flip: bool, lut: &[[f32; 256]; 3]) {
-    let row_src = w * 3;
-    let row_dst = w * 12;
+    let dst_f32: &mut [f32] =
+        unsafe { std::slice::from_raw_parts_mut(dst.as_mut_ptr().cast::<f32>(), h * w * 3) };
+    let l0 = &lut[0];
+    let l1 = &lut[1];
+    let l2 = &lut[2];
+    let row_elems = w * 3;
     for y in 0..h {
-        let srow = &src[y * row_src..(y + 1) * row_src];
-        let drow = &mut dst[y * row_dst..(y + 1) * row_dst];
-        for x in 0..w {
-            let sx = if flip { w - 1 - x } else { x } * 3;
-            let dx = x * 12;
-            drow[dx..dx + 4].copy_from_slice(&lut[0][srow[sx] as usize].to_ne_bytes());
-            drow[dx + 4..dx + 8].copy_from_slice(&lut[1][srow[sx + 1] as usize].to_ne_bytes());
-            drow[dx + 8..dx + 12].copy_from_slice(&lut[2][srow[sx + 2] as usize].to_ne_bytes());
+        let srow = &src[y * row_elems..(y + 1) * row_elems];
+        let drow = &mut dst_f32[y * row_elems..(y + 1) * row_elems];
+        if !flip {
+            for x in 0..w {
+                let i = x * 3;
+                drow[i] = l0[srow[i] as usize];
+                drow[i + 1] = l1[srow[i + 1] as usize];
+                drow[i + 2] = l2[srow[i + 2] as usize];
+            }
+        } else {
+            for x in 0..w {
+                let sx = (w - 1 - x) * 3;
+                let dx = x * 3;
+                drow[dx] = l0[srow[sx] as usize];
+                drow[dx + 1] = l1[srow[sx + 1] as usize];
+                drow[dx + 2] = l2[srow[sx + 2] as usize];
+            }
         }
     }
 }
@@ -185,17 +198,30 @@ fn write_patch_f32(
 
 #[inline]
 fn write_nhwc_bf16(src: &[u8], dst: &mut [u8], h: usize, w: usize, flip: bool, lut: &[[u16; 256]; 3]) {
-    let row_src = w * 3;
-    let row_dst = w * 6;
+    let dst_u16: &mut [u16] =
+        unsafe { std::slice::from_raw_parts_mut(dst.as_mut_ptr().cast::<u16>(), h * w * 3) };
+    let l0 = &lut[0];
+    let l1 = &lut[1];
+    let l2 = &lut[2];
+    let row_elems = w * 3;
     for y in 0..h {
-        let srow = &src[y * row_src..(y + 1) * row_src];
-        let drow = &mut dst[y * row_dst..(y + 1) * row_dst];
-        for x in 0..w {
-            let sx = if flip { w - 1 - x } else { x } * 3;
-            let dx = x * 6;
-            drow[dx..dx + 2].copy_from_slice(&lut[0][srow[sx] as usize].to_ne_bytes());
-            drow[dx + 2..dx + 4].copy_from_slice(&lut[1][srow[sx + 1] as usize].to_ne_bytes());
-            drow[dx + 4..dx + 6].copy_from_slice(&lut[2][srow[sx + 2] as usize].to_ne_bytes());
+        let srow = &src[y * row_elems..(y + 1) * row_elems];
+        let drow = &mut dst_u16[y * row_elems..(y + 1) * row_elems];
+        if !flip {
+            for x in 0..w {
+                let i = x * 3;
+                drow[i] = l0[srow[i] as usize];
+                drow[i + 1] = l1[srow[i + 1] as usize];
+                drow[i + 2] = l2[srow[i + 2] as usize];
+            }
+        } else {
+            for x in 0..w {
+                let sx = (w - 1 - x) * 3;
+                let dx = x * 3;
+                drow[dx] = l0[srow[sx] as usize];
+                drow[dx + 1] = l1[srow[sx + 1] as usize];
+                drow[dx + 2] = l2[srow[sx + 2] as usize];
+            }
         }
     }
 }

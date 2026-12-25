@@ -13,6 +13,8 @@ from .fused import FusedPipeline, fused_process_batch
 from .image import (
     IMAGENET_MEAN,
     IMAGENET_STD,
+    ImagePrefetcher,
+    ImageShardReader,
     ImageTensor,
     dhash_hamming,
     dhash_image_blobs,
@@ -20,6 +22,7 @@ from .image import (
     fused_image_preprocess,
     fused_mixup_cutmix,
     inspect_image_headers,
+    pack_image_shard,
     patchify_images,
     unpatchify_images,
 )
@@ -44,6 +47,8 @@ __all__ = [
     "HashPinFilter",
     "IMAGENET_MEAN",
     "IMAGENET_STD",
+    "ImagePrefetcher",
+    "ImageShardReader",
     "ImageTensor",
     "MinHashDeduplicator",
     "PIIMasker",
@@ -76,6 +81,7 @@ __all__ = [
     "jaccard_similarity",
     "loader",
     "mask_pii",
+    "pack_image_shard",
     "packing",
     "patchify_images",
     "pipeline",

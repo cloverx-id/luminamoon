@@ -343,6 +343,61 @@ def fused_image_preprocess_cpu(
     patch_size: int,
     out_dtype: int,
 ) -> None: ...
+def fused_mixup_cpu(
+    src_ptr: int,
+    dst_ptr: int,
+    nbytes: int,
+    batch: int,
+    sample_elems: int,
+    lam: float,
+    dtype_code: int,
+) -> None: ...
+def fused_cutmix_cpu(
+    src_ptr: int,
+    dst_ptr: int,
+    nbytes: int,
+    batch: int,
+    channels: int,
+    height: int,
+    width: int,
+    y1: int,
+    y2: int,
+    x1: int,
+    x2: int,
+    is_nhwc: bool,
+    elem_bytes: int,
+) -> None: ...
+def pack_image_shard(
+    path: str,
+    blobs: Sequence[bytes],
+    labels: Sequence[int],
+    max_shorter: int = 0,
+    filter: str = "bilinear",
+    max_pixels: int = 67_108_864,
+) -> int: ...
+
+
+class ImageShardReader:
+    def __init__(self, path: str, preload_ram: bool = True) -> None: ...
+    def __len__(self) -> int: ...
+    def labels(self) -> list[int]: ...
+    def read_resize_into(
+        self,
+        indices: Sequence[int],
+        dst_ptr: int,
+        dst_len: int,
+        out_h: int,
+        out_w: int,
+        mode: str = "resize",
+        filter: str = "bilinear",
+        resize_shorter: int = 0,
+        scale_min: float = 0.08,
+        scale_max: float = 1.0,
+        ratio_min: float = 0.75,
+        ratio_max: float = 1.3333333333333333,
+        seed: int = 0,
+        pad_value: int = 0,
+    ) -> list[int]: ...
 
 
 __all__ = [

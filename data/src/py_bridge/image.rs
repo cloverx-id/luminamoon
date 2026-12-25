@@ -8,7 +8,7 @@ use crate::image_tensor::{DEFAULT_MAX_IMAGE_PIXELS, ImageTensor};
 
 use super::to_py_err;
 
-fn parse_resize_mode(
+pub(super) fn parse_resize_mode(
     mode: &str,
     resize_shorter: u32,
     scale_min: f64,

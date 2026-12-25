@@ -26,6 +26,7 @@ pub enum ResizeMode {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageFilter {
     Nearest,
+    Box,
     Bilinear,
     Bicubic,
     Lanczos3,
@@ -35,11 +36,12 @@ impl ImageFilter {
     pub fn parse(name: &str) -> Result<Self> {
         match name.to_ascii_lowercase().as_str() {
             "nearest" => Ok(Self::Nearest),
+            "box" => Ok(Self::Box),
             "bilinear" | "linear" => Ok(Self::Bilinear),
             "bicubic" | "cubic" => Ok(Self::Bicubic),
             "lanczos" | "lanczos3" => Ok(Self::Lanczos3),
             other => Err(DataLoaderError::InvalidConfig(format!(
-                "Unsupported interpolation filter '{other}'. Expected one of: nearest, bilinear, bicubic, lanczos3"
+                "Unsupported interpolation filter '{other}'. Expected one of: nearest, box, bilinear, bicubic, lanczos3"
             ))),
         }
     }
@@ -48,6 +50,7 @@ impl ImageFilter {
     fn to_resize_alg(self) -> ResizeAlg {
         match self {
             Self::Nearest => ResizeAlg::Nearest,
+            Self::Box => ResizeAlg::Convolution(FilterType::Box),
             Self::Bilinear => ResizeAlg::Convolution(FilterType::Bilinear),
             Self::Bicubic => ResizeAlg::Convolution(FilterType::CatmullRom),
             Self::Lanczos3 => ResizeAlg::Convolution(FilterType::Lanczos3),

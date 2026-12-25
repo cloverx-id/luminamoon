@@ -1,12 +1,14 @@
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
+use crate::image_ops::ImageFilter;
+use crate::image_shard::{ImageShardReader, pack_image_shard as rs_pack_image_shard};
 use crate::image_tensor::{
     DEFAULT_MAX_IMAGE_PIXELS, dhash_blobs_batch, dhash_hamming_distance,
     filter_image_headers_batch, inspect_header,
 };
 
-use super::image::extract_blobs;
+use super::image::{extract_blobs, parse_resize_mode};
 use super::to_py_err;
 
 #[pyfunction]
@@ -124,4 +126,156 @@ pub fn fused_image_preprocess_cpu(
         )
     })
     .map_err(to_py_err)
+}
+
+#[pyfunction]
+pub fn fused_mixup_cpu(
+    py: Python<'_>,
+    src_ptr: usize,
+    dst_ptr: usize,
+    nbytes: usize,
+    batch: usize,
+    sample_elems: usize,
+    lam: f32,
+    dtype_code: u8,
+) -> PyResult<()> {
+    if nbytes == 0 {
+        return Ok(());
+    }
+    if src_ptr == 0 || dst_ptr == 0 {
+        return Err(PyValueError::new_err("src_ptr and dst_ptr must not be null"));
+    }
+    py.detach(|| {
+        let src = unsafe { std::slice::from_raw_parts(src_ptr as *const u8, nbytes) };
+        let dst = unsafe { std::slice::from_raw_parts_mut(dst_ptr as *mut u8, nbytes) };
+        crate::image_mix::fused_mixup_cpu(src, dst, batch, sample_elems, lam, dtype_code)
+    })
+    .map_err(to_py_err)
+}
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+pub fn fused_cutmix_cpu(
+    py: Python<'_>,
+    src_ptr: usize,
+    dst_ptr: usize,
+    nbytes: usize,
+    batch: usize,
+    channels: usize,
+    height: usize,
+    width: usize,
+    y1: usize,
+    y2: usize,
+    x1: usize,
+    x2: usize,
+    is_nhwc: bool,
+    elem_bytes: usize,
+) -> PyResult<()> {
+    if nbytes == 0 {
+        return Ok(());
+    }
+    if src_ptr == 0 || dst_ptr == 0 {
+        return Err(PyValueError::new_err("src_ptr and dst_ptr must not be null"));
+    }
+    py.detach(|| {
+        let src = unsafe { std::slice::from_raw_parts(src_ptr as *const u8, nbytes) };
+        let dst = unsafe { std::slice::from_raw_parts_mut(dst_ptr as *mut u8, nbytes) };
+        crate::image_mix::fused_cutmix_cpu(
+            src, dst, batch, channels, height, width, y1, y2, x1, x2, is_nhwc, elem_bytes,
+        )
+    })
+    .map_err(to_py_err)
+}
+
+#[pyfunction]
+#[pyo3(signature = (path, blobs, labels, max_shorter = 0, filter = "bilinear", max_pixels = DEFAULT_MAX_IMAGE_PIXELS))]
+pub fn pack_image_shard(
+    py: Python<'_>,
+    path: String,
+    blobs: &Bound<'_, PyAny>,
+    labels: Vec<i64>,
+    max_shorter: u32,
+    filter: &str,
+    max_pixels: usize,
+) -> PyResult<usize> {
+    let flt = ImageFilter::parse(filter).map_err(to_py_err)?;
+    let owned = extract_blobs(blobs)?;
+    py.detach(|| {
+        let refs: Vec<&[u8]> = owned.iter().map(|v| v.as_slice()).collect();
+        rs_pack_image_shard(&path, &refs, &labels, max_shorter, flt, max_pixels)
+    })
+    .map_err(to_py_err)
+}
+
+#[pyclass(frozen, name = "ImageShardReader")]
+pub struct PyImageShardReader {
+    inner: ImageShardReader,
+}
+
+#[pymethods]
+impl PyImageShardReader {
+    #[new]
+    #[pyo3(signature = (path, preload_ram = true))]
+    pub fn new(py: Python<'_>, path: String, preload_ram: bool) -> PyResult<Self> {
+        let inner = py
+            .detach(|| ImageShardReader::open(&path, preload_ram))
+            .map_err(to_py_err)?;
+        Ok(Self { inner })
+    }
+
+    pub fn __len__(&self) -> usize {
+        self.inner.len()
+    }
+
+    pub fn labels(&self) -> Vec<i64> {
+        self.inner.labels()
+    }
+
+    #[pyo3(signature = (indices, dst_ptr, dst_len, out_h, out_w, mode = "resize", filter = "bilinear", resize_shorter = 0, scale_min = 0.08, scale_max = 1.0, ratio_min = 0.75, ratio_max = 1.3333333333333333, seed = 0, pad_value = 0))]
+    #[allow(clippy::too_many_arguments)]
+    pub fn read_resize_into(
+        &self,
+        py: Python<'_>,
+        indices: Vec<usize>,
+        dst_ptr: usize,
+        dst_len: usize,
+        out_h: u32,
+        out_w: u32,
+        mode: &str,
+        filter: &str,
+        resize_shorter: u32,
+        scale_min: f64,
+        scale_max: f64,
+        ratio_min: f64,
+        ratio_max: f64,
+        seed: u64,
+        pad_value: u8,
+    ) -> PyResult<Vec<i64>> {
+        let rm = parse_resize_mode(
+            mode,
+            resize_shorter,
+            scale_min,
+            scale_max,
+            ratio_min,
+            ratio_max,
+            seed,
+            pad_value,
+        )?;
+        let flt = ImageFilter::parse(filter).map_err(to_py_err)?;
+        if dst_len == 0 {
+            if indices.is_empty() {
+                return Ok(Vec::new());
+            }
+            return Err(PyValueError::new_err("dst_len is 0 for non-empty indices"));
+        }
+        if dst_ptr == 0 {
+            return Err(PyValueError::new_err("dst_ptr must not be null"));
+        }
+        py.detach(|| {
+            let dst = unsafe { std::slice::from_raw_parts_mut(dst_ptr as *mut u8, dst_len) };
+            self.inner
+                .read_resize_into_slice(&indices, dst, out_h, out_w, rm, flt)
+        })
+        .map_err(to_py_err)
+    }
 }

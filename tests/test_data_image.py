@@ -13,6 +13,8 @@ import luminamoon.data as lm_data
 from luminamoon.data.image import (
     IMAGENET_MEAN,
     IMAGENET_STD,
+    ImagePrefetcher,
+    ImageShardReader,
     ImageTensor,
     dhash_hamming,
     dhash_image_blobs,
@@ -20,6 +22,7 @@ from luminamoon.data.image import (
     fused_image_preprocess,
     fused_mixup_cutmix,
     inspect_image_headers,
+    pack_image_shard,
     patchify_images,
     unpatchify_images,
 )
@@ -254,3 +257,47 @@ def test_fused_mixup_cutmix_semantics() -> None:
     from_a = (cx == x)
     from_b = (cx == x[perm])
     assert bool((from_a | from_b).all().item())
+
+    # BF16 channels_last Rust CPU MixUp + CutMix parity.
+    x_bf16 = x.to(torch.bfloat16).contiguous(memory_format=torch.channels_last)
+    mx_b, _ = fused_mixup_cutmix(x_bf16, labels, num_classes=10, mixup_alpha=0.8, cutmix_alpha=0.0, generator=torch.Generator().manual_seed(3))
+    cx_b, _ = fused_mixup_cutmix(x_bf16, labels, num_classes=10, mixup_alpha=0.0, cutmix_alpha=1.0, generator=torch.Generator().manual_seed(5))
+    assert mx_b.dtype == torch.bfloat16
+    assert cx_b.dtype == torch.bfloat16
+    assert cx_b.is_contiguous(memory_format=torch.channels_last)
+
+
+def test_packed_image_shard_optional_preresize_and_prefetcher() -> None:
+    blobs = [_make_blob(320, 240, "JPEG", seed=i) for i in range(8)]
+    labels = [i % 5 for i in range(8)]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        shard_path = Path(tmp) / "train.lmis"
+        count = pack_image_shard(shard_path, blobs, labels, max_shorter=128, filter="box")
+        assert count == 8
+        assert shard_path.is_file()
+
+        reader = ImageShardReader(shard_path, preload_ram=True)
+        assert len(reader) == 8
+        assert reader.labels() == labels
+
+        imgs, y = reader.read_resize_to_torch(
+            [0, 2, 4, 6], 64, mode="random_resized_crop", filter="box", seed=42
+        )
+        assert imgs.shape == (4, 64, 64, 3)
+        assert imgs.dtype == torch.uint8
+        assert y.tolist() == [0, 2, 4, 1]
+
+        # Async double-buffered ImagePrefetcher over shard batches.
+        batches = [[0, 1, 2, 3], [4, 5, 6, 7]]
+        prefetcher = ImagePrefetcher(
+            batches,
+            lambda idxs, slot: reader.read_resize_to_torch(
+                idxs, 64, mode="center_crop", filter="bilinear", out=slot
+            ),
+            shape=(4, 64, 64, 3),
+            pin_memory=False,
+            prefetch_depth=2,
+        )
+        collected = [lbls.tolist() for _, lbls in prefetcher]
+        assert collected == [[0, 1, 2, 3], [4, 0, 1, 2]]

@@ -3,6 +3,11 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Any
 
+from ._ffi import (
+    fused_cutmix_cpu as _rust_cutmix_cpu,
+    fused_mixup_cpu as _rust_mixup_cpu,
+)
+
 if TYPE_CHECKING:
     import torch
 
@@ -217,6 +222,29 @@ def fused_mixup_cutmix(
             )
             return out, mixed_targets
 
+        if (
+            _rust_cutmix_cpu is not None
+            and not images.is_cuda
+            and (is_nhwc or images.is_contiguous())
+        ):
+            out = torch.empty_like(images)
+            _rust_cutmix_cpu(
+                images.data_ptr(),
+                out.data_ptr(),
+                images.numel() * images.element_size(),
+                B,
+                C,
+                H,
+                W,
+                y1,
+                y2,
+                x1,
+                x2,
+                is_nhwc,
+                images.element_size(),
+            )
+            return out, mixed_targets
+
         out = images.clone()
         out[:, :, y1:y2, x1:x2] = images.index_select(0, perm)[:, :, y1:y2, x1:x2]
         return out, mixed_targets
@@ -246,6 +274,25 @@ def fused_mixup_cutmix(
             lam,
             1.0 - lam,
             BLOCK_SIZE=block_size,
+        )
+        return out, mixed_targets
+
+    if (
+        _rust_mixup_cpu is not None
+        and not images.is_cuda
+        and (is_nhwc or images.is_contiguous())
+        and images.dtype in (torch.float32, torch.bfloat16)
+    ):
+        out = torch.empty_like(images)
+        dtype_code = 0 if images.dtype == torch.float32 else 1
+        _rust_mixup_cpu(
+            images.data_ptr(),
+            out.data_ptr(),
+            images.numel() * images.element_size(),
+            B,
+            C * H * W,
+            float(lam),
+            dtype_code,
         )
         return out, mixed_targets
 

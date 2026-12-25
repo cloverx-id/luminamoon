@@ -8,6 +8,11 @@ from ._image_preprocess_kernels import (
     patchify_images,
     unpatchify_images,
 )
+from .image_shard import (
+    ImagePrefetcher,
+    ImageShardReader,
+    pack_image_shard,
+)
 from .image_tensor import (
     DEFAULT_MAX_IMAGE_PIXELS,
     ImageTensor,
@@ -21,6 +26,8 @@ __all__ = [
     "DEFAULT_MAX_IMAGE_PIXELS",
     "IMAGENET_MEAN",
     "IMAGENET_STD",
+    "ImagePrefetcher",
+    "ImageShardReader",
     "ImageTensor",
     "dhash_hamming",
     "dhash_image_blobs",
@@ -28,6 +35,7 @@ __all__ = [
     "fused_image_preprocess",
     "fused_mixup_cutmix",
     "inspect_image_headers",
+    "pack_image_shard",
     "patchify_images",
     "unpatchify_images",
 ]
