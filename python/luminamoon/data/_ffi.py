@@ -12,6 +12,7 @@ if TYPE_CHECKING:
         StreamCoordinate,
         StreamDeduplicator,
         StringTensor,
+        UnigramTokenizer,
         clean_batch_records,
         clean_single_record,
         dataloader_cpu_isa,
@@ -58,6 +59,7 @@ else:
         QualityFilter = _rs_mod.QualityFilter
         MinHashDeduplicator = _rs_mod.MinHashDeduplicator
         StringTensor = _rs_mod.StringTensor
+        UnigramTokenizer = getattr(_rs_mod, "UnigramTokenizer", None)
         dataloader_cpu_isa = _rs_mod.dataloader_cpu_isa
         suggest_closest_matches = _rs_mod.suggest_closest_matches
         serialize_table_to_bytes = _rs_mod.serialize_table_to_bytes
@@ -79,6 +81,7 @@ else:
             StreamCoordinate,
             StreamDeduplicator,
             StringTensor,
+            UnigramTokenizer,
             clean_batch_records,
             clean_single_record,
             dataloader_cpu_isa,
@@ -95,6 +98,7 @@ __all__ = [
     "StreamCoordinate",
     "StreamDeduplicator",
     "StringTensor",
+    "UnigramTokenizer",
     "clean_batch_records",
     "clean_single_record",
     "dataloader_cpu_isa",
