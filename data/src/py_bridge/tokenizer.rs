@@ -215,7 +215,7 @@ impl PyFastBPETokenizer {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (texts, vocab_size, min_frequency = 2, special_tokens = None, pretokenizer = "byte_level", normalizer = "none", lowercase = false, add_prefix_space = false, split_digits = true, split_punctuation = true))]
+    #[pyo3(signature = (texts, vocab_size, min_frequency = 2, special_tokens = None, pretokenizer = "byte_level", normalizer = "none", lowercase = false, add_prefix_space = false, split_digits = true, split_punctuation = true, superbpe_transition_vocab = None))]
     #[allow(clippy::too_many_arguments)]
     pub fn train(
         py: Python<'_>,
@@ -229,6 +229,7 @@ impl PyFastBPETokenizer {
         add_prefix_space: bool,
         split_digits: bool,
         split_punctuation: bool,
+        superbpe_transition_vocab: Option<usize>,
     ) -> PyResult<Self> {
         let cfg = TokenizerConfig {
             pretokenizer: PreTokenizerMode::parse(pretokenizer).map_err(to_py_err)?,
@@ -243,25 +244,28 @@ impl PyFastBPETokenizer {
         let inner = if let Ok(st) = texts.extract::<PyRef<'_, PyStringTensor>>() {
             let st_clone = st.inner.clone();
             py.detach(|| {
-                crate::bpe_train::train_bpe_from_string_tensor(
-                    &st_clone,
+                crate::bpe_train::train_bpe_corpus(
+                    st_clone.len(),
+                    |i| st_clone.get(i),
                     vocab_size,
                     min_frequency,
                     specials,
                     cfg,
+                    superbpe_transition_vocab,
                 )
             })
             .map_err(to_py_err)?
         } else {
             let owned = extract_strings(texts)?;
             py.detach(|| {
-                let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
-                crate::bpe_train::train_bpe_from_texts(
-                    &refs,
+                crate::bpe_train::train_bpe_corpus(
+                    owned.len(),
+                    |i| owned.get(i).map(String::as_str),
                     vocab_size,
                     min_frequency,
                     specials,
                     cfg,
+                    superbpe_transition_vocab,
                 )
             })
             .map_err(to_py_err)?
@@ -274,7 +278,7 @@ impl PyFastBPETokenizer {
             let vocab_bytes: Vec<Vec<u8>> = (0..self.inner.vocab_size())
                 .map(|id| self.inner.token_bytes_pub(id as u32).to_vec())
                 .collect();
-            crate::bpe_train::export_hf_tokenizer_json(
+            crate::bpe_tiktoken::export_hf_tokenizer_json(
                 &vocab_bytes,
                 self.inner.merges_slice(),
                 self.inner.special_tokens_slice(),

@@ -175,3 +175,25 @@ def test_fast_bpe_rust_trainer_json_roundtrip_tiktoken_and_offsets() -> None:
     )
     assert tik.encode("high<|end|>") == [258, 259]
     assert tik.decode([258, 259], skip_special_tokens=True) == "high"
+
+
+def test_fast_bpe_superbpe_two_stage_curriculum_and_json_roundtrip() -> None:
+    docs = [
+        "by the way, the neural network processes data in parallel\n",
+        "in order to improve compression ratio for large language models\n",
+    ] * 80
+    st = StringTensor.from_list(docs)
+    std_tok = FastBPETokenizer.train(st, vocab_size=512, min_frequency=2)
+    sup_tok = FastBPETokenizer.train(
+        st,
+        vocab_size=512,
+        min_frequency=2,
+        superbpe_transition_vocab=384,
+    )
+    sample = "by the way, the neural network processes data in parallel\n"
+    std_ids = std_tok.encode(sample)
+    sup_ids = sup_tok.encode(sample)
+    assert len(sup_ids) < len(std_ids)
+    assert sup_tok.decode(sup_ids) == sample
+    reloaded = FastBPETokenizer.from_json(sup_tok.to_json())
+    assert reloaded.encode(sample) == sup_ids

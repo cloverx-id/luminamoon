@@ -183,43 +183,33 @@ impl FastBPETokenizer {
         })
     }
 
-    #[inline]
     pub fn id_to_token(&self, id: u32) -> Option<String> {
         let b = self.token_bytes(id);
         (!b.is_empty()).then(|| String::from_utf8_lossy(b).into_owned())
     }
-
-    #[inline]
     pub fn config(&self) -> TokenizerConfig {
         self.cfg
     }
-
-    #[inline]
     pub fn special_tokens_slice(&self) -> &[(String, u32)] {
         &self.special_tokens
     }
-
-    #[inline]
     pub fn token_byte_len(&self, id: u32) -> usize {
         self.token_bytes(id).len()
     }
-
     pub fn merges_slice(&self) -> &[(u32, u32, u32)] {
         &self.merges_list
     }
-
     pub fn token_bytes_pub(&self, id: u32) -> &[u8] {
         self.token_bytes(id)
     }
-
     pub fn encode_piece_standalone(&self, piece: &[u8], out: &mut Vec<u32>) {
         TLS_BPE.with(|cell| {
-            let mut scratch = cell.borrow_mut();
-            if scratch.tok_id != self.id {
-                scratch.cache.clear();
-                scratch.tok_id = self.id;
+            let mut s = cell.borrow_mut();
+            if s.tok_id != self.id {
+                s.cache.clear();
+                s.tok_id = self.id;
             }
-            self.encode_piece(piece, &mut scratch, out);
+            self.encode_piece(piece, &mut s, out);
         });
     }
 
