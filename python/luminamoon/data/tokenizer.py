@@ -140,6 +140,102 @@ class FastBPETokenizer:
             )
         )
 
+    @classmethod
+    def from_tiktoken_file(
+        cls,
+        path: str | Path,
+        *,
+        special_tokens: Sequence[tuple[str, int]] | None = None,
+        pretokenizer: str = "digit3",
+        normalizer: str = "none",
+        lowercase: bool = False,
+        split_digits: bool = False,
+        split_punctuation: bool = False,
+    ) -> FastBPETokenizer:
+        """Loads an OpenAI `.tiktoken` base64 rank file directly in Rust."""
+        if _RawFastBPETokenizer is None:
+            raise RuntimeError("FastBPETokenizer requires the native Rust extension.")
+        return cls(
+            _RawFastBPETokenizer.from_tiktoken_file(
+                str(path),
+                special_tokens=list(special_tokens) if special_tokens is not None else None,
+                pretokenizer=pretokenizer,
+                normalizer=normalizer,
+                lowercase=lowercase,
+                split_digits=split_digits,
+                split_punctuation=split_punctuation,
+            )
+        )
+
+    @classmethod
+    def from_tiktoken_str(
+        cls,
+        content: str,
+        *,
+        special_tokens: Sequence[tuple[str, int]] | None = None,
+        pretokenizer: str = "digit3",
+        normalizer: str = "none",
+        lowercase: bool = False,
+        split_digits: bool = False,
+        split_punctuation: bool = False,
+    ) -> FastBPETokenizer:
+        """Loads `.tiktoken` base64 rank lines from a string."""
+        if _RawFastBPETokenizer is None:
+            raise RuntimeError("FastBPETokenizer requires the native Rust extension.")
+        return cls(
+            _RawFastBPETokenizer.from_tiktoken_str(
+                content,
+                special_tokens=list(special_tokens) if special_tokens is not None else None,
+                pretokenizer=pretokenizer,
+                normalizer=normalizer,
+                lowercase=lowercase,
+                split_digits=split_digits,
+                split_punctuation=split_punctuation,
+            )
+        )
+
+    @classmethod
+    def train(
+        cls,
+        texts: Sequence[str] | StringTensor,
+        vocab_size: int,
+        *,
+        min_frequency: int = 2,
+        special_tokens: Sequence[str] | None = None,
+        pretokenizer: str = "byte_level",
+        normalizer: str = "none",
+        lowercase: bool = False,
+        add_prefix_space: bool = False,
+        split_digits: bool = True,
+        split_punctuation: bool = True,
+    ) -> FastBPETokenizer:
+        """Trains a Byte-Level BPE tokenizer directly in Rust + Rayon from a `StringTensor` or strings."""
+        if _RawFastBPETokenizer is None:
+            raise RuntimeError("FastBPETokenizer requires the native Rust extension.")
+        target = texts._raw if isinstance(texts, StringTensor) else texts
+        return cls(
+            _RawFastBPETokenizer.train(
+                target,
+                int(vocab_size),
+                min_frequency=int(min_frequency),
+                special_tokens=list(special_tokens) if special_tokens is not None else None,
+                pretokenizer=pretokenizer,
+                normalizer=normalizer,
+                lowercase=lowercase,
+                add_prefix_space=add_prefix_space,
+                split_digits=split_digits,
+                split_punctuation=split_punctuation,
+            )
+        )
+
+    def to_json(self) -> str:
+        """Serializes this tokenizer to a Hugging Face-compatible `tokenizer.json` string."""
+        return self._raw.to_json()
+
+    def encode_with_offsets(self, text: str) -> tuple[list[int], list[tuple[int, int]]]:
+        """Encodes `text` returning `(token_ids, [(start_byte, end_byte), ...])` UTF-8 byte spans."""
+        return self._raw.encode_with_offsets(text)
+
     @property
     def vocab_size(self) -> int:
         return self._raw.vocab_size
