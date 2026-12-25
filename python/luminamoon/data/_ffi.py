@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from ._stubs import (
+        ImageTensor,
         MinHashDeduplicator,
         QualityFilter,
         StateTracker,
@@ -15,8 +16,12 @@ if TYPE_CHECKING:
         clean_batch_records,
         clean_single_record,
         dataloader_cpu_isa,
+        dhash_hamming,
+        dhash_image_blobs,
+        filter_image_headers,
         fused_pipeline_process_batch,
         fused_pipeline_process_batch_indexed,
+        inspect_image_headers,
         serialize_table_to_bytes,
         suggest_closest_matches,
     )
@@ -58,6 +63,11 @@ else:
         QualityFilter = _rs_mod.QualityFilter
         MinHashDeduplicator = _rs_mod.MinHashDeduplicator
         StringTensor = _rs_mod.StringTensor
+        ImageTensor = _rs_mod.ImageTensor
+        inspect_image_headers = _rs_mod.inspect_image_headers
+        filter_image_headers = _rs_mod.filter_image_headers
+        dhash_image_blobs = _rs_mod.dhash_image_blobs
+        dhash_hamming = _rs_mod.dhash_hamming
         dataloader_cpu_isa = _rs_mod.dataloader_cpu_isa
         suggest_closest_matches = _rs_mod.suggest_closest_matches
         serialize_table_to_bytes = _rs_mod.serialize_table_to_bytes
@@ -73,6 +83,7 @@ else:
             exc,
         )
         from .fallbacks import (
+            ImageTensor,
             MinHashDeduplicator,
             QualityFilter,
             StateTracker,
@@ -82,13 +93,18 @@ else:
             clean_batch_records,
             clean_single_record,
             dataloader_cpu_isa,
+            dhash_hamming,
+            dhash_image_blobs,
+            filter_image_headers,
             fused_pipeline_process_batch,
             fused_pipeline_process_batch_indexed,
+            inspect_image_headers,
             serialize_table_to_bytes,
             suggest_closest_matches,
         )
 
 __all__ = [
+    "ImageTensor",
     "MinHashDeduplicator",
     "QualityFilter",
     "StateTracker",
@@ -98,6 +114,10 @@ __all__ = [
     "clean_batch_records",
     "clean_single_record",
     "dataloader_cpu_isa",
+    "dhash_hamming",
+    "dhash_image_blobs",
+    "filter_image_headers",
+    "inspect_image_headers",
     "fused_pipeline_process_batch",
     "fused_pipeline_process_batch_indexed",
     "serialize_table_to_bytes",

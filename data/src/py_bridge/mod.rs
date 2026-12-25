@@ -1,3 +1,4 @@
+mod image;
 mod pipeline;
 mod state;
 mod text;
@@ -8,6 +9,9 @@ use pyo3::prelude::*;
 
 use crate::error::DataLoaderError;
 
+pub use image::{
+    PyImageTensor, dhash_hamming, dhash_image_blobs, filter_image_headers, inspect_image_headers,
+};
 pub use pipeline::{
     clean_batch_records, clean_single_record, dataloader_cpu_isa, extract_py_columns_table,
     fused_pipeline_process_batch, fused_pipeline_process_batch_indexed, serialize_table_to_bytes,
@@ -33,6 +37,11 @@ pub fn register_dataloader_module(parent_module: &Bound<'_, PyModule>) -> PyResu
     parent_module.add_class::<PyQualityFilter>()?;
     parent_module.add_class::<PyMinHashDeduplicator>()?;
     parent_module.add_class::<PyStringTensor>()?;
+    parent_module.add_class::<PyImageTensor>()?;
+    parent_module.add_function(wrap_pyfunction!(inspect_image_headers, parent_module)?)?;
+    parent_module.add_function(wrap_pyfunction!(filter_image_headers, parent_module)?)?;
+    parent_module.add_function(wrap_pyfunction!(dhash_image_blobs, parent_module)?)?;
+    parent_module.add_function(wrap_pyfunction!(dhash_hamming, parent_module)?)?;
     parent_module.add_function(wrap_pyfunction!(dataloader_cpu_isa, parent_module)?)?;
     parent_module.add_function(wrap_pyfunction!(suggest_closest_matches, parent_module)?)?;
     parent_module.add_function(wrap_pyfunction!(serialize_table_to_bytes, parent_module)?)?;

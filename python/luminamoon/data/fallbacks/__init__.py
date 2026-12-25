@@ -8,6 +8,13 @@ from .fused import (
     fused_pipeline_process_batch_indexed,
 )
 from .helpers import dataloader_cpu_isa, suggest_closest_matches
+from .image import (
+    ImageTensor,
+    dhash_hamming,
+    dhash_image_blobs,
+    filter_image_headers,
+    inspect_image_headers,
+)
 from .masker import PIIMasker
 from .minhash import MinHashDeduplicator
 from .quality import QualityFilter
@@ -16,6 +23,7 @@ from .string_tensor import RustStringTensor, StringTensor
 from .tracker import StateTracker
 
 __all__ = [
+    "ImageTensor",
     "MinHashDeduplicator",
     "PIIMasker",
     "QualityFilter",
@@ -28,8 +36,12 @@ __all__ = [
     "clean_batch_records",
     "clean_single_record",
     "dataloader_cpu_isa",
+    "dhash_hamming",
+    "dhash_image_blobs",
+    "filter_image_headers",
     "fused_pipeline_process_batch",
     "fused_pipeline_process_batch_indexed",
+    "inspect_image_headers",
     "serialize_table_to_bytes",
     "suggest_closest_matches",
 ]

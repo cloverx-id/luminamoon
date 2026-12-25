@@ -209,7 +209,124 @@ def fused_pipeline_process_batch_indexed(
 ) -> tuple[StringTensor, list[int]]: ...
 
 
+class ImageTensor:
+    @staticmethod
+    def decode_batch(blobs: Sequence[bytes], max_pixels: int = 67_108_864) -> ImageTensor: ...
+    @staticmethod
+    def decode_resize_batch(
+        blobs: Sequence[bytes],
+        out_h: int,
+        out_w: int,
+        mode: str = "resize",
+        filter: str = "bilinear",
+        resize_shorter: int = 0,
+        scale_min: float = 0.08,
+        scale_max: float = 1.0,
+        ratio_min: float = 0.75,
+        ratio_max: float = 1.3333333333333333,
+        seed: int = 0,
+        pad_value: int = 0,
+        max_pixels: int = 67_108_864,
+    ) -> ImageTensor: ...
+    @staticmethod
+    def decode_resize_files(
+        paths: Sequence[str],
+        out_h: int,
+        out_w: int,
+        mode: str = "resize",
+        filter: str = "bilinear",
+        resize_shorter: int = 0,
+        scale_min: float = 0.08,
+        scale_max: float = 1.0,
+        ratio_min: float = 0.75,
+        ratio_max: float = 1.3333333333333333,
+        seed: int = 0,
+        pad_value: int = 0,
+        max_pixels: int = 67_108_864,
+    ) -> ImageTensor: ...
+    @staticmethod
+    def decode_resize_into(
+        blobs: Sequence[bytes],
+        dst_ptr: int,
+        dst_len: int,
+        out_h: int,
+        out_w: int,
+        mode: str = "resize",
+        filter: str = "bilinear",
+        resize_shorter: int = 0,
+        scale_min: float = 0.08,
+        scale_max: float = 1.0,
+        ratio_min: float = 0.75,
+        ratio_max: float = 1.3333333333333333,
+        seed: int = 0,
+        pad_value: int = 0,
+        max_pixels: int = 67_108_864,
+    ) -> None: ...
+    @staticmethod
+    def decode_resize_files_into(
+        paths: Sequence[str],
+        dst_ptr: int,
+        dst_len: int,
+        out_h: int,
+        out_w: int,
+        mode: str = "resize",
+        filter: str = "bilinear",
+        resize_shorter: int = 0,
+        scale_min: float = 0.08,
+        scale_max: float = 1.0,
+        ratio_min: float = 0.75,
+        ratio_max: float = 1.3333333333333333,
+        seed: int = 0,
+        pad_value: int = 0,
+        max_pixels: int = 67_108_864,
+    ) -> None: ...
+    def resize(
+        self,
+        out_h: int,
+        out_w: int,
+        mode: str = "resize",
+        filter: str = "bilinear",
+        resize_shorter: int = 0,
+        scale_min: float = 0.08,
+        scale_max: float = 1.0,
+        ratio_min: float = 0.75,
+        ratio_max: float = 1.3333333333333333,
+        seed: int = 0,
+        pad_value: int = 0,
+    ) -> ImageTensor: ...
+    def dhash(self) -> list[int]: ...
+    def __len__(self) -> int: ...
+    @property
+    def nbytes(self) -> int: ...
+    @property
+    def is_uniform(self) -> bool: ...
+    @property
+    def uniform_shape(self) -> tuple[int, int, int, int] | None: ...
+    @property
+    def shapes(self) -> list[tuple[int, int, int]]: ...
+    @property
+    def data_ptr(self) -> int: ...
+    def to_bytes(self) -> bytes: ...
+    def image_bytes(self, index: int) -> bytes: ...
+    def copy_into_ptr(self, dst_ptr: int, dst_len: int) -> None: ...
+
+
+def inspect_image_headers(blobs: Sequence[bytes]) -> list[tuple[bool, int, int, str]]: ...
+def filter_image_headers(
+    blobs: Sequence[bytes],
+    min_width: int = 1,
+    min_height: int = 1,
+    max_width: int = 0,
+    max_height: int = 0,
+    min_aspect: float = 0.0,
+    max_aspect: float = 0.0,
+) -> list[bool]: ...
+def dhash_image_blobs(blobs: Sequence[bytes], max_pixels: int = 67_108_864) -> list[int]: ...
+def dhash_hamming(a: int, b: int) -> int: ...
+
+
 __all__ = [
+    "ImageTensor",
     "MinHashDeduplicator",
     "QualityFilter",
     "StateTracker",
@@ -219,8 +336,12 @@ __all__ = [
     "clean_batch_records",
     "clean_single_record",
     "dataloader_cpu_isa",
+    "dhash_hamming",
+    "dhash_image_blobs",
+    "filter_image_headers",
     "fused_pipeline_process_batch",
     "fused_pipeline_process_batch_indexed",
+    "inspect_image_headers",
     "serialize_table_to_bytes",
     "suggest_closest_matches",
 ]
