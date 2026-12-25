@@ -1,4 +1,4 @@
-"""Fused Triton GPU kernels and PyTorch autograd fallback for H-Net EMA dechunking scan."""
+"""Fused 2D-tiled Triton GPU, Rust SIMD CPU, and PyTorch autograd kernels for H-Net EMA dechunking scan."""
 
 from __future__ import annotations
 
@@ -23,14 +23,18 @@ elif is_triton_available():
     import triton
     import triton.language as tl
 
+    @triton.jit
+    def _ema_affine_combine(a1, b1, a2, b2):
+        return a2 * a1, a2 * b1 + b2
+
     @triton.autotune(
         configs=[
-            triton.Config({"BLOCK_D": 64}, num_warps=2),
-            triton.Config({"BLOCK_D": 128}, num_warps=4),
-            triton.Config({"BLOCK_D": 256}, num_warps=4),
-            triton.Config({"BLOCK_D": 256}, num_warps=8),
+            triton.Config({"TILE_M": 8, "BLOCK_D": 64}, num_warps=2, num_stages=2),
+            triton.Config({"TILE_M": 16, "BLOCK_D": 64}, num_warps=2, num_stages=2),
+            triton.Config({"TILE_M": 32, "BLOCK_D": 128}, num_warps=4, num_stages=2),
+            triton.Config({"TILE_M": 16, "BLOCK_D": 128}, num_warps=4, num_stages=2),
         ],
-        key=["D"],
+        key=["M", "D"],
     )
     @triton.jit
     def _hnet_ema_scan_fwd_kernel(
@@ -45,38 +49,65 @@ elif is_triton_available():
         stride_pm,
         stride_ob,
         stride_om,
+        TILE_M: tl.constexpr,
         BLOCK_D: tl.constexpr,
     ):
         pid_b = tl.program_id(0)
         pid_d = tl.program_id(1)
         cols = pid_d * BLOCK_D + tl.arange(0, BLOCK_D)
         mask_d = cols < D
+        offs_m = tl.arange(0, TILE_M)
 
         z_base = z_ptr + pid_b.to(tl.int64) * stride_zb
         p_base = p_ptr + pid_b.to(tl.int64) * stride_pb
         o_base = out_ptr + pid_b.to(tl.int64) * stride_ob
 
-        # j = 0: z_bar_0 = z_0
-        acc = tl.load(z_base + cols, mask=mask_d, other=0.0).to(tl.float32)
-        tl.store(o_base + cols, acc, mask=mask_d)
+        carry = tl.zeros([BLOCK_D], dtype=tl.float32)
 
-        # j = 1..M-1: z_bar_j = p_j * z_j + (1 - p_j) * z_bar_{j-1}
-        for j in range(1, M):
-            pj = tl.load(p_base + j.to(tl.int64) * stride_pm).to(tl.float32)
-            zj = tl.load(z_base + j.to(tl.int64) * stride_zm + cols, mask=mask_d, other=0.0).to(
-                tl.float32
+        for m0 in range(0, M, TILE_M):
+            ms = m0 + offs_m
+            mask_m = ms < M
+            mask_2d = mask_m[:, None] & mask_d[None, :]
+
+            z_tile = tl.load(
+                z_base + ms[:, None].to(tl.int64) * stride_zm + cols[None, :],
+                mask=mask_2d,
+                other=0.0,
+            ).to(tl.float32)
+            p_vec = tl.load(
+                p_base + ms.to(tl.int64) * stride_pm,
+                mask=mask_m,
+                other=0.0,
+            ).to(tl.float32)
+
+            # j == 0: a = 0, b = z_0; j > 0: a = 1 - p_j, b = p_j * z_j
+            is_zero = ms == 0
+            a_vec = tl.where(is_zero, 0.0, 1.0 - p_vec)
+            b_tile = tl.where(is_zero[:, None], z_tile, p_vec[:, None] * z_tile)
+            a_tile = tl.broadcast_to(a_vec[:, None], [TILE_M, BLOCK_D])
+
+            a_scan, b_scan = tl.associative_scan(
+                (a_tile, b_tile), axis=0, combine_fn=_ema_affine_combine
             )
-            acc = pj * zj + (1.0 - pj) * acc
-            tl.store(o_base + j.to(tl.int64) * stride_om + cols, acc, mask=mask_d)
+            out_tile = a_scan * carry[None, :] + b_scan
+
+            tl.store(
+                o_base + ms[:, None].to(tl.int64) * stride_om + cols[None, :],
+                out_tile,
+                mask=mask_2d,
+            )
+
+            is_last = offs_m == (TILE_M - 1)
+            carry = tl.sum(tl.where(is_last[:, None], out_tile, 0.0), axis=0)
 
     @triton.autotune(
         configs=[
-            triton.Config({"BLOCK_D": 64}, num_warps=2),
-            triton.Config({"BLOCK_D": 128}, num_warps=4),
-            triton.Config({"BLOCK_D": 256}, num_warps=4),
-            triton.Config({"BLOCK_D": 256}, num_warps=8),
+            triton.Config({"TILE_M": 8, "BLOCK_D": 64}, num_warps=2, num_stages=2),
+            triton.Config({"TILE_M": 16, "BLOCK_D": 64}, num_warps=2, num_stages=2),
+            triton.Config({"TILE_M": 32, "BLOCK_D": 128}, num_warps=4, num_stages=2),
+            triton.Config({"TILE_M": 16, "BLOCK_D": 128}, num_warps=4, num_stages=2),
         ],
-        key=["D"],
+        key=["M", "D"],
         reset_to_zero=["dp_part_ptr"],
     )
     @triton.jit
@@ -100,12 +131,14 @@ elif is_triton_available():
         stride_om,
         stride_dzb,
         stride_dzm,
+        TILE_M: tl.constexpr,
         BLOCK_D: tl.constexpr,
     ):
         pid_b = tl.program_id(0)
         pid_d = tl.program_id(1)
         cols = pid_d * BLOCK_D + tl.arange(0, BLOCK_D)
         mask_d = cols < D
+        offs_m = tl.arange(0, TILE_M)
 
         go_base = go_ptr + pid_b.to(tl.int64) * stride_gob
         z_base = z_ptr + pid_b.to(tl.int64) * stride_zb
@@ -114,36 +147,68 @@ elif is_triton_available():
         dz_base = dz_ptr + pid_b.to(tl.int64) * stride_dzb
         dp_base = dp_part_ptr + pid_b.to(tl.int64) * M * num_d_blocks + pid_d
 
+        num_tiles = (M + TILE_M - 1) // TILE_M
         carry = tl.zeros([BLOCK_D], dtype=tl.float32)
 
-        for step in range(0, M - 1):
-            j = M - 1 - step
-            gj = (
-                tl.load(go_base + j.to(tl.int64) * stride_gom + cols, mask=mask_d, other=0.0).to(
-                    tl.float32
-                )
-                + carry
-            )
-            pj = tl.load(p_base + j.to(tl.int64) * stride_pm).to(tl.float32)
-            zj = tl.load(z_base + j.to(tl.int64) * stride_zm + cols, mask=mask_d, other=0.0).to(
-                tl.float32
-            )
-            prev_o = tl.load(
-                o_base + (j - 1).to(tl.int64) * stride_om + cols, mask=mask_d, other=0.0
+        for tile_idx in range(0, num_tiles):
+            m0 = (num_tiles - 1 - tile_idx) * TILE_M
+            ms = m0 + offs_m
+            mask_m = ms < M
+            mask_2d = mask_m[:, None] & mask_d[None, :]
+
+            go_tile = tl.load(
+                go_base + ms[:, None].to(tl.int64) * stride_gom + cols[None, :],
+                mask=mask_2d,
+                other=0.0,
             ).to(tl.float32)
 
-            dz_j = pj * gj
-            tl.store(dz_base + j.to(tl.int64) * stride_dzm + cols, dz_j, mask=mask_d)
+            # Reverse recurrence: g_j = go_j + (1 - p_{j+1}) * g_{j+1}, with a_j = 0 at j >= M - 1.
+            ms_next = ms + 1
+            mask_next = ms_next < M
+            p_next = tl.load(
+                p_base + ms_next.to(tl.int64) * stride_pm,
+                mask=mask_next,
+                other=1.0,
+            ).to(tl.float32)
+            a_vec = tl.where(mask_next, 1.0 - p_next, 0.0)
+            a_tile = tl.broadcast_to(a_vec[:, None], [TILE_M, BLOCK_D])
 
-            dp_j = tl.sum(tl.where(mask_d, gj * (zj - prev_o), 0.0), axis=0)
-            tl.store(dp_base + j.to(tl.int64) * num_d_blocks, dp_j)
+            a_scan, b_scan = tl.associative_scan(
+                (a_tile, go_tile), axis=0, combine_fn=_ema_affine_combine, reverse=True
+            )
+            g_tile = a_scan * carry[None, :] + b_scan
 
-            carry = (1.0 - pj) * gj
+            p_vec = tl.load(
+                p_base + ms.to(tl.int64) * stride_pm,
+                mask=mask_m,
+                other=0.0,
+            ).to(tl.float32)
+            z_tile = tl.load(
+                z_base + ms[:, None].to(tl.int64) * stride_zm + cols[None, :],
+                mask=mask_2d,
+                other=0.0,
+            ).to(tl.float32)
+            ms_prev = tl.maximum(ms - 1, 0)
+            prev_o_tile = tl.load(
+                o_base + ms_prev[:, None].to(tl.int64) * stride_om + cols[None, :],
+                mask=mask_2d,
+                other=0.0,
+            ).to(tl.float32)
 
-        # j = 0: z_bar_0 = z_0, so dz_0 = go_0 + carry and dp_0 = 0
-        g0 = tl.load(go_base + cols, mask=mask_d, other=0.0).to(tl.float32) + carry
-        tl.store(dz_base + cols, g0, mask=mask_d)
-        tl.store(dp_base, 0.0)
+            is_zero = ms == 0
+            dz_tile = tl.where(is_zero[:, None], g_tile, p_vec[:, None] * g_tile)
+            tl.store(
+                dz_base + ms[:, None].to(tl.int64) * stride_dzm + cols[None, :],
+                dz_tile,
+                mask=mask_2d,
+            )
+
+            dp_contrib = tl.where(mask_2d & (~is_zero[:, None]), g_tile * (z_tile - prev_o_tile), 0.0)
+            dp_vec = tl.sum(dp_contrib, axis=1)
+            tl.store(dp_base + ms.to(tl.int64) * num_d_blocks, dp_vec, mask=mask_m)
+
+            is_first = offs_m == 0
+            carry = tl.sum(tl.where(is_first[:, None], g_tile, 0.0), axis=0)
 
 
 def _ema_scan_eager_fwd(z: torch.Tensor, p: torch.Tensor) -> torch.Tensor:
@@ -195,6 +260,7 @@ class _HNetEMAScanFn(torch.autograd.Function):
         if B == 0 or M == 0 or D == 0:
             ctx.save_for_backward(z_c, p_c, z_c)
             ctx.use_triton = False
+            ctx.use_rust_cpu = False
             return z_c.clone()
 
         use_triton = (
@@ -211,6 +277,7 @@ class _HNetEMAScanFn(torch.autograd.Function):
             and p_c.device.type == "cpu"
             and z_c.dtype in (torch.float32, torch.bfloat16, torch.float16)
         )
+
         if use_triton:
             out = torch.empty_like(z_c)
             grid = lambda meta: (B, (D + meta["BLOCK_D"] - 1) // meta["BLOCK_D"])
@@ -227,7 +294,7 @@ class _HNetEMAScanFn(torch.autograd.Function):
                 out.stride(0),
                 out.stride(1),
             )
-        elif use_rust_cpu:
+        elif use_rust_cpu and _RS_EMA_FWD is not None:
             z_f32 = z_c if z_c.dtype == torch.float32 else z_c.float().contiguous()
             p_f32 = p_c if p_c.dtype == torch.float32 else p_c.float().contiguous()
             out_f32 = torch.empty_like(z_f32)
@@ -252,7 +319,6 @@ class _HNetEMAScanFn(torch.autograd.Function):
         go_c = grad_out.contiguous()
         if ctx.use_triton and go_c.is_cuda:
             dz = torch.empty_like(z_c)
-            # Allocate enough partial slots for the smallest autotune BLOCK_D (64).
             max_d_blocks = (D + 63) // 64
             dp_part = torch.zeros((B, M, max_d_blocks), device=z_c.device, dtype=torch.float32)
 

@@ -17,6 +17,8 @@ import torch.nn.functional as F
 from luminamoon.nn import RaNorm
 
 from ._dynamic_chunking_kernels import hnet_ema_scan
+from ._dynamic_chunking_pack_kernels import hnet_chunk_pack, hnet_dechunk_upsample
+from ._dynamic_chunking_router_kernels import hnet_cosine_router
 
 
 def hnet_ratio_loss(
@@ -79,6 +81,9 @@ class DynamicChunkState:
     p_chunks: torch.Tensor
     chunk_pad_mask: torch.Tensor
     ratio_loss: torch.Tensor
+    chunk_idx: torch.Tensor | None = None
+    chunk_starts: torch.Tensor | None = None
+    counts: torch.Tensor | None = None
 
 
 class DynamicChunkingRouter(nn.Module):
@@ -116,10 +121,16 @@ class DynamicChunkingRouter(nn.Module):
         B, L, _ = x.shape
         if B == 0 or L == 0:
             raise ValueError(f"Expected non-empty batch and sequence length, got {tuple(x.shape)}")
-        ones = torch.ones((B, 1), device=x.device, dtype=x.dtype)
         if L == 1:
-            p = ones
+            p = torch.ones((B, 1), device=x.device, dtype=x.dtype)
+        elif x.is_cuda:
+            # Fuse W_q and W_k into one contiguous GEMM so x is read from VRAM once.
+            qk_weight = torch.cat([self.w_q.weight, self.w_k.weight], dim=0)
+            qk = F.linear(x, qk_weight)
+            q_raw, k_raw = qk.split(self.d_model, dim=-1)
+            p = hnet_cosine_router(q_raw, k_raw, eps=self.eps)
         else:
+            ones = torch.ones((B, 1), device=x.device, dtype=x.dtype)
             q = F.normalize(self.w_q(x[:, 1:]), dim=-1, eps=self.eps)
             k = F.normalize(self.w_k(x[:, :-1]), dim=-1, eps=self.eps)
             cos_sim = (q * k).sum(dim=-1).clamp(-1.0, 1.0)
@@ -159,7 +170,6 @@ class DynamicChunker(nn.Module):
         valid_mask: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, DynamicChunkState]:
         """Compresses `[B, L, D]` into `[B, M_max, D]` latent chunks at learned boundaries."""
-        B, L, D = x.shape
         h_enc = self.norm(x)
         b_hard, p, ratio_loss = self.router(h_enc, valid_mask=valid_mask)
 
@@ -167,15 +177,8 @@ class DynamicChunker(nn.Module):
         counts = b_bool.sum(dim=1)
         m_max = int(counts.clamp(min=1).max().item())
 
-        # Vectorized chunk packing (zero per-row Python loop): map each selected position to its slot.
         slot_idx = (b_bool.long().cumsum(dim=1) - 1).clamp(0, m_max - 1)
-        b_idx, t_idx = torch.nonzero(b_bool, as_tuple=True)
-        s_idx = slot_idx[b_idx, t_idx]
-
-        z_chunks = torch.zeros((B, m_max, D), device=x.device, dtype=x.dtype)
-        p_chunks = torch.ones((B, m_max), device=x.device, dtype=x.dtype)
-        z_chunks[b_idx, s_idx] = h_enc[b_idx, t_idx]
-        p_chunks[b_idx, s_idx] = p[b_idx, t_idx]
+        z_chunks, p_chunks, chunk_starts = hnet_chunk_pack(h_enc, p, b_bool, slot_idx, m_max)
         chunk_pad_mask = torch.arange(m_max, device=x.device).unsqueeze(0) >= counts.unsqueeze(1)
 
         state = DynamicChunkState(
@@ -185,6 +188,9 @@ class DynamicChunker(nn.Module):
             p_chunks=p_chunks,
             chunk_pad_mask=chunk_pad_mask,
             ratio_loss=ratio_loss,
+            chunk_idx=slot_idx,
+            chunk_starts=chunk_starts,
+            counts=counts,
         )
         return z_chunks, state
 
@@ -192,15 +198,21 @@ class DynamicChunker(nn.Module):
         """Applies fused EMA smoothing scan, causal upsampling, STE confidence scaling, and skip."""
         z_bar = hnet_ema_scan(z_latent, state.p_chunks)
         m_max = z_bar.size(1)
-        chunk_idx = (state.b_hard.long().cumsum(dim=1) - 1).clamp(0, m_max - 1)
-        z_up = torch.gather(z_bar, 1, chunk_idx.unsqueeze(-1).expand(-1, -1, self.d_model))
-
-        c_soft = state.b_hard * state.p + (1.0 - state.b_hard) * (1.0 - state.p)
-        c_ste = c_soft + (1.0 - c_soft).detach()
-        out = c_ste.unsqueeze(-1) * z_up
-        if self.skip_proj is not None:
-            out = out + self.skip_proj(state.h_enc)
-        return out
+        chunk_idx = (
+            state.chunk_idx
+            if state.chunk_idx is not None
+            else (state.b_hard.long().cumsum(dim=1) - 1).clamp(0, m_max - 1)
+        )
+        skip = self.skip_proj(state.h_enc) if self.skip_proj is not None else None
+        return hnet_dechunk_upsample(
+            z_bar,
+            state.p,
+            skip,
+            chunk_idx,
+            state.b_hard,
+            state.chunk_starts,
+            state.counts,
+        )
 
     def forward(
         self,

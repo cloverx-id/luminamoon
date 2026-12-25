@@ -89,8 +89,7 @@ fn ema_fwd_row_scalar_tail(
     for c in start_c..d {
         let mut acc = z[c];
         out[c] = acc;
-        for j in 1..m {
-            let pj = p[j];
+        for (j, &pj) in p.iter().enumerate().take(m).skip(1) {
             let off = j * d + c;
             acc = pj * z[off] + (1.0 - pj) * acc;
             out[off] = acc;
@@ -225,6 +224,7 @@ fn ema_bwd_step_scalar(
     dp_sum
 }
 
+#[allow(clippy::too_many_arguments)]
 fn ema_bwd_row(
     go: &[f32],
     z: &[f32],
