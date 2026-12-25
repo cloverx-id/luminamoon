@@ -91,16 +91,7 @@ Starting with `v2.0.0`, the GitHub Pages documentation site publishes versioned 
 
 When a bug fix or security patch is needed on an active or Security-Only `2.x` branch (for example, releasing `2.1.1` while `development` is already on `2.2.x`), maintainers follow a `development`-first backport workflow so fixes are never lost on newer releases:
 
-```mermaid
-flowchart LR
-    A["Land & verify fix on development"] --> B{"Need backport to older supported 2.x?"}
-    B -->|"No (latest minor)"| C["Bump patch on release line & tag v2.Y.Z"]
-    B -->|"Yes (e.g. runtime bridge branch)"| D["Create topic branch from release/2.Y (or latest v2.Y.Z tag)"]
-    D --> E["git cherry-pick -x COMMIT_SHA"]
-    E --> F["Sync version to 2.Y.Z & update changelog"]
-    F --> G["Pass CI, security checks & independent review"]
-    G --> H["Merge PR into release/2.Y, tag v2.Y.Z & publish advisory"]
-```
+![Maintainer patch and backport workflow for the 2.x release lifecycle](../assets/diagrams/release_backport_workflow.svg)
 
 ### Step-by-Step Checklist for Maintainers
 

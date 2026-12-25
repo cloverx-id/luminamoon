@@ -8,39 +8,7 @@ Technical architecture overview of **Lumina Moon (`luminamoon` `v2.1.1`, LuminaV
 
 `luminamoon` is structured as three composable core subsystems (`luminamoon.data`, `luminamoon.nn`, `luminamoon.optimizer`), an offline/diagnostic CLI (`luminamoon.cli`), and an isolated opt-in research namespace (`luminamoon.experimental`) that reuses production primitives one-way without altering stable `2.x` contracts:
 
-```mermaid
-flowchart LR
-    subgraph PY["Python Public Layer (Lazy PEP 562 Imports)"]
-        DATA_PY["luminamoon.data\nDataPipeline, SequencePacker, TokenBatch"]
-        NN_PY["luminamoon.nn\nRa-Family, QRoPE, ReversibleDKD, CausalMemoryTap"]
-        OPT_PY["luminamoon.optimizer\nLuminaV, AutoTune, InBackwardController"]
-        CLI_PY["luminamoon.cli\nhelp, doctor, setup"]
-        EXP_PY["luminamoon.experimental (Opt-In)\nOne-Way Reuse -> Production"]
-    end
-
-    subgraph GPU["Python GPU Execution (CUDA / ROCm / XPU / MPS)"]
-        NN_TRITON["Triton JIT Kernels (nn/kernels/) & cuBLAS LCE"]
-        OPT_GPU["backends/gpu.py -> Triton JIT Multi-Tensor / PyTorch Eager + FSDP Sync"]
-    end
-
-    subgraph RUST["Shared Native Extension (_luminamoon_optimizer_rs, PyO3 abi3t, py.detach)"]
-        DATA_RS["luminamoon-dataloader\nSIMD Clean, Quality, XXH3-128 WAL, StringTensor, LMDL v2"]
-        OPT_RS["luminav-dispatch\nTriton AOT (182 ELF64) | CubeCL (opt-in) | Rayon SIMD | Scalar"]
-    end
-
-    DATA_PY -->|"TokenBatch (input_ids, doc_ids, pos_ids)"| NN_PY
-    NN_PY -->|"Parameter Gradients"| OPT_PY
-    DATA_PY --> DATA_RS
-    NN_PY --> NN_TRITON
-    NN_PY -->|"FP32 CPU SIMD / CubeCL"| OPT_RS
-    OPT_PY -->|"GPU Tensors"| OPT_GPU
-    OPT_PY -->|"Host CPU Tensors / NumPy"| OPT_RS
-    EXP_PY -. "one-way reuse" .-> DATA_PY
-    EXP_PY -. "one-way reuse" .-> NN_PY
-    EXP_PY -. "one-way reuse" .-> OPT_PY
-    CLI_PY -. "probes" .-> OPT_GPU
-    CLI_PY -. "probes" .-> OPT_RS
-```
+![Lumina Moon unified system architecture](../assets/diagrams/unified_system_architecture.svg)
 
 For an interactive layer-by-layer schematic of the `luminamoon.nn` backbone and training loop, see the [Ra-Family Architecture Explorer](../nn/architecture.md).
 
@@ -48,22 +16,7 @@ For an interactive layer-by-layer schematic of the `luminamoon.nn` backbone and 
 
 ## 1. LuminaV Optimizer Architecture & Dispatch (`optimizer/`)
 
-```mermaid
-flowchart TD
-    PyGPU["PyTorch GPU Tensors (CUDA / ROCm / XPU / MPS)"] --> GPUDir["Python GPU Dispatcher (backends/gpu.py + FSDP Sync)"]
-    GPUDir --> TritonJIT["Triton JIT Multi-Tensor Kernels (CUDA / ROCm / XPU)"]
-    GPUDir --> Eager["PyTorch Eager Fallback (Any PyTorch Device)"]
-
-    PyCPU["PyTorch CPU Tensors (Host Memory)"] --> FFI["LuminaV PyO3 abi3t FFI (py.detach)"]
-    NumPy["NumPy 2.x Arrays (Buffer Protocol)"] --> FFI
-    FFI --> Dispatcher["Rust Hardware Capability Dispatcher (luminav-dispatch)"]
-    Dispatcher --> TritonAOT["Triton AOT ELF64 GPU (CUDA / ROCm, N >= 16,384, cautious=True)"]
-    Dispatcher --> CubeCL["CubeCL Portable GPU (WGPU/Vulkan/Metal/CUDA/HIP, N >= 16,384)"]
-    Dispatcher --> SIMD["Rayon CPU SIMD (AVX-512 / AVX2 / NEON)"]
-    Dispatcher --> Scalar["Reference Scalar Core (Fallback)"]
-
-    TritonJIT & Eager & TritonAOT & CubeCL & SIMD & Scalar --> Math["CLM, TD-CLM & Triangle Family (T1/T2) Update (Math v2.0.0)"]
-```
+![LuminaV Optimizer multi-backend execution and dispatch hierarchy](../assets/diagrams/optimizer_architecture_dispatch.svg)
 
 ### Optimizer Rust Workspace Crates (`optimizer/crates/`)
 
@@ -78,16 +31,7 @@ flowchart TD
 
 ## 2. Lumina Moon Data Engine Architecture & SIMD Core (`data/`)
 
-```mermaid
-flowchart TD
-    Raw["Raw Text Batch / Document Stream"] --> Cleaner["1. TextCleaner (AVX-512 / AVX2 / NEON SIMD)"]
-    Cleaner --> Quality["2. QualityFilter (Shannon Entropy & Symbol Ratio)"]
-    Quality --> Dedup["3. StreamDeduplicator (XXH3-128 WAL) & MinHash"]
-    Dedup --> Masker["4. PIIMasker (Code-Safe Sanitizer)"]
-    Masker --> Tensor["5. StringTensor (StringView16 + Arrow PyCapsule / GPU)"]
-    Tensor --> Export["Arrow IPC / Polars / PyTorch / SequencePacker"]
-    Tensor --> Checkpoint["6. StateTracker (256B LMDL v2 Ping-Pong CRC32)"]
-```
+![Lumina Moon Data Engine 6-stage SIMD and zero-copy pipeline](../assets/diagrams/data_engine_pipeline.svg)
 
 ### Data Engine Rust Modules (`data/src/`)
 

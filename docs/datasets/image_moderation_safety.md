@@ -18,13 +18,7 @@ Two companion Hugging Face repositories under **`cloverx-id`** designed for two-
 
 ## Architecture & Handling Notes
 
-```mermaid
-flowchart LR
-    Img["Input Image"] --> Gate["Stage 1: Gatekeeper Classifier (Safe vs. Unsafe)"]
-    Gate -->|Safe| Allow["Allow / Standard Path"]
-    Gate -->|Unsafe| Spec["Stage 2: Specialist Classifier (Granular Hazard Category)"]
-    Spec --> Policy["Safety Policy Action / Audit Log"]
-```
+![Visual safety and moderation two-stage cascaded classifier](../assets/diagrams/dataset_image_moderation_pipeline.svg)
 
 - **Class Index Verification**: When unpacking `DATASET_GATEKEEPER.zip` or `DATASET_SPECIALIST.zip` into standard vision loaders (e.g., `torchvision.datasets.ImageFolder`), explicitly inspect and pin `class_to_idx` before training to avoid silent label-index swaps.
 - **Controlled Storage**: Store unpacked archives in access-controlled research directories excluded from public logs, screenshots, or unencrypted backups.

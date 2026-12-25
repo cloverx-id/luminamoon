@@ -23,22 +23,7 @@ LuminaV is a numerical optimization library for low-precision training (native B
 
 The runtime dispatcher selects the execution backend based on tensor device, memory size, and available hardware:
 
-```mermaid
-flowchart TD
-    PyGPU["PyTorch GPU Tensors (CUDA / ROCm / XPU / MPS)"] --> GPUDir["Python GPU Dispatcher (backends/gpu.py + FSDP Sync)"]
-    GPUDir --> TritonJIT["Triton JIT Multi-Tensor Kernels (CUDA / ROCm / XPU)"]
-    GPUDir --> Eager["PyTorch Eager Fallback (Any PyTorch Device)"]
-
-    PyCPU["PyTorch CPU Tensors (Host Memory)"] --> FFI["LuminaV PyO3 abi3t FFI (py.detach)"]
-    NumPy["NumPy 2.x Arrays (Buffer Protocol)"] --> FFI
-    FFI --> Dispatcher["Rust Hardware Capability Dispatcher (luminav-dispatch)"]
-    Dispatcher --> TritonAOT["Triton AOT ELF64 GPU (CUDA / ROCm, N >= 16,384, cautious=True)"]
-    Dispatcher --> CubeCL["CubeCL Portable GPU (WGPU/Vulkan/Metal/CUDA/HIP, N >= 16,384)"]
-    Dispatcher --> SIMD["Rayon CPU SIMD (AVX-512 / AVX2 / NEON)"]
-    Dispatcher --> Scalar["Reference Scalar Core (Fallback)"]
-
-    TritonJIT & Eager & TritonAOT & CubeCL & SIMD & Scalar --> Math["CLM, TD-CLM & Triangle Family (T1/T2) Update (Math v2.0.0)"]
-```
+![LuminaV Optimizer multi-backend execution and dispatch hierarchy](../docs/assets/diagrams/optimizer_architecture_dispatch.svg)
 
 ## Workspace Crate Structure
 

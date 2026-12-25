@@ -11,14 +11,7 @@ The FFI bridge extracts raw physical memory addresses directly (`Float32` buffer
 - **NumPy 2.x**: `tensor.__array_interface__['data'][0]` or `ctypes.data`.
 - **PyTorch**: `tensor.data_ptr()`.
 
-```mermaid
-flowchart LR
-    PyTorch["PyTorch Tensor (data_ptr)"] --> Validate["Verify Alignment & Anti-Aliasing"]
-    NumPy["NumPy Array (__array_interface__)"] --> Validate
-    Validate --> Detach["Valid Pointers: Release GIL (py.detach)"]
-    Validate --> Error["Aliased / Misaligned: Raise ValueError"]
-    Detach --> Mutate["In-Place Rust Slice Update (&mut [f32])"]
-```
+![PyO3 abi3t FFI bridge pointer validation and GIL-free mutation](../../assets/diagrams/optimize_pyo3_ffi.svg)
 
 ---
 
