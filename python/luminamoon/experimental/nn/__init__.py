@@ -4,6 +4,7 @@ from .dynamic_erf import DynamicRaErf, ra_erf
 from .fp4_2d import FP4TranspositionInvariantLinear, quantize_fp4_2d_block
 from .hadamard import HadamardKVCacheQuantizer, HadamardRaNorm, hadamard_transform
 from .kernels import is_triton_h16_available, triton_h16_transform
+from .mtp import MTPDepthBlock, MTPOutput, MultiTokenPrediction
 from .precision_wrapper import (
     PrecisionMode,
     PrecisionWrapper,
@@ -22,6 +23,9 @@ __all__ = [
     "FP4TranspositionInvariantLinear",
     "HadamardKVCacheQuantizer",
     "HadamardRaNorm",
+    "MTPDepthBlock",
+    "MTPOutput",
+    "MultiTokenPrediction",
     "PrecisionMode",
     "PrecisionWrapper",
     "QuaternionLinear",
