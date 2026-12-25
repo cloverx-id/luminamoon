@@ -1,134 +1,166 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-use hashbrown::HashMap;
 use rayon::prelude::*;
-use serde_json::json;
 
 use crate::bpe_cache::{FastMap, TokenizerConfig, pair_key};
 use crate::bpe_norm::{NormalizerMode, normalize_text};
-use crate::bpe_pretok::{PreTokenizerMode, bytes_to_gpt2_token, for_each_piece};
+use crate::bpe_pretok::{PreTokenizerMode, for_each_piece};
 use crate::bpe_tokenizer::FastBPETokenizer;
 use crate::error::{DataLoaderError, Result};
-use crate::string_tensor::StringTensor;
 
 struct WordEntry {
     ids: Vec<u32>,
     count: i64,
 }
 
-fn count_pieces_in_text(text: &str, cfg: TokenizerConfig, acc: &mut HashMap<Vec<u8>, u64>) {
+#[inline]
+fn is_borrowed_piece_fast_path(cfg: TokenizerConfig) -> bool {
+    cfg.normalizer == NormalizerMode::None && !cfg.lowercase && !cfg.add_prefix_space
+}
+
+fn count_pieces_owned(text: &str, cfg: TokenizerConfig, acc: &mut FastMap<Vec<u8>, u64>) {
     if text.is_empty() {
         return;
     }
     let norm = normalize_text(text, cfg.normalizer, cfg.lowercase);
     let seg = norm.as_ref();
-    let mut record = |piece: &[u8]| {
-        if piece.is_empty() || piece.len() > 256 {
-            return;
+    let owned = (cfg.add_prefix_space && !seg.starts_with(' ')).then(|| format!(" {seg}"));
+    let target = owned.as_deref().unwrap_or(seg);
+    for_each_piece(
+        target,
+        cfg.pretokenizer,
+        cfg.split_digits,
+        cfg.split_punctuation,
+        |piece| {
+            if !piece.is_empty() && piece.len() <= 256 {
+                if let Some(cnt) = acc.get_mut(piece) {
+                    *cnt += 1;
+                } else {
+                    acc.insert(piece.to_vec(), 1);
+                }
+            }
+        },
+    );
+}
+
+#[inline]
+fn count_pieces_borrowed<'a>(
+    text: &'a str,
+    cfg: TokenizerConfig,
+    acc: &mut FastMap<&'a [u8], u64>,
+) {
+    if text.is_empty() {
+        return;
+    }
+    let base = text.as_bytes();
+    let base_ptr = base.as_ptr() as usize;
+    for_each_piece(
+        text,
+        cfg.pretokenizer,
+        cfg.split_digits,
+        cfg.split_punctuation,
+        |piece| {
+            if piece.is_empty() || piece.len() > 256 {
+                return;
+            }
+            let off = (piece.as_ptr() as usize) - base_ptr;
+            *acc.entry(&base[off..off + piece.len()]).or_insert(0) += 1;
+        },
+    );
+}
+
+fn count_superbpe_chunks(text: &str, cfg: TokenizerConfig, acc: &mut FastMap<String, u64>) {
+    if text.is_empty() {
+        return;
+    }
+    let norm = normalize_text(text, cfg.normalizer, cfg.lowercase);
+    let seg = norm.as_ref();
+    let owned = (cfg.add_prefix_space && !seg.starts_with(' ')).then(|| format!(" {seg}"));
+    let target = owned.as_deref().unwrap_or(seg);
+    for line in target.split_inclusive('\n') {
+        let mut start = 0;
+        while start < line.len() {
+            let mut end = (start + 256).min(line.len());
+            while end < line.len() && !line.is_char_boundary(end) {
+                end += 1;
+            }
+            // Match inference boundaries (PreTokenizerMode::None + configured digit/punct isolation).
+            for_each_piece(
+                &line[start..end],
+                PreTokenizerMode::None,
+                cfg.split_digits,
+                cfg.split_punctuation,
+                |piece| {
+                    if let Ok(s) = std::str::from_utf8(piece)
+                        && !s.is_empty()
+                    {
+                        if let Some(cnt) = acc.get_mut(s) {
+                            *cnt += 1;
+                        } else {
+                            acc.insert(s.to_owned(), 1);
+                        }
+                    }
+                },
+            );
+            start = end;
         }
-        if let Some(cnt) = acc.get_mut(piece) {
-            *cnt += 1;
-        } else {
-            acc.insert(piece.to_vec(), 1);
-        }
-    };
-    if cfg.add_prefix_space && !seg.starts_with(' ') {
-        let mut prefixed = String::with_capacity(seg.len() + 1);
-        prefixed.push(' ');
-        prefixed.push_str(seg);
-        for_each_piece(
-            &prefixed,
-            cfg.pretokenizer,
-            cfg.split_digits,
-            cfg.split_punctuation,
-            &mut record,
-        );
-    } else {
-        for_each_piece(
-            seg,
-            cfg.pretokenizer,
-            cfg.split_digits,
-            cfg.split_punctuation,
-            &mut record,
-        );
     }
 }
 
-fn train_from_piece_counts(
-    piece_counts: HashMap<Vec<u8>, u64>,
-    vocab_size: usize,
+fn push_pair_word(pair_words: &mut FastMap<u64, Vec<u32>>, pk: u64, w_idx: u32) {
+    let list = pair_words.entry(pk).or_default();
+    if list.last().copied() != Some(w_idx) {
+        list.push(w_idx);
+    }
+}
+
+/// Runs incremental delta-only BPE merges on `words` up to `target_merges` new tokens.
+fn run_bpe_merges(
+    mut words: Vec<WordEntry>,
+    vocab: &mut Vec<(Vec<u8>, u32)>,
+    id_bytes: &mut Vec<Vec<u8>>,
+    merges: &mut Vec<(u32, u32, u32)>,
+    target_merges: usize,
     min_frequency: u64,
-    special_tokens: Vec<String>,
-    cfg: TokenizerConfig,
-) -> Result<(
-    FastBPETokenizer,
-    Vec<(Vec<u8>, u32)>,
-    Vec<(u32, u32, u32)>,
-    Vec<(String, u32)>,
-)> {
-    let min_vocab = 256 + special_tokens.len();
-    if vocab_size < min_vocab {
-        return Err(DataLoaderError::InvalidConfig(format!(
-            "vocab_size ({vocab_size}) must be at least 256 + len(special_tokens) ({min_vocab})"
-        )));
-    }
-    let num_merges = vocab_size - min_vocab;
-
-    // Base 256-byte alphabet: IDs 0..256.
-    let mut vocab: Vec<(Vec<u8>, u32)> = (0u32..256u32).map(|b| (vec![b as u8], b)).collect();
-    let mut id_bytes: Vec<Vec<u8>> = (0u8..=255u8).map(|b| vec![b]).collect();
-
-    let mut words: Vec<WordEntry> = Vec::with_capacity(piece_counts.len());
-    for (piece, count) in piece_counts {
-        if piece.len() < 2 {
-            continue;
-        }
-        let ids: Vec<u32> = piece.into_iter().map(|b| b as u32).collect();
-        words.push(WordEntry {
-            ids,
-            count: count as i64,
-        });
-    }
-
+) {
+    let min_freq = min_frequency.clamp(1, i64::MAX as u64) as i64;
+    let cap = (words.len() * 2).max(16_384);
     let mut pair_counts: FastMap<u64, i64> =
-        FastMap::with_capacity_and_hasher(16_384, Default::default());
-    let mut pair_words: FastMap<u64, Vec<usize>> =
-        FastMap::with_capacity_and_hasher(16_384, Default::default());
+        FastMap::with_capacity_and_hasher(cap, Default::default());
+    let mut pair_words: FastMap<u64, Vec<u32>> =
+        FastMap::with_capacity_and_hasher(cap, Default::default());
 
     for (w_idx, w) in words.iter().enumerate() {
         for win in w.ids.windows(2) {
             let pk = pair_key(win[0], win[1]);
             *pair_counts.entry(pk).or_insert(0) += w.count;
-            pair_words.entry(pk).or_default().push(w_idx);
+            push_pair_word(&mut pair_words, pk, w_idx as u32);
         }
     }
 
     let mut heap: BinaryHeap<(i64, Reverse<u64>)> = BinaryHeap::with_capacity(pair_counts.len());
     for (&pk, &cnt) in &pair_counts {
-        if cnt >= min_frequency as i64 {
+        if cnt >= min_freq {
             heap.push((cnt, Reverse(pk)));
         }
     }
 
-    let mut merges: Vec<(u32, u32, u32)> = Vec::with_capacity(num_merges);
     let mut touched_pairs: Vec<u64> = Vec::with_capacity(64);
-
-    for _ in 0..num_merges {
-        // Pop highest-frequency non-stale pair from max-heap.
-        let mut chosen: Option<(u64, i64)> = None;
+    for _ in 0..target_merges {
+        let mut chosen: Option<u64> = None;
         while let Some((cnt, Reverse(pk))) = heap.pop() {
             let cur = pair_counts.get(&pk).copied().unwrap_or(0);
             if cur != cnt {
                 continue;
             }
-            if cur < min_frequency as i64 {
+            if cur < min_freq {
                 break;
             }
-            chosen = Some((pk, cur));
+            chosen = Some(pk);
             break;
         }
-        let Some((best_pk, _)) = chosen else {
+        let Some(best_pk) = chosen else {
             break;
         };
 
@@ -147,65 +179,152 @@ fn train_from_piece_counts(
         let Some(mut affected) = pair_words.remove(&best_pk) else {
             continue;
         };
-        affected.sort_unstable();
-        affected.dedup();
+        if affected.len() > 1 {
+            affected.sort_unstable();
+            affected.dedup();
+        }
         touched_pairs.clear();
 
+        // Delta-only neighbor update: only touch boundary pairs adjacent to merged positions.
         for w_idx in affected {
-            let w = &mut words[w_idx];
-            if w.ids.len() < 2 {
+            let w = &mut words[w_idx as usize];
+            let n = w.ids.len();
+            if n < 2 {
                 continue;
             }
-            let mut has_pair = false;
-            for i in 0..(w.ids.len() - 1) {
-                if w.ids[i] == left && w.ids[i + 1] == right {
-                    has_pair = true;
-                    break;
-                }
-            }
-            if !has_pair {
-                continue;
-            }
+            let c = w.count;
+            let (mut r, mut wr) = (0usize, 0usize);
+            let mut prev_merged = false;
 
-            // Subtract old adjacent pairs for this word.
-            for win in w.ids.windows(2) {
-                let pk = pair_key(win[0], win[1]);
-                if pk != best_pk {
-                    *pair_counts.entry(pk).or_insert(0) -= w.count;
-                    touched_pairs.push(pk);
-                }
-            }
-
-            // Merge all non-overlapping occurrences of (left, right) -> new_id in place.
-            let (mut r, mut wr, n) = (0, 0, w.ids.len());
             while r < n {
                 if r + 1 < n && w.ids[r] == left && w.ids[r + 1] == right {
+                    if wr > 0 {
+                        let prev = w.ids[wr - 1];
+                        if !prev_merged {
+                            let old_pk = pair_key(prev, left);
+                            if old_pk != best_pk {
+                                *pair_counts.entry(old_pk).or_insert(0) -= c;
+                                touched_pairs.push(old_pk);
+                            }
+                        }
+                        let new_pk = pair_key(prev, new_id);
+                        *pair_counts.entry(new_pk).or_insert(0) += c;
+                        push_pair_word(&mut pair_words, new_pk, w_idx);
+                        touched_pairs.push(new_pk);
+                    }
+                    if r + 2 < n {
+                        let next = w.ids[r + 2];
+                        let old_pk = pair_key(right, next);
+                        if old_pk != best_pk {
+                            *pair_counts.entry(old_pk).or_insert(0) -= c;
+                            touched_pairs.push(old_pk);
+                        }
+                    }
                     w.ids[wr] = new_id;
+                    wr += 1;
                     r += 2;
+                    prev_merged = true;
                 } else {
-                    w.ids[wr] = w.ids[r];
+                    let cur = w.ids[r];
+                    if prev_merged {
+                        let prev = w.ids[wr - 1];
+                        let new_pk = pair_key(prev, cur);
+                        *pair_counts.entry(new_pk).or_insert(0) += c;
+                        push_pair_word(&mut pair_words, new_pk, w_idx);
+                        touched_pairs.push(new_pk);
+                    }
+                    w.ids[wr] = cur;
+                    wr += 1;
                     r += 1;
+                    prev_merged = false;
                 }
-                wr += 1;
             }
             w.ids.truncate(wr);
-
-            // Add new adjacent pairs for this word.
-            for win in w.ids.windows(2) {
-                let pk = pair_key(win[0], win[1]);
-                *pair_counts.entry(pk).or_insert(0) += w.count;
-                pair_words.entry(pk).or_default().push(w_idx);
-                touched_pairs.push(pk);
-            }
         }
 
-        touched_pairs.sort_unstable();
-        touched_pairs.dedup();
+        if touched_pairs.len() > 1 {
+            touched_pairs.sort_unstable();
+            touched_pairs.dedup();
+        }
         for &pk in &touched_pairs {
             let cnt = pair_counts.get(&pk).copied().unwrap_or(0);
-            if cnt >= min_frequency as i64 {
+            if cnt >= min_freq {
                 heap.push((cnt, Reverse(pk)));
             }
+        }
+    }
+}
+
+fn build_trained_tokenizer(
+    words_stage1: Vec<WordEntry>,
+    superbpe_chunks: Option<FastMap<String, u64>>,
+    vocab_size: usize,
+    min_frequency: u64,
+    special_tokens: Vec<String>,
+    cfg: TokenizerConfig,
+    superbpe_transition_vocab: Option<usize>,
+) -> Result<FastBPETokenizer> {
+    let min_vocab = 256 + special_tokens.len();
+    if vocab_size < min_vocab {
+        return Err(DataLoaderError::InvalidConfig(format!(
+            "vocab_size ({vocab_size}) must be at least 256 + len(special_tokens) ({min_vocab})"
+        )));
+    }
+    let total_merges = vocab_size - min_vocab;
+    let stage1_merges = match superbpe_transition_vocab {
+        Some(t) if t >= 256 && t <= vocab_size - special_tokens.len() => t - 256,
+        Some(t) => {
+            return Err(DataLoaderError::InvalidConfig(format!(
+                "superbpe_transition_vocab ({t}) must be in [256, {}]",
+                vocab_size - special_tokens.len()
+            )));
+        }
+        None => total_merges,
+    };
+
+    let mut vocab: Vec<(Vec<u8>, u32)> = (0u32..256u32).map(|b| (vec![b as u8], b)).collect();
+    let mut id_bytes: Vec<Vec<u8>> = (0u8..=255u8).map(|b| vec![b]).collect();
+    let mut merges: Vec<(u32, u32, u32)> = Vec::with_capacity(total_merges);
+
+    run_bpe_merges(
+        words_stage1,
+        &mut vocab,
+        &mut id_bytes,
+        &mut merges,
+        stage1_merges,
+        min_frequency,
+    );
+
+    let mut final_cfg = cfg;
+    if let (Some(_), Some(chunks)) = (superbpe_transition_vocab, superbpe_chunks) {
+        let stage2_merges = total_merges.saturating_sub(merges.len());
+        if stage2_merges > 0 && !chunks.is_empty() {
+            let mut s1_cfg = cfg;
+            s1_cfg.add_prefix_space = false;
+            let stage1_tok =
+                FastBPETokenizer::from_parts(vocab.clone(), merges.clone(), Vec::new(), s1_cfg)?;
+            let chunk_vec: Vec<(String, u64)> = chunks.into_iter().collect();
+            let words_stage2: Vec<WordEntry> = chunk_vec
+                .par_iter()
+                .filter_map(|(chunk, count)| {
+                    let mut ids = Vec::with_capacity(chunk.len() / 2);
+                    stage1_tok.encode_into(chunk, &mut ids);
+                    (ids.len() >= 2).then_some(WordEntry {
+                        ids,
+                        count: *count as i64,
+                    })
+                })
+                .collect();
+            run_bpe_merges(
+                words_stage2,
+                &mut vocab,
+                &mut id_bytes,
+                &mut merges,
+                stage2_merges,
+                min_frequency,
+            );
+            // SuperBPE inference disables whitespace pre-splitting so superwords merge across spaces.
+            final_cfg.pretokenizer = PreTokenizerMode::None;
         }
     }
 
@@ -215,172 +334,90 @@ fn train_from_piece_counts(
         id_bytes.push(st.as_bytes().to_vec());
         specials_with_ids.push((st, id));
     }
-
-    let tok = FastBPETokenizer::from_parts(
-        vocab.clone(),
-        merges.clone(),
-        specials_with_ids.clone(),
-        cfg,
-    )?;
-    Ok((tok, vocab, merges, specials_with_ids))
+    FastBPETokenizer::from_parts(vocab, merges, specials_with_ids, final_cfg)
 }
 
-/// Trains a Byte-Level BPE [`FastBPETokenizer`] in parallel from a slice of strings.
-pub fn train_bpe_from_texts(
-    texts: &[&str],
-    vocab_size: usize,
-    min_frequency: u64,
-    special_tokens: Vec<String>,
-    cfg: TokenizerConfig,
-) -> Result<FastBPETokenizer> {
-    let counts = texts
-        .par_iter()
-        .fold(HashMap::new, |mut acc, &text| {
-            count_pieces_in_text(text, cfg, &mut acc);
-            acc
-        })
-        .reduce(HashMap::new, |mut a, b| {
-            for (k, v) in b {
-                *a.entry(k).or_insert(0) += v;
-            }
-            a
-        });
-    let (tok, _, _, _) =
-        train_from_piece_counts(counts, vocab_size, min_frequency, special_tokens, cfg)?;
-    Ok(tok)
-}
-
-/// Trains a Byte-Level BPE [`FastBPETokenizer`] directly from a [`StringTensor`] in parallel.
-pub fn train_bpe_from_string_tensor(
-    st: &StringTensor,
-    vocab_size: usize,
-    min_frequency: u64,
-    special_tokens: Vec<String>,
-    cfg: TokenizerConfig,
-) -> Result<FastBPETokenizer> {
-    let counts = (0..st.len())
+fn fold_chunks<K, F>(n: usize, cap: usize, f: F) -> FastMap<K, u64>
+where
+    K: Eq + std::hash::Hash + Send,
+    F: Fn(usize, &mut FastMap<K, u64>) + Sync,
+{
+    let threads = rayon::current_num_threads().max(1);
+    let chunk_size = n.div_ceil(threads).max(64);
+    let maps: Vec<FastMap<K, u64>> = (0..n.div_ceil(chunk_size))
         .into_par_iter()
-        .fold(HashMap::new, |mut acc, i| {
-            if let Some(s) = st.get(i) {
-                count_pieces_in_text(s, cfg, &mut acc);
+        .map(|c| {
+            let (s, e) = (c * chunk_size, ((c + 1) * chunk_size).min(n));
+            let mut acc = FastMap::with_capacity_and_hasher(cap, Default::default());
+            for i in s..e {
+                f(i, &mut acc);
             }
             acc
         })
-        .reduce(HashMap::new, |mut a, b| {
-            for (k, v) in b {
-                *a.entry(k).or_insert(0) += v;
-            }
-            a
-        });
-    let (tok, _, _, _) =
-        train_from_piece_counts(counts, vocab_size, min_frequency, special_tokens, cfg)?;
-    Ok(tok)
+        .collect();
+    let mut iter = maps.into_iter();
+    let mut merged = iter.next().unwrap_or_default();
+    for m in iter {
+        for (k, v) in m {
+            *merged.entry(k).or_insert(0) += v;
+        }
+    }
+    merged
 }
 
-/// Serializes a tokenizer's vocabulary, merges, specials, and config into Hugging Face `tokenizer.json`.
-pub fn export_hf_tokenizer_json(
-    vocab_bytes: &[Vec<u8>],
-    merges: &[(u32, u32, u32)],
-    special_tokens: &[(String, u32)],
+pub fn train_bpe_corpus<'a, F>(
+    n: usize,
+    get: F,
+    vocab_size: usize,
+    min_frequency: u64,
+    special_tokens: Vec<String>,
     cfg: TokenizerConfig,
-) -> Result<String> {
-    let mut vocab_map = serde_json::Map::with_capacity(vocab_bytes.len());
-    for (id, raw) in vocab_bytes.iter().enumerate() {
-        if !raw.is_empty() {
-            vocab_map.insert(bytes_to_gpt2_token(raw), json!(id));
-        }
-    }
-    for (st, id) in special_tokens {
-        vocab_map.insert(st.clone(), json!(id));
-    }
-
-    let merge_list: Vec<serde_json::Value> = merges
-        .iter()
-        .filter_map(|&(l, r, _)| {
-            let lb = vocab_bytes.get(l as usize)?;
-            let rb = vocab_bytes.get(r as usize)?;
-            Some(json!([bytes_to_gpt2_token(lb), bytes_to_gpt2_token(rb)]))
+    superbpe_transition_vocab: Option<usize>,
+) -> Result<FastBPETokenizer>
+where
+    F: Fn(usize) -> Option<&'a str> + Sync,
+{
+    let words = if is_borrowed_piece_fast_path(cfg) {
+        fold_chunks(n, 4096, |i, acc| {
+            if let Some(t) = get(i) {
+                count_pieces_borrowed(t, cfg, acc);
+            }
         })
-        .collect();
-
-    let added_tokens: Vec<serde_json::Value> = special_tokens
-        .iter()
-        .map(|(content, id)| {
-            json!({
-                "id": id,
-                "content": content,
-                "single_word": false,
-                "lstrip": false,
-                "rstrip": false,
-                "normalized": false,
-                "special": true
-            })
+        .into_iter()
+        .filter(|(p, _)| p.len() >= 2)
+        .map(|(p, c)| WordEntry {
+            ids: p.iter().map(|&b| b as u32).collect(),
+            count: c as i64,
         })
-        .collect();
-
-    let normalizer = match (cfg.normalizer, cfg.lowercase) {
-        (NormalizerMode::None, false) => serde_json::Value::Null,
-        (mode, lower) => {
-            let mut norms = Vec::new();
-            match mode {
-                NormalizerMode::Nfc => norms.push(json!({"type": "NFC"})),
-                NormalizerMode::Nfkc => norms.push(json!({"type": "NFKC"})),
-                NormalizerMode::Nfd => norms.push(json!({"type": "NFD"})),
-                NormalizerMode::Nfkd => norms.push(json!({"type": "NFKD"})),
-                NormalizerMode::None => {}
-            }
-            if lower {
-                norms.push(json!({"type": "Lowercase"}));
-            }
-            if norms.len() == 1 {
-                norms.into_iter().next().unwrap()
-            } else {
-                json!({"type": "Sequence", "normalizers": norms})
-            }
-        }
-    };
-
-    let mut pretoks = Vec::new();
-    if cfg.split_digits {
-        pretoks.push(json!({"type": "Digits", "individual_digits": true}));
-    }
-    if cfg.split_punctuation {
-        pretoks.push(json!({"type": "Punctuation", "behavior": "Isolated"}));
-    }
-    pretoks.push(json!({
-        "type": "ByteLevel",
-        "add_prefix_space": cfg.add_prefix_space,
-        "trim_offsets": true,
-        "use_regex": cfg.pretokenizer != PreTokenizerMode::None
-    }));
-    let pre_tokenizer = if pretoks.len() == 1 {
-        pretoks.into_iter().next().unwrap()
+        .collect()
     } else {
-        json!({"type": "Sequence", "pretokenizers": pretoks})
+        fold_chunks(n, 4096, |i, acc| {
+            if let Some(t) = get(i) {
+                count_pieces_owned(t, cfg, acc);
+            }
+        })
+        .into_iter()
+        .filter(|(p, _)| p.len() >= 2)
+        .map(|(p, c)| WordEntry {
+            ids: p.into_iter().map(|b| b as u32).collect(),
+            count: c as i64,
+        })
+        .collect()
     };
-
-    let doc = json!({
-        "version": "1.0",
-        "truncation": null,
-        "padding": null,
-        "added_tokens": added_tokens,
-        "normalizer": normalizer,
-        "pre_tokenizer": pre_tokenizer,
-        "post_processor": null,
-        "decoder": {"type": "ByteLevel", "add_prefix_space": cfg.add_prefix_space, "trim_offsets": true, "use_regex": true},
-        "model": {
-            "type": "BPE",
-            "dropout": null,
-            "unk_token": null,
-            "continuing_subword_prefix": null,
-            "end_of_word_suffix": null,
-            "fuse_unk": false,
-            "byte_fallback": cfg.byte_fallback,
-            "vocab": vocab_map,
-            "merges": merge_list
-        }
+    let chunks = superbpe_transition_vocab.map(|_| {
+        fold_chunks(n, 2048, |i, acc| {
+            if let Some(t) = get(i) {
+                count_superbpe_chunks(t, cfg, acc);
+            }
+        })
     });
-    serde_json::to_string_pretty(&doc).map_err(|e| {
-        DataLoaderError::InvalidConfig(format!("Failed to serialize tokenizer JSON: {e}"))
-    })
+    build_trained_tokenizer(
+        words,
+        chunks,
+        vocab_size,
+        min_frequency,
+        special_tokens,
+        cfg,
+        superbpe_transition_vocab,
+    )
 }

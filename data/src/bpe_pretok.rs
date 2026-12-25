@@ -423,6 +423,9 @@ pub fn detect_hf_pretokenizer(root: &Value) -> (PreTokenizerMode, bool, bool) {
                     .get("add_prefix_space")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
+                if sub.get("use_regex").and_then(Value::as_bool) == Some(false) {
+                    mode = PreTokenizerMode::None;
+                }
             } else if st == "Split"
                 && let Some(pat) = sub
                     .get("pattern")

@@ -208,8 +208,9 @@ class FastBPETokenizer:
         add_prefix_space: bool = False,
         split_digits: bool = True,
         split_punctuation: bool = True,
+        superbpe_transition_vocab: int | None = None,
     ) -> FastBPETokenizer:
-        """Trains a Byte-Level BPE tokenizer directly in Rust + Rayon from a `StringTensor` or strings."""
+        """Trains a Byte-Level BPE (or two-stage SuperBPE) tokenizer in Rust + Rayon."""
         if _RawFastBPETokenizer is None:
             raise RuntimeError("FastBPETokenizer requires the native Rust extension.")
         target = texts._raw if isinstance(texts, StringTensor) else texts
@@ -225,6 +226,7 @@ class FastBPETokenizer:
                 add_prefix_space=add_prefix_space,
                 split_digits=split_digits,
                 split_punctuation=split_punctuation,
+                superbpe_transition_vocab=superbpe_transition_vocab,
             )
         )
 
