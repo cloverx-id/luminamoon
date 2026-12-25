@@ -1,4 +1,6 @@
 use std::cell::RefCell;
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 use std::hash::{BuildHasherDefault, Hasher};
 
 use hashbrown::HashMap;
@@ -116,6 +118,7 @@ pub(crate) struct TlsBpeScratch {
     pub tok_id: u64,
     pub cache: FastMap<InlinePieceKey, InlineTokenVal>,
     pub work: Vec<u32>,
+    pub valid_pos: Vec<u8>,
 }
 
 impl TlsBpeScratch {
@@ -124,6 +127,7 @@ impl TlsBpeScratch {
             tok_id: 0,
             cache: FastMap::with_capacity_and_hasher(4096, Default::default()),
             work: Vec::with_capacity(128),
+            valid_pos: Vec::with_capacity(256),
         }
     }
 }
@@ -217,6 +221,85 @@ pub(crate) fn bpe_merge_into_work(
         }
         work.truncate(write);
     }
+}
+
+/// O(N log N) indexed doubly-linked-list + min-heap BPE merger.
+/// Matches both proper and improper (dynamic priority-queue) vocabularies.
+pub(crate) fn heap_bpe_merge_into_work(
+    piece: &[u8],
+    has_byte: &[bool; 256],
+    byte_to_id: &[u32; 256],
+    unk_id: Option<u32>,
+    pair_ranks: &FastMap<u64, (u32, u32)>,
+    work: &mut Vec<u32>,
+) {
+    const NONE: u32 = u32::MAX;
+    work.clear();
+    for &b in piece {
+        if has_byte[b as usize] {
+            work.push(byte_to_id[b as usize]);
+        } else if let Some(u) = unk_id {
+            work.push(u);
+        }
+    }
+    let n = work.len();
+    if n < 2 {
+        return;
+    }
+
+    let mut prev: Vec<u32> = (0..n)
+        .map(|i| if i == 0 { NONE } else { (i - 1) as u32 })
+        .collect();
+    let mut nxt: Vec<u32> = (0..n)
+        .map(|i| if i + 1 == n { NONE } else { (i + 1) as u32 })
+        .collect();
+    let mut alive = vec![1u8; n];
+    let mut heap: BinaryHeap<Reverse<(u32, u32, u32, u32)>> = BinaryHeap::with_capacity(n);
+
+    for i in 0..(n - 1) {
+        if let Some(&(r, mid)) = pair_ranks.get(&pair_key(work[i], work[i + 1])) {
+            heap.push(Reverse((r, i as u32, (i + 1) as u32, mid)));
+        }
+    }
+
+    while let Some(Reverse((r, l, ri, mid))) = heap.pop() {
+        let (lu, ru) = (l as usize, ri as usize);
+        if alive[lu] == 0 || alive[ru] == 0 || nxt[lu] != ri {
+            continue;
+        }
+        let Some(&(cur_r, cur_mid)) = pair_ranks.get(&pair_key(work[lu], work[ru])) else {
+            continue;
+        };
+        if cur_r != r || cur_mid != mid {
+            continue;
+        }
+        work[lu] = mid;
+        alive[ru] = 0;
+        let nn = nxt[ru];
+        nxt[lu] = nn;
+        if nn != NONE {
+            prev[nn as usize] = l;
+            if let Some(&(nr, nmid)) = pair_ranks.get(&pair_key(work[lu], work[nn as usize])) {
+                heap.push(Reverse((nr, l, nn, nmid)));
+            }
+        }
+        let pp = prev[lu];
+        if pp != NONE
+            && let Some(&(pr, pmid)) = pair_ranks.get(&pair_key(work[pp as usize], work[lu]))
+        {
+            heap.push(Reverse((pr, pp, l, pmid)));
+        }
+    }
+
+    let mut write = 0usize;
+    let mut cur = 0u32;
+    while cur != NONE {
+        let cu = cur as usize;
+        work[write] = work[cu];
+        write += 1;
+        cur = nxt[cu];
+    }
+    work.truncate(write);
 }
 
 pub(crate) fn find_next_special(
