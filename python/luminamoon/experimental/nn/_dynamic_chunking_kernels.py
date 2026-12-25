@@ -8,6 +8,14 @@ import torch
 
 from luminamoon.nn._compat import is_triton_available
 
+try:
+    from luminamoon.optimizer import _luminamoon_optimizer_rs as _rs_ext
+except Exception:
+    _rs_ext = None
+
+_RS_EMA_FWD: Any = getattr(_rs_ext, "hnet_ema_scan_fwd_f32_pyo3", None)
+_RS_EMA_BWD: Any = getattr(_rs_ext, "hnet_ema_scan_bwd_f32_pyo3", None)
+
 if TYPE_CHECKING:
     _hnet_ema_scan_fwd_kernel: Any = None
     _hnet_ema_scan_bwd_kernel: Any = None
@@ -195,6 +203,14 @@ class _HNetEMAScanFn(torch.autograd.Function):
             and p_c.is_cuda
             and z_c.dtype in (torch.float32, torch.bfloat16, torch.float16)
         )
+        use_rust_cpu = (
+            not use_triton
+            and _RS_EMA_FWD is not None
+            and _RS_EMA_BWD is not None
+            and z_c.device.type == "cpu"
+            and p_c.device.type == "cpu"
+            and z_c.dtype in (torch.float32, torch.bfloat16, torch.float16)
+        )
         if use_triton:
             out = torch.empty_like(z_c)
             grid = lambda meta: (B, (D + meta["BLOCK_D"] - 1) // meta["BLOCK_D"])
@@ -211,11 +227,18 @@ class _HNetEMAScanFn(torch.autograd.Function):
                 out.stride(0),
                 out.stride(1),
             )
+        elif use_rust_cpu:
+            z_f32 = z_c if z_c.dtype == torch.float32 else z_c.float().contiguous()
+            p_f32 = p_c if p_c.dtype == torch.float32 else p_c.float().contiguous()
+            out_f32 = torch.empty_like(z_f32)
+            _RS_EMA_FWD(z_f32, p_f32, out_f32, B, M, D)
+            out = out_f32 if z_c.dtype == torch.float32 else out_f32.to(z_c.dtype)
         else:
             out = _ema_scan_eager_fwd(z_c, p_c)
 
         ctx.save_for_backward(z_c, p_c, out)
         ctx.use_triton = use_triton
+        ctx.use_rust_cpu = use_rust_cpu
         return out
 
     @staticmethod
@@ -258,6 +281,18 @@ class _HNetEMAScanFn(torch.autograd.Function):
                 dz.stride(1),
             )
             dp = dp_part.sum(dim=-1).to(p_c.dtype)
+            return dz, dp
+
+        if getattr(ctx, "use_rust_cpu", False) and _RS_EMA_BWD is not None and go_c.device.type == "cpu":
+            go_f32 = go_c if go_c.dtype == torch.float32 else go_c.float().contiguous()
+            z_f32 = z_c if z_c.dtype == torch.float32 else z_c.float().contiguous()
+            p_f32 = p_c if p_c.dtype == torch.float32 else p_c.float().contiguous()
+            o_f32 = out if out.dtype == torch.float32 else out.float().contiguous()
+            dz_f32 = torch.empty_like(z_f32)
+            dp_f32 = torch.empty_like(p_f32)
+            _RS_EMA_BWD(go_f32, z_f32, p_f32, o_f32, dz_f32, dp_f32, B, M, D)
+            dz = dz_f32 if z_c.dtype == torch.float32 else dz_f32.to(z_c.dtype)
+            dp = dp_f32 if p_c.dtype == torch.float32 else dp_f32.to(p_c.dtype)
             return dz, dp
 
         return _ema_scan_eager_bwd(go_c, z_c, p_c, out)

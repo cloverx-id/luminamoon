@@ -163,23 +163,20 @@ class DynamicChunker(nn.Module):
         h_enc = self.norm(x)
         b_hard, p, ratio_loss = self.router(h_enc, valid_mask=valid_mask)
 
-        counts = b_hard.long().sum(dim=1).clamp(min=1)
-        m_max = int(counts.max().item())
+        b_bool = b_hard > 0.5
+        counts = b_bool.sum(dim=1)
+        m_max = int(counts.clamp(min=1).max().item())
+
+        # Vectorized chunk packing (zero per-row Python loop): map each selected position to its slot.
+        slot_idx = (b_bool.long().cumsum(dim=1) - 1).clamp(0, m_max - 1)
+        b_idx, t_idx = torch.nonzero(b_bool, as_tuple=True)
+        s_idx = slot_idx[b_idx, t_idx]
+
         z_chunks = torch.zeros((B, m_max, D), device=x.device, dtype=x.dtype)
         p_chunks = torch.ones((B, m_max), device=x.device, dtype=x.dtype)
-        chunk_pad_mask = torch.ones((B, m_max), device=x.device, dtype=torch.bool)
-
-        for i in range(B):
-            idx = torch.nonzero(b_hard[i] > 0.5, as_tuple=False).squeeze(-1)
-            m = idx.numel()
-            if m > 0:
-                z_chunks[i, :m] = h_enc[i, idx]
-                p_chunks[i, :m] = p[i, idx]
-                chunk_pad_mask[i, :m] = False
-            else:
-                z_chunks[i, 0] = h_enc[i, 0]
-                p_chunks[i, 0] = p[i, 0]
-                chunk_pad_mask[i, 0] = True
+        z_chunks[b_idx, s_idx] = h_enc[b_idx, t_idx]
+        p_chunks[b_idx, s_idx] = p[b_idx, t_idx]
+        chunk_pad_mask = torch.arange(m_max, device=x.device).unsqueeze(0) >= counts.unsqueeze(1)
 
         state = DynamicChunkState(
             h_enc=h_enc,
