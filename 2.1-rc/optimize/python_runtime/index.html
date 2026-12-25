@@ -2841,11 +2841,7 @@
 <p>The Python layer (<code>python/luminamoon/optimizer/</code>) integrates <code>LuminaV</code> with PyTorch and NumPy, splitting runtime concerns into focused modules (<code>luminav.py</code>, <code>in_backward.py</code>, <code>autotune.py</code>, <code>_model_profile.py</code>, <code>_lr_probe.py</code>, <code>config.py</code>, <code>constants.py</code>, <code>migration.py</code>, <code>buckets.py</code>, <code>standalone.py</code>, <code>state.py</code>, <code>torch_ops.py</code>, <code>validation.py</code>, <code>version.py</code>, and <code>backends/{gpu.py, eager.py, fsdp.py, numpy_backend.py, autotune.py, probe.py, triton/}</code>).</p>
 <hr />
 <h2 id="1-module-dispatch-structure">1. Module &amp; Dispatch Structure<a class="headerlink" href="#1-module-dispatch-structure" title="Permanent link">&para;</a></h2>
-<pre class="mermaid"><code>flowchart TD
-    Torch["TorchOptimizer (PyTorch Installed)"] --&gt; LuminaV["LuminaV (luminav.py)"]
-    Standalone["StandaloneOptimizer (NumPy Mode)"] --&gt; LuminaV
-    LuminaV --&gt; GPU["backends/gpu.py (Triton JIT, Eager &amp; FSDP)"]
-    LuminaV --&gt; CPU["PyO3 Rust Dispatcher (luminav.py) / backends/numpy_backend.py"]</code></pre>
+<p><img alt="LuminaV Python runtime and dual-mode optimizer hierarchy" src="../../assets/diagrams/optimize_python_runtime.svg" /></p>
 <hr />
 <h2 id="2-distributed-fsdp-collective-synchronization-backendsfsdppy-backendsgpupy">2. Distributed FSDP Collective Synchronization (<code>backends/fsdp.py</code> &amp; <code>backends/gpu.py</code>)<a class="headerlink" href="#2-distributed-fsdp-collective-synchronization-backendsfsdppy-backendsgpupy" title="Permanent link">&para;</a></h2>
 <p>When training across distributed GPU clusters with sharded parameters using PyTorch FSDP1, FSDP2 (<code>DTensor</code>), or HSDP (leave <code>fsdp_sync=False</code> for replicated DDP models, where every rank already holds full parameters and identical averaged gradients):</p>

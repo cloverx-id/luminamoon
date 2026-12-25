@@ -2783,11 +2783,7 @@
 </table>
 <hr />
 <h2 id="architecture-handling-notes">Architecture &amp; Handling Notes<a class="headerlink" href="#architecture-handling-notes" title="Permanent link">&para;</a></h2>
-<pre class="mermaid"><code>flowchart LR
-    Img["Input Image"] --&gt; Gate["Stage 1: Gatekeeper Classifier (Safe vs. Unsafe)"]
-    Gate --&gt;|Safe| Allow["Allow / Standard Path"]
-    Gate --&gt;|Unsafe| Spec["Stage 2: Specialist Classifier (Granular Hazard Category)"]
-    Spec --&gt; Policy["Safety Policy Action / Audit Log"]</code></pre>
+<p><img alt="Visual safety and moderation two-stage cascaded classifier" src="../../assets/diagrams/dataset_image_moderation_pipeline.svg" /></p>
 <ul>
 <li><strong>Class Index Verification</strong>: When unpacking <code>DATASET_GATEKEEPER.zip</code> or <code>DATASET_SPECIALIST.zip</code> into standard vision loaders (e.g., <code>torchvision.datasets.ImageFolder</code>), explicitly inspect and pin <code>class_to_idx</code> before training to avoid silent label-index swaps.</li>
 <li><strong>Controlled Storage</strong>: Store unpacked archives in access-controlled research directories excluded from public logs, screenshots, or unencrypted backups.</li>

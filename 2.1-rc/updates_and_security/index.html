@@ -3172,14 +3172,7 @@
 <hr />
 <h2 id="4-maintainer-patch-backport-workflow">4. Maintainer Patch &amp; Backport Workflow<a class="headerlink" href="#4-maintainer-patch-backport-workflow" title="Permanent link">&para;</a></h2>
 <p>When a bug fix or security patch is needed on an active or Security-Only <code>2.x</code> branch (for example, releasing <code>2.1.1</code> while <code>development</code> is already on <code>2.2.x</code>), maintainers follow a <code>development</code>-first backport workflow so fixes are never lost on newer releases:</p>
-<pre class="mermaid"><code>flowchart LR
-    A["Land &amp; verify fix on development"] --&gt; B{"Need backport to older supported 2.x?"}
-    B --&gt;|"No (latest minor)"| C["Bump patch on release line &amp; tag v2.Y.Z"]
-    B --&gt;|"Yes (e.g. runtime bridge branch)"| D["Create topic branch from release/2.Y (or latest v2.Y.Z tag)"]
-    D --&gt; E["git cherry-pick -x COMMIT_SHA"]
-    E --&gt; F["Sync version to 2.Y.Z &amp; update changelog"]
-    F --&gt; G["Pass CI, security checks &amp; independent review"]
-    G --&gt; H["Merge PR into release/2.Y, tag v2.Y.Z &amp; publish advisory"]</code></pre>
+<p><img alt="Maintainer patch and backport workflow for the 2.x release lifecycle" src="../assets/diagrams/release_backport_workflow.svg" /></p>
 <h3 id="step-by-step-checklist-for-maintainers">Step-by-Step Checklist for Maintainers<a class="headerlink" href="#step-by-step-checklist-for-maintainers" title="Permanent link">&para;</a></h3>
 <ol>
 <li>

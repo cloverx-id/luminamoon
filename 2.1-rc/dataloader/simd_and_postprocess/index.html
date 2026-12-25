@@ -2816,14 +2816,7 @@
 <hr />
 <h2 id="3-parallel-rayon-normalization-pipeline-srcpostprocessrs">3. Parallel Rayon Normalization Pipeline (<code>src/postprocess.rs</code>)<a class="headerlink" href="#3-parallel-rayon-normalization-pipeline-srcpostprocessrs" title="Permanent link">&para;</a></h2>
 <p><code>TextCleaner</code> and <code>FusedPipeline</code> run parallel per-record sanitization across raw text batches:</p>
-<pre class="mermaid"><code>flowchart LR
-    Input["Raw Shard Bytes"] --&gt; Scan["SIMD Newline Scan (AVX-512BW / AVX2 / NEON)"]
-    Scan --&gt; Extract["Rayon Parallel JSON Field Extraction"]
-    Extract --&gt; Clean["Fast CRLF Normalization &amp; Whitespace Trim"]
-    Clean --&gt; Output["Valid Length: Normalized UTF-8 Batch"]
-    Clean --&gt; Truncate["Exceeds Max: Snap to UTF-8 Boundary"]
-    Truncate --&gt; Output
-    Clean --&gt; Drop["Below Min / Empty: Filter Out Record"]</code></pre>
+<p><img alt="SIMD scanner and parallel post-processing pipeline" src="../../assets/diagrams/dataloader_simd_postprocess.svg" /></p>
 <ul>
 <li><strong>Order-Preserving Parallel Execution</strong>: <code>process_batch_parallel_indexed</code> uses Rayon's indexed <code>par_iter().map(...)</code> to normalize batches across all CPU cores while preserving deterministic record ordering for <code>StreamCoordinate</code> progression.</li>
 </ul>

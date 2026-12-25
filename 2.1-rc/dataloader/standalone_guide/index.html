@@ -2986,16 +2986,7 @@
 <hr />
 <h2 id="1-modular-architecture-responsibilities">1. Modular Architecture &amp; Responsibilities<a class="headerlink" href="#1-modular-architecture-responsibilities" title="Permanent link">&para;</a></h2>
 <p>Lumina Moon Data focuses on in-memory text processing and deterministic state tracking, integrating with existing dataset readers:</p>
-<pre class="mermaid"><code>flowchart TD
-    HF["Hugging Face Streaming Dataset"] --&gt; Cleaner
-    Torch["PyTorch DataLoader"] --&gt; Cleaner
-    Custom["Python Generator / Iterables"] --&gt; Cleaner
-    Cleaner["1. TextCleaner (SIMD CRLF &amp; JSON)"] --&gt; Quality["2. QualityFilter (Entropy, Trigram, Symbol)"]
-    Quality --&gt; Dedup["3. Deduplicator (XXH3-128 WAL &amp; MinHash LSH)"]
-    Dedup --&gt; Masker["4. PIIMasker (Code-Safe Sanitizer)"]
-    Masker --&gt; Packer["5. DataPipeline &amp; SequencePacker (TokenBatch)"]
-    Packer --&gt; Tracker["6. StateTracker (LMDL v2 CRC32 &amp; .state.json)"]
-    Tracker --&gt; Consumer["GPU Model Training Step"]</code></pre>
+<p><img alt="Lumina Moon Data Engine 6-stage SIMD and zero-copy pipeline" src="../../assets/diagrams/data_engine_pipeline.svg" /></p>
 <hr />
 <h2 id="2-component-breakdown">2. Component Breakdown<a class="headerlink" href="#2-component-breakdown" title="Permanent link">&para;</a></h2>
 <table>
