@@ -8,18 +8,7 @@ Lumina Moon Data (`luminamoon.data`) provides text cleaning, SIMD normalization,
 
 Lumina Moon Data focuses on in-memory text processing and deterministic state tracking, integrating with existing dataset readers:
 
-```mermaid
-flowchart TD
-    HF["Hugging Face Streaming Dataset"] --> Cleaner
-    Torch["PyTorch DataLoader"] --> Cleaner
-    Custom["Python Generator / Iterables"] --> Cleaner
-    Cleaner["1. TextCleaner (SIMD CRLF & JSON)"] --> Quality["2. QualityFilter (Entropy, Trigram, Symbol)"]
-    Quality --> Dedup["3. Deduplicator (XXH3-128 WAL & MinHash LSH)"]
-    Dedup --> Masker["4. PIIMasker (Code-Safe Sanitizer)"]
-    Masker --> Packer["5. DataPipeline & SequencePacker (TokenBatch)"]
-    Packer --> Tracker["6. StateTracker (LMDL v2 CRC32 & .state.json)"]
-    Tracker --> Consumer["GPU Model Training Step"]
-```
+![Lumina Moon Data Engine 6-stage SIMD and zero-copy pipeline](../docs/assets/diagrams/data_engine_pipeline.svg)
 
 ---
 

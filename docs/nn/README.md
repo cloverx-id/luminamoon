@@ -233,57 +233,11 @@ These PyTorch modules are exported from `luminamoon.nn` alongside the Ra-Family 
 
 **Example Pipeline**
 
-```mermaid
-flowchart TB
-    subgraph IN["1. Input and Prefix Hub"]
-        TOK["Token States [B, S, D]"]
-        HUB["OrthogonalHub [B, H, D]"]
-        CAT["Prefix Concat [B, H+S, D]"]
-        TOK --> CAT
-        HUB --> CAT
-    end
-
-    subgraph CORE["2. Reversible DKD Core"]
-        SPLIT["Split (q, p) [B, H+S, D/2]"]
-        STACK["ReversibleDKDStack (LatentKV + QRoPE + RaSwiGLU/RaMoE)"]
-        MERGE["Concat (q, p) and Slice Hub [:, H:] -> [B, S, D]"]
-        SPLIT --> STACK --> MERGE
-    end
-
-    subgraph OUT["3. Readout and Next-Chunk Causal Memory"]
-        ROLL["ResidualRollout -> RaNorm (Current Chunk)"]
-        SLOT["SlotCrossAttention (Past Chunk -> Slots)"]
-        MEM["TwoTierMemory (L1 + Multi-Head L2)"]
-        GATE["DirectiveGate"]
-        NEXT["Next-Chunk Conditioning (CausalMemoryTap)"]
-        SLOT --> MEM --> GATE --> NEXT
-    end
-
-    CAT --> SPLIT
-    MERGE --> ROLL
-    MERGE -. "past chunk only" .-> SLOT
-```
+![Ra-Family backbone reversible DKD and causal memory architecture](../assets/diagrams/nn_reversible_dkd_pipeline.svg)
 
 **Single `ReversibleDKDBlock` Step (Drift-Kick-Drift; total length $L = H + S$ when prefixed by `OrthogonalHub`)**
 
-```mermaid
-flowchart TD
-    Q0["q [B, L, D/2]"]
-    P0["p [B, L, D/2]"]
-    D1["Drift 1: 0.5 * dt * drift_ffn(norm_p(p))"]
-    QH["q_half = q + D1"]
-    KICK["Kick: dt * LatentKVAttention(norm_q(q_half))"]
-    P1["p_next = p + KICK"]
-    D2["Drift 2: 0.5 * dt * drift_ffn(norm_p(p_next))"]
-    Q1["q_next = q_half + D2"]
-
-    P0 --> D1 --> QH
-    Q0 -. "+" .-> QH
-    QH --> KICK --> P1
-    P0 -. "+" .-> P1
-    P1 --> D2 --> Q1
-    QH -. "+" .-> Q1
-```
+![ReversibleDKDBlock symplectic Drift-Kick-Drift leapfrog step](../assets/diagrams/nn_dkd_leapfrog_step.svg)
 
 > **Chunked Long-Context Sizing Note**: When chaining `ReversibleDKDStack` with `SlotCrossAttention` and `TwoTierMemory` across chunks of length $L _ {\text{chunk}}$, keep `hub_size` at or below $15\%$ of $L _ {\text{chunk}}$, use $T$ terminals (`num_terminals`) and $K = 4$ slots per terminal (`slots_per_terminal`) with a compression ratio $R = L _ {\text{chunk}} / (T \cdot K) \in [4, 16]$, and cache past slot keys via `TwoTierMemory.encode_keys(...)` during repeated retrieval.
 
