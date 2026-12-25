@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from ._stubs import (
+        FastBPETokenizer,
         MinHashDeduplicator,
         QualityFilter,
         StateTracker,
@@ -58,6 +59,7 @@ else:
         QualityFilter = _rs_mod.QualityFilter
         MinHashDeduplicator = _rs_mod.MinHashDeduplicator
         StringTensor = _rs_mod.StringTensor
+        FastBPETokenizer = getattr(_rs_mod, "FastBPETokenizer", None)
         dataloader_cpu_isa = _rs_mod.dataloader_cpu_isa
         suggest_closest_matches = _rs_mod.suggest_closest_matches
         serialize_table_to_bytes = _rs_mod.serialize_table_to_bytes
@@ -87,8 +89,10 @@ else:
             serialize_table_to_bytes,
             suggest_closest_matches,
         )
+        FastBPETokenizer = None
 
 __all__ = [
+    "FastBPETokenizer",
     "MinHashDeduplicator",
     "QualityFilter",
     "StateTracker",

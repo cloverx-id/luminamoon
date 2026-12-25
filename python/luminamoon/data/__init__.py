@@ -24,9 +24,11 @@ from .serialization import (
     serialize_to_parquet,
 )
 from .string_tensor import StringTensor
+from .tokenizer import FastBPETokenizer
 
 __all__ = [
     "DataPipeline",
+    "FastBPETokenizer",
     "FusedPipeline",
     "HashPinFilter",
     "MinHashDeduplicator",
