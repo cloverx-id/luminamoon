@@ -59,7 +59,7 @@ pub fn gpt2_byte_to_char_table() -> &'static [char; 256] {
             }
         }
         let mut out = ['\0'; 256];
-        for (b, c) in bs.into_iter().zip(cs.into_iter()) {
+        for (b, c) in bs.into_iter().zip(cs) {
             out[b as usize] = char::from_u32(c).unwrap_or('\0');
         }
         out

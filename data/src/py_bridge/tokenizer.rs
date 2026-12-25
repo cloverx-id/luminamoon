@@ -161,6 +161,7 @@ impl PyFastBPETokenizer {
     }
 
     #[staticmethod]
+    #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (path, special_tokens = None, pretokenizer = "digit3", normalizer = "none", lowercase = false, split_digits = false, split_punctuation = false))]
     pub fn from_tiktoken_file(
         py: Python<'_>,
@@ -188,6 +189,7 @@ impl PyFastBPETokenizer {
     }
 
     #[staticmethod]
+    #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (content, special_tokens = None, pretokenizer = "digit3", normalizer = "none", lowercase = false, split_digits = false, split_punctuation = false))]
     pub fn from_tiktoken_str(
         py: Python<'_>,
