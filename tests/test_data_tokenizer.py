@@ -65,3 +65,9 @@ def test_fast_bpe_exact_parity_with_hf_tokenizers() -> None:
     assert th_toks.dtype == torch.int64
     assert th_offs.tolist() == np_offs.tolist()
     assert th_toks.tolist() == np_toks.tolist()
+
+    # Zero-copy flat decode directly into StringTensor (both NumPy & PyTorch).
+    dec_st_np = fast.decode_flat(np_toks, np_offs)
+    assert dec_st_np.to_list() == test_cases
+    dec_st_th = fast.decode_flat(th_toks, th_offs)
+    assert dec_st_th.to_list() == test_cases

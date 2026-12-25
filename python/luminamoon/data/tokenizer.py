@@ -93,10 +93,22 @@ class FastBPETokenizer:
         target = texts._raw if isinstance(texts, StringTensor) else texts
         return self._raw.encode_batch_flat(target)
 
-    def encode_batch_to_numpy(self, texts: Sequence[str] | StringTensor) -> tuple[np.ndarray, np.ndarray]:
-        """Tokenizes directly into flat `(tokens_u32, offsets_i64)` NumPy arrays."""
+    def encode_batch_to_numpy(
+        self,
+        texts: Sequence[str] | StringTensor,
+        *,
+        copy: bool = False,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Tokenizes directly into flat `(tokens_u32, offsets_i64)` NumPy arrays (zero-copy when `copy=False`)."""
         import numpy as np
 
+        target = texts._raw if isinstance(texts, StringTensor) else texts
+        if hasattr(self._raw, "encode_batch_buffer"):
+            buf = self._raw.encode_batch_buffer(target)
+            tokens = np.asarray(buf)
+            if copy:
+                tokens = tokens.copy()
+            return tokens, np.asarray(buf.offsets, dtype=np.int64)
         raw, offsets = self.encode_batch_flat(texts)
         tokens = np.frombuffer(raw, dtype=np.uint32).copy()
         return tokens, np.asarray(offsets, dtype=np.int64)
@@ -112,6 +124,15 @@ class FastBPETokenizer:
 
         if dtype is None:
             dtype = torch.int32
+        target = texts._raw if isinstance(texts, StringTensor) else texts
+        if hasattr(self._raw, "encode_batch_buffer"):
+            import numpy as np
+
+            buf = self._raw.encode_batch_buffer(target)
+            arr = np.asarray(buf).view(np.int32)
+            t_i32 = torch.from_numpy(arr.copy()) if len(arr) > 0 else torch.empty((0,), dtype=torch.int32)
+            tokens = t_i32 if dtype == torch.int32 else t_i32.to(dtype)
+            return tokens, torch.tensor(buf.offsets, dtype=torch.int64)
         raw, offsets = self.encode_batch_flat(texts)
         if len(raw) == 0:
             tokens = torch.empty((0,), dtype=dtype)
@@ -125,6 +146,22 @@ class FastBPETokenizer:
 
     def decode_batch(self, batches: Sequence[Sequence[int]]) -> list[str]:
         return self._raw.decode_batch([list(b) for b in batches])
+
+    def decode_flat(self, tokens: Any, offsets: Sequence[int] | Any) -> StringTensor:
+        """Zero-copy parallel decode from flat `uint32`/`int32` NumPy or PyTorch tokens directly into a `StringTensor`."""
+        off_list = [int(x) for x in offsets]
+        if hasattr(tokens, "data_ptr"):
+            import torch
+
+            t = tokens.detach().cpu()
+            if t.dtype not in (torch.int32, torch.uint32):
+                t = t.to(torch.int32)
+            t = t.contiguous()
+            return StringTensor(self._raw.decode_flat_ptr(t.data_ptr(), t.numel(), off_list))
+        import numpy as np
+
+        arr = np.ascontiguousarray(tokens, dtype=np.uint32)
+        return StringTensor(self._raw.decode_flat_ptr(arr.ctypes.data, arr.size, off_list))
 
     def __repr__(self) -> str:
         return repr(self._raw)

@@ -1,12 +1,57 @@
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyList, PyString};
+use pyo3::types::{PyBytes, PyDict, PyList, PyString, PyTuple};
 
 use crate::bpe_pretok::PreTokenizerMode;
 use crate::bpe_tokenizer::FastBPETokenizer;
 
 use super::text::PyStringTensor;
 use super::to_py_err;
+
+/// Rust-owned contiguous `u32` token buffer exposing zero-copy `__array_interface__` (`<u4`).
+#[pyclass(frozen, name = "EncodedTokenBuffer")]
+pub struct PyEncodedTokenBuffer {
+    tokens: Vec<u32>,
+    offsets: Vec<u64>,
+}
+
+#[pymethods]
+impl PyEncodedTokenBuffer {
+    pub fn __len__(&self) -> usize {
+        self.tokens.len()
+    }
+
+    #[getter]
+    pub fn offsets(&self) -> Vec<u64> {
+        self.offsets.clone()
+    }
+
+    #[getter]
+    pub fn data_ptr(&self) -> usize {
+        self.tokens.as_ptr() as usize
+    }
+
+    #[getter]
+    pub fn __array_interface__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let dict = PyDict::new(py);
+        let shape = PyTuple::new(py, [self.tokens.len()])?;
+        dict.set_item("shape", shape)?;
+        dict.set_item("typestr", "<u4")?;
+        dict.set_item("data", (self.tokens.as_ptr() as usize, true))?;
+        dict.set_item("version", 3u8)?;
+        Ok(dict)
+    }
+
+    pub fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        let raw: &[u8] = unsafe {
+            std::slice::from_raw_parts(
+                self.tokens.as_ptr().cast::<u8>(),
+                self.tokens.len() * std::mem::size_of::<u32>(),
+            )
+        };
+        PyBytes::new(py, raw)
+    }
+}
 
 #[pyclass(frozen, name = "FastBPETokenizer")]
 #[derive(Clone)]
@@ -89,14 +134,13 @@ impl PyFastBPETokenizer {
         }))
     }
 
-    /// Encodes a batch (`StringTensor` or `Sequence[str]`) into a flat contiguous `uint32`
-    /// byte buffer and `u64` document offsets `[0, len_0, ...]`, avoiding Python `int` object overhead.
-    pub fn encode_batch_flat<'py>(
+    /// Zero-copy flat encoding returning a Rust-owned [`PyEncodedTokenBuffer`] (no PyBytes copy).
+    pub fn encode_batch_buffer(
         &self,
-        py: Python<'py>,
-        texts: &Bound<'py, PyAny>,
-    ) -> PyResult<(Bound<'py, PyBytes>, Vec<u64>)> {
-        let (flat, offsets) = if let Ok(st) = texts.extract::<PyRef<'_, PyStringTensor>>() {
+        py: Python<'_>,
+        texts: &Bound<'_, PyAny>,
+    ) -> PyResult<PyEncodedTokenBuffer> {
+        let (tokens, offsets) = if let Ok(st) = texts.extract::<PyRef<'_, PyStringTensor>>() {
             let st_clone = st.inner.clone();
             py.detach(|| self.inner.encode_string_tensor_flat(&st_clone))
         } else {
@@ -106,10 +150,17 @@ impl PyFastBPETokenizer {
                 self.inner.encode_batch_flat(&refs)
             })
         };
-        let raw_bytes: &[u8] = unsafe {
-            std::slice::from_raw_parts(flat.as_ptr().cast::<u8>(), flat.len() * std::mem::size_of::<u32>())
-        };
-        Ok((PyBytes::new(py, raw_bytes), offsets))
+        Ok(PyEncodedTokenBuffer { tokens, offsets })
+    }
+
+    pub fn encode_batch_flat<'py>(
+        &self,
+        py: Python<'py>,
+        texts: &Bound<'py, PyAny>,
+    ) -> PyResult<(Bound<'py, PyBytes>, Vec<u64>)> {
+        let buf = self.encode_batch_buffer(py, texts)?;
+        let bytes = buf.to_bytes(py);
+        Ok((bytes, buf.offsets))
     }
 
     pub fn decode(&self, py: Python<'_>, ids: Vec<u32>) -> String {
@@ -118,6 +169,30 @@ impl PyFastBPETokenizer {
 
     pub fn decode_batch(&self, py: Python<'_>, batches: Vec<Vec<u32>>) -> Vec<String> {
         py.detach(|| self.inner.decode_batch(&batches))
+    }
+
+    /// Zero-copy parallel decode from a flat contiguous `u32` token buffer + `offsets` directly into a `StringTensor`.
+    pub fn decode_flat_ptr(
+        &self,
+        py: Python<'_>,
+        tokens_ptr: usize,
+        n_tokens: usize,
+        offsets: Vec<u64>,
+    ) -> PyResult<PyStringTensor> {
+        if n_tokens > 0 && tokens_ptr == 0 {
+            return Err(PyValueError::new_err("tokens_ptr must not be null"));
+        }
+        let st = py
+            .detach(|| {
+                let slice = if n_tokens == 0 {
+                    &[]
+                } else {
+                    unsafe { std::slice::from_raw_parts(tokens_ptr as *const u32, n_tokens) }
+                };
+                self.inner.decode_flat_to_string_tensor(slice, &offsets)
+            })
+            .map_err(to_py_err)?;
+        Ok(PyStringTensor { inner: st })
     }
 
     pub fn __repr__(&self) -> String {
