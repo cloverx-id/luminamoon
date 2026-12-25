@@ -212,7 +212,60 @@ fn bench_linear_bpe_scaling_release() {
         let lin_mbps = (n as f64 / 1e6) / (lin_ms / 1000.0);
         let heap_mbps = (n as f64 / 1e6) / (heap_ms / 1000.0);
         println!(
-            "N={n:>7} | BacktrackBPE: {lin_ms:>6.2} ms ({lin_mbps:>6.1} MB/s) | HeapBPE: {heap_ms:>6.2} ms ({heap_mbps:>5.1} MB/s)"
+            "N={n:>7} | BacktrackBPE(1T): {lin_ms:>6.2} ms ({lin_mbps:>6.1} MB/s) | HeapBPE(1T): {heap_ms:>6.2} ms ({heap_mbps:>5.1} MB/s)"
         );
     }
+
+    let threads = rayon::current_num_threads();
+    let docs_adv: Vec<String> = (0..64).map(|_| "a".repeat(500_000)).collect();
+    let refs_adv: Vec<&str> = docs_adv.iter().map(String::as_str).collect();
+    let _ = tok.encode_batch_flat(&refs_adv[..4]);
+    let t_adv = Instant::now();
+    let (flat_adv, _) = tok.encode_batch_flat(&refs_adv);
+    let adv_ms = t_adv.elapsed().as_secs_f64() * 1000.0;
+    println!(
+        "Adversarial 64x500KB (32.0 MB) | MT({threads}T): {adv_ms:.2} ms ({:.1} MB/s, {} toks)",
+        32.0 / (adv_ms / 1000.0),
+        flat_adv.len()
+    );
+
+    let corpus = [
+        "the quick brown fox jumps over the lazy dog and runs fast ",
+        "linear time byte pair encoding eliminates quadratic stalls ",
+    ];
+    let sbpe = train_bpe_corpus(
+        corpus.len(),
+        |i| corpus.get(i).copied(),
+        320,
+        1,
+        vec![],
+        TokenizerConfig {
+            pretokenizer: PreTokenizerMode::None,
+            ..TokenizerConfig::default()
+        },
+        Some(290),
+    )
+    .unwrap();
+    let base = corpus[0].repeat(1750);
+    let docs_sb: Vec<String> = (0..64).map(|_| base.clone()).collect();
+    let refs_sb: Vec<&str> = docs_sb.iter().map(String::as_str).collect();
+    let total_mb = (docs_sb.len() * base.len()) as f64 / 1e6;
+
+    let t_st = Instant::now();
+    let mut st_toks = 0usize;
+    for s in &refs_sb {
+        st_toks += sbpe.encode(s).len();
+    }
+    let st_ms = t_st.elapsed().as_secs_f64() * 1000.0;
+
+    let t_mt = Instant::now();
+    let (mt_flat, _) = sbpe.encode_batch_flat(&refs_sb);
+    let mt_ms = t_mt.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(st_toks, mt_flat.len());
+    println!(
+        "SuperBPE 64x100KB ({total_mb:.1} MB) | 1T: {st_ms:.2} ms ({:.1} MB/s) | MT({threads}T): {mt_ms:.2} ms ({:.1} MB/s, {:.2}x)",
+        total_mb / (st_ms / 1000.0),
+        total_mb / (mt_ms / 1000.0),
+        st_ms / mt_ms
+    );
 }

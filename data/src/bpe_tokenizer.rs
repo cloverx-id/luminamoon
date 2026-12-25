@@ -8,8 +8,8 @@ use rayon::prelude::*;
 pub use crate::bpe_cache::TokenizerConfig;
 use crate::bpe_cache::{
     FastMap, INLINE_KEY_CAP, INLINE_VAL_CAP, InlinePieceKey, TLS_BPE, TlsBpeScratch,
-    bpe_merge_into_work, cache_insert, find_next_special, heap_bpe_merge_into_work, merge_chunks,
-    pair_key,
+    adaptive_chunk, bpe_merge_into_work, cache_insert, find_next_special, heap_bpe_merge_into_work,
+    merge_chunks, pair_key,
 };
 use crate::bpe_linear::BacktrackBpe;
 use crate::bpe_norm::{
@@ -210,10 +210,7 @@ impl FastBPETokenizer {
     pub fn encode_piece_standalone(&self, piece: &[u8], out: &mut Vec<u32>) {
         TLS_BPE.with(|cell| {
             let mut s = cell.borrow_mut();
-            if s.tok_id != self.id {
-                s.cache.clear();
-                s.tok_id = self.id;
-            }
+            s.reset_for(self.id);
             self.encode_piece(piece, &mut s, out);
         });
     }
@@ -225,10 +222,7 @@ impl FastBPETokenizer {
         if !text.is_empty() {
             TLS_BPE.with(|cell| {
                 let mut scratch = cell.borrow_mut();
-                if scratch.tok_id != self.id {
-                    scratch.cache.clear();
-                    scratch.tok_id = self.id;
-                }
+                scratch.reset_for(self.id);
                 if self.special_tokens.is_empty() {
                     self.encode_segment(text, &mut scratch, out_ids);
                 } else {
@@ -251,35 +245,14 @@ impl FastBPETokenizer {
         texts.par_iter().map(|t| self.encode(t)).collect()
     }
 
-    pub fn encode_batch_flat(&self, texts: &[&str]) -> (Vec<u32>, Vec<u64>) {
-        if texts.is_empty() {
-            return (Vec::new(), vec![0]);
-        }
-        let chunk = (texts.len() / (rayon::current_num_threads() * 4).max(1)).max(16);
-        let chunks = texts
-            .par_chunks(chunk)
-            .map(|slice| {
-                let (mut ids, mut lens) = (
-                    Vec::with_capacity(slice.len() * 64),
-                    Vec::with_capacity(slice.len()),
-                );
-                for &s in slice {
-                    let b = ids.len();
-                    self.encode_into(s, &mut ids);
-                    lens.push((ids.len() - b) as u32);
-                }
-                (ids, lens)
-            })
-            .collect();
-        merge_chunks(chunks, texts.len())
-    }
-
-    pub fn encode_string_tensor_flat(&self, st: &StringTensor) -> (Vec<u32>, Vec<u64>) {
-        let n = st.len();
+    fn encode_range_flat<'a, F>(&self, n: usize, avg: usize, get: F) -> (Vec<u32>, Vec<u64>)
+    where
+        F: Fn(usize) -> &'a str + Sync,
+    {
         if n == 0 {
             return (Vec::new(), vec![0]);
         }
-        let chunk = (n / (rayon::current_num_threads() * 4).max(1)).max(16);
+        let chunk = adaptive_chunk(n, avg);
         let chunks = (0..n.div_ceil(chunk))
             .into_par_iter()
             .map(|c| {
@@ -288,13 +261,31 @@ impl FastBPETokenizer {
                     (Vec::with_capacity((e - s) * 64), Vec::with_capacity(e - s));
                 for i in s..e {
                     let b = ids.len();
-                    self.encode_into(st.get(i).unwrap_or(""), &mut ids);
+                    self.encode_into(get(i), &mut ids);
                     lens.push((ids.len() - b) as u32);
                 }
                 (ids, lens)
             })
             .collect();
         merge_chunks(chunks, n)
+    }
+
+    pub fn encode_batch_flat(&self, texts: &[&str]) -> (Vec<u32>, Vec<u64>) {
+        let s_n = texts.len().clamp(1, 8);
+        let avg = texts.iter().take(s_n).map(|s| s.len()).sum::<usize>() / s_n;
+        self.encode_range_flat(texts.len(), avg, |i| texts[i])
+    }
+
+    pub fn encode_string_tensor_flat(&self, st: &StringTensor) -> (Vec<u32>, Vec<u64>) {
+        let s_n = st.len().clamp(1, 8);
+        let avg = st
+            .views()
+            .iter()
+            .take(s_n)
+            .map(|v| v.len() as usize)
+            .sum::<usize>()
+            / s_n;
+        self.encode_range_flat(st.len(), avg, |i| st.get(i).unwrap_or(""))
     }
 
     pub fn encode_string_tensor(&self, st: &StringTensor) -> Vec<Vec<u32>> {
@@ -337,8 +328,10 @@ impl FastBPETokenizer {
         let docs: Vec<String> = (0..offsets.len() - 1)
             .into_par_iter()
             .map(|i| {
-                let s = (offsets[i] as usize).min(flat_ids.len());
-                let e = (offsets[i + 1] as usize).min(flat_ids.len());
+                let (s, e) = (
+                    (offsets[i] as usize).min(flat_ids.len()),
+                    (offsets[i + 1] as usize).min(flat_ids.len()),
+                );
                 if s >= e {
                     String::new()
                 } else {
@@ -438,7 +431,12 @@ impl FastBPETokenizer {
             return;
         }
         if let Some(ref lin) = self.linear_bpe
-            && lin.encode_into(piece, &mut scratch.valid_pos, &mut scratch.work)
+            && lin.encode_into(
+                piece,
+                &mut scratch.valid_bits,
+                &mut scratch.pair_cache,
+                &mut scratch.work,
+            )
         {
             out.extend_from_slice(&scratch.work);
             return;

@@ -1,26 +1,24 @@
-//! Linear-time Backtrack BPE encoder and O(N log N) heap-based BPE fallback.
+//! Linear-time Backtrack BPE encoder using a Double-Array Trie, L1 pair cache,
+//! and L2-resident u64 bitset.
 //!
 //! For proper byte-level BPE vocabularies (verified at load time), `BacktrackBpe`
-//! encodes arbitrarily long pieces in O(N) time using a compact flat byte-trie,
-//! 3-way tie-breaking `is_valid_token_pair`, and a monotonic cleared bitfield.
-//! For improper vocabularies (where dynamic priority-queue merges differ from static
-//! rank order) or adversarial nested traps exceeding the step budget, `heap_bpe_merge_into_work`
-//! guarantees O(N log N) worst-case time without 2048-byte chunk seam artifacts.
+//! encodes arbitrarily long pieces in O(N) time using 1-index-per-byte Double-Array
+//! transitions, 3-way tie-breaking `is_valid_pair_with_limit`, and a monotonic cleared
+//! bitset. Pathological nested traps exceeding the step budget fall back to O(N log N)
+//! `heap_bpe_merge_into_work`.
 
 use hashbrown::HashMap;
 
-use crate::bpe_cache::{FastMap, pair_key};
+use crate::bpe_cache::{FastMap, PAIR_CACHE_SIZE, pair_key};
 
 const NONE: u32 = u32::MAX;
+const PAIR_CACHE_MASK: usize = PAIR_CACHE_SIZE - 1;
 
-/// Compact flat byte-trie + merge metadata for linear-time BPE encoding.
+/// Double-Array Trie + merge metadata for linear-time BPE encoding.
 pub(crate) struct BacktrackBpe {
-    root_edges: [u32; 256],
-    node_tok: Vec<u32>,
-    node_edge_start: Vec<u32>,
-    node_edge_len: Vec<u16>,
-    edge_bytes: Vec<u8>,
-    edge_targets: Vec<u32>,
+    da_base: Vec<i32>,
+    da_check: Vec<u32>,
+    da_tok: Vec<u32>,
     rank: Vec<u32>,
     split_left: Vec<u32>,
     split_right: Vec<u32>,
@@ -35,9 +33,9 @@ struct BuildTrieNode {
 }
 
 impl BacktrackBpe {
-    /// Verifies proper BPE invariants at load time and builds the flat trie.
+    /// Verifies proper BPE invariants at load time and builds the Double-Array Trie.
     /// Returns `None` if the vocabulary is improper, lacks full 256-byte coverage,
-    /// or contains duplicate reachable byte strings.
+    /// exceeds 31-bit token IDs, or contains duplicate reachable byte strings.
     pub(crate) fn try_build(
         vocab_pool: &[u8],
         vocab_spans: &[(u32, u16)],
@@ -46,7 +44,7 @@ impl BacktrackBpe {
         merges_list: &[(u32, u32, u32)],
     ) -> Option<Self> {
         let vocab_size = vocab_spans.len();
-        if vocab_size == 0 || !has_byte.iter().all(|&b| b) {
+        if vocab_size == 0 || vocab_size >= (1 << 31) || !has_byte.iter().all(|&b| b) {
             return None;
         }
 
@@ -124,12 +122,12 @@ impl BacktrackBpe {
             }
         }
 
-        // Build temporary trie over reachable tokens only, then flatten into CSR arrays.
+        // Build temporary trie over reachable tokens only.
         let mut nodes = vec![BuildTrieNode {
             tok: NONE,
             edges: Vec::new(),
         }];
-        let mut root_edges = [NONE; 256];
+        let mut root_children = [NONE; 256];
         for (tid, &canon) in is_canon.iter().enumerate() {
             let bs = if canon {
                 span_bytes(vocab_pool, vocab_spans[tid])
@@ -140,14 +138,14 @@ impl BacktrackBpe {
                 continue;
             }
             let first = bs[0] as usize;
-            let mut cur = root_edges[first];
+            let mut cur = root_children[first];
             if cur == NONE {
                 cur = nodes.len() as u32;
                 nodes.push(BuildTrieNode {
                     tok: NONE,
                     edges: Vec::new(),
                 });
-                root_edges[first] = cur;
+                root_children[first] = cur;
             }
             for &b in &bs[1..] {
                 cur = match nodes[cur as usize].edges.iter().find(|&&(eb, _)| eb == b) {
@@ -166,31 +164,13 @@ impl BacktrackBpe {
             nodes[cur as usize].tok = tid as u32;
         }
 
-        let mut node_tok = Vec::with_capacity(nodes.len());
-        let mut node_edge_start = Vec::with_capacity(nodes.len());
-        let mut node_edge_len = Vec::with_capacity(nodes.len());
-        let mut edge_bytes = Vec::with_capacity(nodes.len());
-        let mut edge_targets = Vec::with_capacity(nodes.len());
-
-        for mut node in nodes {
-            node.edges.sort_unstable_by_key(|&(b, _)| b);
-            node_tok.push(node.tok);
-            node_edge_start.push(edge_bytes.len() as u32);
-            node_edge_len.push(u16::try_from(node.edges.len()).ok()?);
-            for (b, tgt) in node.edges {
-                edge_bytes.push(b);
-                edge_targets.push(tgt);
-            }
-        }
+        let (da_base, da_check, da_tok) = build_double_array(&mut nodes, &root_children)?;
 
         let tok_len: Vec<u16> = vocab_spans.iter().map(|&(_, l)| l).collect();
         let mut engine = Self {
-            root_edges,
-            node_tok,
-            node_edge_start,
-            node_edge_len,
-            edge_bytes,
-            edge_targets,
+            da_base,
+            da_check,
+            da_tok,
             rank,
             split_left,
             split_right,
@@ -208,11 +188,12 @@ impl BacktrackBpe {
             if bs.len() <= 1 {
                 continue;
             }
-            let mut cur = engine.root_edges[bs[0] as usize];
-            let mut last_valid = engine.node_tok[cur as usize];
+            let mut state = 1usize + bs[0] as usize;
+            let mut last_valid = engine.da_tok[state];
             for &b in &bs[1..bs.len() - 1] {
-                cur = engine.step(cur, b);
-                let t = engine.node_tok[cur as usize];
+                let base = engine.da_base[state];
+                state = base as usize + b as usize;
+                let t = engine.da_tok[state];
                 if t != NONE {
                     last_valid = t;
                 }
@@ -224,37 +205,25 @@ impl BacktrackBpe {
     }
 
     #[inline(always)]
-    fn step(&self, node: u32, byte: u8) -> u32 {
-        let start = self.node_edge_start[node as usize] as usize;
-        let len = self.node_edge_len[node as usize] as usize;
-        let slice = &self.edge_bytes[start..start + len];
-        if len <= 8 {
-            for (i, &b) in slice.iter().enumerate() {
-                if b == byte {
-                    return self.edge_targets[start + i];
-                }
-            }
-            NONE
-        } else {
-            match slice.binary_search(&byte) {
-                Ok(i) => self.edge_targets[start + i],
-                Err(_) => NONE,
-            }
-        }
-    }
-
-    #[inline]
     fn longest_match(&self, data: &[u8], pos: usize) -> u32 {
-        let mut node = self.root_edges[data[pos] as usize];
-        let mut best = self.node_tok[node as usize];
+        let mut state = 1usize + data[pos] as usize;
+        let mut best = self.da_tok[state];
         let mut i = pos + 1;
-        while i < data.len() {
-            let nxt = self.step(node, data[i]);
-            if nxt == NONE {
+        let n = data.len();
+        let da_base = &self.da_base;
+        let da_check = &self.da_check;
+        let da_tok = &self.da_tok;
+        while i < n {
+            let base = da_base[state];
+            if base < 0 {
                 break;
             }
-            node = nxt;
-            let t = self.node_tok[node as usize];
+            let nxt = base as usize + data[i] as usize;
+            if da_check[nxt] != state as u32 {
+                break;
+            }
+            state = nxt;
+            let t = da_tok[state];
             if t != NONE {
                 best = t;
             }
@@ -269,7 +238,8 @@ impl BacktrackBpe {
     pub(crate) fn encode_into(
         &self,
         data: &[u8],
-        valid_pos: &mut Vec<u8>,
+        valid_bits: &mut Vec<u64>,
+        pair_cache: &mut [u64],
         work: &mut Vec<u32>,
     ) -> bool {
         let n = data.len();
@@ -277,8 +247,9 @@ impl BacktrackBpe {
         if n == 0 {
             return true;
         }
-        valid_pos.clear();
-        valid_pos.resize(n + 1, 1);
+        let n_words = (n + 64) >> 6;
+        valid_bits.clear();
+        valid_bits.resize(n_words, u64::MAX);
 
         let max_steps = n.saturating_mul(16).saturating_add(1024);
         let mut steps = 0usize;
@@ -292,29 +263,46 @@ impl BacktrackBpe {
             }
             if next_tok != NONE {
                 let end_pos = pos + self.tok_len[next_tok as usize] as usize;
-                let pair_ok = match work.last() {
-                    None => true,
-                    Some(&prev_tok) => is_valid_pair_with_limit(
-                        &self.pair_rank,
-                        &self.rank,
-                        &self.split_left,
-                        &self.split_right,
-                        prev_tok,
-                        next_tok,
-                        u32::MAX,
-                    ),
-                };
-                if valid_pos[end_pos] != 0 && pair_ok {
-                    work.push(next_tok);
-                    pos = end_pos;
-                    if pos < n {
-                        next_tok = self.longest_match(data, pos);
+                let end_valid = ((valid_bits[end_pos >> 6] >> (end_pos & 63)) & 1) != 0;
+                if end_valid {
+                    let pair_ok = match work.last() {
+                        None => true,
+                        Some(&prev_tok) => {
+                            let slot = ((prev_tok.wrapping_mul(0x9E37_79B1)
+                                ^ next_tok.wrapping_mul(0x85EB_CA77))
+                                as usize)
+                                & PAIR_CACHE_MASK;
+                            let key_bits = ((prev_tok as u64) << 33) | ((next_tok as u64) << 1);
+                            let entry = pair_cache[slot];
+                            if (entry & !1u64) == key_bits {
+                                (entry & 1u64) != 0
+                            } else {
+                                let ok = is_valid_pair_with_limit(
+                                    &self.pair_rank,
+                                    &self.rank,
+                                    &self.split_left,
+                                    &self.split_right,
+                                    prev_tok,
+                                    next_tok,
+                                    u32::MAX,
+                                );
+                                pair_cache[slot] = key_bits | (ok as u64);
+                                ok
+                            }
+                        }
+                    };
+                    if pair_ok {
+                        work.push(next_tok);
+                        pos = end_pos;
+                        if pos < n {
+                            next_tok = self.longest_match(data, pos);
+                        }
+                        continue;
                     }
-                    continue;
                 }
                 next_tok = self.next_prefix[next_tok as usize];
             } else {
-                valid_pos[pos] = 0;
+                valid_bits[pos >> 6] &= !(1u64 << (pos & 63));
                 let Some(prev_tok) = work.pop() else {
                     return false;
                 };
@@ -324,6 +312,79 @@ impl BacktrackBpe {
         }
         true
     }
+}
+
+/// Flattens temporary trie into a classic Aoe Double-Array Trie with root children at 1..=256.
+fn build_double_array(
+    nodes: &mut [BuildTrieNode],
+    root_children: &[u32; 256],
+) -> Option<(Vec<i32>, Vec<u32>, Vec<u32>)> {
+    let init_cap = (nodes.len() * 2).max(512) + 256;
+    let mut da_base = vec![-1i32; init_cap];
+    let mut da_check = vec![NONE; init_cap];
+    let mut da_tok = vec![NONE; init_cap];
+
+    // Root is slot 0; its 256 byte children occupy fixed slots 1..=256.
+    da_base[0] = 1;
+    let mut queue: Vec<(u32, usize)> = Vec::with_capacity(nodes.len());
+    for (b, &child) in root_children.iter().enumerate() {
+        let slot = 1 + b;
+        da_check[slot] = 0;
+        da_tok[slot] = nodes[child as usize].tok;
+        if !nodes[child as usize].edges.is_empty() {
+            queue.push((child, slot));
+        }
+    }
+
+    let mut first_free = 257usize;
+    let mut q_idx = 0usize;
+    while q_idx < queue.len() {
+        let (node_id, da_state) = queue[q_idx];
+        q_idx += 1;
+        nodes[node_id as usize]
+            .edges
+            .sort_unstable_by_key(|&(b, _)| b);
+        let first_b = nodes[node_id as usize].edges[0].0 as usize;
+
+        while first_free < da_check.len() && da_check[first_free] != NONE {
+            first_free += 1;
+        }
+        let mut base = first_free.saturating_sub(first_b).max(257);
+        loop {
+            let need = base + 256;
+            if need >= da_check.len() {
+                let new_len = (need + 256).max(da_check.len() * 2);
+                da_base.resize(new_len, -1);
+                da_check.resize(new_len, NONE);
+                da_tok.resize(new_len, NONE);
+            }
+            if nodes[node_id as usize]
+                .edges
+                .iter()
+                .all(|&(b, _)| da_check[base + b as usize] == NONE)
+            {
+                break;
+            }
+            base += 1;
+        }
+        da_base[da_state] = i32::try_from(base).ok()?;
+        let edges = std::mem::take(&mut nodes[node_id as usize].edges);
+        for (b, child) in edges {
+            let child_slot = base + b as usize;
+            da_check[child_slot] = da_state as u32;
+            da_tok[child_slot] = nodes[child as usize].tok;
+            if !nodes[child as usize].edges.is_empty() {
+                queue.push((child, child_slot));
+            }
+        }
+    }
+
+    // Pad trailing 256 slots so `da_check[base + byte]` is always in-bounds without extra checks.
+    let used = da_check.iter().rposition(|&c| c != NONE).unwrap_or(256) + 257;
+    da_base.truncate(used);
+    da_check.truncate(used);
+    da_tok.truncate(used);
+    Some((da_base, da_check, da_tok))
 }
 
 #[inline(always)]

@@ -48,6 +48,7 @@ pub(crate) fn pair_key(left: u32, right: u32) -> u64 {
 pub(crate) const INLINE_KEY_CAP: usize = 24;
 pub(crate) const INLINE_VAL_CAP: usize = 8;
 pub(crate) const TLS_CACHE_LIMIT: usize = 32_768;
+pub(crate) const PAIR_CACHE_SIZE: usize = 4096;
 
 /// Fast 1-multiply FxHash for 3x u64 inline keys and u64 pair keys.
 #[derive(Default)]
@@ -118,7 +119,8 @@ pub(crate) struct TlsBpeScratch {
     pub tok_id: u64,
     pub cache: FastMap<InlinePieceKey, InlineTokenVal>,
     pub work: Vec<u32>,
-    pub valid_pos: Vec<u8>,
+    pub valid_bits: Vec<u64>,
+    pub pair_cache: Vec<u64>,
 }
 
 impl TlsBpeScratch {
@@ -127,7 +129,17 @@ impl TlsBpeScratch {
             tok_id: 0,
             cache: FastMap::with_capacity_and_hasher(4096, Default::default()),
             work: Vec::with_capacity(128),
-            valid_pos: Vec::with_capacity(256),
+            valid_bits: Vec::with_capacity(64),
+            pair_cache: vec![u64::MAX; PAIR_CACHE_SIZE],
+        }
+    }
+
+    #[inline]
+    pub fn reset_for(&mut self, tok_id: u64) {
+        if self.tok_id != tok_id {
+            self.cache.clear();
+            self.pair_cache.fill(u64::MAX);
+            self.tok_id = tok_id;
         }
     }
 }
@@ -154,6 +166,11 @@ pub(crate) fn cache_insert(
             ids,
         },
     );
+}
+
+pub(crate) fn adaptive_chunk(n: usize, avg_bytes: usize) -> usize {
+    let min_chunk = if avg_bytes >= 512 { 1 } else { 16 };
+    (n / (rayon::current_num_threads() * 4).max(1)).max(min_chunk)
 }
 
 pub(crate) fn merge_chunks(
