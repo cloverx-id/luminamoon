@@ -3051,17 +3051,7 @@
 <p>To keep expectations clear: <code>StringTensor</code> is a ragged UTF-8 byte container with Arrow <code>Utf8View</code> and contiguous buffer views, not a fixed-shape numeric tensor supporting matrix arithmetic.</p>
 <hr />
 <h2 id="3-how-it-works-internally">3. How It Works Internally<a class="headerlink" href="#3-how-it-works-internally" title="Permanent link">&para;</a></h2>
-<pre class="mermaid"><code>flowchart TD
-    In["Python list[str] / Arrow Array / GPU Buffers"] --&gt; Build["StringTensor (Rust)"]
-    subgraph MEM["Dual-Layout Storage (data/src/string_tensor.rs)"]
-        Views["views: StringView16 array\n16 bytes per string"]
-        Pools["buffers: contiguous UTF-8 byte pools\nup to i32::MAX bytes each"]
-        Views --&gt;|"len &gt; 12: buffer_id + offset"| Pools
-    end
-    Build --&gt; MEM
-    MEM --&gt;|"Zero-copy FFI (py.detach + Rayon)"| Stages["FusedPipeline / QualityFilter / MinHashDeduplicator"]
-    MEM --&gt;|"__arrow_c_array__ PyCapsule"| Arrow["PyArrow / Polars (Utf8View)"]
-    MEM --&gt;|"to_gpu_buffers / to_torch_gpu"| GPU["Contiguous offsets + uint8 payload"]</code></pre>
+<p><img alt="StringTensor dual-layout memory architecture" src="../../assets/string_tensor_architecture.svg" /></p>
 <h3 id="31-cpu-layout-stringview16">3.1 CPU Layout: <code>StringView16</code><a class="headerlink" href="#31-cpu-layout-stringview16" title="Permanent link">&para;</a></h3>
 <p>Each entry in <code>StringTensor</code> is a 16-byte <code>#[repr(C)]</code> struct binary-compatible with Apache Arrow <code>Utf8View</code>:</p>
 <div class="language-rust highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="cp">#[repr(C)]</span>
