@@ -19,6 +19,31 @@ RAW_VERSION_RE = re.compile(
     r"^v?(?P<major>\d+)\.(?P<minor>\d+)(?:\.(?P<patch>\d+))?(?:[-.]?(?P<pre>(?:a|b|rc)\.?\d+)|(?:\.post\d+))?$"
 )
 SLOT_RE = re.compile(r"^(?P<major>\d+)\.(?P<minor>\d+)(?P<rc>-rc)?$")
+TITLE_VERSION_RE = re.compile(r"^(?P<major>\d+)\.(?P<minor>\d+)(?:\.(?P<patch>\d+))?\b")
+
+
+def _parse_version_tuple(raw_version: str | None) -> tuple[int, int, int] | None:
+    if not raw_version:
+        return None
+    match = RAW_VERSION_RE.match(raw_version.strip())
+    if not match:
+        return None
+    return (
+        int(match.group("major")),
+        int(match.group("minor")),
+        int(match.group("patch") or 0),
+    )
+
+
+def _parse_title_version_tuple(title: str) -> tuple[int, int, int] | None:
+    match = TITLE_VERSION_RE.match(title.strip())
+    if not match:
+        return None
+    return (
+        int(match.group("major")),
+        int(match.group("minor")),
+        int(match.group("patch") or 0),
+    )
 
 
 def _is_link_or_junction(path: Path) -> bool:
@@ -157,6 +182,7 @@ def stage_versioned_site(
     version_slot: str,
     title: str,
     is_stable: bool,
+    raw_version: str | None = None,
     allow_latest: bool = True,
     drop_matching_rc_on_stable: bool = True,
 ) -> list[dict[str, Any]]:
@@ -175,8 +201,18 @@ def stage_versioned_site(
 
     if is_stable and drop_matching_rc_on_stable:
         rc_slot = f"{version_slot}-rc"
-        by_slot.pop(rc_slot, None)
-        _remove_subdir_if_exists(resolved_pages, rc_slot)
+        rc_entry = by_slot.get(rc_slot)
+        should_drop_rc = True
+        # Preserve a newer patch pre-release (for example 2.1.4rc1) when staging an older
+        # maintenance patch on the same minor line (for example 2.1.3 on release/2.1).
+        if rc_entry is not None and raw_version is not None:
+            stable_ver = _parse_version_tuple(raw_version)
+            rc_ver = _parse_title_version_tuple(str(rc_entry.get("title", "")))
+            if stable_ver is not None and rc_ver is not None and stable_ver < rc_ver:
+                should_drop_rc = False
+        if should_drop_rc:
+            by_slot.pop(rc_slot, None)
+            _remove_subdir_if_exists(resolved_pages, rc_slot)
 
     existing_aliases = list(by_slot.get(version_slot, {}).get("aliases", []))
     by_slot[version_slot] = {
@@ -257,6 +293,7 @@ def main() -> None:
         version_slot=version_slot,
         title=title,
         is_stable=is_stable,
+        raw_version=raw_version,
         allow_latest=not args.no_latest,
     )
     print(f"Staged docs version '{version_slot}' ({title}) into {args.pages_dir.resolve()} ({len(versions)} total)")
