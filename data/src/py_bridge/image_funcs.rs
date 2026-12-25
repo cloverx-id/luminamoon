@@ -31,6 +31,7 @@ pub fn inspect_image_headers(
 
 #[pyfunction]
 #[pyo3(signature = (blobs, min_width = 1, min_height = 1, max_width = 0, max_height = 0, min_aspect = 0.0, max_aspect = 0.0))]
+#[allow(clippy::too_many_arguments)]
 pub fn filter_image_headers(
     py: Python<'_>,
     blobs: &Bound<'_, PyAny>,
@@ -98,10 +99,14 @@ pub fn fused_image_preprocess_cpu(
         return Ok(());
     }
     if src_ptr == 0 || dst_ptr == 0 {
-        return Err(PyValueError::new_err("src_ptr and dst_ptr must not be null"));
+        return Err(PyValueError::new_err(
+            "src_ptr and dst_ptr must not be null",
+        ));
     }
     if flip_len > 0 && flip_ptr == 0 {
-        return Err(PyValueError::new_err("flip_ptr must not be null when flip_len > 0"));
+        return Err(PyValueError::new_err(
+            "flip_ptr must not be null when flip_len > 0",
+        ));
     }
     py.detach(|| {
         // SAFETY: Caller holds live contiguous tensors for the duration of this call.
@@ -130,6 +135,7 @@ pub fn fused_image_preprocess_cpu(
 }
 
 #[pyfunction]
+#[allow(clippy::too_many_arguments)]
 pub fn fused_mixup_cpu(
     py: Python<'_>,
     src_ptr: usize,
@@ -144,7 +150,9 @@ pub fn fused_mixup_cpu(
         return Ok(());
     }
     if src_ptr == 0 || dst_ptr == 0 {
-        return Err(PyValueError::new_err("src_ptr and dst_ptr must not be null"));
+        return Err(PyValueError::new_err(
+            "src_ptr and dst_ptr must not be null",
+        ));
     }
     py.detach(|| {
         let src = unsafe { std::slice::from_raw_parts(src_ptr as *const u8, nbytes) };
@@ -176,7 +184,9 @@ pub fn fused_cutmix_cpu(
         return Ok(());
     }
     if src_ptr == 0 || dst_ptr == 0 {
-        return Err(PyValueError::new_err("src_ptr and dst_ptr must not be null"));
+        return Err(PyValueError::new_err(
+            "src_ptr and dst_ptr must not be null",
+        ));
     }
     py.detach(|| {
         let src = unsafe { std::slice::from_raw_parts(src_ptr as *const u8, nbytes) };

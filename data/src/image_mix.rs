@@ -114,7 +114,9 @@ pub fn fused_cutmix_cpu(
         .checked_mul(height)
         .and_then(|v| v.checked_mul(width))
         .and_then(|v| v.checked_mul(elem_bytes))
-        .ok_or_else(|| DataLoaderError::InvalidConfig("CutMix sample stride overflow".to_owned()))?;
+        .ok_or_else(|| {
+            DataLoaderError::InvalidConfig("CutMix sample stride overflow".to_owned())
+        })?;
     let expected = batch
         .checked_mul(sample_bytes)
         .ok_or_else(|| DataLoaderError::InvalidConfig("CutMix total byte overflow".to_owned()))?;

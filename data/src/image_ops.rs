@@ -11,7 +11,9 @@ use crate::image_codec::{choose_jpeg_scale, inspect_header, with_decoded_rgb};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ResizeMode {
     Resize,
-    CenterCrop { resize_shorter: u32 },
+    CenterCrop {
+        resize_shorter: u32,
+    },
     RandomResizedCrop {
         scale_min: f64,
         scale_max: f64,
@@ -19,7 +21,9 @@ pub enum ResizeMode {
         ratio_max: f64,
         seed: u64,
     },
-    Letterbox { pad_value: u8 },
+    Letterbox {
+        pad_value: u8,
+    },
 }
 
 /// Interpolation filter backed by `fast_image_resize` SIMD kernels.
@@ -172,12 +176,18 @@ pub fn compute_crop_box(
             } else {
                 (src_w, src_h)
             };
-            Some((((src_w - cw) / 2) as f64, ((src_h - ch) / 2) as f64, cw as f64, ch as f64))
+            Some((
+                ((src_w - cw) / 2) as f64,
+                ((src_h - ch) / 2) as f64,
+                cw as f64,
+                ch as f64,
+            ))
         }
     }
 }
 
 /// Resizes one RGB image into `dst_slice` (`out_h * out_w * 3` bytes) using thread-local SIMD `Resizer`.
+#[allow(clippy::too_many_arguments)]
 pub fn resize_rgb_with_crop_into(
     src_rgb: &[u8],
     src_w: u32,
@@ -210,10 +220,10 @@ pub fn resize_rgb_with_crop_into(
             let src_img = ImageRef::new(src_w, src_h, src_rgb, PixelType::U8x3).map_err(|e| {
                 DataLoaderError::InvalidConfig(format!("fast_image_resize src error: {e}"))
             })?;
-            let mut dst_img =
-                Image::from_slice_u8(new_w, new_h, &mut resized_buf, PixelType::U8x3).map_err(
-                    |e| DataLoaderError::InvalidConfig(format!("fast_image_resize dst error: {e}")),
-                )?;
+            let mut dst_img = Image::from_slice_u8(new_w, new_h, &mut resized_buf, PixelType::U8x3)
+                .map_err(|e| {
+                    DataLoaderError::InvalidConfig(format!("fast_image_resize dst error: {e}"))
+                })?;
             let opts = ResizeOptions::new().resize_alg(filter.to_resize_alg());
             TLS_RESIZER.with(|cell| {
                 cell.borrow_mut()
@@ -258,6 +268,7 @@ pub fn resize_rgb_with_crop_into(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn resize_rgb_into(
     src_rgb: &[u8],
     src_w: u32,
@@ -270,10 +281,13 @@ pub fn resize_rgb_into(
     sample_idx: usize,
 ) -> Result<()> {
     let crop = compute_crop_box(src_w, src_h, out_w, out_h, mode, sample_idx);
-    resize_rgb_with_crop_into(src_rgb, src_w, src_h, dst_slice, out_w, out_h, mode, crop, filter)
+    resize_rgb_with_crop_into(
+        src_rgb, src_w, src_h, dst_slice, out_w, out_h, mode, crop, filter,
+    )
 }
 
 /// Fused decode (with zero-alloc TLS buffer + single header parse + automatic JPEG IDCT downscale) + crop/resize.
+#[allow(clippy::too_many_arguments)]
 pub fn decode_and_resize_one(
     blob: &[u8],
     dst_slot: &mut [u8],
@@ -290,25 +304,32 @@ pub fn decode_and_resize_one(
         choose_jpeg_scale(cw, ch, out_w, out_h)
     };
 
-    with_decoded_rgb(blob, max_pixels, scale_fn, |orig_w, orig_h, dec_w, dec_h, rgb| {
-        let orig_crop = compute_crop_box(orig_w, orig_h, out_w, out_h, mode, sample_idx);
-        let crop = if let Some((l, t, cw, ch)) = orig_crop {
-            if dec_w == orig_w && dec_h == orig_h {
-                Some((l, t, cw, ch))
+    with_decoded_rgb(
+        blob,
+        max_pixels,
+        scale_fn,
+        |orig_w, orig_h, dec_w, dec_h, rgb| {
+            let orig_crop = compute_crop_box(orig_w, orig_h, out_w, out_h, mode, sample_idx);
+            let crop = if let Some((l, t, cw, ch)) = orig_crop {
+                if dec_w == orig_w && dec_h == orig_h {
+                    Some((l, t, cw, ch))
+                } else {
+                    let sx = (dec_w as f64) / (orig_w as f64);
+                    let sy = (dec_h as f64) / (orig_h as f64);
+                    let sl = (l * sx).clamp(0.0, (dec_w.saturating_sub(1)) as f64);
+                    let st = (t * sy).clamp(0.0, (dec_h.saturating_sub(1)) as f64);
+                    let scw = (cw * sx).clamp(1.0, (dec_w as f64) - sl);
+                    let sch = (ch * sy).clamp(1.0, (dec_h as f64) - st);
+                    Some((sl, st, scw, sch))
+                }
             } else {
-                let sx = (dec_w as f64) / (orig_w as f64);
-                let sy = (dec_h as f64) / (orig_h as f64);
-                let sl = (l * sx).clamp(0.0, (dec_w.saturating_sub(1)) as f64);
-                let st = (t * sy).clamp(0.0, (dec_h.saturating_sub(1)) as f64);
-                let scw = (cw * sx).clamp(1.0, (dec_w as f64) - sl);
-                let sch = (ch * sy).clamp(1.0, (dec_h as f64) - st);
-                Some((sl, st, scw, sch))
-            }
-        } else {
-            None
-        };
-        resize_rgb_with_crop_into(rgb, dec_w, dec_h, dst_slot, out_w, out_h, mode, crop, filter)
-    })
+                None
+            };
+            resize_rgb_with_crop_into(
+                rgb, dec_w, dec_h, dst_slot, out_w, out_h, mode, crop, filter,
+            )
+        },
+    )
 }
 
 /// Computes a 64-bit perceptual difference hash (`dHash`) from an RGB `u8` buffer.
@@ -326,7 +347,7 @@ pub fn compute_dhash_rgb(rgb: &[u8], w: u32, h: u32) -> Result<u64> {
     })?;
 
     let mut luma = [0u32; 9 * 8];
-    for (i, px) in small.chunks_exact(3).enumerate() {
+    for (i, px) in small.as_chunks::<3>().0.iter().enumerate() {
         luma[i] = 77 * (px[0] as u32) + 150 * (px[1] as u32) + 29 * (px[2] as u32);
     }
     let mut hash: u64 = 0;

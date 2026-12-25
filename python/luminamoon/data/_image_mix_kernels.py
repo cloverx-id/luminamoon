@@ -22,7 +22,10 @@ except Exception:
     _TRITON_AVAILABLE = False
 
 
-if _TRITON_AVAILABLE:
+if TYPE_CHECKING:
+    _fused_mixup_kernel: Any = None
+    _fused_cutmix_kernel: Any = None
+elif _TRITON_AVAILABLE:
 
     @triton.jit
     def _fused_mixup_kernel(
@@ -103,8 +106,9 @@ if _TRITON_AVAILABLE:
 def _sample_beta(alpha: float, generator: Any | None) -> float:
     import torch
 
-    g1 = torch._standard_gamma(torch.tensor(float(alpha), dtype=torch.float64), generator=generator)
-    g2 = torch._standard_gamma(torch.tensor(float(alpha), dtype=torch.float64), generator=generator)
+    gamma_fn = getattr(torch, "_standard_gamma")
+    g1 = gamma_fn(torch.tensor(float(alpha), dtype=torch.float64), generator=generator)
+    g2 = gamma_fn(torch.tensor(float(alpha), dtype=torch.float64), generator=generator)
     denom = float(g1 + g2)
     return float(g1) / denom if denom > 0.0 else 0.5
 

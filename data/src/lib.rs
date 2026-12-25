@@ -3,6 +3,7 @@ pub mod coord;
 pub mod dedup;
 pub mod error;
 pub mod image_codec;
+pub mod image_header;
 pub mod image_mix;
 pub mod image_ops;
 pub mod image_preprocess;

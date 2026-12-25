@@ -9,6 +9,7 @@ use crate::image_tensor::{DEFAULT_MAX_IMAGE_PIXELS, ImageTensor};
 use super::image_blobs::extract_blobs;
 use super::to_py_err;
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn parse_resize_mode(
     mode: &str,
     resize_shorter: u32,
@@ -67,7 +68,9 @@ impl PyImageTensor {
     ) -> PyResult<Self> {
         if src_len == 0 {
             if batch == 0 {
-                return Ok(Self { inner: ImageTensor::empty() });
+                return Ok(Self {
+                    inner: ImageTensor::empty(),
+                });
             }
             return Err(PyValueError::new_err("src_len is 0 for non-empty batch"));
         }
@@ -118,7 +121,16 @@ impl PyImageTensor {
         pad_value: u8,
         max_pixels: usize,
     ) -> PyResult<Self> {
-        let rm = parse_resize_mode(mode, resize_shorter, scale_min, scale_max, ratio_min, ratio_max, seed, pad_value)?;
+        let rm = parse_resize_mode(
+            mode,
+            resize_shorter,
+            scale_min,
+            scale_max,
+            ratio_min,
+            ratio_max,
+            seed,
+            pad_value,
+        )?;
         let flt = ImageFilter::parse(filter).map_err(to_py_err)?;
         let owned = extract_blobs(blobs)?;
         let inner = py
@@ -149,7 +161,16 @@ impl PyImageTensor {
         pad_value: u8,
         max_pixels: usize,
     ) -> PyResult<Self> {
-        let rm = parse_resize_mode(mode, resize_shorter, scale_min, scale_max, ratio_min, ratio_max, seed, pad_value)?;
+        let rm = parse_resize_mode(
+            mode,
+            resize_shorter,
+            scale_min,
+            scale_max,
+            ratio_min,
+            ratio_max,
+            seed,
+            pad_value,
+        )?;
         let flt = ImageFilter::parse(filter).map_err(to_py_err)?;
         let inner = py
             .detach(|| ImageTensor::decode_resize_files(&paths, out_h, out_w, rm, flt, max_pixels))
@@ -178,14 +199,25 @@ impl PyImageTensor {
         pad_value: u8,
         max_pixels: usize,
     ) -> PyResult<()> {
-        let rm = parse_resize_mode(mode, resize_shorter, scale_min, scale_max, ratio_min, ratio_max, seed, pad_value)?;
+        let rm = parse_resize_mode(
+            mode,
+            resize_shorter,
+            scale_min,
+            scale_max,
+            ratio_min,
+            ratio_max,
+            seed,
+            pad_value,
+        )?;
         let flt = ImageFilter::parse(filter).map_err(to_py_err)?;
         let owned = extract_blobs(blobs)?;
         if dst_len == 0 {
             if owned.is_empty() {
                 return Ok(());
             }
-            return Err(PyValueError::new_err("dst_len is 0 for non-empty image batch"));
+            return Err(PyValueError::new_err(
+                "dst_len is 0 for non-empty image batch",
+            ));
         }
         if dst_ptr == 0 {
             return Err(PyValueError::new_err("dst_ptr must not be null"));
@@ -220,13 +252,24 @@ impl PyImageTensor {
         pad_value: u8,
         max_pixels: usize,
     ) -> PyResult<()> {
-        let rm = parse_resize_mode(mode, resize_shorter, scale_min, scale_max, ratio_min, ratio_max, seed, pad_value)?;
+        let rm = parse_resize_mode(
+            mode,
+            resize_shorter,
+            scale_min,
+            scale_max,
+            ratio_min,
+            ratio_max,
+            seed,
+            pad_value,
+        )?;
         let flt = ImageFilter::parse(filter).map_err(to_py_err)?;
         if dst_len == 0 {
             if paths.is_empty() {
                 return Ok(());
             }
-            return Err(PyValueError::new_err("dst_len is 0 for non-empty path batch"));
+            return Err(PyValueError::new_err(
+                "dst_len is 0 for non-empty path batch",
+            ));
         }
         if dst_ptr == 0 {
             return Err(PyValueError::new_err("dst_ptr must not be null"));
@@ -234,7 +277,9 @@ impl PyImageTensor {
         py.detach(|| {
             // SAFETY: Caller holds a live, exclusive, contiguous uint8 buffer of length `dst_len`.
             let dst = unsafe { std::slice::from_raw_parts_mut(dst_ptr as *mut u8, dst_len) };
-            ImageTensor::decode_resize_files_into_slice(&paths, dst, out_h, out_w, rm, flt, max_pixels)
+            ImageTensor::decode_resize_files_into_slice(
+                &paths, dst, out_h, out_w, rm, flt, max_pixels,
+            )
         })
         .map_err(to_py_err)
     }
@@ -256,7 +301,16 @@ impl PyImageTensor {
         seed: u64,
         pad_value: u8,
     ) -> PyResult<Self> {
-        let rm = parse_resize_mode(mode, resize_shorter, scale_min, scale_max, ratio_min, ratio_max, seed, pad_value)?;
+        let rm = parse_resize_mode(
+            mode,
+            resize_shorter,
+            scale_min,
+            scale_max,
+            ratio_min,
+            ratio_max,
+            seed,
+            pad_value,
+        )?;
         let flt = ImageFilter::parse(filter).map_err(to_py_err)?;
         let inner = py
             .detach(|| self.inner.resize_batch(out_h, out_w, rm, flt))

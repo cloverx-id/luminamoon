@@ -73,7 +73,11 @@ pub fn fused_image_preprocess_u8_cpu(
             fm.len()
         )));
     }
-    if out_mode == 2 && (patch_size == 0 || !height.is_multiple_of(patch_size) || !width.is_multiple_of(patch_size)) {
+    if out_mode == 2
+        && (patch_size == 0
+            || !height.is_multiple_of(patch_size)
+            || !width.is_multiple_of(patch_size))
+    {
         return Err(DataLoaderError::InvalidConfig(format!(
             "patch_size={patch_size} must divide H={height} and W={width}"
         )));
@@ -104,13 +108,17 @@ pub fn fused_image_preprocess_u8_cpu(
                 match out_mode {
                     0 => write_nhwc_f32(src_img, out_slot, height, width, do_flip, &lut_f32),
                     1 => write_nchw_f32(src_img, out_slot, height, width, do_flip, &lut_f32),
-                    _ => write_patch_f32(src_img, out_slot, height, width, patch_size, do_flip, &lut_f32),
+                    _ => write_patch_f32(
+                        src_img, out_slot, height, width, patch_size, do_flip, &lut_f32,
+                    ),
                 }
             } else {
                 match out_mode {
                     0 => write_nhwc_bf16(src_img, out_slot, height, width, do_flip, &lut_bf16),
                     1 => write_nchw_bf16(src_img, out_slot, height, width, do_flip, &lut_bf16),
-                    _ => write_patch_bf16(src_img, out_slot, height, width, patch_size, do_flip, &lut_bf16),
+                    _ => write_patch_bf16(
+                        src_img, out_slot, height, width, patch_size, do_flip, &lut_bf16,
+                    ),
                 }
             }
         });
@@ -119,7 +127,14 @@ pub fn fused_image_preprocess_u8_cpu(
 }
 
 #[inline]
-fn write_nhwc_f32(src: &[u8], dst: &mut [u8], h: usize, w: usize, flip: bool, lut: &[[f32; 256]; 3]) {
+fn write_nhwc_f32(
+    src: &[u8],
+    dst: &mut [u8],
+    h: usize,
+    w: usize,
+    flip: bool,
+    lut: &[[f32; 256]; 3],
+) {
     let dst_f32: &mut [f32] =
         unsafe { std::slice::from_raw_parts_mut(dst.as_mut_ptr().cast::<f32>(), h * w * 3) };
     let l0 = &lut[0];
@@ -149,7 +164,14 @@ fn write_nhwc_f32(src: &[u8], dst: &mut [u8], h: usize, w: usize, flip: bool, lu
 }
 
 #[inline]
-fn write_nchw_f32(src: &[u8], dst: &mut [u8], h: usize, w: usize, flip: bool, lut: &[[f32; 256]; 3]) {
+fn write_nchw_f32(
+    src: &[u8],
+    dst: &mut [u8],
+    h: usize,
+    w: usize,
+    flip: bool,
+    lut: &[[f32; 256]; 3],
+) {
     let hw_bytes = h * w * 4;
     let (ch0, rest) = dst.split_at_mut(hw_bytes);
     let (ch1, ch2) = rest.split_at_mut(hw_bytes);
@@ -197,7 +219,14 @@ fn write_patch_f32(
 }
 
 #[inline]
-fn write_nhwc_bf16(src: &[u8], dst: &mut [u8], h: usize, w: usize, flip: bool, lut: &[[u16; 256]; 3]) {
+fn write_nhwc_bf16(
+    src: &[u8],
+    dst: &mut [u8],
+    h: usize,
+    w: usize,
+    flip: bool,
+    lut: &[[u16; 256]; 3],
+) {
     let dst_u16: &mut [u16] =
         unsafe { std::slice::from_raw_parts_mut(dst.as_mut_ptr().cast::<u16>(), h * w * 3) };
     let l0 = &lut[0];
@@ -227,7 +256,14 @@ fn write_nhwc_bf16(src: &[u8], dst: &mut [u8], h: usize, w: usize, flip: bool, l
 }
 
 #[inline]
-fn write_nchw_bf16(src: &[u8], dst: &mut [u8], h: usize, w: usize, flip: bool, lut: &[[u16; 256]; 3]) {
+fn write_nchw_bf16(
+    src: &[u8],
+    dst: &mut [u8],
+    h: usize,
+    w: usize,
+    flip: bool,
+    lut: &[[u16; 256]; 3],
+) {
     let hw_bytes = h * w * 2;
     let (ch0, rest) = dst.split_at_mut(hw_bytes);
     let (ch1, ch2) = rest.split_at_mut(hw_bytes);

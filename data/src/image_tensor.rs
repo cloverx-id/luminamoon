@@ -12,9 +12,7 @@ use crate::image_ops::{
 pub use crate::image_codec::{
     DEFAULT_MAX_IMAGE_DIM, DEFAULT_MAX_IMAGE_PIXELS, ImageFormat, ImageHeaderInfo, inspect_header,
 };
-pub use crate::image_ops::{
-    dhash_blobs_batch, dhash_hamming_distance, filter_image_headers_batch,
-};
+pub use crate::image_ops::{dhash_blobs_batch, dhash_hamming_distance, filter_image_headers_batch};
 
 /// Per-image descriptor inside a contiguous [`ImageTensor`] byte pool.
 #[repr(C)]
@@ -79,7 +77,11 @@ impl ImageTensor {
         Ok(Self {
             data: Arc::new(data),
             metas,
-            uniform_shape: if batch > 0 { Some((height, width, 3)) } else { None },
+            uniform_shape: if batch > 0 {
+                Some((height, width, 3))
+            } else {
+                None
+            },
         })
     }
 
@@ -148,7 +150,9 @@ impl ImageTensor {
         dst.par_chunks_exact_mut(stride)
             .enumerate()
             .try_for_each(|(idx, slot)| {
-                decode_and_resize_one(blobs[idx], slot, out_w, out_h, mode, filter, max_pixels, idx)
+                decode_and_resize_one(
+                    blobs[idx], slot, out_w, out_h, mode, filter, max_pixels, idx,
+                )
             })
     }
 
@@ -231,7 +235,17 @@ impl ImageTensor {
                     let src = self.image_bytes(idx).ok_or_else(|| {
                         DataLoaderError::InvalidConfig("Image slice out of bounds".to_owned())
                     })?;
-                    resize_rgb_into(src, meta.width, meta.height, slot, out_w, out_h, mode, filter, idx)
+                    resize_rgb_into(
+                        src,
+                        meta.width,
+                        meta.height,
+                        slot,
+                        out_w,
+                        out_h,
+                        mode,
+                        filter,
+                        idx,
+                    )
                 })?;
         }
         Self::from_uniform_rgb(buf, self.metas.len(), out_h, out_w)

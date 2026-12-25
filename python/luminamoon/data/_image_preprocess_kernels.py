@@ -21,7 +21,9 @@ except Exception:
     _TRITON_AVAILABLE = False
 
 
-if _TRITON_AVAILABLE:
+if TYPE_CHECKING:
+    _fused_image_preprocess_kernel: Any = None
+elif _TRITON_AVAILABLE:
 
     @triton.jit
     def _fused_image_preprocess_kernel(

@@ -59,8 +59,9 @@ fn extract_arrow_binary_blobs(obj: &Bound<'_, PyAny>) -> PyResult<Vec<BlobEntry>
         let _guard = ARROW_BIN_LOCK.lock();
         unsafe {
             let owned_array = std::ptr::replace(array_ptr, FFI_ArrowArray::empty());
-            from_ffi(owned_array, &*schema_ptr)
-                .map_err(|e| PyValueError::new_err(format!("Arrow binary FFI import failed: {e}")))?
+            from_ffi(owned_array, &*schema_ptr).map_err(|e| {
+                PyValueError::new_err(format!("Arrow binary FFI import failed: {e}"))
+            })?
         }
     };
     let arr = arrow_array::make_array(array_data);

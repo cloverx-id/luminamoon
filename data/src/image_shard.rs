@@ -63,7 +63,17 @@ pub fn pack_image_shard(
                         let tw = ((dw as f64) * scale).round().max(1.0) as u32;
                         let th = ((dh as f64) * scale).round().max(1.0) as u32;
                         let mut dst = vec![0u8; (tw as usize) * (th as usize) * 3];
-                        resize_rgb_into(rgb, dw, dh, &mut dst, tw, th, ResizeMode::Resize, filter, idx)?;
+                        resize_rgb_into(
+                            rgb,
+                            dw,
+                            dh,
+                            &mut dst,
+                            tw,
+                            th,
+                            ResizeMode::Resize,
+                            filter,
+                            idx,
+                        )?;
                         Ok((tw, th, dst))
                     } else {
                         Ok((dw, dh, rgb.to_vec()))
@@ -84,9 +94,9 @@ pub fn pack_image_shard(
             height: *h,
             label: labels[i],
         });
-        cur_off = cur_off
-            .checked_add(buf.len() as u64)
-            .ok_or_else(|| DataLoaderError::InvalidConfig("Image shard offset overflow".to_owned()))?;
+        cur_off = cur_off.checked_add(buf.len() as u64).ok_or_else(|| {
+            DataLoaderError::InvalidConfig("Image shard offset overflow".to_owned())
+        })?;
     }
 
     let target = Path::new(path);
@@ -98,7 +108,9 @@ pub fn pack_image_shard(
         let mut w = BufWriter::with_capacity(1 << 20, file);
         w.write_all(SHARD_MAGIC)
             .and_then(|_| w.write_all(&(count as u64).to_le_bytes()))
-            .map_err(|e| DataLoaderError::InvalidConfig(format!("Shard header write failed: {e}")))?;
+            .map_err(|e| {
+                DataLoaderError::InvalidConfig(format!("Shard header write failed: {e}"))
+            })?;
         for e in &entries {
             let mut rec = [0u8; ENTRY_BYTES];
             rec[0..8].copy_from_slice(&e.offset.to_le_bytes());
@@ -162,7 +174,7 @@ impl ImageShardReader {
         file.read_exact(&mut idx_buf)
             .map_err(|e| DataLoaderError::InvalidConfig(format!("Truncated shard index: {e}")))?;
         let mut entries = Vec::with_capacity(count);
-        for chunk in idx_buf.chunks_exact(ENTRY_BYTES) {
+        for chunk in idx_buf.as_chunks::<ENTRY_BYTES>().0 {
             entries.push(ShardEntry {
                 offset: u64::from_le_bytes(chunk[0..8].try_into().unwrap()),
                 width: u32::from_le_bytes(chunk[8..12].try_into().unwrap()),
@@ -175,8 +187,9 @@ impl ImageShardReader {
             file.seek(SeekFrom::Start(0))
                 .map_err(|e| DataLoaderError::InvalidConfig(format!("Shard seek failed: {e}")))?;
             let mut full = Vec::new();
-            file.read_to_end(&mut full)
-                .map_err(|e| DataLoaderError::InvalidConfig(format!("Shard preload failed: {e}")))?;
+            file.read_to_end(&mut full).map_err(|e| {
+                DataLoaderError::InvalidConfig(format!("Shard preload failed: {e}"))
+            })?;
             Some(full)
         } else {
             None
@@ -251,7 +264,9 @@ impl ImageShardReader {
                     let src = mem.get(start..start + nbytes).ok_or_else(|| {
                         DataLoaderError::InvalidConfig("Shard payload out of bounds".to_owned())
                     })?;
-                    resize_rgb_into(src, e.width, e.height, slot, out_w, out_h, mode, filter, slot_idx)
+                    resize_rgb_into(
+                        src, e.width, e.height, slot, out_w, out_h, mode, filter, slot_idx,
+                    )
                 })?;
         } else {
             let path = &self.path;
@@ -270,7 +285,9 @@ impl ImageShardReader {
                     f.read_exact(&mut raw).map_err(|err| {
                         DataLoaderError::InvalidConfig(format!("Shard read failed: {err}"))
                     })?;
-                    resize_rgb_into(&raw, e.width, e.height, slot, out_w, out_h, mode, filter, slot_idx)
+                    resize_rgb_into(
+                        &raw, e.width, e.height, slot, out_w, out_h, mode, filter, slot_idx,
+                    )
                 })?;
         }
         let _ = DEFAULT_MAX_IMAGE_PIXELS;
