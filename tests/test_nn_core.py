@@ -581,7 +581,7 @@ class TestNnApiContract:
             "BaseModule", "is_torch_available", "is_numpy_available", "is_triton_available",
             "is_rust_simd_available", "is_cubecl_available", "RaNorm", "RaBatchNorm2d", "DynamicRaTanh",
             "ra_tanh", "RaTanh", "ra_gelu", "RaGELU", "pos_ra_gate", "ra_swiglu", "RaSwiGLU",
-            "ra_glu", "RaGLU", "qrope", "QRoPE", "DistanceDecayBias", "Sinusoidal3DEmbedding",
+            "ra_glu", "RaGLU", "qrope", "QRoPE", "QRoPE2D", "DistanceDecayBias", "Sinusoidal3DEmbedding",
             "ra_softmax", "ra_attention", "RaAttention", "LatentKVAttention", "SlotCrossAttention", "use_attention_backend",
             "get_attention_backend", "ReversibleDKDBlock", "ReversibleDKDStack", "resolve_selective_reversible",
             "ResidualRollout", "OrthogonalHub", "DirectiveGate",
