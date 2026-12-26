@@ -20,6 +20,18 @@ if TYPE_CHECKING:
     from .string_tensor import StringTensor
 
 
+def _get_rust_kernel(name: str) -> Any | None:
+    try:
+        from . import _ffi
+
+        rs_mod = getattr(_ffi, "_rs_mod", None)
+        if rs_mod is None:
+            return None
+        return getattr(rs_mod, name, None)
+    except Exception:
+        return None
+
+
 def _require_torch() -> Any:
     try:
         import torch
@@ -218,6 +230,11 @@ class PackedByteTensor:
         elif num_seqs == 0 or total_bytes == 0:
             payload = torch.empty((0,), dtype=torch.uint8, device=dev)
         else:
+            rust_fn = _get_rust_kernel("packed_bytes_pack_dense_into") if dev.type == "cpu" else None
+            if rust_fn is not None and offsets.dtype == torch.int32:
+                payload = torch.empty((total_bytes,), dtype=torch.uint8, device=dev)
+                rust_fn(dense_c, offsets, payload, width)
+                return cls(offsets, payload, validate=False)
             col_idx = torch.arange(width, dtype=torch.int32, device=dev).unsqueeze(0)
             mask = col_idx < seq_lens.unsqueeze(1)
             payload = dense_c[mask].contiguous()
@@ -293,6 +310,12 @@ class PackedByteTensor:
             )
             return dense, clipped_lens
 
+        rust_fn = _get_rust_kernel("packed_bytes_unpack_dense_into") if self.device.type == "cpu" else None
+        if rust_fn is not None and self._offsets.dtype == torch.int32:
+            dense = torch.empty((num_seqs, width), dtype=torch.uint8, device=self.device)
+            rust_fn(self._offsets, self._payload, dense, width, int(pad_value) & 0xFF)
+            return dense, clipped_lens
+
         dense = torch.full((num_seqs, width), int(pad_value) & 0xFF, dtype=torch.uint8, device=self.device)
         if width > 0 and self.total_bytes > 0:
             if max_len is None or width >= int(seq_lens.max().item()):
@@ -314,15 +337,26 @@ class PackedByteTensor:
         if can_use_triton(self._payload):
             lowered = triton_ascii_lower(self._payload)
         else:
-            is_upper = (self._payload >= 65) & (self._payload <= 90)
-            lowered = torch.where(is_upper, self._payload + 32, self._payload)
+            rust_fn = _get_rust_kernel("packed_bytes_ascii_lower_into") if self.device.type == "cpu" else None
+            if rust_fn is not None:
+                lowered = torch.empty_like(self._payload)
+                rust_fn(self._payload, lowered)
+            else:
+                is_upper = (self._payload >= 65) & (self._payload <= 90)
+                lowered = torch.where(is_upper, self._payload + 32, self._payload)
         return PackedByteTensor(self._offsets.clone(), lowered, validate=False)
 
     def hash64(self, *, seed: int = 0) -> torch.Tensor:
         """Computes deterministic 64-bit FNV-1a hashes (`int64 [N]`) per sequence."""
+        torch = _require_torch()
         num_seqs = len(self)
         if can_use_triton(self._payload):
             return triton_hash64(self._offsets, self._payload, num_seqs, seed)
+        rust_fn = _get_rust_kernel("packed_bytes_hash64_into") if self.device.type == "cpu" else None
+        if rust_fn is not None and self._offsets.dtype == torch.int32:
+            out = torch.empty((num_seqs,), dtype=torch.int64, device=self.device)
+            rust_fn(self._offsets, self._payload, out, int(seed) & 0xFFFF_FFFF_FFFF_FFFF)
+            return out
         return _cpu_fnv1a_hash64(self._offsets, self._payload, seed)
 
     def is_ascii(self) -> torch.Tensor:
@@ -334,10 +368,18 @@ class PackedByteTensor:
         if can_use_triton(self._payload):
             return triton_is_ascii(self._offsets, self._payload, num_seqs)
 
+        rust_fn = _get_rust_kernel("packed_bytes_is_ascii_into") if self.device.type == "cpu" else None
+        if rust_fn is not None and self._offsets.dtype == torch.int32:
+            out_u8 = torch.empty((num_seqs,), dtype=torch.uint8, device=self.device)
+            rust_fn(self._offsets, self._payload, out_u8)
+            return out_u8.to(torch.bool)
+
+        if self.total_bytes == 0 or bool((self._payload < 128).all().item()):
+            return torch.ones((num_seqs,), dtype=torch.bool, device=self.device)
+
         non_ascii = (self._payload >= 128).to(torch.int32)
         prefix = torch.zeros((self.total_bytes + 1,), dtype=torch.int32, device=self.device)
-        if self.total_bytes > 0:
-            torch.cumsum(non_ascii, dim=0, out=prefix[1:])
+        torch.cumsum(non_ascii, dim=0, out=prefix[1:])
         idx = self._offsets.to(torch.int64)
         counts = prefix[idx[1:]] - prefix[idx[:-1]]
         return counts == 0
@@ -347,6 +389,11 @@ class PackedByteTensor:
         torch = _require_torch()
         if self.total_bytes == 0:
             return torch.zeros((256,), dtype=torch.int64, device=self.device)
+        rust_fn = _get_rust_kernel("packed_bytes_histogram_into") if self.device.type == "cpu" else None
+        if rust_fn is not None:
+            out = torch.empty((256,), dtype=torch.int64, device=self.device)
+            rust_fn(self._payload, out)
+            return out
         return torch.bincount(self._payload.to(torch.int64), minlength=256)
 
     def to_string_tensor(self) -> StringTensor:
