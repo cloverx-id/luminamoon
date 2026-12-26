@@ -127,6 +127,17 @@ class StringTensor:
         payload = np.frombuffer(payload_bytes, dtype=np.uint8)
         return offsets, payload
 
+    def to_packed_bytes(
+        self,
+        device: str | Any = "cpu",
+        *,
+        pin_memory: bool = False,
+    ) -> Any:
+        """Exports to a device-agnostic `PackedByteTensor` (`offsets` + `payload`)."""
+        from .packed_bytes import PackedByteTensor
+
+        return PackedByteTensor.from_string_tensor(self, device=device, pin_memory=pin_memory)
+
     def to_torch_gpu(self, device: str | Any = "cpu") -> tuple[torch.Tensor, torch.Tensor]:
         """Returns GPU-ready contiguous buffers as PyTorch tensors: `(offsets_int32, payload_uint8)`."""
         try:
