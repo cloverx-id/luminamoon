@@ -1,10 +1,9 @@
-"""Fused SM-agnostic Triton kernels for blockwise E8M0 quantization and FP16-E8M0 linear scaling."""
+"""Fused SM-agnostic Triton kernels for blockwise E8M0 quantization (FP4 E2M1, FP8 E4M3FN, and FP16)."""
 
 from __future__ import annotations
 
 from collections import OrderedDict
-import math
-from typing import TYPE_CHECKING, Any, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Optional
 
 import torch
 
@@ -19,46 +18,11 @@ from luminamoon.nn.kernels._base import (
     triton,
 )
 
-_FP16_MAX = 65504.0
-
-
-def _safe_cast_dtype(tensor: torch.Tensor, target_dtype: torch.dtype) -> torch.Tensor:
-    """Cast FP32 tensors back to target_dtype while preventing FP16 Inf/NaN overflow."""
-    if target_dtype == torch.float16:
-        return (
-            torch.nan_to_num(tensor, nan=0.0, posinf=_FP16_MAX, neginf=-_FP16_MAX)
-            .clamp(-_FP16_MAX, _FP16_MAX)
-            .to(torch.float16)
-        )
-    return tensor.to(target_dtype)
-
-
-def _e8m0_tensor_scale(
-    tensor: torch.Tensor,
-    *,
-    k_dim: int = 1,
-    clamp_exp: Tuple[float, float] = (-126.0, 126.0),
-) -> Tuple[torch.Tensor, torch.Tensor]:
-    """Compute power-of-two E8M0 scale (2^e, 2^-e) on-device with zero host sync."""
-    finite_abs = torch.where(torch.isfinite(tensor), tensor.abs(), torch.zeros_like(tensor))
-    max_abs = finite_abs.amax().to(torch.float32)
-    headroom_shift = max(0, math.ceil(0.5 * math.log2(max(k_dim, 1) / 16384.0))) if k_dim > 16384 else 0
-    safe_max = torch.clamp(max_abs, min=1e-38)
-    exp = (torch.ceil(torch.log2(safe_max)) + float(headroom_shift)).clamp(clamp_exp[0], clamp_exp[1])
-    is_nonzero = max_abs > 0.0
-    scale = torch.where(is_nonzero, torch.pow(2.0, exp), torch.ones_like(exp))
-    inv_scale = torch.where(is_nonzero, torch.pow(2.0, -exp), torch.ones_like(exp))
-    return scale, inv_scale
-
-
 _E8M0_CK_CACHE: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
 _FP8_SM89_CACHE: dict[int, bool] = {}
 
 if TYPE_CHECKING:
     _quantize_e8m0_kernel: Any = None
-    _e8m0_absmax_u32_kernel: Any = None
-    _e8m0_scale_to_fp16_kernel: Any = None
-    _e8m0_unscale_bias_cast_kernel: Any = None
 elif HAS_TRITON:
 
     @triton.jit
@@ -133,194 +97,8 @@ elif HAS_TRITON:
         out = tl.where(is_nan, x, deq)
         tl.store(out_ptr + offs, tl.reshape(out, (TOTAL,)), mask=mask)
 
-    @triton.jit
-    def _e8m0_absmax_u32_kernel(
-        x_ptr,
-        max_u32_ptr,
-        numel,
-        IS_FP16: tl.constexpr,
-        BLOCK_SIZE: tl.constexpr,
-    ):
-        pid = tl.program_id(0)
-        offs = pid.to(tl.int64) * BLOCK_SIZE + tl.arange(0, BLOCK_SIZE)
-        mask = offs < numel
-        x = tl.load(x_ptr + offs, mask=mask, other=0.0).to(tl.float32)
-        f32_max = tl.full((), 3.4028235e38, tl.float32)
-        fp16_max = tl.full((), 65504.0, tl.float32)
-        abs_x = tl.abs(x)
-        is_nan = x != x
-        is_inf = abs_x > f32_max
-        if IS_FP16:
-            # Matches nan_to_num(nan=0, posinf=65504, neginf=-65504) before amax.
-            clean_abs = tl.where(is_nan, 0.0, tl.where(is_inf, fp16_max, abs_x))
-        else:
-            clean_abs = tl.where(is_nan | is_inf, 0.0, abs_x)
-        blk_max = tl.max(clean_abs, axis=0)
-        # Positive IEEE-754 float32 bit patterns preserve total order under unsigned int32 max.
-        blk_bits = blk_max.to(tl.uint32, bitcast=True)
-        tl.atomic_max(max_u32_ptr, blk_bits)
-
-    @triton.jit
-    def _e8m0_scale_to_fp16_kernel(
-        x_ptr,
-        max_u32_ptr,
-        out_ptr,
-        scale_ptr,
-        numel,
-        headroom_shift,
-        EXP_LO: tl.constexpr,
-        EXP_HI: tl.constexpr,
-        IS_FP16: tl.constexpr,
-        BLOCK_SIZE: tl.constexpr,
-    ):
-        pid = tl.program_id(0)
-        max_bits = tl.load(max_u32_ptr)
-        max_abs = max_bits.to(tl.float32, bitcast=True)
-        safe_max = tl.maximum(max_abs, tl.full((), 1e-38, tl.float32))
-        exp_raw = tl.ceil(tl.log2(safe_max)) + headroom_shift
-        exp_val = tl.minimum(tl.maximum(exp_raw, tl.full((), EXP_LO, tl.float32)), tl.full((), EXP_HI, tl.float32))
-        is_nz = max_abs > 0.0
-        scale = tl.where(is_nz, tl.exp2(exp_val), tl.full((), 1.0, tl.float32))
-        inv_scale = tl.where(is_nz, tl.exp2(-exp_val), tl.full((), 1.0, tl.float32))
-        if pid == 0:
-            tl.store(scale_ptr, scale)
-
-        offs = pid.to(tl.int64) * BLOCK_SIZE + tl.arange(0, BLOCK_SIZE)
-        mask = offs < numel
-        x = tl.load(x_ptr + offs, mask=mask, other=0.0).to(tl.float32)
-        f32_max = tl.full((), 3.4028235e38, tl.float32)
-        fp16_max = tl.full((), 65504.0, tl.float32)
-        is_nan = x != x
-        is_posinf = x > f32_max
-        is_neginf = x < -f32_max
-        if IS_FP16:
-            clean = tl.where(is_nan, 0.0, tl.where(is_posinf, fp16_max, tl.where(is_neginf, -fp16_max, x)))
-            inv_s16 = inv_scale.to(tl.float16).to(tl.float32)
-            scaled = tl.minimum(tl.maximum(clean * inv_s16, -fp16_max), fp16_max)
-        else:
-            clean = tl.where(is_nan | is_posinf | is_neginf, 0.0, x)
-            scaled = tl.minimum(tl.maximum(clean * inv_scale, -fp16_max), fp16_max)
-        tl.store(out_ptr + offs, scaled.to(tl.float16), mask=mask)
-
-    @triton.jit
-    def _e8m0_unscale_bias_cast_kernel(
-        yq_ptr,
-        s1_ptr,
-        s2_ptr,
-        bias_ptr,
-        out_ptr,
-        numel,
-        n_cols,
-        HAS_BIAS: tl.constexpr,
-        OUT_IS_FP16: tl.constexpr,
-        BLOCK_SIZE: tl.constexpr,
-    ):
-        pid = tl.program_id(0)
-        offs = pid.to(tl.int64) * BLOCK_SIZE + tl.arange(0, BLOCK_SIZE)
-        mask = offs < numel
-        s1 = tl.load(s1_ptr).to(tl.float32)
-        s2 = tl.load(s2_ptr).to(tl.float32)
-        comb = s1 * s2
-        f32_max = tl.full((), 3.4028235e38, tl.float32)
-        use_comb = (comb == comb) & (tl.abs(comb) <= f32_max) & (comb != 0.0)
-
-        yq = tl.load(yq_ptr + offs, mask=mask, other=0.0).to(tl.float32)
-        y = tl.where(use_comb, yq * tl.where(use_comb, comb, 1.0), (yq * s1) * s2)
-        if HAS_BIAS:
-            col = offs % n_cols
-            b = tl.load(bias_ptr + col, mask=mask, other=0.0).to(tl.float32)
-            y = y + b
-
-        if OUT_IS_FP16:
-            fp16_max = tl.full((), 65504.0, tl.float32)
-            y = tl.where(y != y, 0.0, tl.minimum(tl.maximum(y, -fp16_max), fp16_max))
-            tl.store(out_ptr + offs, y.to(tl.float16), mask=mask)
-        else:
-            tl.store(out_ptr + offs, y, mask=mask)
-
 else:
     _quantize_e8m0_kernel = None
-    _e8m0_absmax_u32_kernel = None
-    _e8m0_scale_to_fp16_kernel = None
-    _e8m0_unscale_bias_cast_kernel = None
-
-
-def triton_scale_tensor_to_fp16(
-    tensor: torch.Tensor,
-    *,
-    k_dim: int,
-) -> Optional[Tuple[torch.Tensor, torch.Tensor]]:
-    """Fused 2-kernel Triton E8M0 scale-to-FP16 (1 absmax pass + 1 scale/cast pass, 0 host sync)."""
-    if not (
-        HAS_TRITON
-        and _e8m0_absmax_u32_kernel is not None
-        and _e8m0_scale_to_fp16_kernel is not None
-        and tensor.is_cuda
-        and tensor.dtype in (torch.float16, torch.bfloat16, torch.float32)
-    ):
-        return None
-    x_c = tensor if tensor.is_contiguous() else tensor.contiguous()
-    numel = x_c.numel()
-    if numel == 0:
-        return (
-            torch.empty(x_c.shape, dtype=torch.float16, device=x_c.device),
-            torch.ones((), dtype=torch.float32, device=x_c.device),
-        )
-    is_fp16 = x_c.dtype == torch.float16
-    headroom_shift = max(0, math.ceil(0.5 * math.log2(max(k_dim, 1) / 16384.0))) if k_dim > 16384 else 0
-    exp_lo, exp_hi = (-15.0, 24.0) if is_fp16 else (-126.0, 126.0)
-
-    max_u32 = torch.zeros((), dtype=torch.uint32, device=x_c.device)
-    scale_out = torch.empty((), dtype=torch.float32, device=x_c.device)
-    out = torch.empty(x_c.shape, dtype=torch.float16, device=x_c.device)
-
-    block_size = 4096
-    grid = (triton.cdiv(numel, block_size),)
-    with torch.cuda.device(x_c.device):
-        _e8m0_absmax_u32_kernel[grid](
-            x_c, max_u32, numel, IS_FP16=is_fp16, BLOCK_SIZE=block_size, num_warps=8,
-        )
-        _e8m0_scale_to_fp16_kernel[grid](
-            x_c, max_u32, out, scale_out, numel, float(headroom_shift),
-            EXP_LO=exp_lo, EXP_HI=exp_hi, IS_FP16=is_fp16, BLOCK_SIZE=block_size, num_warps=8,
-        )
-    return out, scale_out
-
-
-def triton_unscale_bias_cast(
-    y_q: torch.Tensor,
-    s1: torch.Tensor,
-    s2: torch.Tensor,
-    bias: Optional[torch.Tensor],
-    target_dtype: torch.dtype,
-    *,
-    inplace: bool = False,
-) -> Optional[torch.Tensor]:
-    """Fused 1-pass Triton unscale (`y_q * s1 * s2 + bias`) + safe cast without FP32 intermediates."""
-    if not (
-        HAS_TRITON
-        and _e8m0_unscale_bias_cast_kernel is not None
-        and y_q.is_cuda
-        and target_dtype in (torch.float16, torch.bfloat16, torch.float32)
-    ):
-        return None
-    y_c = y_q if y_q.is_contiguous() else y_q.contiguous()
-    numel = y_c.numel()
-    out = y_c if (inplace and y_c.dtype == target_dtype) else torch.empty(y_c.shape, dtype=target_dtype, device=y_c.device)
-    if numel == 0:
-        return out
-    has_bias = bias is not None
-    b_c = bias.contiguous() if (bias is not None and not bias.is_contiguous()) else (bias if bias is not None else s1)
-    n_cols = int(y_c.shape[-1]) if y_c.ndim >= 1 else 1
-    block_size = 4096
-    grid = (triton.cdiv(numel, block_size),)
-    with torch.cuda.device(y_c.device):
-        _e8m0_unscale_bias_cast_kernel[grid](
-            y_c, s1, s2, b_c, out, numel, n_cols,
-            HAS_BIAS=has_bias, OUT_IS_FP16=(target_dtype == torch.float16),
-            BLOCK_SIZE=block_size, num_warps=8,
-        )
-    return out
 
 
 def triton_quantize_e8m0_tensor(
@@ -392,7 +170,7 @@ def triton_fp8_scaled_linear_fwd(
 
     out_shape = (*x_rot.shape[:-1], int(w_rot.shape[0]))
     x2d = x_rot.reshape(-1, int(x_rot.shape[-1]))
-    m, k = int(x2d.shape[0]), int(x2d.shape[-1])
+    m, k = int(x2d.shape[0]), int(x2d.shape[1])
     n = int(w_rot.shape[0])
     if m < 256 or k < 1024 or n < 1024 or (m % 16) != 0 or (k % 16) != 0 or (n % 16) != 0:
         return None
@@ -419,12 +197,4 @@ def triton_fp8_scaled_linear_fwd(
     return out.reshape(out_shape)
 
 
-__all__ = [
-    "_FP16_MAX",
-    "_e8m0_tensor_scale",
-    "_safe_cast_dtype",
-    "triton_fp8_scaled_linear_fwd",
-    "triton_quantize_e8m0_tensor",
-    "triton_scale_tensor_to_fp16",
-    "triton_unscale_bias_cast",
-]
+__all__ = ["triton_fp8_scaled_linear_fwd", "triton_quantize_e8m0_tensor"]
