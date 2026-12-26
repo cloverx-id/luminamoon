@@ -10,6 +10,7 @@ from .cleaner import TextCleaner, clean_batch, clean_text
 from .collate import create_resumable_collate
 from .dedup import StreamDeduplicator, hash_record
 from .fused import FusedPipeline, fused_process_batch
+from .global_dedup import BucketMergeStats, PartitionedHashDeduplicator
 from .loader import DataPipeline
 from .masker import PIIMasker, mask_pii
 from .minhash import MinHashDeduplicator, jaccard_similarity
@@ -23,17 +24,29 @@ from .serialization import (
     serialize_to_jsonl,
     serialize_to_parquet,
 )
+from .sharded import (
+    DistributedShardPlanner,
+    FeistelPermuter,
+    RemoteRangeReader,
+    ShardDescriptor,
+)
 from .string_tensor import StringTensor
 
 __all__ = [
+    "BucketMergeStats",
     "DataPipeline",
+    "DistributedShardPlanner",
+    "FeistelPermuter",
     "FusedPipeline",
     "HashPinFilter",
     "MinHashDeduplicator",
     "PIIMasker",
+    "PartitionedHashDeduplicator",
     "QualityFilter",
+    "RemoteRangeReader",
     "ResumablePipeline",
     "SequencePacker",
+    "ShardDescriptor",
     "StateTracker",
     "StreamCoordinate",
     "StreamDeduplicator",
