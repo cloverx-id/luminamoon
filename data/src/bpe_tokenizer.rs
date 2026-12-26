@@ -104,7 +104,7 @@ impl FastBPETokenizer {
         }
 
         let mut sorted_specials = special_tokens;
-        sorted_specials.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+        sorted_specials.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
         Ok(Self {
             id: NEXT_TOKENIZER_ID.fetch_add(1, Ordering::Relaxed),
             byte_to_id,
