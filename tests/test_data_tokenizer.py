@@ -128,3 +128,50 @@ def test_fast_bpe_default_standalone_digits_and_punctuation() -> None:
     )
     merged_tokens = [tok_merged.id_to_token(i) for i in tok_merged.encode("ok:12!!")]
     assert "12" in merged_tokens and "!!" in merged_tokens
+
+
+def test_fast_bpe_rust_trainer_json_roundtrip_tiktoken_and_offsets() -> None:
+    import base64
+
+    docs = [
+        "Lumina Moon fast tokenizer trains directly on StringTensor! 2026.",
+        "def forward(self, x): return x * 0.5 + 1.0",
+    ] * 50
+    st = StringTensor.from_list(docs)
+    trained = FastBPETokenizer.train(
+        st,
+        vocab_size=320,
+        min_frequency=2,
+        special_tokens=["<|eos|>"],
+    )
+    assert trained.vocab_size <= 320
+    assert trained.token_to_id("<|eos|>") is not None
+
+    sample = "Lumina Moon: 2026!<|eos|>"
+    ids = trained.encode(sample)
+    assert trained.decode(ids) == sample
+    assert trained.decode(ids, skip_special_tokens=True) == "Lumina Moon: 2026!"
+
+    # Export to HF tokenizer.json and reload with identical encoding.
+    exported_json = trained.to_json()
+    reloaded = FastBPETokenizer.from_json(exported_json)
+    assert reloaded.encode(sample) == ids
+
+    # Byte-offset mapping matches UTF-8 slices.
+    off_ids, spans = trained.encode_with_offsets(sample)
+    assert off_ids == ids
+    raw_utf8 = sample.encode("utf-8")
+    reconstructed = b"".join(raw_utf8[s:e] for s, e in spans)
+    assert reconstructed == raw_utf8
+
+    # OpenAI .tiktoken base64 rank loader with automatic merge reconstruction.
+    lines = [f"{base64.b64encode(bytes([b])).decode('ascii')} {b}" for b in range(256)]
+    lines.append(f"{base64.b64encode(b'hi').decode('ascii')} 256")
+    lines.append(f"{base64.b64encode(b'gh').decode('ascii')} 257")
+    lines.append(f"{base64.b64encode(b'high').decode('ascii')} 258")
+    tik = FastBPETokenizer.from_tiktoken_str(
+        "\n".join(lines),
+        special_tokens=[("<|end|>", 259)],
+    )
+    assert tik.encode("high<|end|>") == [258, 259]
+    assert tik.decode([258, 259], skip_special_tokens=True) == "high"

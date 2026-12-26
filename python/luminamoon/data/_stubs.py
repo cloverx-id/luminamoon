@@ -253,6 +253,41 @@ class FastBPETokenizer:
         bos_id: int | None = None,
         eos_id: int | None = None,
     ) -> FastBPETokenizer: ...
+    @staticmethod
+    def from_tiktoken_file(
+        path: str,
+        special_tokens: Sequence[tuple[str, int]] | None = None,
+        pretokenizer: str = "digit3",
+        normalizer: str = "none",
+        lowercase: bool = False,
+        split_digits: bool = False,
+        split_punctuation: bool = False,
+    ) -> FastBPETokenizer: ...
+    @staticmethod
+    def from_tiktoken_str(
+        content: str,
+        special_tokens: Sequence[tuple[str, int]] | None = None,
+        pretokenizer: str = "digit3",
+        normalizer: str = "none",
+        lowercase: bool = False,
+        split_digits: bool = False,
+        split_punctuation: bool = False,
+    ) -> FastBPETokenizer: ...
+    @staticmethod
+    def train(
+        texts: Sequence[str] | StringTensor,
+        vocab_size: int,
+        min_frequency: int = 2,
+        special_tokens: Sequence[str] | None = None,
+        pretokenizer: str = "byte_level",
+        normalizer: str = "none",
+        lowercase: bool = False,
+        add_prefix_space: bool = False,
+        split_digits: bool = True,
+        split_punctuation: bool = True,
+    ) -> FastBPETokenizer: ...
+    def to_json(self) -> str: ...
+    def encode_with_offsets(self, text: str) -> tuple[list[int], list[tuple[int, int]]]: ...
     @property
     def vocab_size(self) -> int: ...
     def token_to_id(self, token: str) -> int | None: ...

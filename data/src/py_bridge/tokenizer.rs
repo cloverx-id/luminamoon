@@ -160,6 +160,138 @@ impl PyFastBPETokenizer {
         Ok(Self { inner })
     }
 
+    #[staticmethod]
+    #[pyo3(signature = (path, special_tokens = None, pretokenizer = "digit3", normalizer = "none", lowercase = false, split_digits = false, split_punctuation = false))]
+    pub fn from_tiktoken_file(
+        py: Python<'_>,
+        path: String,
+        special_tokens: Option<Vec<(String, u32)>>,
+        pretokenizer: &str,
+        normalizer: &str,
+        lowercase: bool,
+        split_digits: bool,
+        split_punctuation: bool,
+    ) -> PyResult<Self> {
+        let cfg = TokenizerConfig {
+            pretokenizer: PreTokenizerMode::parse(pretokenizer).map_err(to_py_err)?,
+            normalizer: NormalizerMode::parse(normalizer).map_err(to_py_err)?,
+            lowercase,
+            split_digits,
+            split_punctuation,
+            ..TokenizerConfig::default()
+        };
+        let specials = special_tokens.unwrap_or_default();
+        let inner = py
+            .detach(|| crate::bpe_tiktoken::from_tiktoken_file(&path, specials, cfg))
+            .map_err(to_py_err)?;
+        Ok(Self { inner })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (content, special_tokens = None, pretokenizer = "digit3", normalizer = "none", lowercase = false, split_digits = false, split_punctuation = false))]
+    pub fn from_tiktoken_str(
+        py: Python<'_>,
+        content: String,
+        special_tokens: Option<Vec<(String, u32)>>,
+        pretokenizer: &str,
+        normalizer: &str,
+        lowercase: bool,
+        split_digits: bool,
+        split_punctuation: bool,
+    ) -> PyResult<Self> {
+        let cfg = TokenizerConfig {
+            pretokenizer: PreTokenizerMode::parse(pretokenizer).map_err(to_py_err)?,
+            normalizer: NormalizerMode::parse(normalizer).map_err(to_py_err)?,
+            lowercase,
+            split_digits,
+            split_punctuation,
+            ..TokenizerConfig::default()
+        };
+        let specials = special_tokens.unwrap_or_default();
+        let inner = py
+            .detach(|| crate::bpe_tiktoken::from_tiktoken_str(&content, specials, cfg))
+            .map_err(to_py_err)?;
+        Ok(Self { inner })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (texts, vocab_size, min_frequency = 2, special_tokens = None, pretokenizer = "byte_level", normalizer = "none", lowercase = false, add_prefix_space = false, split_digits = true, split_punctuation = true))]
+    #[allow(clippy::too_many_arguments)]
+    pub fn train(
+        py: Python<'_>,
+        texts: &Bound<'_, PyAny>,
+        vocab_size: usize,
+        min_frequency: u64,
+        special_tokens: Option<Vec<String>>,
+        pretokenizer: &str,
+        normalizer: &str,
+        lowercase: bool,
+        add_prefix_space: bool,
+        split_digits: bool,
+        split_punctuation: bool,
+    ) -> PyResult<Self> {
+        let cfg = TokenizerConfig {
+            pretokenizer: PreTokenizerMode::parse(pretokenizer).map_err(to_py_err)?,
+            normalizer: NormalizerMode::parse(normalizer).map_err(to_py_err)?,
+            lowercase,
+            add_prefix_space,
+            split_digits,
+            split_punctuation,
+            ..TokenizerConfig::default()
+        };
+        let specials = special_tokens.unwrap_or_default();
+        let inner = if let Ok(st) = texts.extract::<PyRef<'_, PyStringTensor>>() {
+            let st_clone = st.inner.clone();
+            py.detach(|| {
+                crate::bpe_train::train_bpe_from_string_tensor(
+                    &st_clone,
+                    vocab_size,
+                    min_frequency,
+                    specials,
+                    cfg,
+                )
+            })
+            .map_err(to_py_err)?
+        } else {
+            let owned = extract_strings(texts)?;
+            py.detach(|| {
+                let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
+                crate::bpe_train::train_bpe_from_texts(
+                    &refs,
+                    vocab_size,
+                    min_frequency,
+                    specials,
+                    cfg,
+                )
+            })
+            .map_err(to_py_err)?
+        };
+        Ok(Self { inner })
+    }
+
+    pub fn to_json(&self, py: Python<'_>) -> PyResult<String> {
+        py.detach(|| {
+            let vocab_bytes: Vec<Vec<u8>> = (0..self.inner.vocab_size())
+                .map(|id| self.inner.token_bytes_pub(id as u32).to_vec())
+                .collect();
+            crate::bpe_train::export_hf_tokenizer_json(
+                &vocab_bytes,
+                self.inner.merges_slice(),
+                self.inner.special_tokens_slice(),
+                self.inner.config(),
+            )
+        })
+        .map_err(to_py_err)
+    }
+
+    pub fn encode_with_offsets(
+        &self,
+        py: Python<'_>,
+        text: &str,
+    ) -> (Vec<u32>, Vec<(usize, usize)>) {
+        py.detach(|| crate::bpe_tiktoken::encode_with_offsets(&self.inner, text))
+    }
+
     #[getter]
     pub fn vocab_size(&self) -> usize {
         self.inner.vocab_size()
