@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Optional, Sequence, Union
+from typing import Any, Dict, List, Optional
 
 import torch
 from torch import Tensor
@@ -21,13 +21,16 @@ def _as_finite_float(value: Any, name: str) -> float:
     return val
 
 
-def _validate_grad_scale(grad_scale: Union[float, int, Tensor]) -> float:
+def _validate_grad_scale(grad_scale: Any) -> float:
     if isinstance(grad_scale, bool):
         raise ValueError(f"grad_scale must be a positive finite number, not bool ({grad_scale!r}).")
-    if isinstance(grad_scale, Tensor):
-        if grad_scale.numel() != 1:
-            raise ValueError(f"grad_scale tensor must contain exactly 1 element, got shape {tuple(grad_scale.shape)}.")
-        val = float(grad_scale.detach().item())
+    if isinstance(grad_scale, (int, float)):
+        val = float(grad_scale)
+    elif isinstance(grad_scale, Tensor):
+        t_scale: Any = grad_scale
+        if t_scale.numel() != 1:
+            raise ValueError(f"grad_scale tensor must contain exactly 1 element, got shape {tuple(t_scale.shape)}.")
+        val = float(t_scale.detach().item())
     else:
         val = float(grad_scale)
     if not math.isfinite(val) or val <= 0.0:
@@ -100,15 +103,16 @@ class FusedFP16GradScaler:
     def get_growth_tracker(self) -> int:
         return self._growth_tracker
 
-    def scale(self, outputs: Union[Tensor, Sequence[Tensor]]) -> Any:
+    def scale(self, outputs: Any) -> Any:
         if not self._enabled:
             return outputs
-        if isinstance(outputs, Tensor):
-            return outputs * self._scale
         if isinstance(outputs, tuple):
             return tuple(t * self._scale for t in outputs)
         if isinstance(outputs, list):
             return [t * self._scale for t in outputs]
+        if isinstance(outputs, Tensor):
+            t_out: Any = outputs
+            return t_out * self._scale
         raise TypeError(f"Unsupported outputs type for scale(): {type(outputs).__name__}")
 
     def has_inf_or_nan(self, optimizer: Optimizer, *, sync_distributed: bool = True) -> bool:
@@ -123,10 +127,15 @@ class FusedFP16GradScaler:
 
         found_inf = False
         sync_dev: Optional[torch.device] = None
+        foreach_norm = getattr(torch, "_foreach_norm", None)
         for dev, dev_grads in grads_by_dev.items():
             sync_dev = dev
-            norms = torch._foreach_norm(dev_grads, ord=float("inf"))
-            if not bool(torch.isfinite(torch.stack(norms)).all().item()):
+            if foreach_norm is not None:
+                norms = foreach_norm(dev_grads, ord=float("inf"))
+                finite_all = bool(torch.isfinite(torch.stack(norms)).all().item())
+            else:
+                finite_all = all(bool(torch.isfinite(g).all().item()) for g in dev_grads)
+            if not finite_all:
                 found_inf = True
                 break
 
