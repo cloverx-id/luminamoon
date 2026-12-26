@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from ._stubs import (
+        LMSTReader,
+        LMSTWriter,
         MinHashDeduplicator,
         QualityFilter,
         StateTracker,
@@ -17,6 +19,7 @@ if TYPE_CHECKING:
         dataloader_cpu_isa,
         fused_pipeline_process_batch,
         fused_pipeline_process_batch_indexed,
+        is_lmst_file,
         serialize_table_to_bytes,
         suggest_closest_matches,
     )
@@ -58,6 +61,9 @@ else:
         QualityFilter = _rs_mod.QualityFilter
         MinHashDeduplicator = _rs_mod.MinHashDeduplicator
         StringTensor = _rs_mod.StringTensor
+        LMSTWriter = getattr(_rs_mod, "LMSTWriter", None)
+        LMSTReader = getattr(_rs_mod, "LMSTReader", None)
+        is_lmst_file = getattr(_rs_mod, "is_lmst_file", None)
         dataloader_cpu_isa = _rs_mod.dataloader_cpu_isa
         suggest_closest_matches = _rs_mod.suggest_closest_matches
         serialize_table_to_bytes = _rs_mod.serialize_table_to_bytes
@@ -73,6 +79,8 @@ else:
             exc,
         )
         from .fallbacks import (
+            LMSTReader,
+            LMSTWriter,
             MinHashDeduplicator,
             QualityFilter,
             StateTracker,
@@ -84,11 +92,14 @@ else:
             dataloader_cpu_isa,
             fused_pipeline_process_batch,
             fused_pipeline_process_batch_indexed,
+            is_lmst_file,
             serialize_table_to_bytes,
             suggest_closest_matches,
         )
 
 __all__ = [
+    "LMSTReader",
+    "LMSTWriter",
     "MinHashDeduplicator",
     "QualityFilter",
     "StateTracker",
@@ -100,6 +111,7 @@ __all__ = [
     "dataloader_cpu_isa",
     "fused_pipeline_process_batch",
     "fused_pipeline_process_batch_indexed",
+    "is_lmst_file",
     "serialize_table_to_bytes",
     "suggest_closest_matches",
 ]
