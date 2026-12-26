@@ -5,9 +5,16 @@ import threading
 from typing import Any
 
 from ._ring_codec import (
+    cast_tokens_for_ring,
     encode_text_batch,
     encode_text_to_tokens,
     extract_tokens_from_item,
+    finalize_ring_batch_numpy,
+    finalize_ring_batch_torch,
+    is_1d_token_array,
+    prepare_1d_token_chunk,
+    resolve_ring_dtype,
+    transfer_ring_block_torch,
     try_extract_raw_text,
 )
 
@@ -15,9 +22,10 @@ from ._ring_codec import (
 class TokenRingBuffer:
     """Contiguous token ring buffer with background prefill for streaming LM training.
 
-    Maintains a circular reservoir of token IDs in host RAM (`int64` by default, or `int32`
-    to halve buffer size and host-to-device transfer volume) with batched background
-    tokenization, optional double-buffered pinned host memory for CUDA transfers, and an initial
+    Maintains a circular reservoir of token IDs in host RAM (`int64`, `int32`, or `uint16`
+    for vocab sizes up to 65,536) with batched background tokenization or local array
+    streaming, optional double-buffered pinned host memory for CUDA transfers, optional EOD
+    label masking (`ignore_index`) and per-document `doc_ids`, and an initial
     `auto_prefill_tokens` warmup barrier.
     """
 
@@ -38,6 +46,10 @@ class TokenRingBuffer:
         tokenizer_batch_size: int = 256,
         token_dtype: Any = "int64",
         prefill_timeout: float | None = 30.0,
+        mask_eod_labels: bool = False,
+        return_doc_ids: bool = False,
+        ignore_index: int = -100,
+        append_eos: bool = True,
     ) -> None:
         if capacity_tokens <= 0:
             raise ValueError(f"capacity_tokens must be > 0, got {capacity_tokens}.")
@@ -47,6 +59,10 @@ class TokenRingBuffer:
             raise ValueError(f"batch_size ({batch_size}) and seq_len ({seq_len}) must be > 0.")
         if tokenizer_batch_size <= 0:
             raise ValueError(f"tokenizer_batch_size must be > 0, got {tokenizer_batch_size}.")
+        if (mask_eod_labels or return_doc_ids) and eos_token_id is None:
+            raise ValueError(
+                "eos_token_id must be set when mask_eod_labels=True or return_doc_ids=True."
+            )
 
         try:
             import numpy as np
@@ -55,10 +71,24 @@ class TokenRingBuffer:
                 'NumPy is required for TokenRingBuffer. Install it via `pip install "luminamoon[numpy]"` or `pip install numpy`.'
             ) from exc
 
-        resolved_np_dtype = np.dtype(token_dtype)
-        if resolved_np_dtype not in (np.dtype(np.int64), np.dtype(np.int32)):
-            raise ValueError(f"token_dtype must be 'int64' or 'int32', got {token_dtype!r}.")
+        self._np = np
+        self._torch: Any = None
+        self._cuda_available = False
+        try:
+            import torch
 
+            self._torch = torch
+            self._cuda_available = bool(torch.cuda.is_available())
+        except ImportError:
+            pass
+
+        resolved_np_dtype, self._torch_ring_dtype = resolve_ring_dtype(
+            token_dtype,
+            eos_token_id,
+            np_mod=np,
+            torch_mod=self._torch,
+        )
+        self._ring_dtype = resolved_np_dtype
         self.source = source
         self.capacity_tokens = int(capacity_tokens)
         self.auto_prefill_tokens = min(int(auto_prefill_tokens), self.capacity_tokens)
@@ -73,29 +103,16 @@ class TokenRingBuffer:
         self.tokenizer_batch_size = int(tokenizer_batch_size)
         self.token_dtype = resolved_np_dtype.name
         self.prefill_timeout = prefill_timeout
-
-        self._np = np
-        self._ring_dtype = resolved_np_dtype
-        self._torch: Any = None
-        self._cuda_available = False
-        try:
-            import torch
-
-            self._torch = torch
-            self._cuda_available = bool(torch.cuda.is_available())
-        except ImportError:
-            pass
-
-        self._torch_ring_dtype: Any = None
-        if self._torch is not None:
-            self._torch_ring_dtype = (
-                self._torch.int32 if self._ring_dtype == np.dtype(np.int32) else self._torch.int64
-            )
+        self.mask_eod_labels = bool(mask_eod_labels)
+        self.return_doc_ids = bool(return_doc_ids)
+        self.ignore_index = int(ignore_index)
+        self.append_eos = bool(append_eos)
+        self._append_eos_id = int(eos_token_id) if (self.append_eos and eos_token_id is not None) else None
         self._batch_tok_mode: str | None = None
 
         self._ring = np.empty((self.capacity_tokens,), dtype=self._ring_dtype)
         self._pinned_slots: list[tuple[Any, Any]] = [(None, None), (None, None)]
-        self._pinned_slot_idx = 0
+        self._pinned_slot_idx: list[int] = [0]
         self._dma_lock = threading.Lock()
         self._write_lock = threading.Lock()
         self._read_pos = 0
@@ -141,11 +158,11 @@ class TokenRingBuffer:
             return self._eof
 
     def _encode_text_to_tokens(self, text: str) -> list[int]:
-        return encode_text_to_tokens(self.tokenizer, self.eos_token_id, text)
+        return encode_text_to_tokens(self.tokenizer, self._append_eos_id, text)
 
     def _encode_text_batch(self, texts: list[str]) -> list[int]:
         toks, self._batch_tok_mode = encode_text_batch(
-            self.tokenizer, self.eos_token_id, self._batch_tok_mode, texts
+            self.tokenizer, self._append_eos_id, self._batch_tok_mode, texts
         )
         return toks
 
@@ -157,19 +174,19 @@ class TokenRingBuffer:
             item,
             tokenizer=self.tokenizer,
             text_key=self.text_key,
-            eos_token_id=self.eos_token_id,
+            eos_token_id=self._append_eos_id,
             torch_mod=self._torch,
             np_mod=self._np,
         )
 
     def push(self, tokens: Any) -> int:
         """Write a sequence or 1D array/tensor of token IDs into the ring buffer."""
-        if self._torch is not None and isinstance(tokens, self._torch.Tensor):
-            arr = tokens.detach().cpu().numpy().astype(self._ring_dtype, copy=False).reshape(-1)
-        elif isinstance(tokens, self._np.ndarray):
-            arr = tokens.astype(self._ring_dtype, copy=False).reshape(-1)
-        else:
-            arr = self._np.asarray(tokens, dtype=self._ring_dtype).reshape(-1)
+        arr = cast_tokens_for_ring(
+            tokens,
+            np_mod=self._np,
+            torch_mod=self._torch,
+            ring_dtype=self._ring_dtype,
+        )
 
         total = int(arr.size)
         offset = 0
@@ -234,6 +251,20 @@ class TokenRingBuffer:
                         _flush_texts()
                     else:
                         _flush_texts()
+                        if is_1d_token_array(item, np_mod=self._np, torch_mod=self._torch):
+                            if staging:
+                                self.push(staging)
+                                staging.clear()
+                            arr_1d = prepare_1d_token_chunk(
+                                item,
+                                np_mod=self._np,
+                                torch_mod=self._torch,
+                                ring_dtype=self._ring_dtype,
+                                append_eos_id=self._append_eos_id,
+                            )
+                            if arr_1d.size > 0:
+                                self.push(arr_1d)
+                            continue
                         toks = self._extract_tokens_from_item(item)
                         if toks:
                             staging.extend(toks)
@@ -358,8 +389,8 @@ class TokenRingBuffer:
         *,
         device: Any | None = None,
         non_blocking: bool = True,
-    ) -> tuple[Any, Any]:
-        """Fetch the next `(x, y)` causal LM batch of shape `(batch_size, seq_len)`."""
+    ) -> tuple[Any, Any] | tuple[Any, Any, Any]:
+        """Fetch the next `(x, y)` or `(x, y, doc_ids)` causal LM batch of shape `(batch_size, seq_len)`."""
         B = int(batch_size) if batch_size is not None else self.batch_size
         T = int(seq_len) if seq_len is not None else self.seq_len
         if B <= 0:
@@ -371,56 +402,28 @@ class TokenRingBuffer:
         raw_np = self._pop_tokens_numpy(B * (T + 1))
         block_np = raw_np.reshape(B, T + 1)
         if self._torch is not None:
-            torch_mod = self._torch
-            is_cuda_target = target_dev is not None and (
-                (isinstance(target_dev, str) and target_dev.startswith("cuda"))
-                or (getattr(target_dev, "type", None) == "cuda")
+            block_t, pin_cpu = transfer_ring_block_torch(
+                block_np, np_mod=self._np, torch_mod=self._torch, ring_dtype=self._ring_dtype,
+                torch_ring_dtype=self._torch_ring_dtype, target_dev=target_dev,
+                pin_memory=self.pin_memory, cuda_available=self._cuda_available,
+                non_blocking=non_blocking, dma_lock=self._dma_lock,
+                pinned_slots=self._pinned_slots, slot_idx_box=self._pinned_slot_idx,
             )
-            if is_cuda_target and self.pin_memory and self._cuda_available:
-                with self._dma_lock:
-                    slot_idx = self._pinned_slot_idx & 1
-                    self._pinned_slot_idx ^= 1
-                    pinned_buf, last_ev = self._pinned_slots[slot_idx]
-                    if last_ev is not None:
-                        last_ev.synchronize()
-                    if (
-                        pinned_buf is None
-                        or tuple(pinned_buf.shape) != (B, T + 1)
-                        or pinned_buf.dtype != self._torch_ring_dtype
-                    ):
-                        pinned_buf = torch_mod.empty(
-                            (B, T + 1), dtype=self._torch_ring_dtype, pin_memory=True
-                        )
-                    pinned_buf.copy_(torch_mod.from_numpy(block_np))
-                    with torch_mod.cuda.device(target_dev):
-                        dev_block = pinned_buf.to(device=target_dev, non_blocking=bool(non_blocking))
-                        ev = torch_mod.cuda.Event()
-                        ev.record()
-                    self._pinned_slots[slot_idx] = (pinned_buf, ev)
-                if dev_block.dtype != torch_mod.int64:
-                    dev_block = dev_block.to(dtype=torch_mod.int64)
-                return dev_block[:, :-1].contiguous(), dev_block[:, 1:].contiguous()
+            return finalize_ring_batch_torch(
+                block_t, torch_mod=self._torch, eos_token_id=self.eos_token_id,
+                mask_eod_labels=self.mask_eod_labels, return_doc_ids=self.return_doc_ids,
+                ignore_index=self.ignore_index, pin_cpu=pin_cpu,
+            )
 
-            block_t = torch_mod.from_numpy(block_np)
-            if target_dev is not None:
-                dev_block = block_t.to(device=target_dev, non_blocking=bool(non_blocking))
-                if dev_block.dtype != torch_mod.int64:
-                    dev_block = dev_block.to(dtype=torch_mod.int64)
-                return dev_block[:, :-1].contiguous(), dev_block[:, 1:].contiguous()
-            if block_t.dtype != torch_mod.int64:
-                block_t = block_t.to(dtype=torch_mod.int64)
-            x = block_t[:, :-1].contiguous()
-            y = block_t[:, 1:].contiguous()
-            if self.pin_memory and self._cuda_available:
-                x = x.pin_memory()
-                y = y.pin_memory()
-            return x, y
-
-        return block_np[:, :-1].copy(), block_np[:, 1:].copy()
+        return finalize_ring_batch_numpy(
+            block_np, np_mod=self._np, eos_token_id=self.eos_token_id,
+            mask_eod_labels=self.mask_eod_labels, return_doc_ids=self.return_doc_ids,
+            ignore_index=self.ignore_index,
+        )
 
     pop_batch = next_batch
 
-    def __iter__(self) -> Iterator[tuple[Any, Any]]:
+    def __iter__(self) -> Iterator[tuple[Any, Any] | tuple[Any, Any, Any]]:
         while not self._stop_event.is_set():
             try:
                 yield self.next_batch()
