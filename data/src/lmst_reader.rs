@@ -1,7 +1,7 @@
 //! Lock-free positional random-access reader for `.st` / `.stringtensor` LMST containers.
 
 use std::fs::File;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
 
@@ -24,6 +24,7 @@ pub fn is_lmst_file<P: AsRef<Path>>(path: P) -> bool {
 
 /// Lock-free random-access reader for `.st` / `.stringtensor` LMST files.
 pub struct LmstReader {
+    path: PathBuf,
     file: File,
     header: LmstHeader,
     index: Vec<LmstBlockIndex>,
@@ -32,7 +33,8 @@ pub struct LmstReader {
 
 impl LmstReader {
     pub fn open<P: AsRef<Path>>(path: P) -> Result<Self> {
-        let file = File::open(path).map_err(DataLoaderError::Io)?;
+        let path_buf = path.as_ref().to_path_buf();
+        let file = File::open(&path_buf).map_err(DataLoaderError::Io)?;
         let file_len = file.metadata().map_err(DataLoaderError::Io)?.len();
         if file_len < LMST_HEADER_BYTES as u64 {
             return Err(DataLoaderError::InvalidConfig(
@@ -88,6 +90,7 @@ impl LmstReader {
         };
 
         Ok(Self {
+            path: path_buf,
             file,
             header,
             index,
@@ -111,12 +114,16 @@ impl LmstReader {
         self.index.get(idx).copied()
     }
 
-    fn read_raw_block(&self, block_idx: usize) -> Result<(Vec<u8>, LmstBlockIndex)> {
+    fn read_raw_block_from(
+        &self,
+        file: &File,
+        block_idx: usize,
+    ) -> Result<(Vec<u8>, LmstBlockIndex)> {
         let entry = *self.index.get(block_idx).ok_or_else(|| {
             DataLoaderError::InvalidConfig(format!("LMST block index {block_idx} out of range"))
         })?;
         let mut stored = vec![0u8; entry.stored_len as usize];
-        read_exact_at(&self.file, entry.block_offset, &mut stored)?;
+        read_exact_at(file, entry.block_offset, &mut stored)?;
         if crc32_of(&stored) != entry.crc32 {
             return Err(DataLoaderError::InvalidConfig(format!(
                 "LMST block {block_idx} CRC32 checksum mismatch"
@@ -126,6 +133,10 @@ impl LmstReader {
         Ok((raw, entry))
     }
 
+    fn read_raw_block(&self, block_idx: usize) -> Result<(Vec<u8>, LmstBlockIndex)> {
+        self.read_raw_block_from(&self.file, block_idx)
+    }
+
     pub fn read_text_block(&self, block_idx: usize) -> Result<StringTensor> {
         let (raw, _) = self.read_raw_block(block_idx)?;
         let (offsets, payload) = unpack_bytes_stream(&raw)?;
@@ -133,11 +144,19 @@ impl LmstReader {
     }
 
     /// Reads, verifies CRC32, and decompresses multiple text blocks in parallel across Rayon
-    /// threads using lock-free positional I/O (`seek_read`/`read_at`).
+    /// threads using per-thread file handles (`map_init`) to avoid OS handle contention.
     pub fn read_text_blocks_parallel(&self, block_indices: &[usize]) -> Result<Vec<StringTensor>> {
         block_indices
             .par_iter()
-            .map(|&bi| self.read_text_block(bi))
+            .map_init(
+                || File::open(&self.path).ok(),
+                |thread_file, &bi| {
+                    let f = thread_file.as_ref().unwrap_or(&self.file);
+                    let (raw, _) = self.read_raw_block_from(f, bi)?;
+                    let (offsets, payload) = unpack_bytes_stream(&raw)?;
+                    StringTensor::try_from_gpu_buffers(&offsets, payload)
+                },
+            )
             .collect()
     }
 
@@ -149,11 +168,15 @@ impl LmstReader {
     ) -> Result<Vec<(Vec<u32>, Vec<u8>)>> {
         block_indices
             .par_iter()
-            .map(|&bi| {
-                let (raw, _) = self.read_raw_block(bi)?;
-                let (offsets, payload) = unpack_bytes_stream(&raw)?;
-                Ok((offsets, payload.to_vec()))
-            })
+            .map_init(
+                || File::open(&self.path).ok(),
+                |thread_file, &bi| {
+                    let f = thread_file.as_ref().unwrap_or(&self.file);
+                    let (raw, _) = self.read_raw_block_from(f, bi)?;
+                    let (offsets, payload) = unpack_bytes_stream(&raw)?;
+                    Ok((offsets, payload.to_vec()))
+                },
+            )
             .collect()
     }
 
