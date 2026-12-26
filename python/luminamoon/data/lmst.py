@@ -65,6 +65,10 @@ class LMSTWriter:
         else:
             self._raw.write_text_list(list(texts))
 
+    def write_text_blocks_parallel(self, blocks: Sequence[StringTensor]) -> None:
+        """Compresses and CRC32-hashes multiple `StringTensor` blocks in parallel via Rayon."""
+        self._raw.write_text_blocks_parallel([b._raw for b in blocks])
+
     def write_image_block(self, images: Sequence[bytes | bytearray | memoryview]) -> None:
         self._raw.write_image_block([bytes(img) for img in images])
 
@@ -147,6 +151,13 @@ class LMSTReader:
 
     def read_text_block(self, block_idx: int) -> StringTensor:
         return StringTensor(self._raw.read_text_block(int(block_idx)))
+
+    def read_text_blocks_parallel(
+        self, block_indices: Sequence[int] | None = None
+    ) -> list[StringTensor]:
+        """Reads and decompresses multiple text blocks in parallel across Rayon threads."""
+        idxs = list(range(self.num_blocks)) if block_indices is None else [int(i) for i in block_indices]
+        return [StringTensor(st) for st in self._raw.read_text_blocks_parallel(idxs)]
 
     def read_text_slice(self, row_start: int, count: int) -> StringTensor:
         return StringTensor(self._raw.read_text_slice(int(row_start), int(count)))

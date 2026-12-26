@@ -121,3 +121,62 @@ fn test_lmst_crc32_corruption_detection() {
     );
     let _ = fs::remove_file(&path);
 }
+
+#[test]
+#[ignore]
+fn bench_lmst_parallel_release() {
+    use std::time::Instant;
+    let threads = rayon::current_num_threads();
+    let block_rows: Vec<String> = (0..4096)
+        .map(|i| {
+            format!(
+                "row={i:06} | The quick brown fox jumps over the lazy dog while LuminaMoon streams StringTensor blocks in 2026! "
+            )
+        })
+        .collect();
+    let st_block = StringTensor::try_from_str_slice(&block_rows).unwrap();
+    let raw_block_bytes: usize = block_rows.iter().map(String::len).sum();
+    let n_blocks = 128usize;
+    let total_raw_mb = (raw_block_bytes * n_blocks) as f64 / 1e6;
+    let block_refs: Vec<&StringTensor> = (0..n_blocks).map(|_| &st_block).collect();
+    let all_idxs: Vec<usize> = (0..n_blocks).collect();
+    println!(
+        "Shard workload: {n_blocks} blocks x 4096 rows = {total_raw_mb:.1} MB raw UTF-8 ({threads}T Rayon)"
+    );
+
+    for codec in [LmstCodec::None, LmstCodec::Lz4, LmstCodec::Zstd] {
+        let path = temp_file(&format!("bench_par_{}.st", codec.as_str()));
+        let _ = fs::remove_file(&path);
+
+        let t_w = Instant::now();
+        let mut w = LmstWriter::create(&path, LmstModality::Text, codec, None).unwrap();
+        w.write_text_blocks_parallel(&block_refs).unwrap();
+        w.finish().unwrap();
+        let w_ms = t_w.elapsed().as_secs_f64() * 1000.0;
+        let file_mb = fs::metadata(&path).unwrap().len() as f64 / 1e6;
+
+        let r = LmstReader::open(&path).unwrap();
+        let t_st = Instant::now();
+        let sts = r.read_text_blocks_parallel(&all_idxs).unwrap();
+        let st_ms = t_st.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(sts.len(), n_blocks);
+
+        let t_buf = Instant::now();
+        let bufs = r.read_text_buffers_parallel(&all_idxs).unwrap();
+        let buf_ms = t_buf.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(bufs.len(), n_blocks);
+
+        println!(
+            "  codec={:<4} | file={:>5.2} MB | MT_write={:>6.2} ms ({:>7.1} MB/s) | MT_StringTensor={:>5.2} ms ({:>7.1} MB/s) | MT_GPUBuf={:>5.2} ms ({:>7.1} MB/s)",
+            codec.as_str(),
+            file_mb,
+            w_ms,
+            total_raw_mb / (w_ms / 1000.0),
+            st_ms,
+            total_raw_mb / (st_ms / 1000.0),
+            buf_ms,
+            total_raw_mb / (buf_ms / 1000.0),
+        );
+        let _ = fs::remove_file(&path);
+    }
+}

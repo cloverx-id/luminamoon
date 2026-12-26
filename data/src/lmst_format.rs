@@ -11,6 +11,7 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use crc32fast::Hasher as Crc32;
+use rayon::prelude::*;
 
 use crate::error::{DataLoaderError, Result};
 use crate::lmst_codec::{LmstCodec, LmstModality, compress_block, is_precompressed_image};
@@ -121,6 +122,48 @@ impl LmstWriter {
     pub fn write_text_slice(&mut self, texts: &[&str]) -> Result<()> {
         let st = StringTensor::try_from_str_slice(texts)?;
         self.write_text_block(&st)
+    }
+
+    /// Compresses and CRC32-hashes multiple `StringTensor` blocks in parallel across Rayon
+    /// threads, then writes them sequentially into the container.
+    pub fn write_text_blocks_parallel(&mut self, blocks: &[&StringTensor]) -> Result<()> {
+        let codec = self.default_codec;
+        type PreparedBlock = (Vec<u8>, u32, u32, u32, LmstCodec);
+        let prepared: Result<Vec<PreparedBlock>> = blocks
+            .par_iter()
+            .map(|st| {
+                let (offsets, payload) = st.try_to_gpu_buffers()?;
+                let raw = pack_bytes_stream(&offsets, &payload);
+                let raw_len = u32::try_from(raw.len()).map_err(|_| {
+                    DataLoaderError::InvalidConfig("LMST raw block exceeds 4 GiB".into())
+                })?;
+                let (stored, actual_codec) = compress_block(&raw, codec)?;
+                let crc = crc32_of(&stored);
+                Ok((stored, raw_len, st.len() as u32, crc, actual_codec))
+            })
+            .collect();
+        let writer = self
+            .writer
+            .as_mut()
+            .ok_or_else(|| DataLoaderError::InvalidConfig("LMSTWriter already closed".into()))?;
+        for (stored, raw_len, row_count, crc, actual_codec) in prepared? {
+            let stored_len = u32::try_from(stored.len())
+                .map_err(|_| DataLoaderError::InvalidConfig("LMST block exceeds 4 GiB".into()))?;
+            writer.write_all(&stored).map_err(DataLoaderError::Io)?;
+            self.index.push(LmstBlockIndex {
+                block_offset: self.cur_offset,
+                stored_len,
+                raw_len,
+                row_start: self.total_rows,
+                row_count,
+                crc32: crc,
+                codec: actual_codec,
+                modality: LmstModality::Text,
+            });
+            self.cur_offset += stored.len() as u64;
+            self.total_rows += row_count as u64;
+        }
+        Ok(())
     }
 
     pub fn write_image_block(&mut self, images: &[&[u8]]) -> Result<()> {

@@ -3,6 +3,8 @@
 use std::fs::File;
 use std::path::Path;
 
+use rayon::prelude::*;
+
 use crate::error::{DataLoaderError, Result};
 use crate::lmst_codec::{LmstCodec, LmstModality, decompress_block};
 use crate::lmst_format::{
@@ -128,6 +130,31 @@ impl LmstReader {
         let (raw, _) = self.read_raw_block(block_idx)?;
         let (offsets, payload) = unpack_bytes_stream(&raw)?;
         StringTensor::try_from_gpu_buffers(&offsets, payload)
+    }
+
+    /// Reads, verifies CRC32, and decompresses multiple text blocks in parallel across Rayon
+    /// threads using lock-free positional I/O (`seek_read`/`read_at`).
+    pub fn read_text_blocks_parallel(&self, block_indices: &[usize]) -> Result<Vec<StringTensor>> {
+        block_indices
+            .par_iter()
+            .map(|&bi| self.read_text_block(bi))
+            .collect()
+    }
+
+    /// Parallel zero-view GPU-buffer read returning raw `(offsets, payload)` per block
+    /// without constructing CPU `StringView16` structs.
+    pub fn read_text_buffers_parallel(
+        &self,
+        block_indices: &[usize],
+    ) -> Result<Vec<(Vec<u32>, Vec<u8>)>> {
+        block_indices
+            .par_iter()
+            .map(|&bi| {
+                let (raw, _) = self.read_raw_block(bi)?;
+                let (offsets, payload) = unpack_bytes_stream(&raw)?;
+                Ok((offsets, payload.to_vec()))
+            })
+            .collect()
     }
 
     /// O(log B) indexed cross-block random-access slice returning `count` text rows as a `StringTensor`.

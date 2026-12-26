@@ -52,6 +52,24 @@ impl PyLMSTWriter {
         .map_err(to_py_err)
     }
 
+    pub fn write_text_blocks_parallel(
+        &self,
+        py: Python<'_>,
+        tensors: Vec<PyRef<'_, PyStringTensor>>,
+    ) -> PyResult<()> {
+        let owned: Vec<crate::string_tensor::StringTensor> =
+            tensors.iter().map(|t| t.inner.clone()).collect();
+        py.detach(|| {
+            let mut guard = self.inner.lock();
+            let w = guard.as_mut().ok_or_else(|| {
+                crate::error::DataLoaderError::InvalidConfig("LMSTWriter already finished".into())
+            })?;
+            let refs: Vec<&crate::string_tensor::StringTensor> = owned.iter().collect();
+            w.write_text_blocks_parallel(&refs)
+        })
+        .map_err(to_py_err)
+    }
+
     pub fn write_text_list(&self, py: Python<'_>, texts: Vec<String>) -> PyResult<()> {
         py.detach(|| {
             let mut guard = self.inner.lock();
@@ -166,6 +184,20 @@ impl PyLMSTReader {
             .detach(|| self.inner.read_text_block(block_idx))
             .map_err(to_py_err)?;
         Ok(PyStringTensor { inner: st })
+    }
+
+    pub fn read_text_blocks_parallel(
+        &self,
+        py: Python<'_>,
+        block_indices: Vec<usize>,
+    ) -> PyResult<Vec<PyStringTensor>> {
+        let sts = py
+            .detach(|| self.inner.read_text_blocks_parallel(&block_indices))
+            .map_err(to_py_err)?;
+        Ok(sts
+            .into_iter()
+            .map(|inner| PyStringTensor { inner })
+            .collect())
     }
 
     pub fn read_text_slice(
