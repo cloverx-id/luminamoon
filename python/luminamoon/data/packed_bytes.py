@@ -8,6 +8,7 @@ from .packed_bytes_triton import (
     FNV1A_PRIME_U64,
     can_use_triton,
     triton_ascii_lower,
+    triton_byte_histogram,
     triton_hash64,
     triton_is_ascii,
     triton_pack_from_dense,
@@ -25,9 +26,7 @@ def _get_rust_kernel(name: str) -> Any | None:
         from . import _ffi
 
         rs_mod = getattr(_ffi, "_rs_mod", None)
-        if rs_mod is None:
-            return None
-        return getattr(rs_mod, name, None)
+        return None if rs_mod is None else getattr(rs_mod, name, None)
     except Exception:
         return None
 
@@ -292,23 +291,16 @@ class PackedByteTensor:
         seq_lens = self.lengths()
         if num_seqs == 0:
             width = 0 if max_len is None else max(0, int(max_len))
-            return (
-                torch.empty((0, width), dtype=torch.uint8, device=self.device),
-                seq_lens,
-            )
+            return torch.empty((0, width), dtype=torch.uint8, device=self.device), seq_lens
 
         width = int(seq_lens.max().item()) if max_len is None else max(0, int(max_len))
         clipped_lens = seq_lens.clamp(max=width)
 
         if can_use_triton(self._payload):
-            dense = triton_unpack_to_dense(
-                self._offsets,
-                self._payload,
-                num_seqs,
-                width,
-                pad_value,
+            return (
+                triton_unpack_to_dense(self._offsets, self._payload, num_seqs, width, pad_value),
+                clipped_lens,
             )
-            return dense, clipped_lens
 
         rust_fn = _get_rust_kernel("packed_bytes_unpack_dense_into") if self.device.type == "cpu" else None
         if rust_fn is not None and self._offsets.dtype == torch.int32:
@@ -389,6 +381,8 @@ class PackedByteTensor:
         torch = _require_torch()
         if self.total_bytes == 0:
             return torch.zeros((256,), dtype=torch.int64, device=self.device)
+        if can_use_triton(self._payload):
+            return triton_byte_histogram(self._payload)
         rust_fn = _get_rust_kernel("packed_bytes_histogram_into") if self.device.type == "cpu" else None
         if rust_fn is not None:
             out = torch.empty((256,), dtype=torch.int64, device=self.device)
@@ -441,10 +435,7 @@ class PackedByteTensor:
         return self._payload[s:e]
 
     def __repr__(self) -> str:
-        return (
-            f"PackedByteTensor(num_sequences={len(self)}, "
-            f"total_bytes={self.total_bytes}, device='{self.device}')"
-        )
+        return f"PackedByteTensor(num_sequences={len(self)}, total_bytes={self.total_bytes}, device='{self.device}')"
 
 
 __all__ = ["PackedByteTensor"]

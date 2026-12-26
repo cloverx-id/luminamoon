@@ -1,4 +1,4 @@
-# pyright: reportInvalidTypeForm=false, reportCallIssue=false
+# pyright: reportInvalidTypeForm=false, reportCallIssue=false, reportOperatorIssue=false
 from __future__ import annotations
 
 from typing import Any
@@ -21,7 +21,34 @@ FNV1A_PRIME_U64 = 0x00000100000001B3
 if HAS_TRITON:
 
     @triton.jit
-    def _ascii_lower_kernel(
+    def _ascii_lower_swar_u32_kernel(
+        src_u32_ptr,
+        dst_u32_ptr,
+        n_words,
+        BLOCK_WORDS: tl.constexpr,
+    ):
+        pid = tl.program_id(0)
+        offs = pid * BLOCK_WORDS + tl.arange(0, BLOCK_WORDS)
+        mask = offs < n_words
+        w = tl.load(src_u32_ptr + offs, mask=mask, other=0).to(tl.uint32)
+        # Branchless SWAR across 4 bytes simultaneously:
+        # For each byte b in [0..255]:
+        #   high_bit = b & 0x80 (0 for ASCII)
+        #   lo = b & 0x7F
+        #   ge_A = (lo + 63) & 0x80  -> 0x80 iff lo >= 65 ('A')
+        #   gt_Z = (lo + 37) & 0x80  -> 0x80 iff lo >= 91 ('Z'+1), max lo+37 = 164 < 256 (no lane carry)
+        #   is_upper = ge_A & (~gt_Z) & (~high_bit) -> 0x80 iff 'A' <= b <= 'Z'
+        #   out = w | (is_upper >> 2)  (sets bit 0x20 = +32)
+        high_bit = w & 0x80808080
+        lo = w & 0x7F7F7F7F
+        ge_a = (lo + 0x3F3F3F3F) & 0x80808080
+        gt_z = (lo + 0x25252525) & 0x80808080
+        is_upper = ge_a & (~gt_z) & (~high_bit)
+        out = w | (is_upper >> 2)
+        tl.store(dst_u32_ptr + offs, out, mask=mask)
+
+    @triton.jit
+    def _ascii_lower_u8_kernel(
         src_ptr,
         dst_ptr,
         n_bytes,
@@ -34,6 +61,36 @@ if HAS_TRITON:
         is_upper = (x >= 65) & (x <= 90)
         out = tl.where(is_upper, x + 32, x)
         tl.store(dst_ptr + offs, out, mask=mask)
+
+    @triton.jit
+    def _any_non_ascii_u32_kernel(
+        src_u32_ptr,
+        flag_ptr,
+        n_words,
+        BLOCK_WORDS: tl.constexpr,
+    ):
+        pid = tl.program_id(0)
+        offs = pid * BLOCK_WORDS + tl.arange(0, BLOCK_WORDS)
+        mask = offs < n_words
+        w = tl.load(src_u32_ptr + offs, mask=mask, other=0).to(tl.uint32)
+        has_high = (w & 0x80808080) != 0
+        if tl.sum(has_high.to(tl.int32), axis=0) > 0:
+            tl.store(flag_ptr, 1)
+
+    @triton.jit
+    def _byte_histogram_kernel(
+        src_ptr,
+        out_ptr,
+        n_bytes,
+        BLOCK_SIZE: tl.constexpr,
+    ):
+        pid = tl.program_id(0)
+        offs = pid * BLOCK_SIZE + tl.arange(0, BLOCK_SIZE)
+        mask = offs < n_bytes
+        x = tl.load(src_ptr + offs, mask=mask, other=0).to(tl.int32)
+        hist = tl.histogram(x, 256, mask=mask).to(tl.int32)
+        bins = tl.arange(0, 256)
+        tl.atomic_add(out_ptr + bins, hist)
 
     @triton.jit
     def _unpack_to_dense_kernel(
@@ -89,7 +146,8 @@ if HAS_TRITON:
         payload_ptr,
         out_ptr,
         num_seqs,
-        seed_u64,
+        seed_lo,
+        seed_hi,
         BLOCK_SEQS: tl.constexpr,
     ):
         pid = tl.program_id(0)
@@ -100,15 +158,20 @@ if HAS_TRITON:
         lens = ends - starts
         max_len = tl.max(lens, axis=0)
 
-        basis = tl.full([BLOCK_SEQS], FNV1A_OFFSET_BASIS_U64, dtype=tl.uint64)
-        prime = tl.full([BLOCK_SEQS], FNV1A_PRIME_U64, dtype=tl.uint64)
-        h = basis ^ seed_u64.to(tl.uint64)
+        seed_u64 = (seed_hi.to(tl.uint64) << 32) | seed_lo.to(tl.uint64)
+        basis_u64 = (tl.full([BLOCK_SEQS], 0xCBF29CE4, dtype=tl.uint64) << 32) | tl.full(
+            [BLOCK_SEQS], 0x84222325, dtype=tl.uint64
+        )
+        prime_u64 = (tl.full([BLOCK_SEQS], 0x00000100, dtype=tl.uint64) << 32) | tl.full(
+            [BLOCK_SEQS], 0x000001B3, dtype=tl.uint64
+        )
+        h = basis_u64 ^ seed_u64
 
         i = tl.zeros((), dtype=tl.int64)
         while i < max_len:
             active = row_mask & (i < lens)
             b = tl.load(payload_ptr + starts + i, mask=active, other=0).to(tl.uint64)
-            next_h = (h ^ b) * prime
+            next_h = (h ^ b) * prime_u64
             h = tl.where(active, next_h, h)
             i += 1
 
@@ -153,9 +216,22 @@ def triton_ascii_lower(payload: Any) -> Any:
     out = torch.empty_like(payload)
     if n_bytes == 0:
         return out
+    n_words = n_bytes // 4
+    aligned_bytes = n_words * 4
+    if n_words > 0 and (int(payload.data_ptr()) % 4 == 0) and (int(out.data_ptr()) % 4 == 0):
+        src_u32 = payload[:aligned_bytes].view(torch.int32)
+        dst_u32 = out[:aligned_bytes].view(torch.int32)
+        block_words = 1024
+        grid = ((n_words + block_words - 1) // block_words,)
+        _ascii_lower_swar_u32_kernel[grid](src_u32, dst_u32, n_words, BLOCK_WORDS=block_words, num_warps=4)  # type: ignore[misc]
+        tail = n_bytes - aligned_bytes
+        if tail > 0:
+            _ascii_lower_u8_kernel[(1,)](payload[aligned_bytes:], out[aligned_bytes:], tail, BLOCK_SIZE=32, num_warps=1)  # type: ignore[misc]
+        return out
+
     block_size = 4096
     grid = ((n_bytes + block_size - 1) // block_size,)
-    _ascii_lower_kernel[grid](payload, out, n_bytes, BLOCK_SIZE=block_size, num_warps=8)  # type: ignore[misc]
+    _ascii_lower_u8_kernel[grid](payload, out, n_bytes, BLOCK_SIZE=block_size, num_warps=8)  # type: ignore[misc]
     return out
 
 
@@ -220,12 +296,15 @@ def triton_hash64(offsets: Any, payload: Any, num_seqs: int, seed: int) -> Any:
     block_seqs = 128
     grid = ((num_seqs + block_seqs - 1) // block_seqs,)
     seed_u64 = int(seed) & 0xFFFF_FFFF_FFFF_FFFF
+    seed_lo = seed_u64 & 0xFFFF_FFFF
+    seed_hi = (seed_u64 >> 32) & 0xFFFF_FFFF
     _hash64_fnv1a_kernel[grid](  # type: ignore[misc]
         offsets,
         payload,
         out,
         num_seqs,
-        seed_u64,
+        seed_lo,
+        seed_hi,
         BLOCK_SEQS=block_seqs,
         num_warps=4,
     )
@@ -235,9 +314,24 @@ def triton_hash64(offsets: Any, payload: Any, num_seqs: int, seed: int) -> Any:
 def triton_is_ascii(offsets: Any, payload: Any, num_seqs: int) -> Any:
     import torch
 
-    out_i8 = torch.empty((num_seqs,), dtype=torch.int8, device=payload.device)
     if num_seqs == 0:
-        return out_i8.to(torch.bool)
+        return torch.empty((0,), dtype=torch.bool, device=payload.device)
+    n_bytes = int(payload.numel())
+    if n_bytes == 0:
+        return torch.ones((num_seqs,), dtype=torch.bool, device=payload.device)
+    n_words = n_bytes // 4
+    aligned_bytes = n_words * 4
+    if n_words >= 4096 and (int(payload.data_ptr()) % 4 == 0):
+        flag = torch.zeros((1,), dtype=torch.int32, device=payload.device)
+        src_u32 = payload[:aligned_bytes].view(torch.int32)
+        block_words = 2048
+        grid = ((n_words + block_words - 1) // block_words,)
+        _any_non_ascii_u32_kernel[grid](src_u32, flag, n_words, BLOCK_WORDS=block_words, num_warps=4)  # type: ignore[misc]
+        tail_ok = True if aligned_bytes == n_bytes else bool((payload[aligned_bytes:] < 128).all().item())
+        if tail_ok and int(flag.item()) == 0:
+            return torch.ones((num_seqs,), dtype=torch.bool, device=payload.device)
+
+    out_i8 = torch.empty((num_seqs,), dtype=torch.int8, device=payload.device)
     block_seqs = 128
     grid = ((num_seqs + block_seqs - 1) // block_seqs,)
     _is_ascii_kernel[grid](  # type: ignore[misc]
@@ -251,12 +345,26 @@ def triton_is_ascii(offsets: Any, payload: Any, num_seqs: int) -> Any:
     return out_i8.to(torch.bool)
 
 
+def triton_byte_histogram(payload: Any) -> Any:
+    import torch
+
+    n_bytes = int(payload.numel())
+    if n_bytes == 0:
+        return torch.zeros((256,), dtype=torch.int64, device=payload.device)
+    out_i32 = torch.zeros((256,), dtype=torch.int32, device=payload.device)
+    block_size = 8192
+    grid = ((n_bytes + block_size - 1) // block_size,)
+    _byte_histogram_kernel[grid](payload, out_i32, n_bytes, BLOCK_SIZE=block_size, num_warps=8)  # type: ignore[misc]
+    return out_i32.to(torch.int64)
+
+
 __all__ = [
     "FNV1A_OFFSET_BASIS_U64",
     "FNV1A_PRIME_U64",
     "HAS_TRITON",
     "can_use_triton",
     "triton_ascii_lower",
+    "triton_byte_histogram",
     "triton_hash64",
     "triton_is_ascii",
     "triton_pack_from_dense",
