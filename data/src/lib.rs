@@ -1,3 +1,10 @@
+mod bpe_cache;
+pub mod bpe_linear;
+pub mod bpe_norm;
+pub mod bpe_pretok;
+pub mod bpe_tiktoken;
+pub mod bpe_tokenizer;
+pub mod bpe_train;
 pub mod constants;
 pub mod coord;
 pub mod dedup;

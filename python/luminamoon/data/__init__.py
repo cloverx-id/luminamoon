@@ -32,11 +32,13 @@ from .sharded import (
     ShardDescriptor,
 )
 from .string_tensor import StringTensor
+from .tokenizer import FastBPETokenizer
 
 __all__ = [
     "BucketMergeStats",
     "DataPipeline",
     "DistributedShardPlanner",
+    "FastBPETokenizer",
     "FeistelPermuter",
     "FusedPipeline",
     "HashPinFilter",

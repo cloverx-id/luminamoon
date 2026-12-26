@@ -30,6 +30,7 @@ xxhash-rust = { version = "0.8.19", features = ["xxh3"] }
 crc32fast = "1.5.2"
 hashbrown = "0.17.1"
 parking_lot = "0.12.5"
+unicode-normalization = "0.1"
 
 [profile.release]
 opt-level = 3
