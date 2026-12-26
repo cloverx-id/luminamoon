@@ -1,0 +1,208 @@
+"""Unit, parity, overflow, and convergence tests for experimental FP16 fused-grad-scale optimizer."""
+
+from __future__ import annotations
+
+import pytest
+import torch
+import torch.nn as nn
+
+from luminamoon.experimental.optimizer import (
+    FusedFP16GradScaler,
+    LuminaVFP16FusedExperimental,
+)
+from luminamoon.experimental.optimizer._fp16_fused_kernels import (
+    is_triton_fp16_fused_scale_available,
+    launch_triton_fp16_fused_scale_step,
+    step_eager_fp16_fused_scale,
+)
+from luminamoon.optimizer.torch_ops import _decode_state_f32
+
+
+def test_bitwise_bf16_state_promotion_and_6b_footprint() -> None:
+    p = nn.Parameter(torch.full((64,), 0.02, dtype=torch.float16))
+    opt = LuminaVFP16FusedExperimental([p], lr=6e-4, master_weights="none", warn=False)
+    # Very small scaled gradient -> unscaled g ~ 1e-6 -> v ~ 1e-12 (underflows IEEE FP16, survives Bitwise-BF16).
+    p.grad = torch.full((64,), 1.024e-3, dtype=torch.float16)
+    opt.step(grad_scale=1024.0)
+
+    st = opt.state[p]
+    assert st["exp_avg"].dtype == torch.float16
+    assert st["exp_avg_sq"].dtype == torch.float16
+    assert "master_param" not in st
+    # Decoded BF16-in-FP16 second moment must be strictly positive (not flushed to 0).
+    v_dec = _decode_state_f32(st["exp_avg_sq"])
+    assert (v_dec > 0.0).all()
+    assert torch.isfinite(p).all()
+
+
+def test_fused_inv_grad_scale_dynamic_invariance_and_no_grad_mutation() -> None:
+    torch.manual_seed(17)
+    w0 = torch.randn(32, 32, dtype=torch.float32) * 0.02
+    p_ref = nn.Parameter(w0.clone())
+    p_scaled = nn.Parameter(w0.clone())
+
+    opt_ref = LuminaVFP16FusedExperimental(
+        [p_ref], lr=6e-4, betas=(0.9, 0.95), cautious=True, stochastic_rounding=False, warn=False
+    )
+    opt_scaled = LuminaVFP16FusedExperimental(
+        [p_scaled], lr=6e-4, betas=(0.9, 0.95), cautious=True, stochastic_rounding=False, warn=False
+    )
+
+    # Dynamic scale changes across steps must keep weights and moments aligned within FP32 tolerance.
+    scales = [1024.0, 4096.0, 512.0, 2048.0, 256.0, 8192.0]
+    for s in scales:
+        g = torch.randn_like(w0) * 1e-4
+        p_ref.grad = g.clone()
+        g_scaled = g * s
+        g_snapshot = g_scaled.clone()
+        p_scaled.grad = g_scaled
+
+        opt_ref.step(grad_scale=1.0)
+        opt_scaled.step(grad_scale=torch.tensor(s, dtype=torch.float32))
+        # p.grad must never be mutated in place.
+        assert torch.equal(p_scaled.grad, g_snapshot)
+
+    assert torch.allclose(p_scaled.detach(), p_ref.detach(), atol=1e-6, rtol=1e-5)
+    assert torch.allclose(opt_scaled.state[p_scaled]["exp_avg"], opt_ref.state[p_ref]["exp_avg"], atol=1e-7, rtol=1e-5)
+    assert torch.allclose(opt_scaled.state[p_scaled]["exp_avg_sq"], opt_ref.state[p_ref]["exp_avg_sq"], atol=1e-12, rtol=1e-5)
+
+
+def test_fused_fp16_grad_scaler_overflow_backoff_growth_and_checkpoint() -> None:
+    p = nn.Parameter(torch.full((16,), 0.5, dtype=torch.float16))
+    opt = LuminaVFP16FusedExperimental([p], lr=1e-3, warn=False)
+    scaler = FusedFP16GradScaler(init_scale=1024.0, growth_factor=2.0, backoff_factor=0.5, growth_interval=2, warn=False)
+
+    # 1. Normal finite steps -> grows after 2 steps (1024 -> 2048).
+    for _ in range(2):
+        loss = scaler.scale((p.float() ** 2).mean())
+        opt.zero_grad(set_to_none=True)
+        loss.backward()
+        scaler.step(opt)
+        assert not scaler.last_step_skipped
+        scaler.update()
+    assert scaler.get_scale() == pytest.approx(2048.0)
+
+    # 2. Inject Inf -> step must skip, weights & optimizer step counter untouched, scale halves (2048 -> 1024).
+    w_before = p.detach().clone()
+    step_before = int(opt.state[p]["step"])
+    p.grad = torch.full_like(p, float("inf"))
+    scaler.step(opt)
+    assert scaler.last_step_skipped
+    scaler.update()
+    assert torch.equal(p.detach(), w_before)
+    assert int(opt.state[p]["step"]) == step_before
+    assert scaler.get_scale() == pytest.approx(1024.0)
+    assert scaler.total_skipped == 1
+
+    # 3. Inject NaN -> also skips and backs off (1024 -> 512).
+    p.grad = torch.full_like(p, float("nan"))
+    scaler.step(opt)
+    assert scaler.last_step_skipped
+    scaler.update()
+    assert scaler.get_scale() == pytest.approx(512.0)
+    assert scaler.total_skipped == 2
+
+    # 4. Idempotent second update() without step() does not double-decay.
+    scaler.update()
+    assert scaler.get_scale() == pytest.approx(512.0)
+
+    # 5. State dict round-trip.
+    sd = scaler.state_dict()
+    scaler2 = FusedFP16GradScaler(warn=False)
+    scaler2.load_state_dict(sd)
+    assert scaler2.get_scale() == pytest.approx(512.0)
+    assert scaler2.total_skipped == 2
+
+
+def test_unlocked_fp16_bound_beats_legacy_clamp_and_supports_bf16_autocast() -> None:
+    """Verify both Pure FP16 (T4 path) and FP16 weights + autocast(BF16) (sm_80+ path) match the FP32 baseline within tolerance."""
+    torch.manual_seed(42)
+    x = torch.randn(16, 32)
+    target = torch.randn(16, 32)
+    w_init = torch.randn(32, 32) * 0.02
+
+    def _run(mode: str, cap: tuple[float, float] | None = None) -> float:
+        w = nn.Parameter(w_init.clone().to(torch.float32 if mode == "fp32" else torch.float16))
+        opt = LuminaVFP16FusedExperimental(
+            [w],
+            lr=1e-3,
+            betas=(0.9, 0.95),
+            fp16_b_safe_ratio=cap[0] if cap else None,
+            fp16_b_safe_floor=cap[1] if cap else None,
+            warn=False,
+        )
+        scaler = FusedFP16GradScaler(init_scale=1024.0, enabled=(mode != "fp32"), warn=False)
+        loss_val = 0.0
+        for _ in range(40):
+            opt.zero_grad(set_to_none=True)
+            if mode == "fp32":
+                loss = ((x @ w - target) ** 2).mean()
+            elif mode == "fp16_bf16_amp":
+                with torch.amp.autocast("cpu", dtype=torch.bfloat16):
+                    loss = ((x.bfloat16() @ w - target.bfloat16()) ** 2).mean()
+            else:
+                loss = ((x.half() @ w - target.half()) ** 2).mean()
+            loss_val = float(loss.item())
+            scaler.scale(loss * 1e-2).backward()
+            scaler.step(opt)
+            scaler.update()
+        return loss_val
+
+    loss_fp32 = _run("fp32")
+    loss_fp16_unlocked = _run("fp16")
+    loss_fp16_bf16_amp = _run("fp16_bf16_amp")
+    loss_fp16_choked = _run("fp16", cap=(0.01, 1.5e-4))
+
+    assert abs(loss_fp16_unlocked - loss_fp32) < 0.03
+    assert abs(loss_fp16_bf16_amp - loss_fp32) < 0.03
+    assert loss_fp16_unlocked < loss_fp16_choked
+
+
+def test_checkpoint_round_trip_and_validation() -> None:
+    p = nn.Parameter(torch.randn(16, dtype=torch.float16) * 0.05)
+    opt = LuminaVFP16FusedExperimental([p], lr=5e-4, warn=False)
+    p.grad = torch.randn_like(p) * 1e-2
+    opt.step(grad_scale=256.0)
+
+    sd = opt.state_dict()
+    assert sd["state"][0]["_fp16_state_format"] == "bf16_bits"
+    m_before = _decode_state_f32(opt.state[p]["exp_avg"]).clone()
+
+    p2 = nn.Parameter(p.detach().clone())
+    opt2 = LuminaVFP16FusedExperimental([p2], lr=5e-4, warn=False)
+    opt2.load_state_dict(sd)
+    assert torch.equal(_decode_state_f32(opt2.state[p2]["exp_avg"]), m_before)
+
+    for bad_scale in (0.0, -1.0, float("nan"), float("inf"), True):
+        with pytest.raises(ValueError):
+            opt.step(grad_scale=bad_scale)  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError):
+        LuminaVFP16FusedExperimental([p], fp16_b_safe_ratio=0.02, warn=False)
+
+
+@pytest.mark.skipif(not is_triton_fp16_fused_scale_available(), reason="CUDA + Triton required")
+def test_triton_vs_eager_parity_on_cuda() -> None:
+    torch.manual_seed(123)
+    p_tr = torch.randn(4096, device="cuda", dtype=torch.float16) * 0.02
+    p_eg = p_tr.clone()
+    g = torch.randn(4096, device="cuda", dtype=torch.float16) * 0.5
+    m_tr, v_tr = torch.zeros_like(p_tr), torch.zeros_like(p_tr)
+    m_eg, v_eg = torch.zeros_like(p_eg), torch.zeros_like(p_eg)
+    sc_tr = torch.tensor([0.0, 0.0, 0.0, 1.0, 1.0, 0.0], device="cuda", dtype=torch.float32)
+    sc_eg = sc_tr.clone()
+
+    kwargs = dict(
+        master_p=None, grad=g, beta1=0.9, beta2=0.95, c1=1.0 / (0.05**0.5), c2=1e-8 * (0.05**0.5),
+        lr=6e-4, weight_decay=0.1, eps=1e-8, inv_grad_scale=1.0 / 1024.0,
+        bound=True, bound_ratio=0.05, bound_floor=0.01, fp16_b_safe_ratio=None, fp16_b_safe_floor=None,
+        use_rtv=False, variance_temper=0.1, inv_sqrt_bc2_prev=0.0, use_sr=True,
+        cautious=True, cautious_ema_beta=0.95, cautious_clamp_min=0.5, cautious_wd=False,
+        seed=1337, step_num=1,
+    )
+    launch_triton_fp16_fused_scale_step(p=p_tr, exp_avg=m_tr, exp_avg_sq=v_tr, scratch=sc_tr, **kwargs)
+    step_eager_fp16_fused_scale(p=p_eg, exp_avg=m_eg, exp_avg_sq=v_eg, scratch=sc_eg, **kwargs)
+
+    assert torch.allclose(p_tr.float(), p_eg.float(), atol=1e-4, rtol=1e-3)
+    assert torch.allclose(_decode_state_f32(m_tr), _decode_state_f32(m_eg), atol=1e-5, rtol=1e-3)
+    assert torch.allclose(sc_tr, sc_eg, atol=1e-4, rtol=1e-4)
