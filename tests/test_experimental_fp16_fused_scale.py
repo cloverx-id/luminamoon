@@ -181,6 +181,32 @@ def test_checkpoint_round_trip_and_validation() -> None:
         LuminaVFP16FusedExperimental([p], fp16_b_safe_ratio=0.02, warn=False)
 
 
+def test_math_parity_with_luminav_buffer2_fp32() -> None:
+    """Verify LuminaVFP16FusedExperimental(grad_scale=1.0) matches LuminaV(buffer=2) on FP32."""
+    from luminamoon.optimizer import LuminaV
+
+    torch.manual_seed(99)
+    w0 = torch.randn(32, 32, dtype=torch.float32) * 0.02
+    p_prod = nn.Parameter(w0.clone())
+    p_exp = nn.Parameter(w0.clone())
+
+    opt_prod = LuminaV(
+        [p_prod], lr=6e-4, betas=(0.9, 0.95), weight_decay=0.1,
+        bound=True, buffer=2, variance_type="rtv", cautious=False, execution="eager",
+    )
+    opt_exp = LuminaVFP16FusedExperimental(
+        [p_exp], lr=6e-4, betas=(0.9, 0.95), weight_decay=0.1,
+        bound=True, variance_type="rtv", cautious=False, warn=False,
+    )
+    for _ in range(10):
+        g = torch.randn_like(w0) * 1e-2
+        p_prod.grad = g.clone()
+        p_exp.grad = g.clone()
+        opt_prod.step()
+        opt_exp.step(grad_scale=1.0)
+    assert torch.allclose(p_exp.detach(), p_prod.detach(), atol=1e-7, rtol=1e-6)
+
+
 @pytest.mark.skipif(not is_triton_fp16_fused_scale_available(), reason="CUDA + Triton required")
 def test_triton_vs_eager_parity_on_cuda() -> None:
     torch.manual_seed(123)

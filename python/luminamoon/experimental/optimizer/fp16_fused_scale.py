@@ -60,6 +60,8 @@ def _validate_group(group: Dict[str, Any]) -> None:
     group["variance_type"] = vt
     if _as_finite_float(group["variance_temper"], "variance_temper") < 0.0:
         raise ValueError(f"Invalid variance_temper: {group['variance_temper']}")
+    if _as_finite_float(group["tau"], "tau") <= 0.0:
+        raise ValueError(f"Invalid tau: {group['tau']}")
     ema_b = _as_finite_float(group["cautious_ema_beta"], "cautious_ema_beta")
     if not (0.0 <= ema_b < 1.0):
         raise ValueError(f"cautious_ema_beta must be in [0, 1), got {ema_b}.")
@@ -105,9 +107,10 @@ class LuminaVFP16FusedExperimental(Optimizer):
         bound_ratio: float = 0.05,
         bound_floor: float = 1e-2,
         variance_type: VarianceType = "rtv",
-        variance_temper: float = 0.1,
+        variance_temper: float = 3.0,
+        tau: float = 0.8,
         cautious: bool = True,
-        cautious_ema_beta: float = 0.95,
+        cautious_ema_beta: float = 0.80,
         cautious_clamp_min: float = 0.5,
         cautious_weight_decay: bool = False,
         master_weights: MasterWeightsMode = "none",
@@ -128,6 +131,7 @@ class LuminaVFP16FusedExperimental(Optimizer):
             bound_floor=_as_finite_float(bound_floor, "bound_floor"),
             variance_type=variance_type,
             variance_temper=_as_finite_float(variance_temper, "variance_temper"),
+            tau=_as_finite_float(tau, "tau"),
             cautious=bool(cautious),
             cautious_ema_beta=_as_finite_float(cautious_ema_beta, "cautious_ema_beta"),
             cautious_clamp_min=_as_finite_float(cautious_clamp_min, "cautious_clamp_min"),
@@ -235,6 +239,7 @@ class LuminaVFP16FusedExperimental(Optimizer):
             bound_floor = float(group["bound_floor"])
             vt = str(group["variance_type"])
             temper = float(group["variance_temper"])
+            tau = float(group["tau"])
             cautious = bool(group["cautious"])
             c_ema = float(group["cautious_ema_beta"])
             c_min = float(group["cautious_clamp_min"])
@@ -267,11 +272,12 @@ class LuminaVFP16FusedExperimental(Optimizer):
 
                 step_num = int(st["step"]) + 1
                 st["step"] = step_num
-                bc2 = 1.0 - (beta2**step_num)
-                c1 = 1.0 / math.sqrt(max(bc2, 1e-30))
-                c2 = eps * math.sqrt(max(bc2, 1e-30))
+                bc1_nes = 1.0 - (beta1 ** (step_num + 1))
+                bc2 = max(1.0 - (beta2**step_num), 1e-15)
+                c1 = (bc1_nes * tau) / math.sqrt(bc2)
+                c2 = eps * bc1_nes * tau
                 use_rtv = vt == "rtv" and step_num > 1 and temper > 0.0
-                inv_sqrt_bc2_prev = 1.0 / math.sqrt(max(1.0 - (beta2 ** (step_num - 1)), 1e-30)) if use_rtv else 0.0
+                inv_sqrt_bc2_prev = 1.0 / math.sqrt(max(1.0 - (beta2 ** (step_num - 1)), 1e-15)) if use_rtv else 0.0
                 p_seed = (base_seed + cur_idx * 10007) & 0x7FFFFFFF
 
                 master_p = st.get("master_param")
