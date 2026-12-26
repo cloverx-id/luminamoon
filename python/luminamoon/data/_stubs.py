@@ -132,7 +132,17 @@ class LMSTWriter:
     def write_text_list(self, texts: Sequence[str]) -> None: ...
     def write_image_block(self, images: Sequence[bytes]) -> None: ...
     def write_token_block(self, flat_ids: Sequence[int], offsets: Sequence[int]) -> None: ...
+    def write_token_block_u16(self, flat_ids: Sequence[int], offsets: Sequence[int]) -> None: ...
+    def write_token_block_u16_bytes(self, ids_le: Any, offsets_le: Any) -> None: ...
+    def write_token_block_u32_bytes(self, ids_le: Any, offsets_le: Any) -> None: ...
     def write_multimodal_block(
+        self,
+        texts: StringTensor,
+        images: Sequence[bytes],
+        token_ids: Sequence[int],
+        token_offsets: Sequence[int],
+    ) -> None: ...
+    def write_multimodal_block_u16(
         self,
         texts: StringTensor,
         images: Sequence[bytes],
@@ -160,6 +170,8 @@ class LMSTReader:
     def read_text_slice(self, row_start: int, count: int) -> StringTensor: ...
     def read_image_block(self, block_idx: int) -> list[bytes]: ...
     def read_token_block(self, block_idx: int) -> tuple[list[int], list[int]]: ...
+    def read_token_block_u16(self, block_idx: int) -> tuple[list[int], list[int]]: ...
+    def read_token_block_buffers(self, block_idx: int) -> tuple[bytes, bytes, str]: ...
     def read_multimodal_block(
         self, block_idx: int
     ) -> tuple[StringTensor, list[bytes], list[int], list[int]]: ...
@@ -259,6 +271,8 @@ def fused_pipeline_process_batch_indexed(
 
 
 __all__ = [
+    "LMSTReader",
+    "LMSTWriter",
     "MinHashDeduplicator",
     "QualityFilter",
     "StateTracker",
@@ -270,6 +284,7 @@ __all__ = [
     "dataloader_cpu_isa",
     "fused_pipeline_process_batch",
     "fused_pipeline_process_batch_indexed",
+    "is_lmst_file",
     "serialize_table_to_bytes",
     "suggest_closest_matches",
 ]

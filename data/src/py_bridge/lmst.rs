@@ -1,4 +1,4 @@
-//! PyO3 bindings for seekable multimodal `.st` / `.stringtensor` LMST containers.
+//! PyO3 bindings for seekable multimodal `.lmst` / `.stringtensor` LMST containers.
 
 use parking_lot::Mutex;
 use pyo3::prelude::*;
@@ -11,6 +11,7 @@ use crate::py_bridge::text::PyStringTensor;
 use crate::py_bridge::to_py_err;
 
 type PyMultimodalBlock<'py> = (PyStringTensor, Vec<Bound<'py, PyBytes>>, Vec<u32>, Vec<u32>);
+type PyTokenBuffers<'py> = (Bound<'py, PyBytes>, Bound<'py, PyBytes>, &'static str);
 
 #[pyfunction]
 pub fn is_lmst_file(path: String) -> bool {
@@ -110,6 +111,54 @@ impl PyLMSTWriter {
         .map_err(to_py_err)
     }
 
+    pub fn write_token_block_u16(
+        &self,
+        py: Python<'_>,
+        flat_ids: Vec<u16>,
+        offsets: Vec<u32>,
+    ) -> PyResult<()> {
+        py.detach(|| {
+            let mut guard = self.inner.lock();
+            let w = guard.as_mut().ok_or_else(|| {
+                crate::error::DataLoaderError::InvalidConfig("LMSTWriter already finished".into())
+            })?;
+            w.write_token_block_u16(&flat_ids, &offsets)
+        })
+        .map_err(to_py_err)
+    }
+
+    pub fn write_token_block_u16_bytes(
+        &self,
+        py: Python<'_>,
+        ids_le: &[u8],
+        offsets_le: &[u8],
+    ) -> PyResult<()> {
+        py.detach(|| {
+            let mut guard = self.inner.lock();
+            let w = guard.as_mut().ok_or_else(|| {
+                crate::error::DataLoaderError::InvalidConfig("LMSTWriter already finished".into())
+            })?;
+            w.write_token_block_u16_bytes(ids_le, offsets_le)
+        })
+        .map_err(to_py_err)
+    }
+
+    pub fn write_token_block_u32_bytes(
+        &self,
+        py: Python<'_>,
+        ids_le: &[u8],
+        offsets_le: &[u8],
+    ) -> PyResult<()> {
+        py.detach(|| {
+            let mut guard = self.inner.lock();
+            let w = guard.as_mut().ok_or_else(|| {
+                crate::error::DataLoaderError::InvalidConfig("LMSTWriter already finished".into())
+            })?;
+            w.write_token_block_u32_bytes(ids_le, offsets_le)
+        })
+        .map_err(to_py_err)
+    }
+
     pub fn write_multimodal_block(
         &self,
         py: Python<'_>,
@@ -126,6 +175,26 @@ impl PyLMSTWriter {
             })?;
             let refs: Vec<&[u8]> = images.iter().map(Vec::as_slice).collect();
             w.write_multimodal_block(&st, &refs, &token_ids, &token_offsets)
+        })
+        .map_err(to_py_err)
+    }
+
+    pub fn write_multimodal_block_u16(
+        &self,
+        py: Python<'_>,
+        texts: &PyStringTensor,
+        images: Vec<Vec<u8>>,
+        token_ids: Vec<u16>,
+        token_offsets: Vec<u32>,
+    ) -> PyResult<()> {
+        let st = texts.inner.clone();
+        py.detach(|| {
+            let mut guard = self.inner.lock();
+            let w = guard.as_mut().ok_or_else(|| {
+                crate::error::DataLoaderError::InvalidConfig("LMSTWriter already finished".into())
+            })?;
+            let refs: Vec<&[u8]> = images.iter().map(Vec::as_slice).collect();
+            w.write_multimodal_block_u16(&st, &refs, &token_ids, &token_offsets)
         })
         .map_err(to_py_err)
     }
@@ -230,6 +299,30 @@ impl PyLMSTReader {
     ) -> PyResult<(Vec<u32>, Vec<u32>)> {
         py.detach(|| self.inner.read_token_block(block_idx))
             .map_err(to_py_err)
+    }
+
+    pub fn read_token_block_u16(
+        &self,
+        py: Python<'_>,
+        block_idx: usize,
+    ) -> PyResult<(Vec<u16>, Vec<u32>)> {
+        py.detach(|| self.inner.read_token_block_u16(block_idx))
+            .map_err(to_py_err)
+    }
+
+    pub fn read_token_block_buffers<'py>(
+        &self,
+        py: Python<'py>,
+        block_idx: usize,
+    ) -> PyResult<PyTokenBuffers<'py>> {
+        let (ids_le, off_le, dtype) = py
+            .detach(|| self.inner.read_token_block_buffers(block_idx))
+            .map_err(to_py_err)?;
+        Ok((
+            PyBytes::new(py, &ids_le),
+            PyBytes::new(py, &off_le),
+            dtype.as_str(),
+        ))
     }
 
     pub fn read_multimodal_block<'py>(

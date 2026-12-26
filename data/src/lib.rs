@@ -5,6 +5,7 @@ pub mod error;
 pub mod lmst_codec;
 pub mod lmst_format;
 pub mod lmst_reader;
+mod lmst_wire;
 pub mod metadata;
 pub mod minhash;
 mod minhash_oph;

@@ -1,4 +1,4 @@
-//! Lock-free positional random-access reader for `.st` / `.stringtensor` LMST containers.
+//! Lock-free positional random-access reader for `.lmst` / `.stringtensor` LMST containers.
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -7,9 +7,10 @@ use rayon::prelude::*;
 
 use crate::error::{DataLoaderError, Result};
 use crate::lmst_codec::{LmstCodec, LmstModality, decompress_block};
-use crate::lmst_format::{
+use crate::lmst_wire::{
     LMST_HEADER_BYTES, LMST_INDEX_ENTRY_BYTES, LmstBlockIndex, LmstHeader, LmstMultimodalBlock,
-    crc32_of, decode_header,
+    LmstTokenDtype, crc32_of, decode_header, unpack_bytes_stream, unpack_token_stream_raw,
+    unpack_token_stream_u32,
 };
 use crate::string_tensor::StringTensor;
 
@@ -22,7 +23,7 @@ pub fn is_lmst_file<P: AsRef<Path>>(path: P) -> bool {
     read_exact_at(&file, 0, &mut hdr).is_ok() && decode_header(&hdr).is_ok()
 }
 
-/// Lock-free random-access reader for `.st` / `.stringtensor` LMST files.
+/// Lock-free random-access reader for `.lmst` / `.stringtensor` LMST files.
 pub struct LmstReader {
     path: PathBuf,
     file: File,
@@ -75,6 +76,7 @@ impl LmstReader {
                 crc32: u32::from_le_bytes(chunk[28..32].try_into().unwrap()),
                 codec: LmstCodec::from_u8(chunk[32])?,
                 modality: LmstModality::from_u8(chunk[33])?,
+                flags: u16::from_le_bytes(chunk[34..36].try_into().unwrap()),
             });
         }
 
@@ -216,12 +218,56 @@ impl LmstReader {
     }
 
     pub fn read_token_block(&self, block_idx: usize) -> Result<(Vec<u32>, Vec<u32>)> {
-        let (raw, _) = self.read_raw_block(block_idx)?;
-        unpack_u32_stream(&raw)
+        let (raw, entry) = self.read_raw_block(block_idx)?;
+        let (ids, offsets, _) = unpack_token_stream_u32(&raw, entry.flags)?;
+        Ok((ids, offsets))
+    }
+
+    pub fn read_token_block_u16(&self, block_idx: usize) -> Result<(Vec<u16>, Vec<u32>)> {
+        let (raw, entry) = self.read_raw_block(block_idx)?;
+        let (ids_le, offsets_le, dtype) = unpack_token_stream_raw(&raw, entry.flags)?;
+        let offsets = offsets_le
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&c| u32::from_le_bytes(c))
+            .collect();
+        let ids = match dtype {
+            LmstTokenDtype::U16 => ids_le
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&c| u16::from_le_bytes(c))
+                .collect(),
+            LmstTokenDtype::U32 => ids_le
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|&c| {
+                    let v = u32::from_le_bytes(c);
+                    u16::try_from(v).map_err(|_| {
+                        DataLoaderError::InvalidConfig(format!(
+                            "Token ID {v} exceeds uint16 maximum (65535)"
+                        ))
+                    })
+                })
+                .collect::<Result<Vec<u16>>>()?,
+        };
+        Ok((ids, offsets))
+    }
+
+    /// Reads a token block as raw contiguous little-endian `(ids_bytes, offsets_bytes, dtype)`.
+    pub fn read_token_block_buffers(
+        &self,
+        block_idx: usize,
+    ) -> Result<(Vec<u8>, Vec<u8>, LmstTokenDtype)> {
+        let (raw, entry) = self.read_raw_block(block_idx)?;
+        let (ids_le, offsets_le, dtype) = unpack_token_stream_raw(&raw, entry.flags)?;
+        Ok((ids_le.to_vec(), offsets_le.to_vec(), dtype))
     }
 
     pub fn read_multimodal_block(&self, block_idx: usize) -> Result<LmstMultimodalBlock> {
-        let (raw, _) = self.read_raw_block(block_idx)?;
+        let (raw, entry) = self.read_raw_block(block_idx)?;
         if raw.len() < 16 {
             return Err(DataLoaderError::InvalidConfig(
                 "Truncated multimodal LMST block".into(),
@@ -242,73 +288,16 @@ impl LmstReader {
         for j in 0..i_off.len().saturating_sub(1) {
             images.push(i_pay[i_off[j] as usize..i_off[j + 1] as usize].to_vec());
         }
-        let (token_ids, token_offsets) = unpack_u32_stream(&raw[16 + t_len + i_len..])?;
+        let (token_ids, token_offsets, token_dtype) =
+            unpack_token_stream_u32(&raw[16 + t_len + i_len..], entry.flags)?;
         Ok(LmstMultimodalBlock {
             texts,
             images,
             token_ids,
             token_offsets,
+            token_dtype,
         })
     }
-}
-
-fn unpack_bytes_stream(raw: &[u8]) -> Result<(Vec<u32>, &[u8])> {
-    if raw.len() < 4 {
-        return Err(DataLoaderError::InvalidConfig(
-            "Truncated LMST stream".into(),
-        ));
-    }
-    let n_off = u32::from_le_bytes(raw[0..4].try_into().unwrap()) as usize;
-    let off_end = 4 + n_off * 4;
-    if off_end > raw.len() {
-        return Err(DataLoaderError::InvalidConfig(
-            "Truncated LMST offsets".into(),
-        ));
-    }
-    let offsets: Vec<u32> = raw[4..off_end]
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|&c| u32::from_le_bytes(c))
-        .collect();
-    let payload = &raw[off_end..];
-    if let Some(&last) = offsets.last()
-        && last as usize > payload.len()
-    {
-        return Err(DataLoaderError::InvalidConfig(
-            "LMST offset exceeds payload length".into(),
-        ));
-    }
-    Ok((offsets, payload))
-}
-
-fn unpack_u32_stream(raw: &[u8]) -> Result<(Vec<u32>, Vec<u32>)> {
-    if raw.len() < 8 {
-        return Err(DataLoaderError::InvalidConfig(
-            "Truncated LMST token stream".into(),
-        ));
-    }
-    let n_off = u32::from_le_bytes(raw[0..4].try_into().unwrap()) as usize;
-    let n_ids = u32::from_le_bytes(raw[4..8].try_into().unwrap()) as usize;
-    if 8 + (n_off + n_ids) * 4 != raw.len() {
-        return Err(DataLoaderError::InvalidConfig(
-            "LMST token stream size mismatch".into(),
-        ));
-    }
-    let off_end = 8 + n_off * 4;
-    let offsets = raw[8..off_end]
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|&c| u32::from_le_bytes(c))
-        .collect();
-    let ids = raw[off_end..]
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|&c| u32::from_le_bytes(c))
-        .collect();
-    Ok((ids, offsets))
 }
 
 #[cfg(windows)]
