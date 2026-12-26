@@ -1,0 +1,294 @@
+//! Lock-free positional random-access reader for `.st` / `.stringtensor` LMST containers.
+
+use std::fs::File;
+use std::path::Path;
+
+use crate::error::{DataLoaderError, Result};
+use crate::lmst_codec::{LmstCodec, LmstModality, decompress_block};
+use crate::lmst_format::{
+    LMST_HEADER_BYTES, LMST_INDEX_ENTRY_BYTES, LmstBlockIndex, LmstHeader, LmstMultimodalBlock,
+    crc32_of, decode_header,
+};
+use crate::string_tensor::StringTensor;
+
+/// Returns `true` if `path` starts with the valid 64-byte LMST magic header and CRC32.
+pub fn is_lmst_file<P: AsRef<Path>>(path: P) -> bool {
+    let Ok(file) = File::open(path) else {
+        return false;
+    };
+    let mut hdr = [0u8; LMST_HEADER_BYTES];
+    read_exact_at(&file, 0, &mut hdr).is_ok() && decode_header(&hdr).is_ok()
+}
+
+/// Lock-free random-access reader for `.st` / `.stringtensor` LMST files.
+pub struct LmstReader {
+    file: File,
+    header: LmstHeader,
+    index: Vec<LmstBlockIndex>,
+    metadata: Option<String>,
+}
+
+impl LmstReader {
+    pub fn open<P: AsRef<Path>>(path: P) -> Result<Self> {
+        let file = File::open(path).map_err(DataLoaderError::Io)?;
+        let file_len = file.metadata().map_err(DataLoaderError::Io)?.len();
+        if file_len < LMST_HEADER_BYTES as u64 {
+            return Err(DataLoaderError::InvalidConfig(
+                "File too small to be a valid LMST container".into(),
+            ));
+        }
+        let mut hdr_buf = [0u8; LMST_HEADER_BYTES];
+        read_exact_at(&file, 0, &mut hdr_buf)?;
+        let header = decode_header(&hdr_buf)?;
+
+        let idx_bytes_len = (header.num_blocks as usize)
+            .checked_mul(LMST_INDEX_ENTRY_BYTES)
+            .and_then(|v| v.checked_add(4))
+            .ok_or_else(|| DataLoaderError::InvalidConfig("LMST index size overflow".into()))?;
+        if header.index_offset + idx_bytes_len as u64 > file_len {
+            return Err(DataLoaderError::InvalidConfig(
+                "LMST index footer truncated".into(),
+            ));
+        }
+        let mut idx_buf = vec![0u8; idx_bytes_len];
+        read_exact_at(&file, header.index_offset, &mut idx_buf)?;
+        let body = &idx_buf[..idx_bytes_len - 4];
+        let want_crc = u32::from_le_bytes(idx_buf[idx_bytes_len - 4..].try_into().unwrap());
+        if crc32_of(body) != want_crc {
+            return Err(DataLoaderError::InvalidConfig(
+                "LMST index footer CRC32 mismatch".into(),
+            ));
+        }
+
+        let mut index = Vec::with_capacity(header.num_blocks as usize);
+        for chunk in body.as_chunks::<LMST_INDEX_ENTRY_BYTES>().0 {
+            index.push(LmstBlockIndex {
+                block_offset: u64::from_le_bytes(chunk[0..8].try_into().unwrap()),
+                stored_len: u32::from_le_bytes(chunk[8..12].try_into().unwrap()),
+                raw_len: u32::from_le_bytes(chunk[12..16].try_into().unwrap()),
+                row_start: u64::from_le_bytes(chunk[16..24].try_into().unwrap()),
+                row_count: u32::from_le_bytes(chunk[24..28].try_into().unwrap()),
+                crc32: u32::from_le_bytes(chunk[28..32].try_into().unwrap()),
+                codec: LmstCodec::from_u8(chunk[32])?,
+                modality: LmstModality::from_u8(chunk[33])?,
+            });
+        }
+
+        let metadata = if header.metadata_len > 0 {
+            let mut mbuf = vec![0u8; header.metadata_len as usize];
+            read_exact_at(&file, header.metadata_offset, &mut mbuf)?;
+            Some(
+                String::from_utf8(mbuf)
+                    .map_err(|_| DataLoaderError::InvalidConfig("Non-UTF8 LMST metadata".into()))?,
+            )
+        } else {
+            None
+        };
+
+        Ok(Self {
+            file,
+            header,
+            index,
+            metadata,
+        })
+    }
+
+    pub fn header(&self) -> &LmstHeader {
+        &self.header
+    }
+    pub fn num_blocks(&self) -> usize {
+        self.index.len()
+    }
+    pub fn total_rows(&self) -> u64 {
+        self.header.total_rows
+    }
+    pub fn metadata(&self) -> Option<&str> {
+        self.metadata.as_deref()
+    }
+    pub fn block_info(&self, idx: usize) -> Option<LmstBlockIndex> {
+        self.index.get(idx).copied()
+    }
+
+    fn read_raw_block(&self, block_idx: usize) -> Result<(Vec<u8>, LmstBlockIndex)> {
+        let entry = *self.index.get(block_idx).ok_or_else(|| {
+            DataLoaderError::InvalidConfig(format!("LMST block index {block_idx} out of range"))
+        })?;
+        let mut stored = vec![0u8; entry.stored_len as usize];
+        read_exact_at(&self.file, entry.block_offset, &mut stored)?;
+        if crc32_of(&stored) != entry.crc32 {
+            return Err(DataLoaderError::InvalidConfig(format!(
+                "LMST block {block_idx} CRC32 checksum mismatch"
+            )));
+        }
+        let raw = decompress_block(&stored, entry.raw_len as usize, entry.codec)?;
+        Ok((raw, entry))
+    }
+
+    pub fn read_text_block(&self, block_idx: usize) -> Result<StringTensor> {
+        let (raw, _) = self.read_raw_block(block_idx)?;
+        let (offsets, payload) = unpack_bytes_stream(&raw)?;
+        StringTensor::try_from_gpu_buffers(&offsets, payload)
+    }
+
+    /// O(log B) indexed cross-block random-access slice returning `count` text rows as a `StringTensor`.
+    pub fn read_text_slice(&self, row_start: u64, count: usize) -> Result<StringTensor> {
+        if count == 0 || row_start >= self.header.total_rows {
+            return StringTensor::try_from_strings(Vec::<String>::new());
+        }
+        let end_row = (row_start + count as u64).min(self.header.total_rows);
+        let mut bi = self
+            .index
+            .partition_point(|e| e.row_start + e.row_count as u64 <= row_start);
+        let mut out = Vec::with_capacity((end_row - row_start) as usize);
+        while bi < self.index.len() && self.index[bi].row_start < end_row {
+            let entry = self.index[bi];
+            let st = self.read_text_block(bi)?;
+            let lo = row_start.saturating_sub(entry.row_start) as usize;
+            let hi = (end_row - entry.row_start).min(entry.row_count as u64) as usize;
+            for i in lo..hi {
+                out.push(st.get(i).unwrap_or("").to_owned());
+            }
+            bi += 1;
+        }
+        StringTensor::try_from_strings(out)
+    }
+
+    pub fn read_image_block(&self, block_idx: usize) -> Result<Vec<Vec<u8>>> {
+        let (raw, _) = self.read_raw_block(block_idx)?;
+        let (offsets, payload) = unpack_bytes_stream(&raw)?;
+        let n = offsets.len().saturating_sub(1);
+        let mut out = Vec::with_capacity(n);
+        for i in 0..n {
+            let (s, e) = (offsets[i] as usize, offsets[i + 1] as usize);
+            out.push(payload[s..e].to_vec());
+        }
+        Ok(out)
+    }
+
+    pub fn read_token_block(&self, block_idx: usize) -> Result<(Vec<u32>, Vec<u32>)> {
+        let (raw, _) = self.read_raw_block(block_idx)?;
+        unpack_u32_stream(&raw)
+    }
+
+    pub fn read_multimodal_block(&self, block_idx: usize) -> Result<LmstMultimodalBlock> {
+        let (raw, _) = self.read_raw_block(block_idx)?;
+        if raw.len() < 16 {
+            return Err(DataLoaderError::InvalidConfig(
+                "Truncated multimodal LMST block".into(),
+            ));
+        }
+        let t_len = u32::from_le_bytes(raw[4..8].try_into().unwrap()) as usize;
+        let i_len = u32::from_le_bytes(raw[8..12].try_into().unwrap()) as usize;
+        let k_len = u32::from_le_bytes(raw[12..16].try_into().unwrap()) as usize;
+        if 16 + t_len + i_len + k_len != raw.len() {
+            return Err(DataLoaderError::InvalidConfig(
+                "Corrupt multimodal LMST block lengths".into(),
+            ));
+        }
+        let (t_off, t_pay) = unpack_bytes_stream(&raw[16..16 + t_len])?;
+        let texts = StringTensor::try_from_gpu_buffers(&t_off, t_pay)?;
+        let (i_off, i_pay) = unpack_bytes_stream(&raw[16 + t_len..16 + t_len + i_len])?;
+        let mut images = Vec::with_capacity(i_off.len().saturating_sub(1));
+        for j in 0..i_off.len().saturating_sub(1) {
+            images.push(i_pay[i_off[j] as usize..i_off[j + 1] as usize].to_vec());
+        }
+        let (token_ids, token_offsets) = unpack_u32_stream(&raw[16 + t_len + i_len..])?;
+        Ok(LmstMultimodalBlock {
+            texts,
+            images,
+            token_ids,
+            token_offsets,
+        })
+    }
+}
+
+fn unpack_bytes_stream(raw: &[u8]) -> Result<(Vec<u32>, &[u8])> {
+    if raw.len() < 4 {
+        return Err(DataLoaderError::InvalidConfig(
+            "Truncated LMST stream".into(),
+        ));
+    }
+    let n_off = u32::from_le_bytes(raw[0..4].try_into().unwrap()) as usize;
+    let off_end = 4 + n_off * 4;
+    if off_end > raw.len() {
+        return Err(DataLoaderError::InvalidConfig(
+            "Truncated LMST offsets".into(),
+        ));
+    }
+    let offsets: Vec<u32> = raw[4..off_end]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&c| u32::from_le_bytes(c))
+        .collect();
+    let payload = &raw[off_end..];
+    if let Some(&last) = offsets.last()
+        && last as usize > payload.len()
+    {
+        return Err(DataLoaderError::InvalidConfig(
+            "LMST offset exceeds payload length".into(),
+        ));
+    }
+    Ok((offsets, payload))
+}
+
+fn unpack_u32_stream(raw: &[u8]) -> Result<(Vec<u32>, Vec<u32>)> {
+    if raw.len() < 8 {
+        return Err(DataLoaderError::InvalidConfig(
+            "Truncated LMST token stream".into(),
+        ));
+    }
+    let n_off = u32::from_le_bytes(raw[0..4].try_into().unwrap()) as usize;
+    let n_ids = u32::from_le_bytes(raw[4..8].try_into().unwrap()) as usize;
+    if 8 + (n_off + n_ids) * 4 != raw.len() {
+        return Err(DataLoaderError::InvalidConfig(
+            "LMST token stream size mismatch".into(),
+        ));
+    }
+    let off_end = 8 + n_off * 4;
+    let offsets = raw[8..off_end]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&c| u32::from_le_bytes(c))
+        .collect();
+    let ids = raw[off_end..]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&c| u32::from_le_bytes(c))
+        .collect();
+    Ok((ids, offsets))
+}
+
+#[cfg(windows)]
+pub(crate) fn read_exact_at(file: &File, mut offset: u64, mut buf: &mut [u8]) -> Result<()> {
+    use std::os::windows::fs::FileExt;
+    while !buf.is_empty() {
+        let n = file.seek_read(buf, offset).map_err(DataLoaderError::Io)?;
+        if n == 0 {
+            return Err(DataLoaderError::InvalidConfig(
+                "Unexpected EOF in LMST".into(),
+            ));
+        }
+        offset += n as u64;
+        buf = &mut buf[n..];
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+pub(crate) fn read_exact_at(file: &File, mut offset: u64, mut buf: &mut [u8]) -> Result<()> {
+    use std::os::unix::fs::FileExt;
+    while !buf.is_empty() {
+        let n = file.read_at(buf, offset).map_err(DataLoaderError::Io)?;
+        if n == 0 {
+            return Err(DataLoaderError::InvalidConfig(
+                "Unexpected EOF in LMST".into(),
+            ));
+        }
+        offset += n as u64;
+        buf = &mut buf[n..];
+    }
+    Ok(())
+}
