@@ -2,8 +2,9 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList, PyString, PyTuple};
 
+use crate::bpe_norm::NormalizerMode;
 use crate::bpe_pretok::PreTokenizerMode;
-use crate::bpe_tokenizer::FastBPETokenizer;
+use crate::bpe_tokenizer::{FastBPETokenizer, TokenizerConfig};
 
 use super::text::PyStringTensor;
 use super::to_py_err;
@@ -62,45 +63,99 @@ pub struct PyFastBPETokenizer {
 #[pymethods]
 impl PyFastBPETokenizer {
     #[staticmethod]
-    pub fn from_file(py: Python<'_>, path: String) -> PyResult<Self> {
+    #[pyo3(signature = (path, normalizer = None, lowercase = None, byte_fallback = true, split_digits = None, split_punctuation = None))]
+    pub fn from_file(
+        py: Python<'_>,
+        path: String,
+        normalizer: Option<&str>,
+        lowercase: Option<bool>,
+        byte_fallback: bool,
+        split_digits: Option<bool>,
+        split_punctuation: Option<bool>,
+    ) -> PyResult<Self> {
+        let norm = normalizer
+            .map(NormalizerMode::parse)
+            .transpose()
+            .map_err(to_py_err)?;
         let inner = py
-            .detach(|| FastBPETokenizer::from_hf_json_file(&path))
+            .detach(|| {
+                FastBPETokenizer::from_hf_json_file(
+                    &path,
+                    norm,
+                    lowercase,
+                    byte_fallback,
+                    split_digits,
+                    split_punctuation,
+                )
+            })
             .map_err(to_py_err)?;
         Ok(Self { inner })
     }
 
     #[staticmethod]
-    pub fn from_json(py: Python<'_>, json_str: String) -> PyResult<Self> {
+    #[pyo3(signature = (json_str, normalizer = None, lowercase = None, byte_fallback = true, split_digits = None, split_punctuation = None))]
+    pub fn from_json(
+        py: Python<'_>,
+        json_str: String,
+        normalizer: Option<&str>,
+        lowercase: Option<bool>,
+        byte_fallback: bool,
+        split_digits: Option<bool>,
+        split_punctuation: Option<bool>,
+    ) -> PyResult<Self> {
+        let norm = normalizer
+            .map(NormalizerMode::parse)
+            .transpose()
+            .map_err(to_py_err)?;
         let inner = py
-            .detach(|| FastBPETokenizer::from_hf_json_str(&json_str))
+            .detach(|| {
+                FastBPETokenizer::from_hf_json_str(
+                    &json_str,
+                    norm,
+                    lowercase,
+                    byte_fallback,
+                    split_digits,
+                    split_punctuation,
+                )
+            })
             .map_err(to_py_err)?;
         Ok(Self { inner })
     }
 
     #[staticmethod]
-    #[pyo3(signature = (vocab, merges, special_tokens = None, pretokenizer = "gpt2", add_prefix_space = false, unk_id = None))]
+    #[pyo3(signature = (vocab, merges, special_tokens = None, pretokenizer = "byte_level", normalizer = "none", lowercase = false, add_prefix_space = false, byte_fallback = true, split_digits = true, split_punctuation = true, unk_id = None, bos_id = None, eos_id = None))]
+    #[allow(clippy::too_many_arguments)]
     pub fn from_parts(
         py: Python<'_>,
         vocab: Vec<(Vec<u8>, u32)>,
         merges: Vec<(u32, u32, u32)>,
         special_tokens: Option<Vec<(String, u32)>>,
         pretokenizer: &str,
+        normalizer: &str,
+        lowercase: bool,
         add_prefix_space: bool,
+        byte_fallback: bool,
+        split_digits: bool,
+        split_punctuation: bool,
         unk_id: Option<u32>,
+        bos_id: Option<u32>,
+        eos_id: Option<u32>,
     ) -> PyResult<Self> {
-        let mode = PreTokenizerMode::parse(pretokenizer).map_err(to_py_err)?;
+        let cfg = TokenizerConfig {
+            pretokenizer: PreTokenizerMode::parse(pretokenizer).map_err(to_py_err)?,
+            normalizer: NormalizerMode::parse(normalizer).map_err(to_py_err)?,
+            lowercase,
+            add_prefix_space,
+            byte_fallback,
+            split_digits,
+            split_punctuation,
+            unk_id,
+            bos_id,
+            eos_id,
+        };
         let specials = special_tokens.unwrap_or_default();
         let inner = py
-            .detach(|| {
-                FastBPETokenizer::from_parts(
-                    vocab,
-                    merges,
-                    specials,
-                    mode,
-                    add_prefix_space,
-                    unk_id,
-                )
-            })
+            .detach(|| FastBPETokenizer::from_parts(vocab, merges, specials, cfg))
             .map_err(to_py_err)?;
         Ok(Self { inner })
     }
@@ -138,7 +193,6 @@ impl PyFastBPETokenizer {
         }))
     }
 
-    /// Zero-copy flat encoding returning a Rust-owned [`PyEncodedTokenBuffer`] (no PyBytes copy).
     pub fn encode_batch_buffer(
         &self,
         py: Python<'_>,
@@ -167,21 +221,29 @@ impl PyFastBPETokenizer {
         Ok((bytes, buf.offsets))
     }
 
-    pub fn decode(&self, py: Python<'_>, ids: Vec<u32>) -> String {
-        py.detach(|| self.inner.decode(&ids))
+    #[pyo3(signature = (ids, skip_special_tokens = false))]
+    pub fn decode(&self, py: Python<'_>, ids: Vec<u32>, skip_special_tokens: bool) -> String {
+        py.detach(|| self.inner.decode(&ids, skip_special_tokens))
     }
 
-    pub fn decode_batch(&self, py: Python<'_>, batches: Vec<Vec<u32>>) -> Vec<String> {
-        py.detach(|| self.inner.decode_batch(&batches))
+    #[pyo3(signature = (batches, skip_special_tokens = false))]
+    pub fn decode_batch(
+        &self,
+        py: Python<'_>,
+        batches: Vec<Vec<u32>>,
+        skip_special_tokens: bool,
+    ) -> Vec<String> {
+        py.detach(|| self.inner.decode_batch(&batches, skip_special_tokens))
     }
 
-    /// Zero-copy parallel decode from a flat contiguous `u32` token buffer + `offsets` directly into a `StringTensor`.
+    #[pyo3(signature = (tokens_ptr, n_tokens, offsets, skip_special_tokens = false))]
     pub fn decode_flat_ptr(
         &self,
         py: Python<'_>,
         tokens_ptr: usize,
         n_tokens: usize,
         offsets: Vec<u64>,
+        skip_special_tokens: bool,
     ) -> PyResult<PyStringTensor> {
         if n_tokens > 0 && tokens_ptr == 0 {
             return Err(PyValueError::new_err("tokens_ptr must not be null"));
@@ -193,7 +255,8 @@ impl PyFastBPETokenizer {
                 } else {
                     unsafe { std::slice::from_raw_parts(tokens_ptr as *const u32, n_tokens) }
                 };
-                self.inner.decode_flat_to_string_tensor(slice, &offsets)
+                self.inner
+                    .decode_flat_to_string_tensor(slice, &offsets, skip_special_tokens)
             })
             .map_err(to_py_err)?;
         Ok(PyStringTensor { inner: st })
