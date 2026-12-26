@@ -15,6 +15,7 @@ from .loader import DataPipeline
 from .masker import PIIMasker, mask_pii
 from .minhash import MinHashDeduplicator, jaccard_similarity
 from .packing import SequencePacker, TokenBatch, verify_causal_label_alignment
+from .packed_bytes import PackedByteTensor
 from .pin_hash import HashPinFilter
 from .pipeline import ResumablePipeline
 from .quality import QualityFilter, filter_quality, is_high_quality
@@ -41,6 +42,7 @@ __all__ = [
     "HashPinFilter",
     "MinHashDeduplicator",
     "PIIMasker",
+    "PackedByteTensor",
     "PartitionedHashDeduplicator",
     "QualityFilter",
     "RemoteRangeReader",
