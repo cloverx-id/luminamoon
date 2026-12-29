@@ -12,7 +12,7 @@ use pyo3::prelude::*;
 
 use crate::error::DataLoaderError;
 
-pub use image::PyImageTensor;
+pub use image::PyLuneImage;
 pub use image_funcs::{
     PyImageShardReader, dhash_hamming, dhash_image_blobs, filter_image_headers, fused_cutmix_cpu,
     fused_image_preprocess_cpu, fused_mixup_cpu, inspect_image_headers, pack_image_shard,
@@ -44,7 +44,7 @@ pub fn register_dataloader_module(parent_module: &Bound<'_, PyModule>) -> PyResu
     parent_module.add_class::<PyMinHashDeduplicator>()?;
     parent_module.add_class::<PyStringTensor>()?;
     parent_module.add("StringTensor", parent_module.getattr("LuneString")?)?;
-    parent_module.add_class::<PyImageTensor>()?;
+    parent_module.add_class::<PyLuneImage>()?;
     parent_module.add_class::<PyImageShardReader>()?;
     parent_module.add_class::<PyLuneWriter>()?;
     parent_module.add_class::<PyLuneReader>()?;

@@ -15,7 +15,7 @@ def _require_pil() -> Any:
         from PIL import Image
     except ImportError as exc:
         raise ImportError(
-            "Pure-Python ImageTensor fallback requires Pillow (`pip install pillow`) "
+            "Pure-Python LuneImage fallback requires Pillow (`pip install pillow`) "
             "when the native Rust extension is unavailable."
         ) from exc
     return Image
@@ -136,7 +136,7 @@ def _dhash_pil(img: Any) -> int:
     return h
 
 
-class ImageTensor:
+class LuneImage:
     def __init__(
         self,
         data: bytes,
@@ -150,7 +150,7 @@ class ImageTensor:
         self._uniform_shape = uniform_shape
 
     @staticmethod
-    def decode_batch(blobs: Sequence[bytes], max_pixels: int = DEFAULT_MAX_IMAGE_PIXELS) -> ImageTensor:
+    def decode_batch(blobs: Sequence[bytes], max_pixels: int = DEFAULT_MAX_IMAGE_PIXELS) -> LuneImage:
         pil_image = _require_pil()
         chunks: list[bytes] = []
         shapes: list[tuple[int, int, int]] = []
@@ -169,7 +169,7 @@ class ImageTensor:
         uniform = None
         if shapes and all(s == shapes[0] for s in shapes):
             uniform = (len(shapes), shapes[0][0], shapes[0][1], 3)
-        return ImageTensor(b"".join(chunks), shapes, offsets, uniform)
+        return LuneImage(b"".join(chunks), shapes, offsets, uniform)
 
     @staticmethod
     def decode_resize_batch(
@@ -186,7 +186,7 @@ class ImageTensor:
         seed: int = 0,
         pad_value: int = 0,
         max_pixels: int = DEFAULT_MAX_IMAGE_PIXELS,
-    ) -> ImageTensor:
+    ) -> LuneImage:
         pil_image = _require_pil()
         chunks: list[bytes] = []
         shapes: list[tuple[int, int, int]] = []
@@ -216,12 +216,12 @@ class ImageTensor:
             offsets.append(idx * stride)
             shapes.append((out_h, out_w, 3))
         uniform = (len(shapes), out_h, out_w, 3) if shapes else None
-        return ImageTensor(b"".join(chunks), shapes, offsets, uniform)
+        return LuneImage(b"".join(chunks), shapes, offsets, uniform)
 
     @staticmethod
-    def decode_resize_files(paths: Sequence[str], *args: Any, **kwargs: Any) -> ImageTensor:
+    def decode_resize_files(paths: Sequence[str], *args: Any, **kwargs: Any) -> LuneImage:
         blobs = [open(p, "rb").read() for p in paths]
-        return ImageTensor.decode_resize_batch(blobs, *args, **kwargs)
+        return LuneImage.decode_resize_batch(blobs, *args, **kwargs)
 
     @staticmethod
     def decode_resize_into(
@@ -233,7 +233,7 @@ class ImageTensor:
         *args: Any,
         **kwargs: Any,
     ) -> None:
-        tensor = ImageTensor.decode_resize_batch(blobs, out_h, out_w, *args, **kwargs)
+        tensor = LuneImage.decode_resize_batch(blobs, out_h, out_w, *args, **kwargs)
         tensor.copy_into_ptr(dst_ptr, dst_len)
 
     @staticmethod
@@ -247,7 +247,7 @@ class ImageTensor:
         **kwargs: Any,
     ) -> None:
         blobs = [open(p, "rb").read() for p in paths]
-        ImageTensor.decode_resize_into(blobs, dst_ptr, dst_len, out_h, out_w, *args, **kwargs)
+        LuneImage.decode_resize_into(blobs, dst_ptr, dst_len, out_h, out_w, *args, **kwargs)
 
     def resize(
         self,
@@ -262,7 +262,7 @@ class ImageTensor:
         ratio_max: float = 4.0 / 3.0,
         seed: int = 0,
         pad_value: int = 0,
-    ) -> ImageTensor:
+    ) -> LuneImage:
         pil_image = _require_pil()
         chunks: list[bytes] = []
         shapes: list[tuple[int, int, int]] = []
@@ -290,7 +290,7 @@ class ImageTensor:
             offsets.append(idx * stride)
             shapes.append((out_h, out_w, 3))
         uniform = (len(shapes), out_h, out_w, 3) if shapes else None
-        return ImageTensor(b"".join(chunks), shapes, offsets, uniform)
+        return LuneImage(b"".join(chunks), shapes, offsets, uniform)
 
     def dhash(self) -> list[int]:
         pil_image = _require_pil()
@@ -326,7 +326,7 @@ class ImageTensor:
         if index < 0:
             index += len(self._shapes)
         if index < 0 or index >= len(self._shapes):
-            raise IndexError("ImageTensor index out of range")
+            raise IndexError("LuneImage index out of range")
         h, w, c = self._shapes[index]
         start = self._offsets[index]
         return self._data[start : start + h * w * c]
@@ -383,7 +383,7 @@ def filter_image_headers(
 
 
 def dhash_image_blobs(blobs: Sequence[bytes], max_pixels: int = DEFAULT_MAX_IMAGE_PIXELS) -> list[int]:
-    return ImageTensor.decode_batch(blobs, max_pixels=max_pixels).dhash()
+    return LuneImage.decode_batch(blobs, max_pixels=max_pixels).dhash()
 
 
 def dhash_hamming(a: int, b: int) -> int:

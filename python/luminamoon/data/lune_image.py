@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ._ffi import (
-    ImageTensor as _RawImageTensor,
+    LuneImage as _RawLuneImage,
     dhash_hamming,
     dhash_image_blobs,
     filter_image_headers,
@@ -32,7 +32,7 @@ def _normalize_size(size: int | tuple[int, int]) -> tuple[int, int]:
     return (h, w)
 
 
-class ImageTensor:
+class LuneImage:
     """Contiguous Rust-backed batch of RGB `uint8` images.
 
     Supports both variable-resolution (ragged) batches and uniform `[B, H, W, 3]` batches
@@ -40,12 +40,12 @@ class ImageTensor:
     decode-into-PyTorch (including pinned GPU-ready memory) via Rayon + SIMD.
     """
 
-    def __init__(self, raw: _RawImageTensor) -> None:
+    def __init__(self, raw: _RawLuneImage) -> None:
         self._raw = raw
 
     @classmethod
-    def from_numpy(cls, array: Any) -> ImageTensor:
-        """Constructs a uniform `[B, H, W, 3]` ImageTensor from a `uint8` NumPy array."""
+    def from_numpy(cls, array: Any) -> LuneImage:
+        """Constructs a uniform `[B, H, W, 3]` LuneImage from a `uint8` NumPy array."""
         import numpy as np
 
         arr = np.ascontiguousarray(array, dtype=np.uint8)
@@ -54,11 +54,11 @@ class ImageTensor:
         if arr.ndim != 4 or arr.shape[-1] != 3:
             raise ValueError(f"Expected uint8 [B, H, W, 3] or [H, W, 3] array, got {arr.shape}")
         b, h, w, _ = arr.shape
-        return cls(_RawImageTensor.from_uniform_ptr(arr.ctypes.data, arr.nbytes, b, h, w))
+        return cls(_RawLuneImage.from_uniform_ptr(arr.ctypes.data, arr.nbytes, b, h, w))
 
     @classmethod
-    def from_torch(cls, tensor: torch.Tensor) -> ImageTensor:
-        """Constructs a uniform `[B, H, W, 3]` ImageTensor from a CPU `uint8` PyTorch tensor (`NHWC` or `NCHW`)."""
+    def from_torch(cls, tensor: torch.Tensor) -> LuneImage:
+        """Constructs a uniform `[B, H, W, 3]` LuneImage from a CPU `uint8` PyTorch tensor (`NHWC` or `NCHW`)."""
         import torch
 
         t = tensor.detach().cpu()
@@ -74,7 +74,7 @@ class ImageTensor:
             raise ValueError(f"Expected 3-channel RGB tensor, got shape {tuple(t.shape)}")
         t = t.contiguous()
         b, h, w, _ = t.shape
-        return cls(_RawImageTensor.from_uniform_ptr(t.data_ptr(), t.numel(), b, h, w))
+        return cls(_RawLuneImage.from_uniform_ptr(t.data_ptr(), t.numel(), b, h, w))
 
     @classmethod
     def decode_batch(
@@ -82,9 +82,9 @@ class ImageTensor:
         blobs: Sequence[bytes],
         *,
         max_pixels: int = DEFAULT_MAX_IMAGE_PIXELS,
-    ) -> ImageTensor:
-        """Decodes JPEG/PNG/WebP/BMP byte blobs (or Arrow/HF dicts) in parallel into a contiguous ImageTensor."""
-        return cls(_RawImageTensor.decode_batch(blobs, max_pixels=max_pixels))
+    ) -> LuneImage:
+        """Decodes JPEG/PNG/WebP/BMP byte blobs (or Arrow/HF dicts) in parallel into a contiguous LuneImage."""
+        return cls(_RawLuneImage.decode_batch(blobs, max_pixels=max_pixels))
 
     @classmethod
     def decode_resize_batch(
@@ -100,11 +100,11 @@ class ImageTensor:
         seed: int = 0,
         pad_value: int = 0,
         max_pixels: int = DEFAULT_MAX_IMAGE_PIXELS,
-    ) -> ImageTensor:
-        """Fused parallel decode + crop/resize into a uniform `[B, H, W, 3]` ImageTensor."""
+    ) -> LuneImage:
+        """Fused parallel decode + crop/resize into a uniform `[B, H, W, 3]` LuneImage."""
         out_h, out_w = _normalize_size(size)
         return cls(
-            _RawImageTensor.decode_resize_batch(
+            _RawLuneImage.decode_resize_batch(
                 blobs,
                 out_h,
                 out_w,
@@ -135,12 +135,12 @@ class ImageTensor:
         seed: int = 0,
         pad_value: int = 0,
         max_pixels: int = DEFAULT_MAX_IMAGE_PIXELS,
-    ) -> ImageTensor:
-        """Fused parallel file read + decode + crop/resize into a uniform ImageTensor."""
+    ) -> LuneImage:
+        """Fused parallel file read + decode + crop/resize into a uniform LuneImage."""
         out_h, out_w = _normalize_size(size)
         str_paths = [str(p) for p in paths]
         return cls(
-            _RawImageTensor.decode_resize_files(
+            _RawLuneImage.decode_resize_files(
                 str_paths,
                 out_h,
                 out_w,
@@ -198,7 +198,7 @@ class ImageTensor:
             use_pin = bool(pin_memory and torch.cuda.is_available())
             buf = torch.empty((batch, out_h, out_w, 3), dtype=torch.uint8, pin_memory=use_pin)
         if batch > 0:
-            _RawImageTensor.decode_resize_into(
+            _RawLuneImage.decode_resize_into(
                 blobs,
                 buf.data_ptr(),
                 buf.numel(),
@@ -248,7 +248,7 @@ class ImageTensor:
         use_pin = bool(pin_memory and torch.cuda.is_available())
         buf = torch.empty((batch, out_h, out_w, 3), dtype=torch.uint8, pin_memory=use_pin)
         if batch > 0:
-            _RawImageTensor.decode_resize_files_into(
+            _RawLuneImage.decode_resize_files_into(
                 str_paths,
                 buf.data_ptr(),
                 buf.numel(),
@@ -280,10 +280,10 @@ class ImageTensor:
         ratio: tuple[float, float] = (0.75, 4.0 / 3.0),
         seed: int = 0,
         pad_value: int = 0,
-    ) -> ImageTensor:
-        """Resizes all images in this batch into a new uniform `[B, H, W, 3]` ImageTensor."""
+    ) -> LuneImage:
+        """Resizes all images in this batch into a new uniform `[B, H, W, 3]` LuneImage."""
         out_h, out_w = _normalize_size(size)
-        return ImageTensor(
+        return LuneImage(
             self._raw.resize(
                 out_h,
                 out_w,
@@ -304,12 +304,12 @@ class ImageTensor:
         return self._raw.dhash()
 
     def to_numpy(self, *, copy: bool = False) -> np.ndarray:
-        """Exports a uniform ImageTensor as a `[B, H, W, 3]` `uint8` NumPy array (zero-copy when `copy=False`)."""
+        """Exports a uniform LuneImage as a `[B, H, W, 3]` `uint8` NumPy array (zero-copy when `copy=False`)."""
         import numpy as np
 
         if not self.is_uniform:
             raise ValueError(
-                "to_numpy() requires a uniform ImageTensor. Call .resize((H, W)) first for ragged batches."
+                "to_numpy() requires a uniform LuneImage. Call .resize((H, W)) first for ragged batches."
             )
         if hasattr(self._raw, "__array_interface__"):
             arr = np.asarray(self._raw)
@@ -325,7 +325,7 @@ class ImageTensor:
         layout: str = "nhwc",
         pin_memory: bool = False,
     ) -> torch.Tensor:
-        """Exports a uniform ImageTensor as a `uint8` PyTorch tensor (`[B, H, W, 3]` or `[B, 3, H, W]`)."""
+        """Exports a uniform LuneImage as a `uint8` PyTorch tensor (`[B, H, W, 3]` or `[B, 3, H, W]`)."""
         import torch
 
         if layout not in ("nhwc", "nchw"):
@@ -335,7 +335,7 @@ class ImageTensor:
             if len(self) == 0:
                 return torch.empty((0, 0, 0, 3) if layout == "nhwc" else (0, 3, 0, 0), dtype=torch.uint8)
             raise ValueError(
-                "to_torch() requires a uniform ImageTensor. Call .resize((H, W)) first for ragged batches."
+                "to_torch() requires a uniform LuneImage. Call .resize((H, W)) first for ragged batches."
             )
         use_pin = bool(pin_memory and torch.cuda.is_available())
         out = torch.empty(shape, dtype=torch.uint8, pin_memory=use_pin)
@@ -376,7 +376,7 @@ class ImageTensor:
 
 __all__ = [
     "DEFAULT_MAX_IMAGE_PIXELS",
-    "ImageTensor",
+    "LuneImage",
     "dhash_hamming",
     "dhash_image_blobs",
     "filter_image_headers",

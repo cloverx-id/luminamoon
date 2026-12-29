@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from ._stubs import (
         ImageShardReader,
-        ImageTensor,
+        LuneImage,
         LuneReader,
         LuneString,
         LuneWriter,
@@ -76,7 +76,7 @@ else:
         LuneWriter = getattr(_rs_mod, "LuneWriter", None)
         LuneReader = getattr(_rs_mod, "LuneReader", None)
         is_lune_file = getattr(_rs_mod, "is_lune_file", None)
-        ImageTensor = _rs_mod.ImageTensor
+        LuneImage = _rs_mod.LuneImage
         ImageShardReader = getattr(_rs_mod, "ImageShardReader", None)
         inspect_image_headers = _rs_mod.inspect_image_headers
         filter_image_headers = _rs_mod.filter_image_headers
@@ -101,7 +101,7 @@ else:
             exc,
         )
         from .fallbacks import (
-            ImageTensor,
+            LuneImage,
             LuneReader,
             LuneString,
             LuneWriter,
@@ -132,7 +132,7 @@ else:
 
 __all__ = [
     "ImageShardReader",
-    "ImageTensor",
+    "LuneImage",
     "LuneReader",
     "LuneString",
     "LuneWriter",

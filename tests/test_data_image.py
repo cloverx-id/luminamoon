@@ -14,7 +14,7 @@ from luminamoon.data.image import (
     IMAGENET_STD,
     ImagePrefetcher,
     ImageShardReader,
-    ImageTensor,
+    LuneImage,
     dhash_hamming,
     dhash_image_blobs,
     filter_image_headers,
@@ -50,7 +50,7 @@ def _make_blob(w: int, h: int, fmt: str = "JPEG", mode: str = "RGB", seed: int =
 
 
 def test_public_exports_and_header_inspection() -> None:
-    assert hasattr(lm_data, "ImageTensor")
+    assert hasattr(lm_data, "LuneImage")
     assert hasattr(lm_data, "image")
     assert hasattr(lm_data, "fused_image_preprocess")
     assert hasattr(lm_data, "fused_mixup_cutmix")
@@ -80,7 +80,7 @@ def test_decode_batch_ragged_and_png_modes() -> None:
         _make_blob(40, 32, "PNG", mode="RGBA", seed=3),
         _make_blob(24, 24, "PNG", mode="L", seed=4),
     ]
-    it = ImageTensor.decode_batch(blobs)
+    it = LuneImage.decode_batch(blobs)
     assert len(it) == 4
     assert not it.is_uniform
     assert it.uniform_shape is None
@@ -106,7 +106,7 @@ def test_decode_resize_modes_and_zero_copy_torch() -> None:
     blobs = [_make_blob(256, 192, "JPEG", seed=i) for i in range(6)]
 
     # Direct zero-copy decode into torch.Tensor (NHWC & NCHW).
-    t_nhwc = ImageTensor.decode_resize_to_torch(
+    t_nhwc = LuneImage.decode_resize_to_torch(
         blobs,
         224,
         mode="center_crop",
@@ -117,7 +117,7 @@ def test_decode_resize_modes_and_zero_copy_torch() -> None:
     assert t_nhwc.shape == (6, 224, 224, 3)
     assert t_nhwc.dtype == torch.uint8
 
-    t_nchw = ImageTensor.decode_resize_to_torch(
+    t_nchw = LuneImage.decode_resize_to_torch(
         blobs,
         (112, 112),
         mode="resize",
@@ -128,13 +128,13 @@ def test_decode_resize_modes_and_zero_copy_torch() -> None:
     assert t_nchw.dtype == torch.uint8
 
     # Deterministic RandomResizedCrop across repeated calls with same seed.
-    rrc_a = ImageTensor.decode_resize_to_torch(
+    rrc_a = LuneImage.decode_resize_to_torch(
         blobs, 128, mode="random_resized_crop", seed=42
     )
-    rrc_b = ImageTensor.decode_resize_to_torch(
+    rrc_b = LuneImage.decode_resize_to_torch(
         blobs, 128, mode="random_resized_crop", seed=42
     )
-    rrc_c = ImageTensor.decode_resize_to_torch(
+    rrc_c = LuneImage.decode_resize_to_torch(
         blobs, 128, mode="random_resized_crop", seed=99
     )
     assert torch.equal(rrc_a, rrc_b)
@@ -148,7 +148,7 @@ def test_decode_resize_files_to_torch() -> None:
             p = Path(tmp) / f"img_{i}.jpg"
             p.write_bytes(_make_blob(160, 120, "JPEG", seed=i + 10))
             paths.append(p)
-        t = ImageTensor.decode_resize_files_to_torch(paths, 64, mode="center_crop")
+        t = LuneImage.decode_resize_files_to_torch(paths, 64, mode="center_crop")
         assert t.shape == (4, 64, 64, 3)
         assert t.dtype == torch.uint8
         assert int(t.sum().item()) > 0
@@ -177,7 +177,7 @@ def test_dhash_near_duplicate_and_distinct() -> None:
 def test_decompression_bomb_guard() -> None:
     blob = _make_blob(128, 128, "PNG", seed=1)
     with pytest.raises(ValueError, match="max_pixels"):
-        ImageTensor.decode_batch([blob], max_pixels=1024)
+        LuneImage.decode_batch([blob], max_pixels=1024)
 
 
 def test_fused_image_preprocess_and_patchify_roundtrip() -> None:
@@ -273,14 +273,25 @@ def test_packed_image_shard_optional_preresize_and_prefetcher() -> None:
     labels = [i % 5 for i in range(8)]
 
     with tempfile.TemporaryDirectory() as tmp:
-        shard_path = Path(tmp) / "train.lmis"
+        from luminamoon.data import LuneReader, is_lune_file
+
+        shard_path = Path(tmp) / "train.lune"
         count = pack_image_shard(shard_path, blobs, labels, max_shorter=128, filter="box")
         assert count == 8
         assert shard_path.is_file()
+        assert is_lune_file(shard_path)
+        assert LuneReader.open(shard_path).modality == "raw_rgb"
 
         reader = ImageShardReader(shard_path, preload_ram=True)
         assert len(reader) == 8
         assert reader.labels() == labels
+
+        disk_reader = ImageShardReader(shard_path, preload_ram=False)
+        imgs_disk, y_disk = disk_reader.read_resize_to_torch(
+            [0, 2, 4, 6], 64, mode="center_crop", filter="box"
+        )
+        assert imgs_disk.shape == (4, 64, 64, 3)
+        assert y_disk.tolist() == [0, 2, 4, 1]
 
         imgs, y = reader.read_resize_to_torch(
             [0, 2, 4, 6], 64, mode="random_resized_crop", filter="box", seed=42
@@ -316,7 +327,7 @@ def test_webp_bmp_hf_dicts_and_tensor_constructors() -> None:
         (True, 48, 32, "bmp"),
     ]
 
-    it = ImageTensor.decode_batch([b_webp_rgb, b_webp_rgba, b_bmp])
+    it = LuneImage.decode_batch([b_webp_rgb, b_webp_rgba, b_bmp])
     assert it.shapes == [(64, 96, 3), (60, 80, 3), (32, 48, 3)]
 
     # Hugging Face `Image(decode=False)` dict rows (`bytes` + `path` fallback).
@@ -324,20 +335,20 @@ def test_webp_bmp_hf_dicts_and_tensor_constructors() -> None:
         p = Path(tmp) / "sample.webp"
         p.write_bytes(b_webp_rgb)
         hf_rows = [{"bytes": b_bmp, "path": None}, {"bytes": None, "path": str(p)}]
-        t_hf = ImageTensor.decode_resize_to_torch(hf_rows, 32, mode="resize")
+        t_hf = LuneImage.decode_resize_to_torch(hf_rows, 32, mode="resize")
         assert t_hf.shape == (2, 32, 32, 3)
 
     # NumPy & PyTorch uint8 constructors + Rust resize.
     arr = np.full((2, 32, 32, 3), 120, dtype=np.uint8)
-    it_np = ImageTensor.from_numpy(arr).resize(16)
+    it_np = LuneImage.from_numpy(arr).resize(16)
     assert it_np.uniform_shape == (2, 16, 16, 3)
 
     t_nchw = torch.full((2, 3, 32, 32), 77, dtype=torch.uint8)
-    it_th = ImageTensor.from_torch(t_nchw).resize(16)
+    it_th = LuneImage.from_torch(t_nchw).resize(16)
     assert it_th.uniform_shape == (2, 16, 16, 3)
 
     # Optional Arrow BinaryArray zero-loop import when pyarrow is installed.
     pa = pytest.importorskip("pyarrow")
     pa_arr = pa.array([b_webp_rgb, b_bmp], type=pa.binary())
-    t_arrow = ImageTensor.decode_resize_to_torch(pa_arr, 32, mode="center_crop")
+    t_arrow = LuneImage.decode_resize_to_torch(pa_arr, 32, mode="center_crop")
     assert t_arrow.shape == (2, 32, 32, 3)

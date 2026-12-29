@@ -12,7 +12,7 @@ from .fused import (
 from .helpers import dataloader_cpu_isa, suggest_closest_matches
 from .image import (
     ImageShardReader,
-    ImageTensor,
+    LuneImage,
     dhash_hamming,
     dhash_image_blobs,
     filter_image_headers,
@@ -35,7 +35,7 @@ is_lune_file: Any = None
 
 __all__ = [
     "ImageShardReader",
-    "ImageTensor",
+    "LuneImage",
     "LuneReader",
     "LuneString",
     "LuneWriter",

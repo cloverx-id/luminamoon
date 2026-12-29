@@ -10,7 +10,7 @@ from ._ffi import (
     ImageShardReader as _RawImageShardReader,
     pack_image_shard as _raw_pack_image_shard,
 )
-from .image_tensor import DEFAULT_MAX_IMAGE_PIXELS, _normalize_size
+from .lune_image import DEFAULT_MAX_IMAGE_PIXELS, _normalize_size
 
 if TYPE_CHECKING:
     import torch
@@ -25,7 +25,7 @@ def pack_image_shard(
     filter: str = "bilinear",
     max_pixels: int = DEFAULT_MAX_IMAGE_PIXELS,
 ) -> int:
-    """Packs JPEG/PNG blobs once into a flat `LMIS` v1 binary shard for zero-JPEG-decode epochs.
+    """Packs JPEG/PNG/WebP/BMP blobs once into a `.lune` (`raw_rgb`) vision shard.
 
     Set `max_shorter` (e.g. `256` or `320`) to optionally pre-resize larger images once at pack time,
     or leave `max_shorter=0` to store decoded RGB at original resolution.
@@ -45,7 +45,7 @@ def pack_image_shard(
 
 
 class ImageShardReader:
-    """Zero-JPEG-decode reader for packed `LMIS` v1 binary vision shards."""
+    """Reader for packed `.lune` (`raw_rgb`) vision shards without repeated image decoding."""
 
     def __init__(self, path: str | Path, *, preload_ram: bool = True) -> None:
         if _RawImageShardReader is None:

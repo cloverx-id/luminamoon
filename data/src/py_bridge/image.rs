@@ -49,14 +49,14 @@ pub(super) fn parse_resize_mode(
     }
 }
 
-#[pyclass(frozen, name = "ImageTensor")]
+#[pyclass(frozen, name = "LuneImage")]
 #[derive(Clone)]
-pub struct PyImageTensor {
+pub struct PyLuneImage {
     pub(super) inner: ImageTensor,
 }
 
 #[pymethods]
-impl PyImageTensor {
+impl PyLuneImage {
     #[staticmethod]
     pub fn from_uniform_ptr(
         py: Python<'_>,
@@ -359,12 +359,12 @@ impl PyImageTensor {
         let len = self.inner.len() as isize;
         let idx = if index < 0 { len + index } else { index };
         if idx < 0 || idx >= len {
-            return Err(PyIndexError::new_err("ImageTensor index out of range"));
+            return Err(PyIndexError::new_err("LuneImage index out of range"));
         }
         let slice = self
             .inner
             .image_bytes(idx as usize)
-            .ok_or_else(|| PyIndexError::new_err("ImageTensor slice out of range"))?;
+            .ok_or_else(|| PyIndexError::new_err("LuneImage slice out of range"))?;
         Ok(PyBytes::new(py, slice))
     }
 
@@ -394,7 +394,7 @@ impl PyImageTensor {
     pub fn __array_interface__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let Some((b, h, w, c)) = self.inner.uniform_shape() else {
             return Err(PyValueError::new_err(
-                "__array_interface__ requires a uniform ImageTensor (call .resize(...) first)",
+                "__array_interface__ requires a uniform LuneImage (call .resize(...) first)",
             ));
         };
         let dict = PyDict::new(py);
@@ -409,11 +409,11 @@ impl PyImageTensor {
     pub fn __repr__(&self) -> String {
         match self.inner.uniform_shape() {
             Some((b, h, w, c)) => format!(
-                "ImageTensor(len={b}, uniform_shape=({b}, {h}, {w}, {c}), nbytes={})",
+                "LuneImage(len={b}, uniform_shape=({b}, {h}, {w}, {c}), nbytes={})",
                 self.inner.nbytes()
             ),
             None => format!(
-                "ImageTensor(len={}, ragged=True, nbytes={})",
+                "LuneImage(len={}, ragged=True, nbytes={})",
                 self.inner.len(),
                 self.inner.nbytes()
             ),

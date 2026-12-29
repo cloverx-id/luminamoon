@@ -13,9 +13,9 @@ from .image_shard import (
     ImageShardReader,
     pack_image_shard,
 )
-from .image_tensor import (
+from .lune_image import (
     DEFAULT_MAX_IMAGE_PIXELS,
-    ImageTensor,
+    LuneImage,
     dhash_hamming,
     dhash_image_blobs,
     filter_image_headers,
@@ -28,7 +28,7 @@ __all__ = [
     "IMAGENET_STD",
     "ImagePrefetcher",
     "ImageShardReader",
-    "ImageTensor",
+    "LuneImage",
     "dhash_hamming",
     "dhash_image_blobs",
     "filter_image_headers",
