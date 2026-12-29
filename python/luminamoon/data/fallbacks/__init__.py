@@ -14,7 +14,7 @@ from .masker import PIIMasker
 from .minhash import MinHashDeduplicator
 from .quality import QualityFilter
 from .serialization import serialize_table_to_bytes
-from .string_tensor import RustStringTensor, StringTensor
+from .string_tensor import LuneString, RustStringTensor, StringTensor
 from .tracker import StateTracker
 
 LMSTWriter: Any = None
@@ -24,6 +24,7 @@ is_lmst_file: Any = None
 __all__ = [
     "LMSTReader",
     "LMSTWriter",
+    "LuneString",
     "MinHashDeduplicator",
     "PIIMasker",
     "QualityFilter",

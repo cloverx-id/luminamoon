@@ -9,7 +9,7 @@ from .dedup import StreamDeduplicator
 from .masker import PIIMasker
 from .minhash import MinHashDeduplicator
 from .quality import QualityFilter
-from .string_tensor import StringTensor
+from .lune_string import LuneString, _resolve_return_lune_string
 
 if TYPE_CHECKING:
     from .fused import FusedPipeline
@@ -52,14 +52,19 @@ def create_resumable_collate(
     padding: bool | str = True,
     truncation: bool = True,
     return_tensors: str = "pt",
-    return_string_tensor: bool = False,
+    return_lune_string: bool | None = None,
     filter_fn: Callable[[str], bool] | None = None,
+    *,
+    return_string_tensor: bool | None = None,
 ) -> Callable[[list[Any]], Any]:
     """Create a `collate_fn` compatible with PyTorch DataLoader."""
     if fused_pipeline is not None and (cleaner is not None or quality_filter is not None):
         raise ValueError(
             "Pass either `fused_pipeline` OR individual `cleaner`/`quality_filter`, not both."
         )
+    emit_lune_string = _resolve_return_lune_string(
+        return_lune_string, return_string_tensor, stacklevel=3
+    )
 
     def collate_fn(batch: list[Any]) -> Any:
         raw_texts: list[str] = []
@@ -69,7 +74,7 @@ def create_resumable_collate(
                 raw_texts.append(t)
 
         if not raw_texts:
-            return {} if tokenizer else ([] if not return_string_tensor else StringTensor([]))
+            return {} if tokenizer else ([] if not emit_lune_string else LuneString([]))
 
         if fused_pipeline is not None:
             st = fused_pipeline(raw_texts)
@@ -94,7 +99,7 @@ def create_resumable_collate(
                     return tokenizer([], padding=padding, truncation=truncation, return_tensors=return_tensors)
                 except Exception:
                     return {}
-            return [] if not return_string_tensor else StringTensor([])
+            return [] if not emit_lune_string else LuneString([])
 
         if tokenizer is not None:
             if (
@@ -112,8 +117,8 @@ def create_resumable_collate(
                 kwargs["max_length"] = max_length
             return tokenizer(texts, **kwargs)
 
-        if return_string_tensor:
-            return StringTensor(texts)
+        if emit_lune_string:
+            return LuneString(texts)
 
         return texts
 

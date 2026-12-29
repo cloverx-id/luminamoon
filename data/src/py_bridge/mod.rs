@@ -35,6 +35,7 @@ pub fn register_dataloader_module(parent_module: &Bound<'_, PyModule>) -> PyResu
     parent_module.add_class::<PyQualityFilter>()?;
     parent_module.add_class::<PyMinHashDeduplicator>()?;
     parent_module.add_class::<PyStringTensor>()?;
+    parent_module.add("StringTensor", parent_module.getattr("LuneString")?)?;
     parent_module.add_class::<PyLMSTWriter>()?;
     parent_module.add_class::<PyLMSTReader>()?;
     parent_module.add_function(wrap_pyfunction!(is_lmst_file, parent_module)?)?;

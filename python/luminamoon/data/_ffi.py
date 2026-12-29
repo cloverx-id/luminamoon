@@ -8,6 +8,7 @@ if TYPE_CHECKING:
     from ._stubs import (
         LMSTReader,
         LMSTWriter,
+        LuneString,
         MinHashDeduplicator,
         QualityFilter,
         StateTracker,
@@ -60,7 +61,8 @@ else:
         StateTracker = _rs_mod.StateTracker
         QualityFilter = _rs_mod.QualityFilter
         MinHashDeduplicator = _rs_mod.MinHashDeduplicator
-        StringTensor = _rs_mod.StringTensor
+        LuneString = getattr(_rs_mod, "LuneString", _rs_mod.StringTensor)
+        StringTensor = LuneString
         LMSTWriter = getattr(_rs_mod, "LMSTWriter", None)
         LMSTReader = getattr(_rs_mod, "LMSTReader", None)
         is_lmst_file = getattr(_rs_mod, "is_lmst_file", None)
@@ -81,6 +83,7 @@ else:
         from .fallbacks import (
             LMSTReader,
             LMSTWriter,
+            LuneString,
             MinHashDeduplicator,
             QualityFilter,
             StateTracker,
@@ -100,6 +103,7 @@ else:
 __all__ = [
     "LMSTReader",
     "LMSTWriter",
+    "LuneString",
     "MinHashDeduplicator",
     "QualityFilter",
     "StateTracker",

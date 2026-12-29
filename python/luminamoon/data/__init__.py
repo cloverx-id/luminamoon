@@ -24,7 +24,7 @@ from .serialization import (
     serialize_to_jsonl,
     serialize_to_parquet,
 )
-from .string_tensor import StringTensor
+from .lune_string import LuneString, StringTensor
 
 __all__ = [
     "DataPipeline",
@@ -34,6 +34,7 @@ __all__ = [
     "LMST_MAGIC",
     "LMSTReader",
     "LMSTWriter",
+    "LuneString",
     "MinHashDeduplicator",
     "PIIMasker",
     "QualityFilter",
