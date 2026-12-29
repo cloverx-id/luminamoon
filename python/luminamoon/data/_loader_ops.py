@@ -9,7 +9,7 @@ from typing import Any
 
 from .collate import _extract_text
 from .packing import SequencePacker, TokenBatch
-from .string_tensor import StringTensor
+from .lune_string import LuneString
 
 
 def curate_text(
@@ -110,7 +110,7 @@ def iter_staged_batches(
     pin_window_counts: dict[int, int] | None = None,
 ) -> Iterator[
     tuple[
-        TokenBatch | list[str] | StringTensor,
+        TokenBatch | list[str] | LuneString,
         list[tuple[str, int]],
         int,
         list[tuple[str, int]],
@@ -173,7 +173,8 @@ def iter_staged_batches(
                 )
                 pin_items = [ph for _, _, _, _, _, ph in text_buf if ph is not None] if defer_pin else []
                 text_buf.clear()
-                payload: list[str] | StringTensor = StringTensor(texts) if pipeline.return_string_tensor else texts
+                use_lune = getattr(pipeline, "return_lune_string", getattr(pipeline, "return_string_tensor", False))
+                payload: list[str] | LuneString = LuneString(texts) if use_lune else texts
                 yield payload, refs, 0, skipped_refs, dedup_items, pin_items, None, _source_snap(), None
                 skipped_refs = []
         if text_buf and not pipeline.drop_last and not pipeline._closed and (stop_event is None or not stop_event.is_set()):
@@ -186,7 +187,8 @@ def iter_staged_batches(
             )
             pin_items = [ph for _, _, _, _, _, ph in text_buf if ph is not None] if defer_pin else []
             text_buf.clear()
-            payload = StringTensor(texts) if pipeline.return_string_tensor else texts
+            use_lune = getattr(pipeline, "return_lune_string", getattr(pipeline, "return_string_tensor", False))
+            payload = LuneString(texts) if use_lune else texts
             yield payload, refs, 0, skipped_refs, dedup_items, pin_items, None, _source_snap(), None
         return
 
@@ -371,7 +373,7 @@ def run_prefetched_batches(
     produce_fn: Callable[[threading.Event], Iterator[Any]],
     window_seen: set[int],
     pin_window_counts: dict[int, int] | None = None,
-) -> Iterator[TokenBatch | list[str] | StringTensor]:
+) -> Iterator[TokenBatch | list[str] | LuneString]:
     """Run a background producer queue while finalizing cursor, dedup, and pin state on consumer yield."""
     buf: queue.Queue[Any] = queue.Queue(maxsize=pipeline.prefetch_batches)
     stop_event = threading.Event()

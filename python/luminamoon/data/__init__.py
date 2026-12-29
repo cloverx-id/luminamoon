@@ -26,6 +26,7 @@ from .image import (
     patchify_images,
     unpatchify_images,
 )
+from .lune import LUNE_EXTENSION, LUNE_MAGIC, LuneReader, LuneWriter, is_lune_file
 from .loader import DataPipeline
 from .masker import PIIMasker, mask_pii
 from .minhash import MinHashDeduplicator, jaccard_similarity
@@ -39,7 +40,7 @@ from .serialization import (
     serialize_to_jsonl,
     serialize_to_parquet,
 )
-from .string_tensor import StringTensor
+from .lune_string import LuneString, StringTensor
 
 __all__ = [
     "DataPipeline",
@@ -50,6 +51,11 @@ __all__ = [
     "ImagePrefetcher",
     "ImageShardReader",
     "ImageTensor",
+    "LUNE_EXTENSION",
+    "LUNE_MAGIC",
+    "LuneReader",
+    "LuneString",
+    "LuneWriter",
     "MinHashDeduplicator",
     "PIIMasker",
     "QualityFilter",
@@ -78,6 +84,7 @@ __all__ = [
     "image",
     "inspect_image_headers",
     "is_high_quality",
+    "is_lune_file",
     "jaccard_similarity",
     "loader",
     "mask_pii",

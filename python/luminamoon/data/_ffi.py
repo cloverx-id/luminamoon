@@ -8,6 +8,9 @@ if TYPE_CHECKING:
     from ._stubs import (
         ImageShardReader,
         ImageTensor,
+        LuneReader,
+        LuneString,
+        LuneWriter,
         MinHashDeduplicator,
         QualityFilter,
         StateTracker,
@@ -26,6 +29,7 @@ if TYPE_CHECKING:
         fused_pipeline_process_batch,
         fused_pipeline_process_batch_indexed,
         inspect_image_headers,
+        is_lune_file,
         pack_image_shard,
         serialize_table_to_bytes,
         suggest_closest_matches,
@@ -67,7 +71,11 @@ else:
         StateTracker = _rs_mod.StateTracker
         QualityFilter = _rs_mod.QualityFilter
         MinHashDeduplicator = _rs_mod.MinHashDeduplicator
-        StringTensor = _rs_mod.StringTensor
+        LuneString = getattr(_rs_mod, "LuneString", _rs_mod.StringTensor)
+        StringTensor = LuneString
+        LuneWriter = getattr(_rs_mod, "LuneWriter", None)
+        LuneReader = getattr(_rs_mod, "LuneReader", None)
+        is_lune_file = getattr(_rs_mod, "is_lune_file", None)
         ImageTensor = _rs_mod.ImageTensor
         ImageShardReader = getattr(_rs_mod, "ImageShardReader", None)
         inspect_image_headers = _rs_mod.inspect_image_headers
@@ -94,6 +102,9 @@ else:
         )
         from .fallbacks import (
             ImageTensor,
+            LuneReader,
+            LuneString,
+            LuneWriter,
             MinHashDeduplicator,
             QualityFilter,
             StateTracker,
@@ -109,6 +120,7 @@ else:
             fused_pipeline_process_batch,
             fused_pipeline_process_batch_indexed,
             inspect_image_headers,
+            is_lune_file,
             serialize_table_to_bytes,
             suggest_closest_matches,
         )
@@ -121,6 +133,9 @@ else:
 __all__ = [
     "ImageShardReader",
     "ImageTensor",
+    "LuneReader",
+    "LuneString",
+    "LuneWriter",
     "MinHashDeduplicator",
     "QualityFilter",
     "StateTracker",
@@ -140,6 +155,7 @@ __all__ = [
     "pack_image_shard",
     "fused_pipeline_process_batch",
     "fused_pipeline_process_batch_indexed",
+    "is_lune_file",
     "serialize_table_to_bytes",
     "suggest_closest_matches",
 ]

@@ -1,6 +1,7 @@
 mod image;
 mod image_blobs;
 mod image_funcs;
+mod lune;
 mod pipeline;
 mod state;
 mod text;
@@ -16,6 +17,7 @@ pub use image_funcs::{
     PyImageShardReader, dhash_hamming, dhash_image_blobs, filter_image_headers, fused_cutmix_cpu,
     fused_image_preprocess_cpu, fused_mixup_cpu, inspect_image_headers, pack_image_shard,
 };
+pub use lune::{PyLuneReader, PyLuneWriter, is_lune_file};
 pub use pipeline::{
     clean_batch_records, clean_single_record, dataloader_cpu_isa, extract_py_columns_table,
     fused_pipeline_process_batch, fused_pipeline_process_batch_indexed, serialize_table_to_bytes,
@@ -41,8 +43,12 @@ pub fn register_dataloader_module(parent_module: &Bound<'_, PyModule>) -> PyResu
     parent_module.add_class::<PyQualityFilter>()?;
     parent_module.add_class::<PyMinHashDeduplicator>()?;
     parent_module.add_class::<PyStringTensor>()?;
+    parent_module.add("StringTensor", parent_module.getattr("LuneString")?)?;
     parent_module.add_class::<PyImageTensor>()?;
     parent_module.add_class::<PyImageShardReader>()?;
+    parent_module.add_class::<PyLuneWriter>()?;
+    parent_module.add_class::<PyLuneReader>()?;
+    parent_module.add_function(wrap_pyfunction!(is_lune_file, parent_module)?)?;
     parent_module.add_function(wrap_pyfunction!(inspect_image_headers, parent_module)?)?;
     parent_module.add_function(wrap_pyfunction!(filter_image_headers, parent_module)?)?;
     parent_module.add_function(wrap_pyfunction!(dhash_image_blobs, parent_module)?)?;

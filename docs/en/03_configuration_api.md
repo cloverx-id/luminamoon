@@ -13,19 +13,19 @@ Class and function signatures, parameter tables, public methods, and validation 
 
 The **Lumina Moon 2.0** public API is stable across the `2.x.y` release line starting with `2.0.0`. Breaking changes to documented public signatures or return contracts are avoided across minor and patch updates; parameter default updates follow the rules in [Updates & Security Lifecycle](../updates_and_security/README.md#11-default-and-behavior-change-policy-within-2x).
 
-### Deprecation Window (`5–8` Minor Releases)
+### Deprecation Window (At Least `3` Minor Releases)
 
 Whenever a documented public class, function, keyword argument, or option value needs to be retired or replaced during the stable `2.x` series:
 
 1. **Explicit `DeprecationWarning`**: The deprecated interface emits a standard Python `DeprecationWarning` stating which version deprecated it, what replaces it, and the earliest target minor version for removal.
-2. **Compatibility Window**: Deprecated public APIs remain functional for **5 to 8 minor releases (`2.<minor>.x`)** before removal (for example, an argument deprecated in `2.1.0` remains supported at least through `2.6.0`–`2.9.0`), giving users time to migrate.
+2. **Compatibility Window**: Deprecated public APIs remain functional for **at least 3 minor releases (`2.<minor>.x`)** before removal (for example, a symbol deprecated in `2.2.0` remains supported through `2.2.x`, `2.3.x`, and `2.4.x`, and is eligible for removal starting in `2.5.0`), giving users time to migrate.
 3. **Documented Migration Notes**: Every deprecation and its replacement are recorded in [`changelogs/SOFTWARE_CHANGELOG.md`](../../changelogs/SOFTWARE_CHANGELOG.md) alongside a concrete before/after migration snippet.
 
 ### Stability Tiers
 
 | Surface Tier | Scope | Compatibility Commitment (`2.0.0+` GA) |
 | :--- | :--- | :--- |
-| **Stable Public API (`2.0.0+`)** | Top-level exports in `luminamoon`, `luminamoon.optimizer` (`LuminaV`, `AutoTune`, `ModelProfile`, `InBackwardController`, `attach_in_backward`), `luminamoon.nn` (`RaNorm`, `RaBatchNorm2d`, `DynamicRaTanh`, `RaTanh`, `RaGELU`, `RaSwiGLU`, `RaGLU`, `ra_softmax`, `RaAttention`, `LinearCrossEntropy`, `RaMoE`, functional counterparts, and PyTorch position/latent-attention/reversible-block/memory modules such as `QRoPE`, `LatentKVAttention`, `SlotCrossAttention`, `ReversibleDKDBlock`, `ReversibleDKDStack`, `OrthogonalHub`, `DirectiveGate`, `TwoTierMemory`, `CausalMemoryTap`, `use_attention_backend`), `luminamoon.data` (`DataPipeline`, `TokenBatch`, `SequencePacker`, `HashPinFilter`, `verify_causal_label_alignment`, `FusedPipeline`, `StringTensor`, `StateTracker`, `StreamCoordinate`, `ResumablePipeline`, `TokenRingBuffer`, filters, deduplicators), and `luminamoon.cli`. | Backward compatibility across `2.x.y`; any removal requires a `DeprecationWarning` kept active for **5–8 minor releases (`2.<minor>.x`)**. |
+| **Stable Public API (`2.0.0+`)** | Top-level exports in `luminamoon`, `luminamoon.optimizer` (`LuminaV`, `AutoTune`, `ModelProfile`, `InBackwardController`, `attach_in_backward`), `luminamoon.nn` (`RaNorm`, `RaBatchNorm2d`, `DynamicRaTanh`, `RaTanh`, `RaGELU`, `RaSwiGLU`, `RaGLU`, `ra_softmax`, `RaAttention`, `LinearCrossEntropy`, `RaMoE`, functional counterparts, and PyTorch position/latent-attention/reversible-block/memory modules such as `QRoPE`, `LatentKVAttention`, `SlotCrossAttention`, `ReversibleDKDBlock`, `ReversibleDKDStack`, `OrthogonalHub`, `DirectiveGate`, `TwoTierMemory`, `CausalMemoryTap`, `use_attention_backend`), `luminamoon.data` (`DataPipeline`, `TokenBatch`, `SequencePacker`, `HashPinFilter`, `verify_causal_label_alignment`, `FusedPipeline`, `LuneString`, `StateTracker`, `StreamCoordinate`, `ResumablePipeline`, `TokenRingBuffer`, filters, deduplicators), and `luminamoon.cli`. | Backward compatibility across `2.x.y`; any removal requires a `DeprecationWarning` kept active for **at least 3 minor releases (`2.<minor>.x`)**. |
 | **Opt-in & Hardware-Gated Backends** | Feature-gated crates (`cubecl`), pre-compiled AOT GPU targets, and upstream runtime hooks (such as `torch._grouped_mm` on `sm_90+`). | Public selection flags (`execution="auto"`, etc.) remain stable; internal dispatch automatically falls back to standard kernels if an optional runtime or driver is unavailable. |
 | **Experimental Modules (`luminamoon.experimental`)** | Opt-in research modules under `luminamoon.experimental` (`nn`, `optimizer`, `data`), such as `PrecisionWrapper`, `LuminaVL1Experimental`, `HadamardRaNorm`, and low-bit / compressed helpers. | Requires PyTorch when accessing `experimental.{nn, optimizer, data}`; emits `LuminaExperimentalWarning` on use (`warn=False`, `LUMINAMOON_SUPPRESS_EXPERIMENTAL_WARNINGS=1`, or `LUMINAMOON_SUPPRESS_WARNINGS=1` to silence) and may change or be removed across minor releases without a deprecation window. |
 | **Private Internals (`_*`)** | Underscore-prefixed modules, helpers, and raw FFI bindings (`_luminamoon_*`, `_compat`, `_sources`, `_loader_ops`, `_ring_codec`, `_attention_ops`, `_attention_bias_ops`, `_attention_dispatch`, `_reversible_ops`, `_custom_ops*`, `_loss_ops`, `_cli_sections`). | Internal implementation details; may change between minor releases without deprecation warnings. |
@@ -341,7 +341,7 @@ for batch in pipe:
 | `checkpoint` | `str \| Path \| None` | `None` | Base path stem or `None` | Base path for `.state.json` and `.dedup` WAL files (writes per-rank files `<checkpoint>/rank_<rank>.state.json` and `.dedup` when `world_size > 1`). |
 | `device` | `Any \| None` | `None` | PyTorch device or `None` | Optional target device for yielded `TokenBatch` tensors. |
 | `non_blocking` | `bool` | `True` | `True`, `False` | Uses asynchronous host-to-device tensor copies when `device` is set. |
-| `return_string_tensor` | `bool` | `False` | `True`, `False` | Returns a `StringTensor` instead of `list[str]` when running without a tokenizer. |
+| `return_lune_string` | `bool` | `False` | `True`, `False` | Returns a `LuneString` instead of `list[str]` when running without a tokenizer (`return_string_tensor` is kept as a deprecated alias until `2.5.0`). |
 | `prefetch_batches` | `int` | `0` | $\ge 0$ | Number of background worker batches to prefetch (`0` runs synchronously). |
 | `overlap` | `int` | `0` | `0` if `packing != "continue"`; else `0` to `seq_len - 1` (`seq_len - 2` if `cont_token_id` is set) | Token overlap carried across consecutive chunks in `packing="continue"`. |
 | `position_mode` | `str` | `"global"` | `"global"`, `"chunk_local"` | Position ID numbering across continuation chunks (`"global"` keeps monotonic offsets; `"chunk_local"` resets per chunk). |
@@ -676,7 +676,7 @@ for batch in pipe:
 
 collate_fn = create_resumable_collate(
     fused_pipeline=pipeline,
-    return_string_tensor=True,
+    return_lune_string=True,
 )
 
 ring = TokenRingBuffer(
@@ -704,7 +704,7 @@ ring = TokenRingBuffer(
 | `text_key` | `str` | `"text"` | Dictionary field key when `source` yields mappings. |
 | `batch_size` | `int` | `64` | Number of surviving records per yielded batch (clamped to $\ge 1$). |
 | `prefetch_batches` | `int` | `0` | Background prefetch queue depth (`0` runs synchronously). |
-| `return_string_tensor` | `bool` | `False` | Yields `StringTensor` instead of `list[str]`. |
+| `return_lune_string` | `bool` | `False` | Yields `LuneString` instead of `list[str]` (`return_string_tensor` is kept as a deprecated alias until `2.5.0`). |
 | `rank` | `int` | `0` | Worker shard index (`0` to `world_size - 1`). |
 | `world_size` | `int` | `1` | Total shard count ($> 0$). |
 
@@ -747,7 +747,7 @@ Public members on `TokenRingBuffer`: properties `available_tokens`, `total_read_
 | `padding` | `bool \| str` | `True` | Padding mode forwarded to `tokenizer`. |
 | `truncation` | `bool` | `True` | Truncation flag forwarded to `tokenizer`. |
 | `return_tensors` | `str` | `"pt"` | Tensor format forwarded to `tokenizer` (`"pt"`, `"np"`, etc.). |
-| `return_string_tensor` | `bool` | `False` | Returns a `StringTensor` instead of `list[str]` when `tokenizer=None`. |
+| `return_lune_string` | `bool` | `False` | Returns a `LuneString` instead of `list[str]` when `tokenizer=None` (`return_string_tensor` is kept as a deprecated alias until `2.5.0`). |
 | `filter_fn` | `Callable[[str], bool] \| None` | `None` | Optional custom predicate applied after curation stages. |
 
 ---
