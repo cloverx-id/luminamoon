@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from ._stubs import (
+        LuneReader,
+        LuneWriter,
         LuneString,
         MinHashDeduplicator,
         QualityFilter,
@@ -18,6 +20,7 @@ if TYPE_CHECKING:
         dataloader_cpu_isa,
         fused_pipeline_process_batch,
         fused_pipeline_process_batch_indexed,
+        is_lune_file,
         serialize_table_to_bytes,
         suggest_closest_matches,
     )
@@ -60,6 +63,9 @@ else:
         MinHashDeduplicator = _rs_mod.MinHashDeduplicator
         LuneString = getattr(_rs_mod, "LuneString", _rs_mod.StringTensor)
         StringTensor = LuneString
+        LuneWriter = getattr(_rs_mod, "LuneWriter", None)
+        LuneReader = getattr(_rs_mod, "LuneReader", None)
+        is_lune_file = getattr(_rs_mod, "is_lune_file", None)
         dataloader_cpu_isa = _rs_mod.dataloader_cpu_isa
         suggest_closest_matches = _rs_mod.suggest_closest_matches
         serialize_table_to_bytes = _rs_mod.serialize_table_to_bytes
@@ -75,6 +81,8 @@ else:
             exc,
         )
         from .fallbacks import (
+            LuneReader,
+            LuneWriter,
             LuneString,
             MinHashDeduplicator,
             QualityFilter,
@@ -87,11 +95,14 @@ else:
             dataloader_cpu_isa,
             fused_pipeline_process_batch,
             fused_pipeline_process_batch_indexed,
+            is_lune_file,
             serialize_table_to_bytes,
             suggest_closest_matches,
         )
 
 __all__ = [
+    "LuneReader",
+    "LuneWriter",
     "LuneString",
     "MinHashDeduplicator",
     "QualityFilter",
@@ -104,6 +115,7 @@ __all__ = [
     "dataloader_cpu_isa",
     "fused_pipeline_process_batch",
     "fused_pipeline_process_batch_indexed",
+    "is_lune_file",
     "serialize_table_to_bytes",
     "suggest_closest_matches",
 ]

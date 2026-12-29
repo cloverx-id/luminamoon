@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from .cleaner import TextCleaner, clean_batch_records, clean_single_record
 from .coordinate import StreamCoordinate
 from .dedup import StreamDeduplicator
@@ -15,7 +17,13 @@ from .serialization import serialize_table_to_bytes
 from .string_tensor import LuneString, RustStringTensor, StringTensor
 from .tracker import StateTracker
 
+LuneWriter: Any = None
+LuneReader: Any = None
+is_lune_file: Any = None
+
 __all__ = [
+    "LuneReader",
+    "LuneWriter",
     "LuneString",
     "MinHashDeduplicator",
     "PIIMasker",
@@ -31,6 +39,7 @@ __all__ = [
     "dataloader_cpu_isa",
     "fused_pipeline_process_batch",
     "fused_pipeline_process_batch_indexed",
+    "is_lune_file",
     "serialize_table_to_bytes",
     "suggest_closest_matches",
 ]
