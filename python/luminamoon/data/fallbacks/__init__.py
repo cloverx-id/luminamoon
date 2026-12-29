@@ -17,13 +17,13 @@ from .serialization import serialize_table_to_bytes
 from .string_tensor import LuneString, RustStringTensor, StringTensor
 from .tracker import StateTracker
 
-LMSTWriter: Any = None
-LMSTReader: Any = None
-is_lmst_file: Any = None
+LuneWriter: Any = None
+LuneReader: Any = None
+is_lune_file: Any = None
 
 __all__ = [
-    "LMSTReader",
-    "LMSTWriter",
+    "LuneReader",
+    "LuneWriter",
     "LuneString",
     "MinHashDeduplicator",
     "PIIMasker",
@@ -39,7 +39,7 @@ __all__ = [
     "dataloader_cpu_isa",
     "fused_pipeline_process_batch",
     "fused_pipeline_process_batch_indexed",
-    "is_lmst_file",
+    "is_lune_file",
     "serialize_table_to_bytes",
     "suggest_closest_matches",
 ]

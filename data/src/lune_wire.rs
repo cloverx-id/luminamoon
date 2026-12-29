@@ -1,31 +1,31 @@
-//! Binary header, CRC32, and stream pack/unpack helpers for LMST v1 containers.
+//! Binary header, CRC32, and stream pack/unpack helpers for Lune v1 containers.
 
 use crc32fast::Hasher as Crc32;
 
 use crate::error::{DataLoaderError, Result};
-use crate::lmst_codec::{LmstCodec, LmstModality};
+use crate::lune_codec::{LuneCodec, LuneModality};
 use crate::string_tensor::StringTensor;
 
-pub const LMST_MAGIC: [u8; 8] = *b"LMST\x01\x00\x00\x00";
-pub const LMST_HEADER_BYTES: usize = 64;
-pub const LMST_INDEX_ENTRY_BYTES: usize = 36;
+pub const LUNE_MAGIC: [u8; 8] = *b"LUNE\x01\x00\x00\x00";
+pub const LUNE_HEADER_BYTES: usize = 64;
+pub const LUNE_INDEX_ENTRY_BYTES: usize = 36;
 /// Block index flag bit indicating token IDs in this block are stored as little-endian `u16`.
-pub const LMST_BLOCK_FLAG_TOKENS_U16: u16 = 1 << 0;
+pub const LUNE_BLOCK_FLAG_TOKENS_U16: u16 = 1 << 0;
 
-/// Integer storage width for LMST token ID streams.
+/// Integer storage width for Lune token ID streams.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LmstTokenDtype {
+pub enum LuneTokenDtype {
     U16,
     U32,
 }
 
-impl LmstTokenDtype {
+impl LuneTokenDtype {
     pub fn parse(name: &str) -> Result<Self> {
         match name.to_ascii_lowercase().as_str() {
             "uint16" | "u16" => Ok(Self::U16),
             "uint32" | "u32" => Ok(Self::U32),
             other => Err(DataLoaderError::InvalidConfig(format!(
-                "Unknown LMST token dtype '{other}' (expected 'uint16' or 'uint32')"
+                "Unknown Lune token dtype '{other}' (expected 'uint16' or 'uint32')"
             ))),
         }
     }
@@ -38,11 +38,11 @@ impl LmstTokenDtype {
     }
 }
 
-/// Decoded 64-byte LMST file header.
+/// Decoded 64-byte Lune file header.
 #[derive(Clone, Debug)]
-pub struct LmstHeader {
-    pub default_codec: LmstCodec,
-    pub modality: LmstModality,
+pub struct LuneHeader {
+    pub default_codec: LuneCodec,
+    pub modality: LuneModality,
     pub flags: u16,
     pub num_blocks: u32,
     pub total_rows: u64,
@@ -53,26 +53,26 @@ pub struct LmstHeader {
 
 /// 36-byte seekable block index entry stored in the footer.
 #[derive(Clone, Copy, Debug)]
-pub struct LmstBlockIndex {
+pub struct LuneBlockIndex {
     pub block_offset: u64,
     pub stored_len: u32,
     pub raw_len: u32,
     pub row_start: u64,
     pub row_count: u32,
     pub crc32: u32,
-    pub codec: LmstCodec,
-    pub modality: LmstModality,
+    pub codec: LuneCodec,
+    pub modality: LuneModality,
     pub flags: u16,
 }
 
 /// Decoded multimodal block containing optional text, image bytes, and token IDs.
 #[derive(Clone, Debug)]
-pub struct LmstMultimodalBlock {
+pub struct LuneMultimodalBlock {
     pub texts: StringTensor,
     pub images: Vec<Vec<u8>>,
     pub token_ids: Vec<u32>,
     pub token_offsets: Vec<u32>,
-    pub token_dtype: LmstTokenDtype,
+    pub token_dtype: LuneTokenDtype,
 }
 
 pub(crate) fn crc32_of(data: &[u8]) -> u32 {
@@ -81,9 +81,9 @@ pub(crate) fn crc32_of(data: &[u8]) -> u32 {
     h.finalize()
 }
 
-pub(crate) fn encode_header(h: &LmstHeader) -> [u8; LMST_HEADER_BYTES] {
-    let mut buf = [0u8; LMST_HEADER_BYTES];
-    buf[0..8].copy_from_slice(&LMST_MAGIC);
+pub(crate) fn encode_header(h: &LuneHeader) -> [u8; LUNE_HEADER_BYTES] {
+    let mut buf = [0u8; LUNE_HEADER_BYTES];
+    buf[0..8].copy_from_slice(&LUNE_MAGIC);
     buf[8] = h.default_codec as u8;
     buf[9] = h.modality as u8;
     buf[10..12].copy_from_slice(&h.flags.to_le_bytes());
@@ -97,21 +97,21 @@ pub(crate) fn encode_header(h: &LmstHeader) -> [u8; LMST_HEADER_BYTES] {
     buf
 }
 
-pub(crate) fn decode_header(buf: &[u8; LMST_HEADER_BYTES]) -> Result<LmstHeader> {
-    if buf[0..8] != LMST_MAGIC {
+pub(crate) fn decode_header(buf: &[u8; LUNE_HEADER_BYTES]) -> Result<LuneHeader> {
+    if buf[0..8] != LUNE_MAGIC {
         return Err(DataLoaderError::InvalidConfig(
-            "Invalid LMST magic header (expected LMST v1)".into(),
+            "Invalid Lune magic header (expected Lune v1)".into(),
         ));
     }
     let want_crc = u32::from_le_bytes(buf[60..64].try_into().unwrap());
     if crc32_of(&buf[0..60]) != want_crc {
         return Err(DataLoaderError::InvalidConfig(
-            "LMST header CRC32 mismatch".into(),
+            "Lune header CRC32 mismatch".into(),
         ));
     }
-    Ok(LmstHeader {
-        default_codec: LmstCodec::from_u8(buf[8])?,
-        modality: LmstModality::from_u8(buf[9])?,
+    Ok(LuneHeader {
+        default_codec: LuneCodec::from_u8(buf[8])?,
+        modality: LuneModality::from_u8(buf[9])?,
         flags: u16::from_le_bytes(buf[10..12].try_into().unwrap()),
         num_blocks: u32::from_le_bytes(buf[12..16].try_into().unwrap()),
         total_rows: u64::from_le_bytes(buf[16..24].try_into().unwrap()),
@@ -228,7 +228,7 @@ pub(crate) fn pack_token_bytes_stream(
 pub(crate) fn unpack_bytes_stream(raw: &[u8]) -> Result<(Vec<u32>, &[u8])> {
     if raw.len() < 4 {
         return Err(DataLoaderError::InvalidConfig(
-            "Truncated LMST stream".into(),
+            "Truncated Lune stream".into(),
         ));
     }
     let n_off = u32::from_le_bytes(raw[0..4].try_into().unwrap()) as usize;
@@ -236,12 +236,12 @@ pub(crate) fn unpack_bytes_stream(raw: &[u8]) -> Result<(Vec<u32>, &[u8])> {
         .checked_add(
             n_off
                 .checked_mul(4)
-                .ok_or_else(|| DataLoaderError::InvalidConfig("LMST offsets overflow".into()))?,
+                .ok_or_else(|| DataLoaderError::InvalidConfig("Lune offsets overflow".into()))?,
         )
-        .ok_or_else(|| DataLoaderError::InvalidConfig("LMST offsets overflow".into()))?;
+        .ok_or_else(|| DataLoaderError::InvalidConfig("Lune offsets overflow".into()))?;
     if off_end > raw.len() {
         return Err(DataLoaderError::InvalidConfig(
-            "Truncated LMST offsets".into(),
+            "Truncated Lune offsets".into(),
         ));
     }
     let offsets: Vec<u32> = raw[4..off_end]
@@ -255,7 +255,7 @@ pub(crate) fn unpack_bytes_stream(raw: &[u8]) -> Result<(Vec<u32>, &[u8])> {
         && last as usize > payload.len()
     {
         return Err(DataLoaderError::InvalidConfig(
-            "LMST offset exceeds payload length".into(),
+            "Lune offset exceeds payload length".into(),
         ));
     }
     Ok((offsets, payload))
@@ -264,50 +264,50 @@ pub(crate) fn unpack_bytes_stream(raw: &[u8]) -> Result<(Vec<u32>, &[u8])> {
 pub(crate) fn unpack_token_stream_raw(
     raw: &[u8],
     flags: u16,
-) -> Result<(&[u8], &[u8], LmstTokenDtype)> {
+) -> Result<(&[u8], &[u8], LuneTokenDtype)> {
     if raw.len() < 8 {
         return Err(DataLoaderError::InvalidConfig(
-            "Truncated LMST token stream".into(),
+            "Truncated Lune token stream".into(),
         ));
     }
     let n_off = u32::from_le_bytes(raw[0..4].try_into().unwrap()) as usize;
     let n_ids = u32::from_le_bytes(raw[4..8].try_into().unwrap()) as usize;
     let off_bytes = n_off
         .checked_mul(4)
-        .ok_or_else(|| DataLoaderError::InvalidConfig("LMST token offsets overflow".into()))?;
+        .ok_or_else(|| DataLoaderError::InvalidConfig("Lune token offsets overflow".into()))?;
     let off_end = 8usize
         .checked_add(off_bytes)
-        .ok_or_else(|| DataLoaderError::InvalidConfig("LMST token offsets overflow".into()))?;
+        .ok_or_else(|| DataLoaderError::InvalidConfig("Lune token offsets overflow".into()))?;
     if off_end > raw.len() {
         return Err(DataLoaderError::InvalidConfig(
-            "Truncated LMST token offsets".into(),
+            "Truncated Lune token offsets".into(),
         ));
     }
     let payload_len = raw.len() - off_end;
     let u16_bytes = n_ids
         .checked_mul(2)
-        .ok_or_else(|| DataLoaderError::InvalidConfig("LMST token payload overflow".into()))?;
+        .ok_or_else(|| DataLoaderError::InvalidConfig("Lune token payload overflow".into()))?;
     let u32_bytes = n_ids
         .checked_mul(4)
-        .ok_or_else(|| DataLoaderError::InvalidConfig("LMST token payload overflow".into()))?;
+        .ok_or_else(|| DataLoaderError::InvalidConfig("Lune token payload overflow".into()))?;
     let dtype = if n_ids == 0 {
         if payload_len != 0 {
             return Err(DataLoaderError::InvalidConfig(
-                "LMST token stream size mismatch".into(),
+                "Lune token stream size mismatch".into(),
             ));
         }
-        if (flags & LMST_BLOCK_FLAG_TOKENS_U16) != 0 {
-            LmstTokenDtype::U16
+        if (flags & LUNE_BLOCK_FLAG_TOKENS_U16) != 0 {
+            LuneTokenDtype::U16
         } else {
-            LmstTokenDtype::U32
+            LuneTokenDtype::U32
         }
     } else if payload_len == u16_bytes {
-        LmstTokenDtype::U16
+        LuneTokenDtype::U16
     } else if payload_len == u32_bytes {
-        LmstTokenDtype::U32
+        LuneTokenDtype::U32
     } else {
         return Err(DataLoaderError::InvalidConfig(
-            "LMST token stream size mismatch".into(),
+            "Lune token stream size mismatch".into(),
         ));
     };
     Ok((&raw[off_end..], &raw[8..off_end], dtype))
@@ -316,7 +316,7 @@ pub(crate) fn unpack_token_stream_raw(
 pub(crate) fn unpack_token_stream_u32(
     raw: &[u8],
     flags: u16,
-) -> Result<(Vec<u32>, Vec<u32>, LmstTokenDtype)> {
+) -> Result<(Vec<u32>, Vec<u32>, LuneTokenDtype)> {
     let (ids_le, offsets_le, dtype) = unpack_token_stream_raw(raw, flags)?;
     let offsets = offsets_le
         .as_chunks::<4>()
@@ -325,13 +325,13 @@ pub(crate) fn unpack_token_stream_u32(
         .map(|&c| u32::from_le_bytes(c))
         .collect();
     let ids = match dtype {
-        LmstTokenDtype::U16 => ids_le
+        LuneTokenDtype::U16 => ids_le
             .as_chunks::<2>()
             .0
             .iter()
             .map(|&c| u16::from_le_bytes(c) as u32)
             .collect(),
-        LmstTokenDtype::U32 => ids_le
+        LuneTokenDtype::U32 => ids_le
             .as_chunks::<4>()
             .0
             .iter()

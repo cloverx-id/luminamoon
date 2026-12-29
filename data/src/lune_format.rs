@@ -1,10 +1,5 @@
-//! Seekable block-compressed multimodal binary container (`LMST` v1).
-//!
-//! Files carry an 8-byte magic header (`LMST\x01\x00\x00\x00`) with CRC32 integrity
-//! checks so `.lmst`, `.stringtensor`, or renamed files are identified by header bytes
-//! rather than filename extension. Supports `Text` (`StringTensor`), `Image` (auto-skipping
-//! compression on pre-compressed JPEG/PNG/WebP), `Tokens` (`uint16` / `uint32`), and
-//! `Multimodal` blocks with O(1) block-indexed random-access reads.
+//! Seekable binary container (`Lune` v1: `.lune`, magic `LUNE\x01\x00\x00\x00`).
+//! Supports `Text`, `Image`, `RawRgbImage`, `Tokens` (`u16`/`u32`), and `Multimodal` blocks.
 
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
@@ -13,37 +8,39 @@ use std::path::{Path, PathBuf};
 use rayon::prelude::*;
 
 use crate::error::{DataLoaderError, Result};
-use crate::lmst_codec::{
-    LmstCodec, LmstModality, MAX_BLOCK_RAW_BYTES, compress_block, is_precompressed_image,
+use crate::lune_codec::{
+    LuneCodec, LuneModality, MAX_BLOCK_RAW_BYTES, compress_block, is_precompressed_image,
 };
-pub use crate::lmst_wire::{
-    LMST_BLOCK_FLAG_TOKENS_U16, LMST_HEADER_BYTES, LMST_INDEX_ENTRY_BYTES, LMST_MAGIC,
-    LmstBlockIndex, LmstHeader, LmstMultimodalBlock, LmstTokenDtype,
+use crate::lune_raw_rgb::pack_raw_rgb_stream;
+pub use crate::lune_raw_rgb::{LUNE_RAW_RGB_ENTRY_BYTES, LuneRawRgbBlock, LuneRawRgbEntry};
+pub use crate::lune_wire::{
+    LUNE_BLOCK_FLAG_TOKENS_U16, LUNE_HEADER_BYTES, LUNE_INDEX_ENTRY_BYTES, LUNE_MAGIC,
+    LuneBlockIndex, LuneHeader, LuneMultimodalBlock, LuneTokenDtype,
 };
-use crate::lmst_wire::{
+use crate::lune_wire::{
     crc32_of, encode_header, pack_bytes_stream, pack_token_bytes_stream, pack_u16_stream,
     pack_u32_stream, validate_token_offsets, validate_token_offsets_bytes,
 };
 use crate::string_tensor::StringTensor;
 
-/// Temp-file-staged writer for `.lmst` / `.stringtensor` LMST files (flushes, syncs, and renames on finish).
-pub struct LmstWriter {
+/// Temp-file-staged writer for `.lune` Lune files (flushes, syncs, and renames on finish).
+pub struct LuneWriter {
     target_path: PathBuf,
     tmp_path: PathBuf,
     writer: Option<BufWriter<File>>,
-    default_codec: LmstCodec,
-    modality: LmstModality,
+    default_codec: LuneCodec,
+    modality: LuneModality,
     metadata: Vec<u8>,
-    index: Vec<LmstBlockIndex>,
+    index: Vec<LuneBlockIndex>,
     cur_offset: u64,
     total_rows: u64,
 }
 
-impl LmstWriter {
+impl LuneWriter {
     pub fn create<P: AsRef<Path>>(
         path: P,
-        modality: LmstModality,
-        codec: LmstCodec,
+        modality: LuneModality,
+        codec: LuneCodec,
         metadata_json: Option<&str>,
     ) -> Result<Self> {
         let target_path = path.as_ref().to_path_buf();
@@ -58,14 +55,14 @@ impl LmstWriter {
             target_path
                 .file_name()
                 .and_then(|s| s.to_str())
-                .unwrap_or("lmst")
+                .unwrap_or("lune")
         );
         let tmp_path = target_path.with_file_name(tmp_name);
         let file = File::create(&tmp_path).map_err(DataLoaderError::Io)?;
         let mut writer = BufWriter::with_capacity(256 * 1024, file);
         // Reserve 64-byte header placeholder; overwritten atomically on finish().
         writer
-            .write_all(&[0u8; LMST_HEADER_BYTES])
+            .write_all(&[0u8; LUNE_HEADER_BYTES])
             .map_err(DataLoaderError::Io)?;
         Ok(Self {
             target_path,
@@ -77,7 +74,7 @@ impl LmstWriter {
                 .map(|s| s.as_bytes().to_vec())
                 .unwrap_or_default(),
             index: Vec::new(),
-            cur_offset: LMST_HEADER_BYTES as u64,
+            cur_offset: LUNE_HEADER_BYTES as u64,
             total_rows: 0,
         })
     }
@@ -86,7 +83,7 @@ impl LmstWriter {
         let (offsets, payload) = st.try_to_gpu_buffers()?;
         let n_rows = st.len() as u32;
         let raw = pack_bytes_stream(&offsets, &payload);
-        self.write_encoded_block(&raw, n_rows, LmstModality::Text, self.default_codec, 0)
+        self.write_encoded_block(&raw, n_rows, LuneModality::Text, self.default_codec, 0)
     }
 
     pub fn write_text_slice(&mut self, texts: &[&str]) -> Result<()> {
@@ -98,14 +95,14 @@ impl LmstWriter {
     /// threads, then writes them sequentially into the container.
     pub fn write_text_blocks_parallel(&mut self, blocks: &[&StringTensor]) -> Result<()> {
         let codec = self.default_codec;
-        type PreparedBlock = (Vec<u8>, u32, u32, u32, LmstCodec);
+        type PreparedBlock = (Vec<u8>, u32, u32, u32, LuneCodec);
         let prepared: Result<Vec<PreparedBlock>> = blocks
             .par_iter()
             .map(|st| {
                 let (offsets, payload) = st.try_to_gpu_buffers()?;
                 let raw = pack_bytes_stream(&offsets, &payload);
                 let raw_len = u32::try_from(raw.len()).map_err(|_| {
-                    DataLoaderError::InvalidConfig("LMST raw block exceeds 4 GiB".into())
+                    DataLoaderError::InvalidConfig("Lune raw block exceeds 4 GiB".into())
                 })?;
                 let (stored, actual_codec) = compress_block(&raw, codec)?;
                 let crc = crc32_of(&stored);
@@ -115,12 +112,12 @@ impl LmstWriter {
         let writer = self
             .writer
             .as_mut()
-            .ok_or_else(|| DataLoaderError::InvalidConfig("LMSTWriter already finished".into()))?;
+            .ok_or_else(|| DataLoaderError::InvalidConfig("LuneWriter already finished".into()))?;
         for (stored, raw_len, row_count, crc, actual_codec) in prepared? {
             let stored_len = u32::try_from(stored.len())
-                .map_err(|_| DataLoaderError::InvalidConfig("LMST block exceeds 4 GiB".into()))?;
+                .map_err(|_| DataLoaderError::InvalidConfig("Lune block exceeds 4 GiB".into()))?;
             writer.write_all(&stored).map_err(DataLoaderError::Io)?;
-            self.index.push(LmstBlockIndex {
+            self.index.push(LuneBlockIndex {
                 block_offset: self.cur_offset,
                 stored_len,
                 raw_len,
@@ -128,7 +125,7 @@ impl LmstWriter {
                 row_count,
                 crc32: crc,
                 codec: actual_codec,
-                modality: LmstModality::Text,
+                modality: LuneModality::Text,
                 flags: 0,
             });
             self.cur_offset += stored.len() as u64;
@@ -155,17 +152,17 @@ impl LmstWriter {
         let raw = pack_bytes_stream(&offsets, &payload);
         // Skip compression when images are already JPEG/PNG/WebP/GIF/AVIF.
         let eff_codec = if all_precompressed {
-            LmstCodec::None
+            LuneCodec::None
         } else {
             self.default_codec
         };
-        self.write_encoded_block(&raw, images.len() as u32, LmstModality::Image, eff_codec, 0)
+        self.write_encoded_block(&raw, images.len() as u32, LuneModality::Image, eff_codec, 0)
     }
 
     pub fn write_token_block(&mut self, flat_ids: &[u32], offsets: &[u32]) -> Result<()> {
         let n_rows = validate_token_offsets(offsets, flat_ids.len())?;
         let raw = pack_u32_stream(offsets, flat_ids);
-        self.write_encoded_block(&raw, n_rows, LmstModality::Tokens, self.default_codec, 0)
+        self.write_encoded_block(&raw, n_rows, LuneModality::Tokens, self.default_codec, 0)
     }
 
     pub fn write_token_block_u16(&mut self, flat_ids: &[u16], offsets: &[u32]) -> Result<()> {
@@ -174,9 +171,9 @@ impl LmstWriter {
         self.write_encoded_block(
             &raw,
             n_rows,
-            LmstModality::Tokens,
+            LuneModality::Tokens,
             self.default_codec,
-            LMST_BLOCK_FLAG_TOKENS_U16,
+            LUNE_BLOCK_FLAG_TOKENS_U16,
         )
     }
 
@@ -197,9 +194,9 @@ impl LmstWriter {
         self.write_encoded_block(
             &raw,
             n_rows,
-            LmstModality::Tokens,
+            LuneModality::Tokens,
             self.default_codec,
-            LMST_BLOCK_FLAG_TOKENS_U16,
+            LUNE_BLOCK_FLAG_TOKENS_U16,
         )
     }
 
@@ -217,7 +214,7 @@ impl LmstWriter {
         let n_ids = ids_le_bytes.len() / 4;
         let n_rows = validate_token_offsets_bytes(offsets_le_bytes, n_ids)?;
         let raw = pack_token_bytes_stream(offsets_le_bytes, ids_le_bytes, n_ids)?;
-        self.write_encoded_block(&raw, n_rows, LmstModality::Tokens, self.default_codec, 0)
+        self.write_encoded_block(&raw, n_rows, LuneModality::Tokens, self.default_codec, 0)
     }
 
     pub fn write_multimodal_block(
@@ -254,7 +251,7 @@ impl LmstWriter {
             images,
             &tok_buf,
             token_offsets.len(),
-            LMST_BLOCK_FLAG_TOKENS_U16,
+            LUNE_BLOCK_FLAG_TOKENS_U16,
         )
     }
 
@@ -297,9 +294,27 @@ impl LmstWriter {
         self.write_encoded_block(
             &raw,
             n_rows as u32,
-            LmstModality::Multimodal,
+            LuneModality::Multimodal,
             self.default_codec,
             flags,
+        )
+    }
+
+    /// Writes uncompressed pre-decoded RGB images with `(width, height, label)` metadata.
+    pub fn write_raw_rgb_block(
+        &mut self,
+        widths: &[u32],
+        heights: &[u32],
+        labels: &[i64],
+        rgb_slices: &[&[u8]],
+    ) -> Result<()> {
+        let raw = pack_raw_rgb_stream(widths, heights, labels, rgb_slices)?;
+        self.write_encoded_block(
+            &raw,
+            rgb_slices.len() as u32,
+            LuneModality::RawRgbImage,
+            LuneCodec::None,
+            0,
         )
     }
 
@@ -307,28 +322,28 @@ impl LmstWriter {
         &mut self,
         raw: &[u8],
         row_count: u32,
-        modality: LmstModality,
-        codec: LmstCodec,
+        modality: LuneModality,
+        codec: LuneCodec,
         flags: u16,
     ) -> Result<()> {
         if raw.len() > MAX_BLOCK_RAW_BYTES {
             return Err(DataLoaderError::InvalidConfig(format!(
-                "LMST raw block ({} bytes) exceeds safety cap ({MAX_BLOCK_RAW_BYTES} bytes); split into smaller blocks",
+                "Lune raw block ({} bytes) exceeds safety cap ({MAX_BLOCK_RAW_BYTES} bytes); split into smaller blocks",
                 raw.len()
             )));
         }
         let writer = self
             .writer
             .as_mut()
-            .ok_or_else(|| DataLoaderError::InvalidConfig("LMSTWriter already finished".into()))?;
+            .ok_or_else(|| DataLoaderError::InvalidConfig("LuneWriter already finished".into()))?;
         let (stored, actual_codec) = compress_block(raw, codec)?;
         let stored_len = u32::try_from(stored.len())
-            .map_err(|_| DataLoaderError::InvalidConfig("LMST block exceeds 4 GiB".into()))?;
+            .map_err(|_| DataLoaderError::InvalidConfig("Lune block exceeds 4 GiB".into()))?;
         let raw_len = u32::try_from(raw.len())
-            .map_err(|_| DataLoaderError::InvalidConfig("LMST raw block exceeds 4 GiB".into()))?;
+            .map_err(|_| DataLoaderError::InvalidConfig("Lune raw block exceeds 4 GiB".into()))?;
         let crc = crc32_of(&stored);
         writer.write_all(&stored).map_err(DataLoaderError::Io)?;
-        self.index.push(LmstBlockIndex {
+        self.index.push(LuneBlockIndex {
             block_offset: self.cur_offset,
             stored_len,
             raw_len,
@@ -349,7 +364,7 @@ impl LmstWriter {
         let mut writer = self
             .writer
             .take()
-            .ok_or_else(|| DataLoaderError::InvalidConfig("LMSTWriter already finished".into()))?;
+            .ok_or_else(|| DataLoaderError::InvalidConfig("LuneWriter already finished".into()))?;
 
         let (meta_offset, meta_len) = if self.metadata.is_empty() {
             (0u64, 0u32)
@@ -365,7 +380,7 @@ impl LmstWriter {
         };
 
         let index_offset = self.cur_offset;
-        let mut idx_buf = Vec::with_capacity(self.index.len() * LMST_INDEX_ENTRY_BYTES + 4);
+        let mut idx_buf = Vec::with_capacity(self.index.len() * LUNE_INDEX_ENTRY_BYTES + 4);
         for entry in &self.index {
             idx_buf.extend_from_slice(&entry.block_offset.to_le_bytes());
             idx_buf.extend_from_slice(&entry.stored_len.to_le_bytes());
@@ -385,7 +400,7 @@ impl LmstWriter {
         let file = writer
             .into_inner()
             .map_err(|e| DataLoaderError::Io(e.into_error()))?;
-        let hdr = encode_header(&LmstHeader {
+        let hdr = encode_header(&LuneHeader {
             default_codec: self.default_codec,
             modality: self.modality,
             flags: 1,
@@ -430,5 +445,5 @@ fn write_exact_at(file: &File, mut offset: u64, mut buf: &[u8]) -> Result<()> {
 }
 
 #[cfg(test)]
-#[path = "lmst_tests.rs"]
+#[path = "lune_tests.rs"]
 mod tests;

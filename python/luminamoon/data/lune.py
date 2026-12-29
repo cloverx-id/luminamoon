@@ -1,4 +1,4 @@
-"""Seekable block-compressed multimodal binary container (`LMST` v1: `.lmst` / `.stringtensor`)."""
+"""Seekable block-compressed multimodal binary container (`Lune` v1: `.lune`)."""
 
 from __future__ import annotations
 
@@ -11,14 +11,14 @@ import sys
 from typing import Any
 
 from ._ffi import (
-    LMSTReader as _RawLMSTReader,
-    LMSTWriter as _RawLMSTWriter,
-    is_lmst_file as _raw_is_lmst_file,
+    LuneReader as _RawLuneReader,
+    LuneWriter as _RawLuneWriter,
+    is_lune_file as _raw_is_lune_file,
 )
-from .string_tensor import StringTensor
+from .lune_string import LuneString
 
-LMST_MAGIC: bytes = b"LMST\x01\x00\x00\x00"
-LMST_EXTENSION: str = ".lmst"
+LUNE_MAGIC: bytes = b"LUNE\x01\x00\x00\x00"
+LUNE_EXTENSION: str = ".lune"
 
 
 def _normalize_token_dtype(dtype: str) -> str:
@@ -27,7 +27,7 @@ def _normalize_token_dtype(dtype: str) -> str:
         return "uint16"
     if norm in ("uint32", "u32"):
         return "uint32"
-    raise ValueError(f"Unknown LMST token dtype {dtype!r} (expected 'uint16' or 'uint32').")
+    raise ValueError(f"Unknown Lune token dtype {dtype!r} (expected 'uint16' or 'uint32').")
 
 
 def _pack_int_buffer(values: Any, dtype: str) -> tuple[bytes, int]:
@@ -43,7 +43,7 @@ def _pack_int_buffer(values: Any, dtype: str) -> tuple[bytes, int]:
 
         arr = np.ascontiguousarray(values).reshape(-1)
         if arr.dtype.kind not in ("u", "i"):
-            raise ValueError(f"LMST token buffer requires an integer array, got {arr.dtype}.")
+            raise ValueError(f"Lune token buffer requires an integer array, got {arr.dtype}.")
         if arr.size > 0:
             if not (
                 (norm == "uint16" and arr.dtype == np.uint16)
@@ -54,7 +54,7 @@ def _pack_int_buffer(values: Any, dtype: str) -> tuple[bytes, int]:
                 if lo < 0 or hi > max_val:
                     hint = "; use dtype='uint32'" if norm == "uint16" else ""
                     raise ValueError(
-                        f"LMST {norm} buffer values [{lo}, {hi}] out of range [0, {max_val}]{hint}."
+                        f"Lune {norm} buffer values [{lo}, {hi}] out of range [0, {max_val}]{hint}."
                     )
         target_np = np.dtype("<u2") if norm == "uint16" else np.dtype("<u4")
         return arr.astype(target_np, copy=False).tobytes(), int(arr.size)
@@ -65,7 +65,7 @@ def _pack_int_buffer(values: Any, dtype: str) -> tuple[bytes, int]:
     except OverflowError as exc:
         hint = "; use dtype='uint32'" if norm == "uint16" else ""
         raise ValueError(
-            f"LMST {norm} buffer value out of range [0, {max_val}]{hint}."
+            f"Lune {norm} buffer value out of range [0, {max_val}]{hint}."
         ) from exc
     if sys.byteorder != "little":
         buf.byteswap()
@@ -73,34 +73,35 @@ def _pack_int_buffer(values: Any, dtype: str) -> tuple[bytes, int]:
 
 
 def _require_writer() -> Any:
-    if _RawLMSTWriter is None:
-        raise RuntimeError("LMSTWriter requires the compiled Rust dataloader extension.")
-    return _RawLMSTWriter
+    if _RawLuneWriter is None:
+        raise RuntimeError("LuneWriter requires the compiled Rust dataloader extension.")
+    return _RawLuneWriter
 
 
 def _require_reader() -> Any:
-    if _RawLMSTReader is None:
-        raise RuntimeError("LMSTReader requires the compiled Rust dataloader extension.")
-    return _RawLMSTReader
+    if _RawLuneReader is None:
+        raise RuntimeError("LuneReader requires the compiled Rust dataloader extension.")
+    return _RawLuneReader
 
 
-def is_lmst_file(path: str | Path) -> bool:
-    """Returns True if `path` starts with a valid LMST v1 magic header (extension-agnostic)."""
-    if _raw_is_lmst_file is not None:
-        return bool(_raw_is_lmst_file(str(path)))
+def is_lune_file(path: str | Path) -> bool:
+    """Returns True if `path` starts with a valid Lune v1 magic header (extension-agnostic)."""
+    if _raw_is_lune_file is not None:
+        return bool(_raw_is_lune_file(str(path)))
     try:
         with open(path, "rb") as fh:
-            return fh.read(8) == LMST_MAGIC
+            return fh.read(8) == LUNE_MAGIC
     except OSError:
         return False
 
 
-class LMSTWriter:
-    """Temp-file-staged writer for seekable block-compressed `.lmst` / `.stringtensor` files.
+class LuneWriter:
+    """Temp-file-staged writer for seekable block-compressed `.lune` files.
 
-    Flushes, syncs, and renames on finish. Supports `text` (`StringTensor`), `image`
-    (auto-skipping compression on JPEG/PNG/WebP), `tokens` (`uint16` default or `uint32`),
-    and `multimodal` blocks with codecs `none`, `lz4` (default), or `zstd`.
+    Flushes, syncs, and renames on finish. Supports `text` (`LuneString`), `image`
+    (auto-skipping compression on JPEG/PNG/WebP), `raw_rgb` (uncompressed pre-decoded RGB),
+    `tokens` (`uint16` default or `uint32`), and `multimodal` blocks with codecs `none`,
+    `lz4` (default), or `zstd`.
     """
 
     def __init__(
@@ -115,14 +116,14 @@ class LMSTWriter:
         self._raw: Any = _require_writer()(str(path), modality, codec, meta_str)
         self._finished = False
 
-    def write_text_block(self, texts: StringTensor | Sequence[str]) -> None:
-        if isinstance(texts, StringTensor):
+    def write_text_block(self, texts: LuneString | Sequence[str]) -> None:
+        if isinstance(texts, LuneString):
             self._raw.write_text_block(texts._raw)
         else:
             self._raw.write_text_list(list(texts))
 
-    def write_text_blocks_parallel(self, blocks: Sequence[StringTensor]) -> None:
-        """Compresses and CRC32-hashes multiple `StringTensor` blocks in parallel via Rayon."""
+    def write_text_blocks_parallel(self, blocks: Sequence[LuneString]) -> None:
+        """Compresses and CRC32-hashes multiple `LuneString` blocks in parallel via Rayon."""
         self._raw.write_text_blocks_parallel([b._raw for b in blocks])
 
     def write_image_block(self, images: Sequence[bytes | bytearray | memoryview]) -> None:
@@ -160,7 +161,7 @@ class LMSTWriter:
         block_tokens: int = 1_048_576,
         dtype: str = "uint16",
     ) -> int:
-        """Streams a large 1D token Tensor/ndarray/sequence into seekable LMST blocks."""
+        """Streams a large 1D token Tensor/ndarray/sequence into seekable Lune blocks."""
         if block_tokens < 1:
             raise ValueError("block_tokens must be >= 1.")
         norm = _normalize_token_dtype(dtype)
@@ -181,14 +182,14 @@ class LMSTWriter:
 
     def write_multimodal_block(
         self,
-        texts: StringTensor | Sequence[str],
+        texts: LuneString | Sequence[str],
         images: Sequence[bytes | bytearray | memoryview] = (),
         token_ids: Sequence[int] = (),
         token_offsets: Sequence[int] = (),
         *,
         token_dtype: str = "uint16",
     ) -> None:
-        st = texts if isinstance(texts, StringTensor) else StringTensor.from_list(list(texts))
+        st = texts if isinstance(texts, LuneString) else LuneString.from_list(list(texts))
         norm = _normalize_token_dtype(token_dtype)
         ids_list = [int(i) for i in token_ids]
         off_list = [int(o) for o in token_offsets]
@@ -212,13 +213,28 @@ class LMSTWriter:
                 off_list,
             )
 
+    def write_raw_rgb_block(
+        self,
+        widths: Sequence[int],
+        heights: Sequence[int],
+        labels: Sequence[int],
+        rgb_blobs: Sequence[bytes | bytearray | memoryview],
+    ) -> None:
+        """Writes a pre-decoded RGB image block (uncompressed) for direct vision loading."""
+        self._raw.write_raw_rgb_block(
+            [int(w) for w in widths],
+            [int(h) for h in heights],
+            [int(lbl) for lbl in labels],
+            [bytes(b) for b in rgb_blobs],
+        )
+
     def finish(self) -> int:
         if self._finished:
             return 0
         self._finished = True
         return int(self._raw.finish())
 
-    def __enter__(self) -> LMSTWriter:
+    def __enter__(self) -> LuneWriter:
         return self
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
@@ -226,8 +242,8 @@ class LMSTWriter:
             self.finish()
 
 
-class LMSTReader:
-    """Lock-free O(1) block-indexed random-access reader for `.lmst` / `.stringtensor` LMST files.
+class LuneReader:
+    """Block-indexed random-access reader for `.lune` files.
 
     Identifies files via the 64-byte magic header + CRC32 regardless of filename extension.
     """
@@ -236,7 +252,7 @@ class LMSTReader:
         self._raw: Any = raw
 
     @classmethod
-    def open(cls, path: str | Path) -> LMSTReader:
+    def open(cls, path: str | Path) -> LuneReader:
         return cls(_require_reader().open(str(path)))
 
     @property
@@ -271,18 +287,18 @@ class LMSTReader:
     def __len__(self) -> int:
         return self.total_rows
 
-    def read_text_block(self, block_idx: int) -> StringTensor:
-        return StringTensor(self._raw.read_text_block(int(block_idx)))
+    def read_text_block(self, block_idx: int) -> LuneString:
+        return LuneString(self._raw.read_text_block(int(block_idx)))
 
     def read_text_blocks_parallel(
         self, block_indices: Sequence[int] | None = None
-    ) -> list[StringTensor]:
+    ) -> list[LuneString]:
         """Reads and decompresses multiple text blocks in parallel across Rayon threads."""
         idxs = list(range(self.num_blocks)) if block_indices is None else [int(i) for i in block_indices]
-        return [StringTensor(st) for st in self._raw.read_text_blocks_parallel(idxs)]
+        return [LuneString(st) for st in self._raw.read_text_blocks_parallel(idxs)]
 
-    def read_text_slice(self, row_start: int, count: int) -> StringTensor:
-        return StringTensor(self._raw.read_text_slice(int(row_start), int(count)))
+    def read_text_slice(self, row_start: int, count: int) -> LuneString:
+        return LuneString(self._raw.read_text_slice(int(row_start), int(count)))
 
     def read_image_block(self, block_idx: int) -> list[bytes]:
         return [bytes(b) for b in self._raw.read_image_block(int(block_idx))]
@@ -349,13 +365,24 @@ class LMSTReader:
             off_t = torch.empty((0,), dtype=torch.int32)
         return ids_t.to(device), off_t.to(device)
 
+    def read_raw_rgb_block(self, block_idx: int) -> dict[str, Any]:
+        """Reads a pre-decoded RGB image block returning widths, heights, labels, offsets, and payload."""
+        widths, heights, labels, offsets, payload = self._raw.read_raw_rgb_block(int(block_idx))
+        return {
+            "widths": list(widths),
+            "heights": list(heights),
+            "labels": list(labels),
+            "offsets": list(offsets),
+            "payload": bytes(payload),
+        }
+
     def read_multimodal_block(
         self, block_idx: int
-    ) -> tuple[StringTensor, list[bytes], list[int], list[int]]:
+    ) -> tuple[LuneString, list[bytes], list[int], list[int]]:
         st_raw, imgs, ids, offsets = self._raw.read_multimodal_block(int(block_idx))
-        return StringTensor(st_raw), [bytes(b) for b in imgs], list(ids), list(offsets)
+        return LuneString(st_raw), [bytes(b) for b in imgs], list(ids), list(offsets)
 
-    def iter_text_blocks(self) -> Iterator[StringTensor]:
+    def iter_text_blocks(self) -> Iterator[LuneString]:
         for i in range(self.num_blocks):
             yield self.read_text_block(i)
 
@@ -373,4 +400,4 @@ class LMSTReader:
             yield self.read_token_block_torch(i, device=device, dtype=dtype)
 
 
-__all__ = ["LMST_EXTENSION", "LMST_MAGIC", "LMSTReader", "LMSTWriter", "is_lmst_file"]
+__all__ = ["LUNE_EXTENSION", "LUNE_MAGIC", "LuneReader", "LuneWriter", "is_lune_file"]

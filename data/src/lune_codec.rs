@@ -1,5 +1,5 @@
 //! Lossless block codecs (`None`, standard pure-Rust LZ4 block, and `zstd`)
-//! plus pre-compressed image magic detection for LMST containers.
+//! plus pre-compressed image magic detection for Lune containers.
 
 use crate::error::{DataLoaderError, Result};
 
@@ -9,20 +9,20 @@ pub const MAX_BLOCK_RAW_BYTES: usize = 128 * 1024 * 1024;
 /// Supported per-block lossless compression codecs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
-pub enum LmstCodec {
+pub enum LuneCodec {
     None = 0,
     Lz4 = 1,
     Zstd = 2,
 }
 
-impl LmstCodec {
+impl LuneCodec {
     pub fn from_u8(v: u8) -> Result<Self> {
         match v {
             0 => Ok(Self::None),
             1 => Ok(Self::Lz4),
             2 => Ok(Self::Zstd),
             _ => Err(DataLoaderError::InvalidConfig(format!(
-                "Unsupported LMST codec id: {v}"
+                "Unsupported Lune codec id: {v}"
             ))),
         }
     }
@@ -33,7 +33,7 @@ impl LmstCodec {
             "lz4" => Ok(Self::Lz4),
             "zstd" => Ok(Self::Zstd),
             other => Err(DataLoaderError::InvalidConfig(format!(
-                "Unknown LMST codec '{other}' (expected 'none', 'lz4', or 'zstd')"
+                "Unknown Lune codec '{other}' (expected 'none', 'lz4', or 'zstd')"
             ))),
         }
     }
@@ -47,37 +47,40 @@ impl LmstCodec {
     }
 }
 
-/// Supported payload modalities inside an LMST container.
+/// Supported payload modalities inside a Lune container.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
-pub enum LmstModality {
+pub enum LuneModality {
     Text = 1,
     Image = 2,
     Tokens = 3,
     Multimodal = 4,
+    RawRgbImage = 5,
 }
 
-impl LmstModality {
+impl LuneModality {
     pub fn from_u8(v: u8) -> Result<Self> {
         match v {
             1 => Ok(Self::Text),
             2 => Ok(Self::Image),
             3 => Ok(Self::Tokens),
             4 => Ok(Self::Multimodal),
+            5 => Ok(Self::RawRgbImage),
             _ => Err(DataLoaderError::InvalidConfig(format!(
-                "Unsupported LMST modality id: {v}"
+                "Unsupported Lune modality id: {v}"
             ))),
         }
     }
 
     pub fn parse(name: &str) -> Result<Self> {
         match name.to_ascii_lowercase().as_str() {
-            "text" | "string" | "stringtensor" => Ok(Self::Text),
-            "image" | "images" => Ok(Self::Image),
+            "text" | "string" | "lunestring" | "stringtensor" => Ok(Self::Text),
+            "image" | "images" | "luneimage" => Ok(Self::Image),
             "tokens" | "token" => Ok(Self::Tokens),
             "multimodal" | "mixed" => Ok(Self::Multimodal),
+            "raw_rgb" | "raw_image" | "rgb_image" | "rawrgb" => Ok(Self::RawRgbImage),
             other => Err(DataLoaderError::InvalidConfig(format!(
-                "Unknown LMST modality '{other}' (expected 'text', 'image', 'tokens', or 'multimodal')"
+                "Unknown Lune modality '{other}' (expected 'text', 'image', 'tokens', 'multimodal', or 'raw_rgb')"
             ))),
         }
     }
@@ -88,6 +91,7 @@ impl LmstModality {
             Self::Image => "image",
             Self::Tokens => "tokens",
             Self::Multimodal => "multimodal",
+            Self::RawRgbImage => "raw_rgb",
         }
     }
 }
@@ -113,57 +117,57 @@ pub fn is_precompressed_image(data: &[u8]) -> bool {
     false
 }
 
-/// Compresses `raw` with `codec`. Automatically falls back to `LmstCodec::None` if
+/// Compresses `raw` with `codec`. Automatically falls back to `LuneCodec::None` if
 /// compression does not shrink the block so incompressible data pays zero expansion.
-pub fn compress_block(raw: &[u8], codec: LmstCodec) -> Result<(Vec<u8>, LmstCodec)> {
+pub fn compress_block(raw: &[u8], codec: LuneCodec) -> Result<(Vec<u8>, LuneCodec)> {
     match codec {
-        LmstCodec::None => Ok((raw.to_vec(), LmstCodec::None)),
-        LmstCodec::Lz4 => {
+        LuneCodec::None => Ok((raw.to_vec(), LuneCodec::None)),
+        LuneCodec::Lz4 => {
             let comp = lz4_compress_block(raw);
             if comp.len() < raw.len() {
-                Ok((comp, LmstCodec::Lz4))
+                Ok((comp, LuneCodec::Lz4))
             } else {
-                Ok((raw.to_vec(), LmstCodec::None))
+                Ok((raw.to_vec(), LuneCodec::None))
             }
         }
-        LmstCodec::Zstd => {
+        LuneCodec::Zstd => {
             let comp = zstd::bulk::compress(raw, 3).map_err(|e| {
                 DataLoaderError::InvalidConfig(format!("Zstd compression failed: {e}"))
             })?;
             if comp.len() < raw.len() {
-                Ok((comp, LmstCodec::Zstd))
+                Ok((comp, LuneCodec::Zstd))
             } else {
-                Ok((raw.to_vec(), LmstCodec::None))
+                Ok((raw.to_vec(), LuneCodec::None))
             }
         }
     }
 }
 
 /// Decompresses `stored` into `raw_len` bytes, enforcing `MAX_BLOCK_RAW_BYTES`.
-pub fn decompress_block(stored: &[u8], raw_len: usize, codec: LmstCodec) -> Result<Vec<u8>> {
+pub fn decompress_block(stored: &[u8], raw_len: usize, codec: LuneCodec) -> Result<Vec<u8>> {
     if raw_len > MAX_BLOCK_RAW_BYTES {
         return Err(DataLoaderError::InvalidConfig(format!(
-            "LMST block raw_len ({raw_len}) exceeds safety cap ({MAX_BLOCK_RAW_BYTES})"
+            "Lune block raw_len ({raw_len}) exceeds safety cap ({MAX_BLOCK_RAW_BYTES})"
         )));
     }
     match codec {
-        LmstCodec::None => {
+        LuneCodec::None => {
             if stored.len() != raw_len {
                 return Err(DataLoaderError::InvalidConfig(format!(
-                    "LMST raw block length mismatch: {} != {raw_len}",
+                    "Lune raw block length mismatch: {} != {raw_len}",
                     stored.len()
                 )));
             }
             Ok(stored.to_vec())
         }
-        LmstCodec::Lz4 => lz4_decompress_block(stored, raw_len),
-        LmstCodec::Zstd => {
+        LuneCodec::Lz4 => lz4_decompress_block(stored, raw_len),
+        LuneCodec::Zstd => {
             let dec = zstd::bulk::decompress(stored, raw_len).map_err(|e| {
                 DataLoaderError::InvalidConfig(format!("Zstd decompression failed: {e}"))
             })?;
             if dec.len() != raw_len {
                 return Err(DataLoaderError::InvalidConfig(format!(
-                    "LMST zstd output length mismatch: {} != {raw_len}",
+                    "Lune zstd output length mismatch: {} != {raw_len}",
                     dec.len()
                 )));
             }

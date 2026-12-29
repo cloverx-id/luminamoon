@@ -1,30 +1,31 @@
-//! PyO3 bindings for seekable multimodal `.lmst` / `.stringtensor` LMST containers.
+//! PyO3 bindings for seekable multimodal `.lune` Lune containers.
 
 use parking_lot::Mutex;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
-use crate::lmst_codec::{LmstCodec, LmstModality};
-use crate::lmst_format::LmstWriter;
-use crate::lmst_reader::{LmstReader, is_lmst_file as rs_is_lmst_file};
+use crate::lune_codec::{LuneCodec, LuneModality};
+use crate::lune_format::LuneWriter;
+use crate::lune_reader::{LuneReader, is_lune_file as rs_is_lune_file};
 use crate::py_bridge::text::PyStringTensor;
 use crate::py_bridge::to_py_err;
 
 type PyMultimodalBlock<'py> = (PyStringTensor, Vec<Bound<'py, PyBytes>>, Vec<u32>, Vec<u32>);
 type PyTokenBuffers<'py> = (Bound<'py, PyBytes>, Bound<'py, PyBytes>, &'static str);
+type PyRawRgbBlock<'py> = (Vec<u32>, Vec<u32>, Vec<i64>, Vec<u64>, Bound<'py, PyBytes>);
 
 #[pyfunction]
-pub fn is_lmst_file(path: String) -> bool {
-    rs_is_lmst_file(&path)
+pub fn is_lune_file(path: String) -> bool {
+    rs_is_lune_file(&path)
 }
 
-#[pyclass(name = "LMSTWriter")]
-pub struct PyLMSTWriter {
-    inner: Mutex<Option<LmstWriter>>,
+#[pyclass(name = "LuneWriter")]
+pub struct PyLuneWriter {
+    inner: Mutex<Option<LuneWriter>>,
 }
 
 #[pymethods]
-impl PyLMSTWriter {
+impl PyLuneWriter {
     #[new]
     #[pyo3(signature = (path, modality="text", codec="lz4", metadata_json=None))]
     pub fn new(
@@ -33,9 +34,9 @@ impl PyLMSTWriter {
         codec: &str,
         metadata_json: Option<String>,
     ) -> PyResult<Self> {
-        let m = LmstModality::parse(modality).map_err(to_py_err)?;
-        let c = LmstCodec::parse(codec).map_err(to_py_err)?;
-        let w = LmstWriter::create(&path, m, c, metadata_json.as_deref()).map_err(to_py_err)?;
+        let m = LuneModality::parse(modality).map_err(to_py_err)?;
+        let c = LuneCodec::parse(codec).map_err(to_py_err)?;
+        let w = LuneWriter::create(&path, m, c, metadata_json.as_deref()).map_err(to_py_err)?;
         Ok(Self {
             inner: Mutex::new(Some(w)),
         })
@@ -46,7 +47,7 @@ impl PyLMSTWriter {
         py.detach(|| {
             let mut guard = self.inner.lock();
             let w = guard.as_mut().ok_or_else(|| {
-                crate::error::DataLoaderError::InvalidConfig("LMSTWriter already finished".into())
+                crate::error::DataLoaderError::InvalidConfig("LuneWriter already finished".into())
             })?;
             w.write_text_block(&st)
         })
@@ -63,7 +64,7 @@ impl PyLMSTWriter {
         py.detach(|| {
             let mut guard = self.inner.lock();
             let w = guard.as_mut().ok_or_else(|| {
-                crate::error::DataLoaderError::InvalidConfig("LMSTWriter already finished".into())
+                crate::error::DataLoaderError::InvalidConfig("LuneWriter already finished".into())
             })?;
             let refs: Vec<&crate::string_tensor::StringTensor> = owned.iter().collect();
             w.write_text_blocks_parallel(&refs)
@@ -75,7 +76,7 @@ impl PyLMSTWriter {
         py.detach(|| {
             let mut guard = self.inner.lock();
             let w = guard.as_mut().ok_or_else(|| {
-                crate::error::DataLoaderError::InvalidConfig("LMSTWriter already finished".into())
+                crate::error::DataLoaderError::InvalidConfig("LuneWriter already finished".into())
             })?;
             let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
             w.write_text_slice(&refs)
@@ -87,7 +88,7 @@ impl PyLMSTWriter {
         py.detach(|| {
             let mut guard = self.inner.lock();
             let w = guard.as_mut().ok_or_else(|| {
-                crate::error::DataLoaderError::InvalidConfig("LMSTWriter already finished".into())
+                crate::error::DataLoaderError::InvalidConfig("LuneWriter already finished".into())
             })?;
             let refs: Vec<&[u8]> = images.iter().map(Vec::as_slice).collect();
             w.write_image_block(&refs)
@@ -104,7 +105,7 @@ impl PyLMSTWriter {
         py.detach(|| {
             let mut guard = self.inner.lock();
             let w = guard.as_mut().ok_or_else(|| {
-                crate::error::DataLoaderError::InvalidConfig("LMSTWriter already finished".into())
+                crate::error::DataLoaderError::InvalidConfig("LuneWriter already finished".into())
             })?;
             w.write_token_block(&flat_ids, &offsets)
         })
@@ -120,7 +121,7 @@ impl PyLMSTWriter {
         py.detach(|| {
             let mut guard = self.inner.lock();
             let w = guard.as_mut().ok_or_else(|| {
-                crate::error::DataLoaderError::InvalidConfig("LMSTWriter already finished".into())
+                crate::error::DataLoaderError::InvalidConfig("LuneWriter already finished".into())
             })?;
             w.write_token_block_u16(&flat_ids, &offsets)
         })
@@ -136,7 +137,7 @@ impl PyLMSTWriter {
         py.detach(|| {
             let mut guard = self.inner.lock();
             let w = guard.as_mut().ok_or_else(|| {
-                crate::error::DataLoaderError::InvalidConfig("LMSTWriter already finished".into())
+                crate::error::DataLoaderError::InvalidConfig("LuneWriter already finished".into())
             })?;
             w.write_token_block_u16_bytes(ids_le, offsets_le)
         })
@@ -152,7 +153,7 @@ impl PyLMSTWriter {
         py.detach(|| {
             let mut guard = self.inner.lock();
             let w = guard.as_mut().ok_or_else(|| {
-                crate::error::DataLoaderError::InvalidConfig("LMSTWriter already finished".into())
+                crate::error::DataLoaderError::InvalidConfig("LuneWriter already finished".into())
             })?;
             w.write_token_block_u32_bytes(ids_le, offsets_le)
         })
@@ -171,7 +172,7 @@ impl PyLMSTWriter {
         py.detach(|| {
             let mut guard = self.inner.lock();
             let w = guard.as_mut().ok_or_else(|| {
-                crate::error::DataLoaderError::InvalidConfig("LMSTWriter already finished".into())
+                crate::error::DataLoaderError::InvalidConfig("LuneWriter already finished".into())
             })?;
             let refs: Vec<&[u8]> = images.iter().map(Vec::as_slice).collect();
             w.write_multimodal_block(&st, &refs, &token_ids, &token_offsets)
@@ -191,7 +192,7 @@ impl PyLMSTWriter {
         py.detach(|| {
             let mut guard = self.inner.lock();
             let w = guard.as_mut().ok_or_else(|| {
-                crate::error::DataLoaderError::InvalidConfig("LMSTWriter already finished".into())
+                crate::error::DataLoaderError::InvalidConfig("LuneWriter already finished".into())
             })?;
             let refs: Vec<&[u8]> = images.iter().map(Vec::as_slice).collect();
             w.write_multimodal_block_u16(&st, &refs, &token_ids, &token_offsets)
@@ -199,10 +200,29 @@ impl PyLMSTWriter {
         .map_err(to_py_err)
     }
 
+    pub fn write_raw_rgb_block(
+        &self,
+        py: Python<'_>,
+        widths: Vec<u32>,
+        heights: Vec<u32>,
+        labels: Vec<i64>,
+        rgb_blobs: Vec<Vec<u8>>,
+    ) -> PyResult<()> {
+        py.detach(|| {
+            let mut guard = self.inner.lock();
+            let w = guard.as_mut().ok_or_else(|| {
+                crate::error::DataLoaderError::InvalidConfig("LuneWriter already finished".into())
+            })?;
+            let refs: Vec<&[u8]> = rgb_blobs.iter().map(Vec::as_slice).collect();
+            w.write_raw_rgb_block(&widths, &heights, &labels, &refs)
+        })
+        .map_err(to_py_err)
+    }
+
     pub fn finish(&self, py: Python<'_>) -> PyResult<u64> {
         py.detach(|| {
             let w = self.inner.lock().take().ok_or_else(|| {
-                crate::error::DataLoaderError::InvalidConfig("LMSTWriter already finished".into())
+                crate::error::DataLoaderError::InvalidConfig("LuneWriter already finished".into())
             })?;
             w.finish()
         })
@@ -210,16 +230,16 @@ impl PyLMSTWriter {
     }
 }
 
-#[pyclass(name = "LMSTReader")]
-pub struct PyLMSTReader {
-    inner: LmstReader,
+#[pyclass(name = "LuneReader")]
+pub struct PyLuneReader {
+    inner: LuneReader,
 }
 
 #[pymethods]
-impl PyLMSTReader {
+impl PyLuneReader {
     #[staticmethod]
     pub fn open(py: Python<'_>, path: String) -> PyResult<Self> {
-        let inner = py.detach(|| LmstReader::open(&path)).map_err(to_py_err)?;
+        let inner = py.detach(|| LuneReader::open(&path)).map_err(to_py_err)?;
         Ok(Self { inner })
     }
 
@@ -322,6 +342,27 @@ impl PyLMSTReader {
             PyBytes::new(py, &ids_le),
             PyBytes::new(py, &off_le),
             dtype.as_str(),
+        ))
+    }
+
+    pub fn read_raw_rgb_block<'py>(
+        &self,
+        py: Python<'py>,
+        block_idx: usize,
+    ) -> PyResult<PyRawRgbBlock<'py>> {
+        let blk = py
+            .detach(|| self.inner.read_raw_rgb_block(block_idx))
+            .map_err(to_py_err)?;
+        let widths = blk.entries.iter().map(|e| e.width).collect();
+        let heights = blk.entries.iter().map(|e| e.height).collect();
+        let labels = blk.entries.iter().map(|e| e.label).collect();
+        let offsets = blk.entries.iter().map(|e| e.offset).collect();
+        Ok((
+            widths,
+            heights,
+            labels,
+            offsets,
+            PyBytes::new(py, &blk.payload),
         ))
     }
 

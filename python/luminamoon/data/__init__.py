@@ -10,7 +10,7 @@ from .cleaner import TextCleaner, clean_batch, clean_text
 from .collate import create_resumable_collate
 from .dedup import StreamDeduplicator, hash_record
 from .fused import FusedPipeline, fused_process_batch
-from .lmst import LMST_EXTENSION, LMST_MAGIC, LMSTReader, LMSTWriter, is_lmst_file
+from .lune import LUNE_EXTENSION, LUNE_MAGIC, LuneReader, LuneWriter, is_lune_file
 from .loader import DataPipeline
 from .masker import PIIMasker, mask_pii
 from .minhash import MinHashDeduplicator, jaccard_similarity
@@ -30,10 +30,10 @@ __all__ = [
     "DataPipeline",
     "FusedPipeline",
     "HashPinFilter",
-    "LMST_EXTENSION",
-    "LMST_MAGIC",
-    "LMSTReader",
-    "LMSTWriter",
+    "LUNE_EXTENSION",
+    "LUNE_MAGIC",
+    "LuneReader",
+    "LuneWriter",
     "LuneString",
     "MinHashDeduplicator",
     "PIIMasker",
@@ -56,7 +56,7 @@ __all__ = [
     "fused_process_batch",
     "hash_record",
     "is_high_quality",
-    "is_lmst_file",
+    "is_lune_file",
     "jaccard_similarity",
     "loader",
     "mask_pii",

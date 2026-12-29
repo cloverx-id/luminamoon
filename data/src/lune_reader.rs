@@ -1,4 +1,4 @@
-//! Lock-free positional random-access reader for `.lmst` / `.stringtensor` LMST containers.
+//! Lock-free positional random-access reader for `.lune` Lune containers.
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -6,53 +6,54 @@ use std::path::{Path, PathBuf};
 use rayon::prelude::*;
 
 use crate::error::{DataLoaderError, Result};
-use crate::lmst_codec::{LmstCodec, LmstModality, decompress_block};
-use crate::lmst_wire::{
-    LMST_HEADER_BYTES, LMST_INDEX_ENTRY_BYTES, LmstBlockIndex, LmstHeader, LmstMultimodalBlock,
-    LmstTokenDtype, crc32_of, decode_header, unpack_bytes_stream, unpack_token_stream_raw,
+use crate::lune_codec::{LuneCodec, LuneModality, decompress_block};
+use crate::lune_raw_rgb::{LuneRawRgbBlock, unpack_raw_rgb_stream};
+use crate::lune_wire::{
+    LUNE_HEADER_BYTES, LUNE_INDEX_ENTRY_BYTES, LuneBlockIndex, LuneHeader, LuneMultimodalBlock,
+    LuneTokenDtype, crc32_of, decode_header, unpack_bytes_stream, unpack_token_stream_raw,
     unpack_token_stream_u32,
 };
 use crate::string_tensor::StringTensor;
 
-/// Returns `true` if `path` starts with the valid 64-byte LMST magic header and CRC32.
-pub fn is_lmst_file<P: AsRef<Path>>(path: P) -> bool {
+/// Returns `true` if `path` starts with the valid 64-byte Lune magic header and CRC32.
+pub fn is_lune_file<P: AsRef<Path>>(path: P) -> bool {
     let Ok(file) = File::open(path) else {
         return false;
     };
-    let mut hdr = [0u8; LMST_HEADER_BYTES];
+    let mut hdr = [0u8; LUNE_HEADER_BYTES];
     read_exact_at(&file, 0, &mut hdr).is_ok() && decode_header(&hdr).is_ok()
 }
 
-/// Lock-free random-access reader for `.lmst` / `.stringtensor` LMST files.
-pub struct LmstReader {
+/// Lock-free random-access reader for `.lune` Lune files.
+pub struct LuneReader {
     path: PathBuf,
     file: File,
-    header: LmstHeader,
-    index: Vec<LmstBlockIndex>,
+    header: LuneHeader,
+    index: Vec<LuneBlockIndex>,
     metadata: Option<String>,
 }
 
-impl LmstReader {
+impl LuneReader {
     pub fn open<P: AsRef<Path>>(path: P) -> Result<Self> {
         let path_buf = path.as_ref().to_path_buf();
         let file = File::open(&path_buf).map_err(DataLoaderError::Io)?;
         let file_len = file.metadata().map_err(DataLoaderError::Io)?.len();
-        if file_len < LMST_HEADER_BYTES as u64 {
+        if file_len < LUNE_HEADER_BYTES as u64 {
             return Err(DataLoaderError::InvalidConfig(
-                "File too small to be a valid LMST container".into(),
+                "File too small to be a valid Lune container".into(),
             ));
         }
-        let mut hdr_buf = [0u8; LMST_HEADER_BYTES];
+        let mut hdr_buf = [0u8; LUNE_HEADER_BYTES];
         read_exact_at(&file, 0, &mut hdr_buf)?;
         let header = decode_header(&hdr_buf)?;
 
         let idx_bytes_len = (header.num_blocks as usize)
-            .checked_mul(LMST_INDEX_ENTRY_BYTES)
+            .checked_mul(LUNE_INDEX_ENTRY_BYTES)
             .and_then(|v| v.checked_add(4))
-            .ok_or_else(|| DataLoaderError::InvalidConfig("LMST index size overflow".into()))?;
+            .ok_or_else(|| DataLoaderError::InvalidConfig("Lune index size overflow".into()))?;
         if header.index_offset + idx_bytes_len as u64 > file_len {
             return Err(DataLoaderError::InvalidConfig(
-                "LMST index footer truncated".into(),
+                "Lune index footer truncated".into(),
             ));
         }
         let mut idx_buf = vec![0u8; idx_bytes_len];
@@ -61,21 +62,21 @@ impl LmstReader {
         let want_crc = u32::from_le_bytes(idx_buf[idx_bytes_len - 4..].try_into().unwrap());
         if crc32_of(body) != want_crc {
             return Err(DataLoaderError::InvalidConfig(
-                "LMST index footer CRC32 mismatch".into(),
+                "Lune index footer CRC32 mismatch".into(),
             ));
         }
 
         let mut index = Vec::with_capacity(header.num_blocks as usize);
-        for chunk in body.as_chunks::<LMST_INDEX_ENTRY_BYTES>().0 {
-            index.push(LmstBlockIndex {
+        for chunk in body.as_chunks::<LUNE_INDEX_ENTRY_BYTES>().0 {
+            index.push(LuneBlockIndex {
                 block_offset: u64::from_le_bytes(chunk[0..8].try_into().unwrap()),
                 stored_len: u32::from_le_bytes(chunk[8..12].try_into().unwrap()),
                 raw_len: u32::from_le_bytes(chunk[12..16].try_into().unwrap()),
                 row_start: u64::from_le_bytes(chunk[16..24].try_into().unwrap()),
                 row_count: u32::from_le_bytes(chunk[24..28].try_into().unwrap()),
                 crc32: u32::from_le_bytes(chunk[28..32].try_into().unwrap()),
-                codec: LmstCodec::from_u8(chunk[32])?,
-                modality: LmstModality::from_u8(chunk[33])?,
+                codec: LuneCodec::from_u8(chunk[32])?,
+                modality: LuneModality::from_u8(chunk[33])?,
                 flags: u16::from_le_bytes(chunk[34..36].try_into().unwrap()),
             });
         }
@@ -85,7 +86,7 @@ impl LmstReader {
             read_exact_at(&file, header.metadata_offset, &mut mbuf)?;
             Some(
                 String::from_utf8(mbuf)
-                    .map_err(|_| DataLoaderError::InvalidConfig("Non-UTF8 LMST metadata".into()))?,
+                    .map_err(|_| DataLoaderError::InvalidConfig("Non-UTF8 Lune metadata".into()))?,
             )
         } else {
             None
@@ -100,7 +101,7 @@ impl LmstReader {
         })
     }
 
-    pub fn header(&self) -> &LmstHeader {
+    pub fn header(&self) -> &LuneHeader {
         &self.header
     }
     pub fn num_blocks(&self) -> usize {
@@ -112,7 +113,7 @@ impl LmstReader {
     pub fn metadata(&self) -> Option<&str> {
         self.metadata.as_deref()
     }
-    pub fn block_info(&self, idx: usize) -> Option<LmstBlockIndex> {
+    pub fn block_info(&self, idx: usize) -> Option<LuneBlockIndex> {
         self.index.get(idx).copied()
     }
 
@@ -120,22 +121,22 @@ impl LmstReader {
         &self,
         file: &File,
         block_idx: usize,
-    ) -> Result<(Vec<u8>, LmstBlockIndex)> {
+    ) -> Result<(Vec<u8>, LuneBlockIndex)> {
         let entry = *self.index.get(block_idx).ok_or_else(|| {
-            DataLoaderError::InvalidConfig(format!("LMST block index {block_idx} out of range"))
+            DataLoaderError::InvalidConfig(format!("Lune block index {block_idx} out of range"))
         })?;
         let mut stored = vec![0u8; entry.stored_len as usize];
         read_exact_at(file, entry.block_offset, &mut stored)?;
         if crc32_of(&stored) != entry.crc32 {
             return Err(DataLoaderError::InvalidConfig(format!(
-                "LMST block {block_idx} CRC32 checksum mismatch"
+                "Lune block {block_idx} CRC32 checksum mismatch"
             )));
         }
         let raw = decompress_block(&stored, entry.raw_len as usize, entry.codec)?;
         Ok((raw, entry))
     }
 
-    fn read_raw_block(&self, block_idx: usize) -> Result<(Vec<u8>, LmstBlockIndex)> {
+    fn read_raw_block(&self, block_idx: usize) -> Result<(Vec<u8>, LuneBlockIndex)> {
         self.read_raw_block_from(&self.file, block_idx)
     }
 
@@ -233,13 +234,13 @@ impl LmstReader {
             .map(|&c| u32::from_le_bytes(c))
             .collect();
         let ids = match dtype {
-            LmstTokenDtype::U16 => ids_le
+            LuneTokenDtype::U16 => ids_le
                 .as_chunks::<2>()
                 .0
                 .iter()
                 .map(|&c| u16::from_le_bytes(c))
                 .collect(),
-            LmstTokenDtype::U32 => ids_le
+            LuneTokenDtype::U32 => ids_le
                 .as_chunks::<4>()
                 .0
                 .iter()
@@ -260,17 +261,22 @@ impl LmstReader {
     pub fn read_token_block_buffers(
         &self,
         block_idx: usize,
-    ) -> Result<(Vec<u8>, Vec<u8>, LmstTokenDtype)> {
+    ) -> Result<(Vec<u8>, Vec<u8>, LuneTokenDtype)> {
         let (raw, entry) = self.read_raw_block(block_idx)?;
         let (ids_le, offsets_le, dtype) = unpack_token_stream_raw(&raw, entry.flags)?;
         Ok((ids_le.to_vec(), offsets_le.to_vec(), dtype))
     }
 
-    pub fn read_multimodal_block(&self, block_idx: usize) -> Result<LmstMultimodalBlock> {
+    pub fn read_raw_rgb_block(&self, block_idx: usize) -> Result<LuneRawRgbBlock> {
+        let (raw, _) = self.read_raw_block(block_idx)?;
+        unpack_raw_rgb_stream(&raw)
+    }
+
+    pub fn read_multimodal_block(&self, block_idx: usize) -> Result<LuneMultimodalBlock> {
         let (raw, entry) = self.read_raw_block(block_idx)?;
         if raw.len() < 16 {
             return Err(DataLoaderError::InvalidConfig(
-                "Truncated multimodal LMST block".into(),
+                "Truncated multimodal Lune block".into(),
             ));
         }
         let t_len = u32::from_le_bytes(raw[4..8].try_into().unwrap()) as usize;
@@ -278,7 +284,7 @@ impl LmstReader {
         let k_len = u32::from_le_bytes(raw[12..16].try_into().unwrap()) as usize;
         if 16 + t_len + i_len + k_len != raw.len() {
             return Err(DataLoaderError::InvalidConfig(
-                "Corrupt multimodal LMST block lengths".into(),
+                "Corrupt multimodal Lune block lengths".into(),
             ));
         }
         let (t_off, t_pay) = unpack_bytes_stream(&raw[16..16 + t_len])?;
@@ -290,7 +296,7 @@ impl LmstReader {
         }
         let (token_ids, token_offsets, token_dtype) =
             unpack_token_stream_u32(&raw[16 + t_len + i_len..], entry.flags)?;
-        Ok(LmstMultimodalBlock {
+        Ok(LuneMultimodalBlock {
             texts,
             images,
             token_ids,
@@ -307,7 +313,7 @@ pub(crate) fn read_exact_at(file: &File, mut offset: u64, mut buf: &mut [u8]) ->
         let n = file.seek_read(buf, offset).map_err(DataLoaderError::Io)?;
         if n == 0 {
             return Err(DataLoaderError::InvalidConfig(
-                "Unexpected EOF in LMST".into(),
+                "Unexpected EOF in Lune".into(),
             ));
         }
         offset += n as u64;
@@ -323,7 +329,7 @@ pub(crate) fn read_exact_at(file: &File, mut offset: u64, mut buf: &mut [u8]) ->
         let n = file.read_at(buf, offset).map_err(DataLoaderError::Io)?;
         if n == 0 {
             return Err(DataLoaderError::InvalidConfig(
-                "Unexpected EOF in LMST".into(),
+                "Unexpected EOF in Lune".into(),
             ));
         }
         offset += n as u64;
