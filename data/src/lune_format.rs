@@ -4,6 +4,9 @@
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 use rayon::prelude::*;
 
@@ -19,7 +22,7 @@ pub use crate::lune_wire::{
 };
 use crate::lune_wire::{
     crc32_of, encode_header, pack_bytes_stream, pack_token_bytes_stream, pack_u16_stream,
-    pack_u32_stream, validate_token_offsets, validate_token_offsets_bytes,
+    pack_u32_stream, validate_token_offsets, validate_token_offsets_bytes, write_exact_at,
 };
 use crate::string_tensor::StringTensor;
 
@@ -50,14 +53,12 @@ impl LuneWriter {
             fs::create_dir_all(parent).map_err(DataLoaderError::Io)?;
         }
         let pid = std::process::id();
-        let tmp_name = format!(
-            "{}.tmp.{pid}",
-            target_path
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or("lune")
-        );
-        let tmp_path = target_path.with_file_name(tmp_name);
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let stem = target_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("lune");
+        let tmp_path = target_path.with_file_name(format!("{stem}.tmp.{pid}.{seq}"));
         let file = File::create(&tmp_path).map_err(DataLoaderError::Io)?;
         let mut writer = BufWriter::with_capacity(256 * 1024, file);
         // Reserve 64-byte header placeholder; overwritten atomically on finish().
@@ -101,6 +102,12 @@ impl LuneWriter {
             .map(|st| {
                 let (offsets, payload) = st.try_to_gpu_buffers()?;
                 let raw = pack_bytes_stream(&offsets, &payload);
+                if raw.len() > MAX_BLOCK_RAW_BYTES {
+                    return Err(DataLoaderError::InvalidConfig(format!(
+                        "Lune raw block ({} bytes) exceeds safety cap ({MAX_BLOCK_RAW_BYTES} bytes)",
+                        raw.len()
+                    )));
+                }
                 let raw_len = u32::try_from(raw.len()).map_err(|_| {
                     DataLoaderError::InvalidConfig("Lune raw block exceeds 4 GiB".into())
                 })?;
@@ -413,35 +420,17 @@ impl LuneWriter {
         write_exact_at(&file, 0, &hdr)?;
         file.sync_all().map_err(DataLoaderError::Io)?;
         drop(file);
-
-        if self.target_path.exists() {
-            let _ = fs::remove_file(&self.target_path);
-        }
         fs::rename(&self.tmp_path, &self.target_path).map_err(DataLoaderError::Io)?;
         Ok(self.total_rows)
     }
 }
 
-#[cfg(windows)]
-fn write_exact_at(file: &File, mut offset: u64, mut buf: &[u8]) -> Result<()> {
-    use std::os::windows::fs::FileExt;
-    while !buf.is_empty() {
-        let n = file.seek_write(buf, offset).map_err(DataLoaderError::Io)?;
-        offset += n as u64;
-        buf = &buf[n..];
+impl Drop for LuneWriter {
+    fn drop(&mut self) {
+        if self.writer.take().is_some() {
+            let _ = fs::remove_file(&self.tmp_path);
+        }
     }
-    Ok(())
-}
-
-#[cfg(unix)]
-fn write_exact_at(file: &File, mut offset: u64, mut buf: &[u8]) -> Result<()> {
-    use std::os::unix::fs::FileExt;
-    while !buf.is_empty() {
-        let n = file.write_at(buf, offset).map_err(DataLoaderError::Io)?;
-        offset += n as u64;
-        buf = &buf[n..];
-    }
-    Ok(())
 }
 
 #[cfg(test)]

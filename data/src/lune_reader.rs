@@ -6,7 +6,10 @@ use std::path::{Path, PathBuf};
 use rayon::prelude::*;
 
 use crate::error::{DataLoaderError, Result};
-use crate::lune_codec::{LuneCodec, LuneModality, decompress_block};
+use crate::lune_codec::{LuneCodec, LuneModality, MAX_BLOCK_RAW_BYTES, decompress_block};
+
+/// Maximum allowed JSON metadata size in a `.lune` header (16 MiB).
+pub const MAX_METADATA_BYTES: usize = 16 * 1024 * 1024;
 use crate::lune_raw_rgb::{LuneRawRgbBlock, unpack_raw_rgb_stream};
 use crate::lune_wire::{
     LUNE_HEADER_BYTES, LUNE_INDEX_ENTRY_BYTES, LuneBlockIndex, LuneHeader, LuneMultimodalBlock,
@@ -24,10 +27,11 @@ pub fn is_lune_file<P: AsRef<Path>>(path: P) -> bool {
     read_exact_at(&file, 0, &mut hdr).is_ok() && decode_header(&hdr).is_ok()
 }
 
-/// Lock-free random-access reader for `.lune` Lune files.
+/// Block-indexed random-access reader for `.lune` files.
 pub struct LuneReader {
     path: PathBuf,
     file: File,
+    file_len: u64,
     header: LuneHeader,
     index: Vec<LuneBlockIndex>,
     metadata: Option<String>,
@@ -51,9 +55,13 @@ impl LuneReader {
             .checked_mul(LUNE_INDEX_ENTRY_BYTES)
             .and_then(|v| v.checked_add(4))
             .ok_or_else(|| DataLoaderError::InvalidConfig("Lune index size overflow".into()))?;
-        if header.index_offset + idx_bytes_len as u64 > file_len {
+        if header
+            .index_offset
+            .checked_add(idx_bytes_len as u64)
+            .is_none_or(|end| end > file_len)
+        {
             return Err(DataLoaderError::InvalidConfig(
-                "Lune index footer truncated".into(),
+                "Lune index footer truncated or out of bounds".into(),
             ));
         }
         let mut idx_buf = vec![0u8; idx_bytes_len];
@@ -82,7 +90,22 @@ impl LuneReader {
         }
 
         let metadata = if header.metadata_len > 0 {
-            let mut mbuf = vec![0u8; header.metadata_len as usize];
+            let meta_len = header.metadata_len as usize;
+            if meta_len > MAX_METADATA_BYTES {
+                return Err(DataLoaderError::InvalidConfig(format!(
+                    "Lune metadata size ({meta_len} bytes) exceeds limit ({MAX_METADATA_BYTES} bytes)"
+                )));
+            }
+            if header
+                .metadata_offset
+                .checked_add(header.metadata_len as u64)
+                .is_none_or(|end| end > file_len)
+            {
+                return Err(DataLoaderError::InvalidConfig(
+                    "Lune metadata section truncated or out of bounds".into(),
+                ));
+            }
+            let mut mbuf = vec![0u8; meta_len];
             read_exact_at(&file, header.metadata_offset, &mut mbuf)?;
             Some(
                 String::from_utf8(mbuf)
@@ -95,6 +118,7 @@ impl LuneReader {
         Ok(Self {
             path: path_buf,
             file,
+            file_len,
             header,
             index,
             metadata,
@@ -125,7 +149,22 @@ impl LuneReader {
         let entry = *self.index.get(block_idx).ok_or_else(|| {
             DataLoaderError::InvalidConfig(format!("Lune block index {block_idx} out of range"))
         })?;
-        let mut stored = vec![0u8; entry.stored_len as usize];
+        let stored_len = entry.stored_len as usize;
+        if stored_len > MAX_BLOCK_RAW_BYTES {
+            return Err(DataLoaderError::InvalidConfig(format!(
+                "Lune block {block_idx} stored size ({stored_len} bytes) exceeds limit ({MAX_BLOCK_RAW_BYTES} bytes)"
+            )));
+        }
+        if entry
+            .block_offset
+            .checked_add(entry.stored_len as u64)
+            .is_none_or(|end| end > self.file_len)
+        {
+            return Err(DataLoaderError::InvalidConfig(format!(
+                "Lune block {block_idx} range exceeds file size"
+            )));
+        }
+        let mut stored = vec![0u8; stored_len];
         read_exact_at(file, entry.block_offset, &mut stored)?;
         if crc32_of(&stored) != entry.crc32 {
             return Err(DataLoaderError::InvalidConfig(format!(
@@ -188,10 +227,12 @@ impl LuneReader {
         if count == 0 || row_start >= self.header.total_rows {
             return StringTensor::try_from_strings(Vec::<String>::new());
         }
-        let end_row = (row_start + count as u64).min(self.header.total_rows);
+        let end_row = row_start
+            .saturating_add(count as u64)
+            .min(self.header.total_rows);
         let mut bi = self
             .index
-            .partition_point(|e| e.row_start + e.row_count as u64 <= row_start);
+            .partition_point(|e| e.row_start.saturating_add(e.row_count as u64) <= row_start);
         let mut out = Vec::with_capacity((end_row - row_start) as usize);
         while bi < self.index.len() && self.index[bi].row_start < end_row {
             let entry = self.index[bi];

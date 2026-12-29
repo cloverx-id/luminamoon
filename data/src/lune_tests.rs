@@ -273,3 +273,48 @@ fn lune_raw_rgb_image_block_roundtrip() {
 
     let _ = fs::remove_file(&path);
 }
+
+#[test]
+fn lune_security_bounds_and_drop_cleanup() {
+    use crate::lune_wire::unpack_bytes_stream;
+
+    // 1. Non-monotonic offsets [10, 5, 0] must return Err, never panic.
+    let mut bad = Vec::new();
+    bad.extend_from_slice(&3u32.to_le_bytes());
+    for off in [10u32, 5, 0] {
+        bad.extend_from_slice(&off.to_le_bytes());
+    }
+    bad.extend_from_slice(&[0u8; 12]);
+    assert!(unpack_bytes_stream(&bad).is_err());
+
+    // 2. read_text_slice(1, usize::MAX) must saturate cleanly without overflow panic.
+    let path = temp_file("bounds_slice.lune");
+    let _ = fs::remove_file(&path);
+    {
+        let mut w = LuneWriter::create(&path, LuneModality::Text, LuneCodec::None, None).unwrap();
+        w.write_text_slice(&["alpha", "beta"]).unwrap();
+        w.finish().unwrap();
+    }
+    let r = LuneReader::open(&path).unwrap();
+    let sliced = r.read_text_slice(1, usize::MAX).unwrap();
+    assert_eq!(sliced.to_vec(), vec!["beta"]);
+
+    // 3. Dropping an unfinished writer removes its staged temp file.
+    let tmp_check = temp_file("dropped_writer.lune");
+    let parent = tmp_check.parent().unwrap().to_path_buf();
+    {
+        let _w = LuneWriter::create(&tmp_check, LuneModality::Text, LuneCodec::None, None).unwrap();
+    }
+    assert!(!tmp_check.exists());
+    let leftover = fs::read_dir(&parent)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .any(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with("dropped_writer.lune.tmp.")
+        });
+    assert!(!leftover, "staged temp file must be cleaned up on Drop");
+
+    let _ = fs::remove_file(&path);
+}

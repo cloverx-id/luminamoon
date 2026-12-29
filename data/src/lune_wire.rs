@@ -251,12 +251,14 @@ pub(crate) fn unpack_bytes_stream(raw: &[u8]) -> Result<(Vec<u32>, &[u8])> {
         .map(|&c| u32::from_le_bytes(c))
         .collect();
     let payload = &raw[off_end..];
-    if let Some(&last) = offsets.last()
-        && last as usize > payload.len()
-    {
-        return Err(DataLoaderError::InvalidConfig(
-            "Lune offset exceeds payload length".into(),
-        ));
+    let mut prev = 0u32;
+    for &off in &offsets {
+        if off < prev || off as usize > payload.len() {
+            return Err(DataLoaderError::InvalidConfig(
+                "Lune byte stream offsets must be non-decreasing and within payload bounds".into(),
+            ));
+        }
+        prev = off;
     }
     Ok((offsets, payload))
 }
@@ -339,4 +341,26 @@ pub(crate) fn unpack_token_stream_u32(
             .collect(),
     };
     Ok((ids, offsets, dtype))
+}
+
+#[cfg(windows)]
+pub(crate) fn write_exact_at(file: &std::fs::File, mut offset: u64, mut buf: &[u8]) -> Result<()> {
+    use std::os::windows::fs::FileExt;
+    while !buf.is_empty() {
+        let n = file.seek_write(buf, offset).map_err(DataLoaderError::Io)?;
+        offset += n as u64;
+        buf = &buf[n..];
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+pub(crate) fn write_exact_at(file: &std::fs::File, mut offset: u64, mut buf: &[u8]) -> Result<()> {
+    use std::os::unix::fs::FileExt;
+    while !buf.is_empty() {
+        let n = file.write_at(buf, offset).map_err(DataLoaderError::Io)?;
+        offset += n as u64;
+        buf = &buf[n..];
+    }
+    Ok(())
 }
