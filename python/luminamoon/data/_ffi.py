@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from ._stubs import (
+        LuneString,
         MinHashDeduplicator,
         QualityFilter,
         StateTracker,
@@ -57,7 +58,8 @@ else:
         StateTracker = _rs_mod.StateTracker
         QualityFilter = _rs_mod.QualityFilter
         MinHashDeduplicator = _rs_mod.MinHashDeduplicator
-        StringTensor = _rs_mod.StringTensor
+        LuneString = getattr(_rs_mod, "LuneString", _rs_mod.StringTensor)
+        StringTensor = LuneString
         dataloader_cpu_isa = _rs_mod.dataloader_cpu_isa
         suggest_closest_matches = _rs_mod.suggest_closest_matches
         serialize_table_to_bytes = _rs_mod.serialize_table_to_bytes
@@ -73,6 +75,7 @@ else:
             exc,
         )
         from .fallbacks import (
+            LuneString,
             MinHashDeduplicator,
             QualityFilter,
             StateTracker,
@@ -89,6 +92,7 @@ else:
         )
 
 __all__ = [
+    "LuneString",
     "MinHashDeduplicator",
     "QualityFilter",
     "StateTracker",
