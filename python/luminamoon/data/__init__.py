@@ -23,12 +23,13 @@ from .serialization import (
     serialize_to_jsonl,
     serialize_to_parquet,
 )
-from .string_tensor import StringTensor
+from .lune_string import LuneString, StringTensor
 
 __all__ = [
     "DataPipeline",
     "FusedPipeline",
     "HashPinFilter",
+    "LuneString",
     "MinHashDeduplicator",
     "PIIMasker",
     "QualityFilter",
