@@ -81,9 +81,14 @@ class ImageShardReader:
         batch = len(idx_list)
 
         if out is not None:
-            if out.dtype != torch.uint8 or not out.is_contiguous() or tuple(out.shape) != (batch, out_h, out_w, 3):
+            if (
+                out.device.type != "cpu"
+                or out.dtype != torch.uint8
+                or not out.is_contiguous()
+                or tuple(out.shape) != (batch, out_h, out_w, 3)
+            ):
                 raise ValueError(
-                    f"out buffer must be contiguous uint8 of shape {(batch, out_h, out_w, 3)}"
+                    f"out buffer must be a contiguous CPU uint8 tensor of shape {(batch, out_h, out_w, 3)}"
                 )
             buf = out
         else:

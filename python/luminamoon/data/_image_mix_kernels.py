@@ -216,7 +216,7 @@ def fused_mixup_cutmix(
 
         if (
             _rust_cutmix_cpu is not None
-            and not images.is_cuda
+            and images.device.type == "cpu"
             and (is_nhwc or images.is_contiguous())
         ):
             out = torch.empty_like(images)
@@ -252,7 +252,7 @@ def fused_mixup_cutmix(
 
     if (
         _rust_mixup_cpu is not None
-        and not images.is_cuda
+        and images.device.type == "cpu"
         and (is_nhwc or images.is_contiguous())
         and images.dtype in (torch.float32, torch.bfloat16)
     ):

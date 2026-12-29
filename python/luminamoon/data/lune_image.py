@@ -188,10 +188,15 @@ class LuneImage:
             raise ValueError(f"Unsupported layout '{layout}'. Expected 'nhwc' or 'nchw'.")
 
         if out is not None:
-            if out.dtype != torch.uint8 or not out.is_contiguous() or tuple(out.shape) != (batch, out_h, out_w, 3):
+            if (
+                out.device.type != "cpu"
+                or out.dtype != torch.uint8
+                or not out.is_contiguous()
+                or tuple(out.shape) != (batch, out_h, out_w, 3)
+            ):
                 raise ValueError(
-                    f"out buffer must be contiguous uint8 of shape {(batch, out_h, out_w, 3)}, "
-                    f"got {out.dtype} {tuple(out.shape)}"
+                    f"out buffer must be a contiguous CPU uint8 tensor of shape {(batch, out_h, out_w, 3)}, "
+                    f"got {out.device} {out.dtype} {tuple(out.shape)}"
                 )
             buf = out
         else:

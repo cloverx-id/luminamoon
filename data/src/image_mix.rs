@@ -53,6 +53,16 @@ pub fn fused_mixup_cpu(
     if batch == 0 || sample_elems == 0 {
         return Ok(());
     }
+    let req_align = if dtype_code == 0 {
+        std::mem::align_of::<f32>()
+    } else {
+        std::mem::align_of::<u16>()
+    };
+    if src.as_ptr().align_offset(req_align) != 0 || dst.as_ptr().align_offset(req_align) != 0 {
+        return Err(DataLoaderError::InvalidConfig(format!(
+            "MixUp buffers must be {req_align}-byte aligned"
+        )));
+    }
 
     let one_minus = 1.0f32 - lam;
     if dtype_code == 0 {
@@ -125,6 +135,11 @@ pub fn fused_cutmix_cpu(
             "CutMix buffer size mismatch: src={}, dst={}, expected={expected}",
             src.len(),
             dst.len()
+        )));
+    }
+    if y1 > y2 || y2 > height || x1 > x2 || x2 > width {
+        return Err(DataLoaderError::InvalidConfig(format!(
+            "Invalid CutMix box y=[{y1}..{y2}], x=[{x1}..{x2}] for image {height}x{width}"
         )));
     }
     if batch == 0 || sample_bytes == 0 {

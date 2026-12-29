@@ -26,6 +26,10 @@ def _detect_format(blob: bytes) -> str:
         return "jpeg"
     if len(blob) >= 8 and blob[:8] == b"\x89PNG\r\n\x1a\n":
         return "png"
+    if len(blob) >= 12 and blob[:4] == b"RIFF" and blob[8:12] == b"WEBP":
+        return "webp"
+    if len(blob) >= 2 and blob[:2] == b"BM":
+        return "bmp"
     return "unknown"
 
 
@@ -219,8 +223,32 @@ class LuneImage:
         return LuneImage(b"".join(chunks), shapes, offsets, uniform)
 
     @staticmethod
+    def from_uniform_ptr(
+        src_ptr: int,
+        src_len: int,
+        batch: int,
+        height: int,
+        width: int,
+    ) -> LuneImage:
+        expected = batch * height * width * 3
+        if src_len != expected:
+            raise ValueError(f"Expected {expected} RGB bytes, got {src_len}")
+        if expected == 0:
+            return LuneImage(b"", [], [], None)
+        if src_ptr == 0:
+            raise ValueError("src_ptr must not be null")
+        raw = ctypes.string_at(src_ptr, expected)
+        stride = height * width * 3
+        shapes = [(height, width, 3)] * batch
+        offsets = [i * stride for i in range(batch)]
+        return LuneImage(raw, shapes, offsets, (batch, height, width, 3))
+
+    @staticmethod
     def decode_resize_files(paths: Sequence[str], *args: Any, **kwargs: Any) -> LuneImage:
-        blobs = [open(p, "rb").read() for p in paths]
+        blobs: list[bytes] = []
+        for p in paths:
+            with open(p, "rb") as f:
+                blobs.append(f.read())
         return LuneImage.decode_resize_batch(blobs, *args, **kwargs)
 
     @staticmethod
@@ -246,7 +274,10 @@ class LuneImage:
         *args: Any,
         **kwargs: Any,
     ) -> None:
-        blobs = [open(p, "rb").read() for p in paths]
+        blobs: list[bytes] = []
+        for p in paths:
+            with open(p, "rb") as f:
+                blobs.append(f.read())
         LuneImage.decode_resize_into(blobs, dst_ptr, dst_len, out_h, out_w, *args, **kwargs)
 
     def resize(

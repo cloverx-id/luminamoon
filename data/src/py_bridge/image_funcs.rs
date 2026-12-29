@@ -71,6 +71,16 @@ pub fn dhash_hamming(a: u64, b: u64) -> u32 {
     dhash_hamming_distance(a, b)
 }
 
+fn ranges_overlap(a_ptr: usize, a_len: usize, b_ptr: usize, b_len: usize) -> bool {
+    if a_len == 0 || b_len == 0 {
+        return false;
+    }
+    let (Some(a_end), Some(b_end)) = (a_ptr.checked_add(a_len), b_ptr.checked_add(b_len)) else {
+        return true;
+    };
+    a_ptr < b_end && b_ptr < a_end
+}
+
 #[pyfunction]
 #[pyo3(signature = (src_ptr, src_len, dst_ptr, dst_len, flip_ptr, flip_len, batch, height, width, scale0, scale1, scale2, bias0, bias1, bias2, out_mode, patch_size, out_dtype))]
 #[allow(clippy::too_many_arguments)]
@@ -106,6 +116,13 @@ pub fn fused_image_preprocess_cpu(
     if flip_len > 0 && flip_ptr == 0 {
         return Err(PyValueError::new_err(
             "flip_ptr must not be null when flip_len > 0",
+        ));
+    }
+    if ranges_overlap(src_ptr, src_len, dst_ptr, dst_len)
+        || ranges_overlap(flip_ptr, flip_len, dst_ptr, dst_len)
+    {
+        return Err(PyValueError::new_err(
+            "src/flip and dst buffers must not overlap",
         ));
     }
     py.detach(|| {
@@ -154,6 +171,11 @@ pub fn fused_mixup_cpu(
             "src_ptr and dst_ptr must not be null",
         ));
     }
+    if ranges_overlap(src_ptr, nbytes, dst_ptr, nbytes) {
+        return Err(PyValueError::new_err(
+            "src and dst buffers must not overlap",
+        ));
+    }
     py.detach(|| {
         let src = unsafe { std::slice::from_raw_parts(src_ptr as *const u8, nbytes) };
         let dst = unsafe { std::slice::from_raw_parts_mut(dst_ptr as *mut u8, nbytes) };
@@ -186,6 +208,11 @@ pub fn fused_cutmix_cpu(
     if src_ptr == 0 || dst_ptr == 0 {
         return Err(PyValueError::new_err(
             "src_ptr and dst_ptr must not be null",
+        ));
+    }
+    if ranges_overlap(src_ptr, nbytes, dst_ptr, nbytes) {
+        return Err(PyValueError::new_err(
+            "src and dst buffers must not overlap",
         ));
     }
     py.detach(|| {

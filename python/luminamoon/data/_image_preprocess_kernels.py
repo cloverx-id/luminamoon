@@ -269,7 +269,7 @@ def fused_image_preprocess(
     # Fast Rust Rayon LUT single-pass CPU path for uint8 NHWC -> float32/bfloat16.
     if (
         _rust_image_preprocess_cpu is not None
-        and not images.is_cuda
+        and images.device.type == "cpu"
         and images.dtype == torch.uint8
         and is_nhwc
         and images.is_contiguous()

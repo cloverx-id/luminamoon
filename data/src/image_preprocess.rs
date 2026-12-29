@@ -73,6 +73,11 @@ pub fn fused_image_preprocess_u8_cpu(
             fm.len()
         )));
     }
+    if out_mode > 2 {
+        return Err(DataLoaderError::InvalidConfig(format!(
+            "Unsupported out_mode {out_mode} (expected 0=nhwc, 1=nchw, 2=patch)"
+        )));
+    }
     if out_mode == 2
         && (patch_size == 0
             || !height.is_multiple_of(patch_size)
@@ -84,6 +89,16 @@ pub fn fused_image_preprocess_u8_cpu(
     }
     if batch == 0 || hw == 0 {
         return Ok(());
+    }
+    let req_align = if out_dtype == 0 {
+        std::mem::align_of::<f32>()
+    } else {
+        std::mem::align_of::<u16>()
+    };
+    if dst.as_ptr().align_offset(req_align) != 0 {
+        return Err(DataLoaderError::InvalidConfig(format!(
+            "Preprocess destination buffer must be {req_align}-byte aligned"
+        )));
     }
 
     // Build 256-entry per-channel LUT so every pixel becomes 3 table lookups (no float math in inner loop).

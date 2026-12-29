@@ -145,6 +145,11 @@ impl ImageShardReader {
                 let blk = reader.read_raw_rgb_block(bi)?;
                 let base_off = full.len() as u64;
                 for e in blk.entries {
+                    if e.width == 0 || e.height == 0 {
+                        return Err(DataLoaderError::InvalidConfig(
+                            "Shard image dimensions must be positive".to_owned(),
+                        ));
+                    }
                     let offset = base_off.checked_add(e.offset).ok_or_else(|| {
                         DataLoaderError::InvalidConfig("Shard RAM offset overflow".to_owned())
                     })?;
@@ -159,7 +164,6 @@ impl ImageShardReader {
             }
             Some(full)
         } else {
-            let file = File::open(path).map_err(DataLoaderError::Io)?;
             for bi in 0..reader.num_blocks() {
                 let info = reader.block_info(bi).ok_or_else(|| {
                     DataLoaderError::InvalidConfig("Missing Lune block index entry".to_owned())
@@ -170,64 +174,38 @@ impl ImageShardReader {
                             .to_owned(),
                     ));
                 }
-                if info.stored_len < 4 {
-                    return Err(DataLoaderError::InvalidConfig(
-                        "Truncated raw_rgb Lune block".to_owned(),
-                    ));
-                }
-                let mut count_buf = [0u8; 4];
-                read_exact_at(&file, info.block_offset, &mut count_buf)?;
-                let n = u32::from_le_bytes(count_buf) as usize;
-                let table_bytes = n
-                    .checked_mul(LUNE_RAW_RGB_ENTRY_BYTES)
-                    .ok_or_else(|| DataLoaderError::InvalidConfig("Shard table overflow".into()))?;
+                // Verify block CRC32 and entry bounds via LuneReader, then drop pixel payload.
+                let blk = reader.read_raw_rgb_block(bi)?;
                 let payload_rel = 4usize
-                    .checked_add(table_bytes)
+                    .checked_add(
+                        blk.entries
+                            .len()
+                            .checked_mul(LUNE_RAW_RGB_ENTRY_BYTES)
+                            .ok_or_else(|| {
+                                DataLoaderError::InvalidConfig("Shard table overflow".into())
+                            })?,
+                    )
                     .ok_or_else(|| DataLoaderError::InvalidConfig("Shard table overflow".into()))?;
-                if payload_rel > info.stored_len as usize {
-                    return Err(DataLoaderError::InvalidConfig(
-                        "Truncated raw_rgb Lune block table".to_owned(),
-                    ));
-                }
-                let payload_len = (info.stored_len as usize) - payload_rel;
-                let mut table_buf = vec![0u8; table_bytes];
-                read_exact_at(&file, info.block_offset + 4, &mut table_buf)?;
                 let payload_file_off = info
                     .block_offset
                     .checked_add(payload_rel as u64)
                     .ok_or_else(|| {
                         DataLoaderError::InvalidConfig("Shard offset overflow".into())
                     })?;
-                for chunk in table_buf.as_chunks::<LUNE_RAW_RGB_ENTRY_BYTES>().0 {
-                    let rel_off = u64::from_le_bytes(chunk[0..8].try_into().unwrap());
-                    let width = u32::from_le_bytes(chunk[8..12].try_into().unwrap());
-                    let height = u32::from_le_bytes(chunk[12..16].try_into().unwrap());
-                    let label = i64::from_le_bytes(chunk[16..24].try_into().unwrap());
-                    let nbytes = (width as usize)
-                        .checked_mul(height as usize)
-                        .and_then(|v| v.checked_mul(3))
-                        .ok_or_else(|| {
-                            DataLoaderError::InvalidConfig("Shard image dimensions overflow".into())
-                        })?;
-                    let rel_usize = usize::try_from(rel_off).map_err(|_| {
-                        DataLoaderError::InvalidConfig("Shard entry offset overflow".into())
-                    })?;
-                    if rel_usize
-                        .checked_add(nbytes)
-                        .is_none_or(|end| end > payload_len)
-                    {
+                for e in blk.entries {
+                    if e.width == 0 || e.height == 0 {
                         return Err(DataLoaderError::InvalidConfig(
-                            "Shard image slice out of block bounds".to_owned(),
+                            "Shard image dimensions must be positive".to_owned(),
                         ));
                     }
-                    let file_off = payload_file_off.checked_add(rel_off).ok_or_else(|| {
+                    let file_off = payload_file_off.checked_add(e.offset).ok_or_else(|| {
                         DataLoaderError::InvalidConfig("Shard file offset overflow".into())
                     })?;
                     entries.push(ShardEntry {
                         offset: file_off,
-                        width,
-                        height,
-                        label,
+                        width: e.width,
+                        height: e.height,
+                        label: e.label,
                     });
                 }
             }
