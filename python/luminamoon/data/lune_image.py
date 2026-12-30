@@ -313,6 +313,8 @@ class LuneImage:
         import numpy as np
 
         if not self.is_uniform:
+            if len(self) == 0:
+                return np.empty((0, 0, 0, 3), dtype=np.uint8)
             raise ValueError(
                 "to_numpy() requires a uniform LuneImage. Call .resize((H, W)) first for ragged batches."
             )

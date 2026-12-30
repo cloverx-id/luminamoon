@@ -116,17 +116,65 @@ pub fn parse_hf_unigram_json(json_str: &str) -> Result<ParsedUnigramModel> {
         }
     }
 
+    let mut lowercase = false;
+    let mut remove_extra_whitespaces = false;
+    if let Some(norm) = root.get("normalizer") {
+        let norm_str = norm.to_string();
+        if norm_str.contains("\"Lowercase\"") {
+            lowercase = true;
+        }
+        if norm_str.contains("\"Replace\"") && norm_str.contains("\\\\s+") {
+            remove_extra_whitespaces = true;
+        }
+    }
+    let mut bos_id = None;
+    let mut eos_id = None;
+    if let Some(pp) = root.get("post_processor")
+        && pp.get("type").and_then(Value::as_str) == Some("TemplateProcessing")
+        && let Some(single) = pp.get("single").and_then(Value::as_array)
+        && let Some(st_map) = pp.get("special_tokens").and_then(Value::as_object)
+    {
+        let seq_pos = single.iter().position(|e| e.get("Sequence").is_some());
+        for (idx, item) in single.iter().enumerate() {
+            if let Some(key) = item
+                .get("SpecialToken")
+                .and_then(|s| s.get("id"))
+                .and_then(Value::as_str)
+                && let Some(id_u64) = st_map
+                    .get(key)
+                    .and_then(|v| v.get("ids"))
+                    .and_then(Value::as_array)
+                    .and_then(|a| a.first())
+                    .and_then(Value::as_u64)
+                && let Ok(id) = u32::try_from(id_u64)
+                && (id as usize) < pieces.len()
+            {
+                if seq_pos.is_some_and(|sp| idx < sp) && bos_id.is_none() {
+                    bos_id = Some(id);
+                } else if seq_pos.is_some_and(|sp| idx > sp) && eos_id.is_none() {
+                    eos_id = Some(id);
+                }
+            }
+        }
+    }
+    let pad_id = root
+        .get("padding")
+        .and_then(|p| p.get("pad_id"))
+        .and_then(Value::as_u64)
+        .and_then(|id| u32::try_from(id).ok())
+        .filter(|&id| (id as usize) < pieces.len());
+
     let cfg = UnigramConfig {
         add_dummy_prefix,
-        remove_extra_whitespaces: false,
+        remove_extra_whitespaces,
         escape_whitespaces,
-        lowercase: false,
+        lowercase,
         byte_fallback,
         split_digits,
         unk_id,
-        bos_id: None,
-        eos_id: None,
-        pad_id: None,
+        bos_id,
+        eos_id,
+        pad_id,
     };
     Ok(ParsedUnigramModel { pieces, cfg })
 }
@@ -153,6 +201,18 @@ pub fn export_hf_unigram_json(pieces: &[UnigramPiece], cfg: UnigramConfig) -> Re
             })
         })
         .collect();
+    let normalizer = match (cfg.remove_extra_whitespaces, cfg.lowercase) {
+        (true, true) => json!({
+            "type": "Sequence",
+            "normalizers": [
+                {"type": "Replace", "pattern": {"Regex": "\\s+"}, "content": " "},
+                {"type": "Lowercase"}
+            ]
+        }),
+        (true, false) => json!({"type": "Replace", "pattern": {"Regex": "\\s+"}, "content": " "}),
+        (false, true) => json!({"type": "Lowercase"}),
+        (false, false) => Value::Null,
+    };
     let prepend = if cfg.add_dummy_prefix {
         "always"
     } else {
@@ -174,10 +234,45 @@ pub fn export_hf_unigram_json(pieces: &[UnigramPiece], cfg: UnigramConfig) -> Re
         (false, true) => json!({"type": "Digits", "individual_digits": true}),
         (false, false) => Value::Null,
     };
+    let post_processor = if cfg.bos_id.is_some() || cfg.eos_id.is_some() {
+        let mut single = Vec::new();
+        let mut st_map = serde_json::Map::new();
+        if let Some(bid) = cfg.bos_id {
+            let tok = pieces.get(bid as usize).map_or("<s>", |p| p.piece.as_str());
+            single.push(json!({"SpecialToken": {"id": tok, "type_id": 0}}));
+            st_map.insert(
+                tok.to_owned(),
+                json!({"id": tok, "ids": [bid], "tokens": [tok]}),
+            );
+        }
+        single.push(json!({"Sequence": {"id": "A", "type_id": 0}}));
+        if let Some(eid) = cfg.eos_id {
+            let tok = pieces
+                .get(eid as usize)
+                .map_or("</s>", |p| p.piece.as_str());
+            single.push(json!({"SpecialToken": {"id": tok, "type_id": 0}}));
+            st_map.insert(
+                tok.to_owned(),
+                json!({"id": tok, "ids": [eid], "tokens": [tok]}),
+            );
+        }
+        json!({"type": "TemplateProcessing", "single": single, "pair": single, "special_tokens": st_map})
+    } else {
+        Value::Null
+    };
+    let padding = cfg.pad_id.map_or(Value::Null, |pid| {
+        let tok = pieces
+            .get(pid as usize)
+            .map_or("<pad>", |p| p.piece.as_str());
+        json!({"pad_id": pid, "pad_token": tok})
+    });
     let doc = json!({
         "version": "1.0",
         "added_tokens": added_tokens,
+        "normalizer": normalizer,
         "pre_tokenizer": pretok,
+        "post_processor": post_processor,
+        "padding": padding,
         "model": {
             "type": "Unigram",
             "unk_id": cfg.unk_id,

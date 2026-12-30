@@ -240,6 +240,10 @@ class LuneWriter:
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
         if exc_type is None and not self._finished:
             self.finish()
+        elif exc_type is not None and not self._finished:
+            self._finished = True
+            if hasattr(self._raw, "abort"):
+                self._raw.abort()
 
 
 class LuneReader:

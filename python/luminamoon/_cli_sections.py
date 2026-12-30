@@ -102,8 +102,11 @@ Import:
       DataPipeline, TokenBatch, SequencePacker,
       FusedPipeline, ResumablePipeline, TokenRingBuffer, create_resumable_collate,
       TextCleaner, QualityFilter, PIIMasker,
-      StreamDeduplicator, MinHashDeduplicator, LuneString, HashPinFilter,
-      StateTracker, StreamCoordinate,
+      StreamDeduplicator, MinHashDeduplicator, LuneString, LuneImage,
+      LuneWriter, LuneReader, is_lune_file, PackedByteTensor,
+      FastBPETokenizer, UnigramTokenizer, PreTensorPrefetcher,
+      DistributedShardPlanner, RemoteRangeReader, PartitionedHashDeduplicator,
+      HashPinFilter, StateTracker, StreamCoordinate,
       clean_text, clean_batch, filter_quality, is_high_quality, mask_pii,
       hash_record, jaccard_similarity, fused_process_batch,
       serialize_to_arrow, serialize_to_parquet, serialize_to_jsonl,
@@ -152,12 +155,15 @@ Core Classes & Functions:
   PIIMasker(mask_emails=True, mask_ips=True, mask_api_keys=True,             PII masker with boundary checks and Luhn card validation
             mask_cards=True, mask_phones=False, *, validate_luhn=True)       (`[EMAIL]`, `[IP]`, `[API_KEY]`, `[CARD]`, `[PHONE]`).
   StreamDeduplicator(wal_path=None, initial_hashes=None, max_capacity=None)  128-bit XXH3 two-stage deduplicator with O(delta) append-only WAL.
-  MinHashDeduplicator(threshold=0.85, k_shingle=5, num_perm=64)              Single-pass XXH3-128 double-hashed MinHash LSH + Rayon `filter_batch`.
+  MinHashDeduplicator(threshold=0.85, k_shingle=5, num_perm=64)              Densified One-Permutation Hashing MinHash LSH + Rayon `filter_batch`.
   LuneString(items=None)                                                     Arrow `Utf8View`-aligned 16-byte string views + `__arrow_c_array__` PyCapsule (`StringTensor` deprecated alias).
+  LuneImage / LuneWriter / LuneReader / is_lune_file                         Unified `.lune` seekable binary container (text, tokens, images, raw RGB, multimodal) and contiguous RGB image batch.
+  PackedByteTensor / FastBPETokenizer / UnigramTokenizer                     Device-ready packed byte tensor, linear-time BPE/SuperBPE tokenizer, and SentencePiece Unigram tokenizer.
+  PreTensorPrefetcher / DistributedShardPlanner / RemoteRangeReader          Dual-stage RAM-to-GPU prefetcher, Feistel distributed shard planner, and HTTP/file range reader.
   StateTracker(meta_path)                                                    256B dual-slot LMDL v2 CRC32 checkpoint (`commit_up_to`, `consumed_tokens`).
   ResumablePipeline(source, checkpoint_path=None, ..., batch_size=64,        Low-level resumable streaming text pipeline with `commit()` & sharding.
                     prefetch_batches=0, rank=0, world_size=1)
-  TokenRingBuffer(source=None, *, capacity_tokens=1_000_000,                 Circular token ring buffer (`token_dtype="int64"|"int32"`), batched
+  TokenRingBuffer(source=None, *, capacity_tokens=1_000_000,                 Circular token ring buffer (`token_dtype="int64"|"int32"|"uint16"`), batched
                   auto_prefill_tokens=500_000, batch_size=4, seq_len=2048,   background tokenization (`tokenizer_batch_size`), pinned CUDA DMA.
                   ..., tokenizer_batch_size=256, token_dtype="int64", ...)
   create_resumable_collate(cleaner=None, quality_filter=None, ...,           PyTorch DataLoader `collate_fn` factory.

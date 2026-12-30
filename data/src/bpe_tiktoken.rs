@@ -282,13 +282,53 @@ pub fn export_hf_tokenizer_json(
         json!({"type": "Sequence", "pretokenizers": pretoks})
     };
 
+    let lookup_tok = |tid: u32| -> Option<String> {
+        if let Some((s, _)) = special_tokens.iter().find(|(_, id)| *id == tid) {
+            return Some(s.clone());
+        }
+        vocab_bytes
+            .get(tid as usize)
+            .filter(|b| !b.is_empty())
+            .map(|b| bytes_to_gpt2_token(b))
+    };
+    let unk_token = cfg
+        .unk_id
+        .and_then(lookup_tok)
+        .map_or(serde_json::Value::Null, serde_json::Value::String);
+    let post_processor = if cfg.bos_id.is_some() || cfg.eos_id.is_some() {
+        let mut single = Vec::new();
+        let mut st_map = serde_json::Map::new();
+        if let Some(bid) = cfg.bos_id
+            && let Some(tok) = lookup_tok(bid)
+        {
+            single.push(json!({"SpecialToken": {"id": tok, "type_id": 0}}));
+            st_map.insert(
+                tok.clone(),
+                json!({"id": tok, "ids": [bid], "tokens": [tok]}),
+            );
+        }
+        single.push(json!({"Sequence": {"id": "A", "type_id": 0}}));
+        if let Some(eid) = cfg.eos_id
+            && let Some(tok) = lookup_tok(eid)
+        {
+            single.push(json!({"SpecialToken": {"id": tok, "type_id": 0}}));
+            st_map.insert(
+                tok.clone(),
+                json!({"id": tok, "ids": [eid], "tokens": [tok]}),
+            );
+        }
+        json!({"type": "TemplateProcessing", "single": single, "pair": single, "special_tokens": st_map})
+    } else {
+        serde_json::Value::Null
+    };
+
     let doc = json!({
         "version": "1.0", "truncation": null, "padding": null,
         "added_tokens": added_tokens, "normalizer": normalizer,
-        "pre_tokenizer": pre_tokenizer, "post_processor": null,
+        "pre_tokenizer": pre_tokenizer, "post_processor": post_processor,
         "decoder": {"type": "ByteLevel", "add_prefix_space": cfg.add_prefix_space, "trim_offsets": true, "use_regex": true},
         "model": {
-            "type": "BPE", "dropout": null, "unk_token": null,
+            "type": "BPE", "dropout": null, "unk_token": unk_token,
             "continuing_subword_prefix": "", "end_of_word_suffix": "",
             "fuse_unk": false, "byte_fallback": cfg.byte_fallback,
             "vocab": vocab_map, "merges": merge_list

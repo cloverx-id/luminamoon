@@ -228,6 +228,12 @@ impl PyLuneWriter {
         })
         .map_err(to_py_err)
     }
+
+    pub fn abort(&self, py: Python<'_>) {
+        py.detach(|| {
+            let _ = self.inner.lock().take();
+        });
+    }
 }
 
 #[pyclass(name = "LuneReader")]

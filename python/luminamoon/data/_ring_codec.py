@@ -65,6 +65,13 @@ def cast_tokens_for_ring(
             raise ValueError(
                 f"Token IDs [{lo}, {hi}] out of uint16 range [0, 65535]; use token_dtype='int32' or 'int64'."
             )
+    elif ring_dtype == np_mod.dtype(np_mod.int32) and raw.size > 0 and raw.dtype != ring_dtype:
+        lo = int(raw.min())
+        hi = int(raw.max())
+        if lo < -(1 << 31) or hi > (1 << 31) - 1:
+            raise ValueError(
+                f"Token IDs [{lo}, {hi}] out of int32 range [-2147483648, 2147483647]; use token_dtype='int64'."
+            )
     return raw.astype(ring_dtype, copy=False)
 
 

@@ -235,7 +235,7 @@ class FastBPETokenizer:
         return self._raw.to_json()
 
     def encode_with_offsets(self, text: str) -> tuple[list[int], list[tuple[int, int]]]:
-        """Encodes `text` returning `(token_ids, [(start_byte, end_byte), ...])` UTF-8 byte spans."""
+        """Encodes `text` returning `(token_ids, [(start_byte, end_byte), ...])` UTF-8 byte spans over the normalized/prefixed text stream."""
         return self._raw.encode_with_offsets(text)
 
     @property
