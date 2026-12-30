@@ -14,7 +14,7 @@ Whenever a documented public class, function, keyword argument, or option value 
 
 1. **Explicit `DeprecationWarning`**: The deprecated interface emits a standard Python `DeprecationWarning` stating which version deprecated it, what replaces it, and the earliest target minor version for removal.
 2. **Compatibility Window**: Deprecated public APIs remain functional for **at least 3 minor releases (`2.<minor>.x`)** before removal (for example, a symbol deprecated in `2.2.0` remains supported through `2.2.x`, `2.3.x`, and `2.4.x`, and is eligible for removal starting in `2.5.0`), giving users time to migrate.
-3. **Documented Migration Notes**: Every deprecation and its replacement are recorded in [`changelogs/SOFTWARE_CHANGELOG.md`](../changelogs/SOFTWARE_CHANGELOG.md) alongside a concrete before/after migration snippet.
+3. **Documented Migration Notes**: Every deprecation and its replacement are recorded in [`changelogs/SOFTWARE_CHANGELOG.md`](../../changelogs/SOFTWARE_CHANGELOG.md) alongside a concrete before/after migration snippet.
 
 ### Stability Tiers
 
