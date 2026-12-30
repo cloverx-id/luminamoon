@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from .fp16_fused_scale import (
+    FusedFP16GradScaler,
+    LuminaVFP16FusedExperimental,
+)
 from .kernels import (
     is_triton_fp8_packed16_available,
     launch_triton_fp4_packed8_step,
@@ -30,8 +34,10 @@ from .tdclm_v21 import (
 
 __all__ = [
     "CautiousOption",
+    "FusedFP16GradScaler",
     "L1SphereConstraint",
     "LuminaVExperimentalV21",
+    "LuminaVFP16FusedExperimental",
     "LuminaVHybridSpectralExperimental",
     "LuminaVL1Experimental",
     "Non2DBackend",
