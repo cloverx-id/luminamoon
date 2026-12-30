@@ -1,6 +1,6 @@
 # Getting Started
 
-Setup guide, system requirements, source compilation, hardware verification, and framework integration examples for **Lumina Moon `v2.1.4`** (**LuminaV Math `v2.0.0`**, **Ra-Family**, and **Data Engine**).
+Setup guide, system requirements, source compilation, hardware verification, and framework integration examples for **Lumina Moon `v2.1.4`** (**LuminaV Math `v2.0.0`**, **`luminamoon.nn`**, and **Data Engine**).
 
 ## System Requirements
 
@@ -263,7 +263,7 @@ trainer = Trainer(
 trainer.train()
 ```
 
-### 2. PyTorch `FSDP2` (`DTensor`) + `torch.compile` + `Ra-Family` Layers
+### 2. PyTorch `FSDP2` (`DTensor`) + `torch.compile` + `luminamoon.nn` Layers
 
 Mix `luminamoon.nn` layers selectively inside an existing PyTorch `nn.Module` alongside standard `nn.Linear` / `nn.Embedding`, compile with `torch.compile`, and shard with PyTorch FSDP2 (`fully_shard`):
 

@@ -5,7 +5,7 @@ search:
 
 # Configuration & API Reference
 
-Class and function signatures, parameter tables, public methods, and validation rules for **LuminaV (`luminamoon.optimizer`)**, **Lumina Moon Data Engine (`luminamoon.data`)**, **Ra-Family (`luminamoon.nn`)**, and the **CLI (`luminamoon.cli`)**.
+Class and function signatures, parameter tables, public methods, and validation rules for **LuminaV (`luminamoon.optimizer`)**, **Lumina Moon Data Engine (`luminamoon.data`)**, **Neural Network Components (`luminamoon.nn`)**, and the **CLI (`luminamoon.cli`)**.
 
 ---
 
@@ -25,7 +25,7 @@ Whenever a documented public class, function, keyword argument, or option value 
 
 | Surface Tier | Scope | Compatibility Commitment (`2.0.0+` GA) |
 | :--- | :--- | :--- |
-| **Stable Public API (`2.0.0+`)** | Top-level exports in `luminamoon`, `luminamoon.optimizer` (`LuminaV`, `AutoTune`, `ModelProfile`, `InBackwardController`, `attach_in_backward`), `luminamoon.nn` (`RaNorm`, `RaBatchNorm2d`, `DynamicRaTanh`, `RaTanh`, `RaGELU`, `RaSwiGLU`, `RaGLU`, `ra_softmax`, `RaAttention`, `LinearCrossEntropy`, `RaMoE`, functional counterparts, and PyTorch position/latent-attention/reversible-block/memory modules such as `QRoPE`, `LatentKVAttention`, `SlotCrossAttention`, `ReversibleDKDBlock`, `ReversibleDKDStack`, `OrthogonalHub`, `DirectiveGate`, `TwoTierMemory`, `CausalMemoryTap`, `use_attention_backend`), `luminamoon.data` (`DataPipeline`, `TokenBatch`, `SequencePacker`, `HashPinFilter`, `verify_causal_label_alignment`, `FusedPipeline`, `LuneString`, `StateTracker`, `StreamCoordinate`, `ResumablePipeline`, `TokenRingBuffer`, filters, deduplicators), and `luminamoon.cli`. | Backward compatibility across `2.x.y`; any removal requires a `DeprecationWarning` kept active for **at least 3 minor releases (`2.<minor>.x`)**. |
+| **Stable Public API (`2.0.0+`)** | Top-level exports in `luminamoon`, `luminamoon.optimizer` (`LuminaV`, `AutoTune`, `ModelProfile`, `InBackwardController`, `attach_in_backward`), `luminamoon.nn` (`L1BatchNorm2d`, `RaNorm`, `DynamicRaTanh`, `RaTanh`, `RaGELU`, `RaSwiGLU`, `RaGLU`, `ra_softmax`, `RaAttention`, `LinearCrossEntropy`, `RaMoE`, functional counterparts, and PyTorch position/latent-attention/reversible-block/memory modules such as `QRoPE`, `LatentKVAttention`, `SlotCrossAttention`, `ReversibleDKDBlock`, `ReversibleDKDStack`, `OrthogonalHub`, `DirectiveGate`, `TwoTierMemory`, `CausalMemoryTap`, `use_attention_backend`), `luminamoon.data` (`DataPipeline`, `TokenBatch`, `SequencePacker`, `HashPinFilter`, `verify_causal_label_alignment`, `FusedPipeline`, `LuneString`, `StateTracker`, `StreamCoordinate`, `ResumablePipeline`, `TokenRingBuffer`, filters, deduplicators), and `luminamoon.cli`. | Backward compatibility across `2.x.y`; any removal requires a `DeprecationWarning` kept active for **at least 3 minor releases (`2.<minor>.x`)**. |
 | **Opt-in & Hardware-Gated Backends** | Feature-gated crates (`cubecl`), pre-compiled AOT GPU targets, and upstream runtime hooks (such as `torch._grouped_mm` on `sm_90+`). | Public selection flags (`execution="auto"`, etc.) remain stable; internal dispatch automatically falls back to standard kernels if an optional runtime or driver is unavailable. |
 | **Experimental Modules (`luminamoon.experimental`)** | Opt-in research modules under `luminamoon.experimental` (`nn`, `optimizer`, `data`), such as `PrecisionWrapper`, `LuminaVL1Experimental`, `HadamardRaNorm`, and low-bit / compressed helpers. | Requires PyTorch when accessing `experimental.{nn, optimizer, data}`; emits `LuminaExperimentalWarning` on use (`warn=False`, `LUMINAMOON_SUPPRESS_EXPERIMENTAL_WARNINGS=1`, or `LUMINAMOON_SUPPRESS_WARNINGS=1` to silence) and may change or be removed across minor releases without a deprecation window. |
 | **Private Internals (`_*`)** | Underscore-prefixed modules, helpers, and raw FFI bindings (`_luminamoon_*`, `_compat`, `_sources`, `_loader_ops`, `_ring_codec`, `_attention_ops`, `_attention_bias_ops`, `_attention_dispatch`, `_reversible_ops`, `_custom_ops*`, `_loss_ops`, `_cli_sections`). | Internal implementation details; may change between minor releases without deprecation warnings. |
@@ -752,16 +752,16 @@ Public members on `TokenRingBuffer`: properties `available_tokens`, `total_read_
 
 ---
 
-## Part III: Ra-Family Neural Modules (`luminamoon.nn`) & CLI (`luminamoon.cli`)
+## Part III: Neural Network Components (`luminamoon.nn`) & CLI (`luminamoon.cli`)
 
-### 1. Core Ra-Family Exports (PyTorch & Standalone NumPy)
+### 1. Core `luminamoon.nn` Exports (PyTorch & Standalone NumPy)
 
 Stateful modules below also accept optional `device=None, dtype=None` keyword arguments when PyTorch is installed (except parameterless `RaTanh` and `RaGELU`).
 
 | Component / Function | Complete Signature | Behavior |
 | :--- | :--- | :--- |
 | `RaNorm` | `RaNorm(normalized_shape, eps=1e-6, elementwise_affine=True, bias=False, device=None, dtype=None)` | Square-root-free $L_1$ token normalization ($x / (\mathrm{mean}(\lvert x \rvert) + \epsilon)$). |
-| `RaBatchNorm2d` | `RaBatchNorm2d(num_features, eps=1e-5, momentum=0.1, affine=True, track_running_stats=True, device=None, dtype=None)` | 2D MAD batch normalization with `fold_into_conv(conv)`. |
+| `L1BatchNorm2d` | `L1BatchNorm2d(num_features, eps=1e-5, momentum=0.1, affine=True, track_running_stats=True, device=None, dtype=None)` | 2D L1-Norm (MAD) batch normalization (Wu et al. 2019, Alg. 1) with `fold_into_conv(conv)`. (`RaBatchNorm2d` remains as a deprecated alias until `2.5.0`.) |
 | `DynamicRaTanh` | `DynamicRaTanh(normalized_shape, *, alpha_init=0.5, shift_init=0.0, learnable_shift=True, b=1.0, elementwise_affine=True, bias=True, device=None, dtype=None)` | Normalization-free rational tanh layer (`weight * ra_tanh(alpha * x + shift; b) + bias`). |
 | `RaTanh` / `ra_tanh` | `RaTanh(b=1.0)` / `ra_tanh(x, b=1.0)` | Rational hyperbolic tangent bounded on $(-b, b)$. |
 | `RaGELU` / `ra_gelu` / `pos_ra_gate` | `RaGELU()` / `ra_gelu(x)` / `pos_ra_gate(z, b=1.0)` | Rational GELU and strictly positive rational gate on $(0, 1)$. |
@@ -859,7 +859,7 @@ These modules require PyTorch (`ImportError` if PyTorch is absent).
 | `is_rust_simd_available()` | `bool` | `True` when the compiled Rust SIMD optimizer extension is loaded. |
 | `is_cubecl_available()` | `bool` | `True` when optional CubeCL GPU acceleration is compiled in and available. |
 
-See [Ra-Family Neural Architecture](../nn/README.md) for architecture diagrams, standalone NumPy behavior, and PyTorch pipeline examples.
+See [Neural Network Components](../nn/README.md) for architecture diagrams, standalone NumPy behavior, and PyTorch pipeline examples.
 
 ### 4. Command-Line Interface (`luminamoon` / `luminamoon.cli`)
 

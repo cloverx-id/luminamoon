@@ -739,4 +739,4 @@ Interactive blueprints of the `luminamoon` v2.1 architecture, end-to-end trainin
   </div>
 </div>
 
-For API signatures, formulas, and runnable PyTorch examples, see the [Ra-Family Architecture Overview](README.md) and [Configuration & API Reference](../en/03_configuration_api.md).
+For API signatures, formulas, and runnable PyTorch examples, see the [Neural Network Components Overview](README.md) and [Configuration & API Reference](../en/03_configuration_api.md).

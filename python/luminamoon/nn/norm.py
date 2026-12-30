@@ -272,8 +272,8 @@ class RaNorm(BaseModule):
         return f"{self.normalized_shape}, eps={self.eps}, elementwise_affine={self.elementwise_affine}, bias={self.bias is not None}"
 
 
-class RaBatchNorm2d(BaseModule):
-    """Rational 2D Batch Normalization (RaBatchNorm2d) using L1 Mean Absolute Deviation (MAD)."""
+class L1BatchNorm2d(BaseModule):
+    """2D L1-Norm Batch Normalization using Mean Absolute Deviation (MAD; Wu et al., IEEE TNNLS 2019, Alg. 1)."""
 
     weight: Any
     bias: Any
@@ -318,7 +318,7 @@ class RaBatchNorm2d(BaseModule):
         # PyTorch execution path
         if _HAS_TORCH and isinstance(x, torch.Tensor):
             if x.ndim != 4:
-                raise ValueError(f"RaBatchNorm2d expects a 4D tensor (B, C, H, W), got {x.ndim}D.")
+                raise ValueError(f"L1BatchNorm2d expects a 4D tensor (B, C, H, W), got {x.ndim}D.")
             if x.shape[1] != self.num_features:
                 raise ValueError(f"Expected {self.num_features} channels, got {x.shape[1]}.")
             use_batch_stats = bool(self.training or not self.track_running_stats)
@@ -377,7 +377,7 @@ class RaBatchNorm2d(BaseModule):
         # NumPy execution path
         if _HAS_NUMPY and isinstance(x, np.ndarray):
             if x.ndim != 4:
-                raise ValueError(f"RaBatchNorm2d expects a 4D array (B, C, H, W), got {x.ndim}D.")
+                raise ValueError(f"L1BatchNorm2d expects a 4D array (B, C, H, W), got {x.ndim}D.")
             if x.shape[1] != self.num_features:
                 raise ValueError(f"Expected {self.num_features} channels, got {x.shape[1]}.")
             if x.size == 0:
@@ -411,7 +411,7 @@ class RaBatchNorm2d(BaseModule):
                 return normed * w_np.reshape(1, -1, 1, 1) + b_np.reshape(1, -1, 1, 1)
             return normed
 
-        raise TypeError(f"RaBatchNorm2d expects torch.Tensor or numpy.ndarray, got {type(x)}")
+        raise TypeError(f"L1BatchNorm2d expects torch.Tensor or numpy.ndarray, got {type(x)}")
 
     def fold_into_conv(self, conv: Any) -> Tuple[Any, Any]:
         """Fold running normalization stats into a preceding Conv2d layer."""
@@ -445,3 +445,5 @@ class RaBatchNorm2d(BaseModule):
 
     def extra_repr(self) -> str:
         return f"{self.num_features}, eps={self.eps}, momentum={self.momentum}, affine={self.affine}, track_running_stats={self.track_running_stats}"
+from ._norm_compat import make_deprecated_ra_batch_norm2d as _make_deprecated_ra_batch_norm2d
+RaBatchNorm2d = _make_deprecated_ra_batch_norm2d(L1BatchNorm2d)

@@ -15,7 +15,8 @@ hide:
 - **[05. Practical Training & Data Recipes](en/05_training_recipes.md)**
 - **[06. Experimental Modules (`luminamoon.experimental`)](en/06_experimental.md)**
 - **[07. Migration Guide (1.x to 2.0) & CLI Reference](en/07_migration_and_cli.md)**
-- **[Ra-Family Neural Architecture](nn/README.md)**
+- **[08. Naming & Attribution](en/08_naming_and_attribution.md)**
+- **[Neural Network Components (`luminamoon.nn`)](nn/README.md)**
 - **[Q&A (FAQ)](faq/README.md)**
 - **[Theoretical References & Positioning](../references/README.md)**
 - **[Eval Methodology (LSE-Methodology v2.0.0)](../eval/README.md)**

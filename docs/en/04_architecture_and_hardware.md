@@ -12,7 +12,7 @@ Technical architecture overview of **Lumina Moon (`luminamoon` `v2.1.4`, LuminaV
 flowchart LR
     subgraph PY["Python Public Layer (Lazy PEP 562 Imports)"]
         DATA_PY["luminamoon.data\nDataPipeline, SequencePacker, TokenBatch"]
-        NN_PY["luminamoon.nn\nRa-Family, QRoPE, ReversibleDKD, CausalMemoryTap"]
+        NN_PY["luminamoon.nn\nRational Ra* Primitives, L1BatchNorm2d, QRoPE, ReversibleDKD, CausalMemoryTap"]
         OPT_PY["luminamoon.optimizer\nLuminaV, AutoTune, InBackwardController"]
         CLI_PY["luminamoon.cli\nhelp, doctor, setup"]
         EXP_PY["luminamoon.experimental (Opt-In)\nOne-Way Reuse -> Production"]
@@ -42,7 +42,7 @@ flowchart LR
     CLI_PY -. "probes" .-> OPT_RS
 ```
 
-For an interactive layer-by-layer schematic of the `luminamoon.nn` backbone and training loop, see the [Ra-Family Architecture Explorer](../nn/architecture.md).
+For an interactive layer-by-layer schematic of the `luminamoon.nn` backbone and training loop, see the [Neural Architecture Explorer](../nn/architecture.md).
 
 ---
 
