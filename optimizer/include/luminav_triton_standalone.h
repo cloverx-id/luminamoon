@@ -1,5 +1,5 @@
 /*
- * Lumina Moon: LuminaV Optimizer Suite v2.0.0
+ * Lumina Moon: LuminaV Optimizer v2.0.0
  * Standalone C/C++ ABI Header for Triton AOT GPU Acceleration
  *
  * Enables native CUDA and ROCm HIP execution of LuminaV optimizer kernels
@@ -32,8 +32,8 @@ typedef struct LuminaVTritonEngine LuminaVTritonEngine;
 /* Buffer Modes */
 #define LUMINAV_BUFFER_TDCLM 1  /* Single-Buffer TD-CLM */
 #define LUMINAV_BUFFER_DUAL 2   /* Dual-Buffer CLM */
-#define LUMINAV_BUFFER_T1 3     /* Single-Buffer Triangle Family (tanh-free) */
-#define LUMINAV_BUFFER_T2 4     /* Dual-Buffer Triangle Family (tanh-free) */
+#define LUMINAV_BUFFER_T1 3     /* Buffer T1 (1-Buffer, tanh-free, sqrt-free) */
+#define LUMINAV_BUFFER_T2 4     /* Buffer T2 (2-Buffer, tanh-free) */
 
 /* Bound Modes */
 #define LUMINAV_BOUND_NONE 0

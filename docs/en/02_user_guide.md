@@ -13,16 +13,16 @@ optimizer = LuminaV(model.parameters(), buffer=2)
 # Mode 2: Single-Buffer TD-CLM (Memory-Efficient)
 optimizer = LuminaV(model.parameters(), buffer=1)
 
-# Mode 3: 2-Buffer Triangle Family Mode (T2, tanh-free)
+# Mode 3: Buffer T2 (2-Buffer, tanh-free)
 optimizer = LuminaV(model.parameters(), buffer="T2")
 
-# Mode 4: 1-Buffer Triangle Family Mode (T1, tanh-free, 50% Memory Savings)
+# Mode 4: Buffer T1 (1-Buffer, tanh-free, sqrt-free, 50% Memory Savings)
 optimizer = LuminaV(model.parameters(), buffer="T1")
 ```
 
 ### Technical Comparison
 
-| Characteristic | Dual-Buffer CLM (`buffer=2`) | Single-Buffer TD-CLM (`buffer=1`) | 2-Buffer Triangle (`buffer="T2"`) | 1-Buffer Triangle (`buffer="T1"`) |
+| Characteristic | Dual-Buffer CLM (`buffer=2`) | Single-Buffer TD-CLM (`buffer=1`) | Buffer T2 (`buffer="T2"`) | Buffer T1 (`buffer="T1"`) |
 | :--- | :--- | :--- | :--- | :--- |
 | **State Buffers** | `exp_avg` ($m$) and `exp_avg_sq` ($v$). | `exp_avg` ($m$) only. | `exp_avg` ($m$) and `exp_avg_sq` ($v$). | `exp_avg` ($m$) only. |
 | **Memory Footprint (BF16, `master_weights="none"`)** | `4 B/p` state / `6 B/p` total static (`-66.7%` state+MW vs FP32-master AdamW `12 B/p` state+MW / `14 B/p` total). | `2 B/p` state / `4 B/p` total static (`-50%` state vs 2-buffer BF16; `-83.3%` vs FP32-master AdamW). | `4 B/p` state / `6 B/p` total static (`-66.7%` state+MW vs FP32-master AdamW). | `2 B/p` state / `4 B/p` total static (`-50%` state vs 2-buffer BF16; `-83.3%` vs FP32-master AdamW). |

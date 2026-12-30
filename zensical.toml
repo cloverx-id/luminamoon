@@ -1,6 +1,6 @@
 [project]
 site_name = "Loomy 2 (luminamoon)"
-site_description = "Documentation for Loomy 2 (luminamoon): Low-Precision BF16/FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM & Triangle Family), Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust & Python."
+site_description = "Documentation for Loomy 2 (luminamoon): Low-Precision BF16/FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM & Buffer T), Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust & Python."
 site_author = "Silver Moon (@cloverxion) & Lumina Moon (@cloverx-id)"
 site_url = "https://cloverx-id.github.io/luminamoon/"
 repo_url = "https://github.com/cloverx-id/luminamoon"

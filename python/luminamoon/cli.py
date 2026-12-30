@@ -117,7 +117,7 @@ Parameter Reference:
   lam                     float                 0.3            Finite, >= 0.0                                   L1 residual damping weight lambda (active on buffer=1, "t1", "t2").
   cautious                bool                  False          True | False                                     Enable sign-aligned cautious masking and rescaling.
   cautious_clamp_min      float                 0.5            (0.0, 1.0]                                       Lower clamp bound for mean mask ratio m_bar (caps cautious_scale <= 1/c).
-  buffer                  BufferMode            2              2 | 1 | "t1" | "t2" (case-insensitive strings)   2=Dual CLM, 1=Single TD-CLM, "t1"=1-Buf Triangle, "t2"=2-Buf Triangle.
+  buffer                  BufferMode            2              2 | 1 | "t1" | "t2" (case-insensitive strings)   2=Dual CLM, 1=Single TD-CLM, "t1"=Buffer T1 (1-buf), "t2"=Buffer T2 (2-buf).
   stochastic_rounding     bool                  True           True | False                                     Enable MurmurHash3-style + 3D Weyl-Kronecker SR for BF16/FP16.
   bound                   bool                  True           True | False                                     Enable relative update bounding.
   bound_type              BoundType             "coordinate"   "coordinate" | "radial"                          Element-wise coordinate bound or tensor-norm radial bound.

@@ -158,7 +158,7 @@ def build_config_json(package_version: str, math_version: str) -> dict:
                 "fused_single_pass": True,
                 "ema_decay": "auto",
                 "fsdp_sync": False,
-                "description": "2-Buffer Triangle Family (T2) tanh-free mode with triangle-inequality upper-bound denominator and rational update bounds.",
+                "description": "Buffer T2 (2-buffer) tanh-free mode with triangle-inequality upper-bound denominator and rational update bounds.",
             },
             "triangle_family_t1": {
                 "buffer": "T1",
@@ -174,7 +174,7 @@ def build_config_json(package_version: str, math_version: str) -> dict:
                 "fused_single_pass": True,
                 "ema_decay": "auto",
                 "fsdp_sync": False,
-                "description": "1-Buffer Triangle Family (T1) tanh-free and sqrt-free mode with 50% state memory reduction.",
+                "description": "Buffer T1 (1-buffer) tanh-free and sqrt-free mode with 50% state memory reduction.",
             },
             "radial_trust_region_bound": {
                 "buffer": 2,

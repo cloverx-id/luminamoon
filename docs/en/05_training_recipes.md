@@ -469,7 +469,7 @@ model = torch.compile(model)
 
 params = [*model.parameters(), *loss_fn.parameters()]
 
-# 1-buffer Triangle mode (50% lower optimizer state memory)
+# Buffer T1 (1-buffer, 50% lower optimizer state memory)
 opt = LuminaV(
     params,
     lr=3e-4,

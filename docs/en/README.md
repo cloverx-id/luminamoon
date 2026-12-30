@@ -11,7 +11,7 @@
 | Document | Description |
 | :--- | :--- |
 | [01. Getting Started](01_getting_started.md) | System requirements (Rust 1.95+), pip installation, optional extras, CLI (`luminamoon --help`), hardware & SIMD ISA probes, and quickstarts for NumPy, PyTorch, and `DataPipeline`. |
-| [02. User Guide](02_user_guide.md) | Optimizer buffer modes (Dual-Buffer CLM, Single-Buffer TD-CLM, and Triangle Family T1/T2), CWD, RTV, RPM, `bound_floor`, mixed-precision & stochastic rounding, FSDP1/FSDP2/HSDP, plus `DataPipeline`, `SequencePacker`, `FusedPipeline`, `StringTensor`, 256B `LMDL v2` checkpoints, `StreamDeduplicator`, `MinHashDeduplicator`, and `PIIMasker`. |
+| [02. User Guide](02_user_guide.md) | Optimizer buffer modes (Dual-Buffer CLM, Single-Buffer TD-CLM, and Buffer T `T1`/`T2`), CWD, RTV, RPM, `bound_floor`, mixed-precision & stochastic rounding, FSDP1/FSDP2/HSDP, plus `DataPipeline`, `SequencePacker`, `FusedPipeline`, `StringTensor`, 256B `LMDL v2` checkpoints, `StreamDeduplicator`, `MinHashDeduplicator`, and `PIIMasker`. |
 | [03. Configuration & API Reference](03_configuration_api.md) | Constructor and function signatures, parameter tables, public methods, and validation rules for `LuminaV`, `luminamoon.data`, `luminamoon.nn`, and `luminamoon.cli`. |
 | [04. Architecture & Hardware Acceleration](04_architecture_and_hardware.md) | Dispatch flow, hardware support matrix, Optimizer Rust crates (`luminav-core`, `luminav-simd`, `luminav-cubecl`, `luminav-dispatch`, `luminav-triton-aot`), Data Engine Rust modules, buffer memory protocols, and free-threaded Python support (PEP 703). |
 | [05. Training & Data Recipes](05_training_recipes.md) | Copy-ready patterns for skipping already-trained tokens on resume (`checkpoint`, `commit()`, `state_dict()`), hash-disjoint runs (`HashPinFilter`), SFT prompt masking (`loss_mask`), long-context chunk continuation (`CausalMemoryTap`), FSDP2 + `attach_in_backward`, and multi-source mixing. |
@@ -26,6 +26,6 @@
 ## Overview
 
 - **Lazy Root Imports & Optional Dependencies**: The base wheel ships with `dependencies = []`, and `import luminamoon` only loads version metadata until a subpackage (`optimizer`, `nn`, or `data`) is accessed.
-- **Dual-Buffer CLM, Single-Buffer TD-CLM & Triangle Family**: Convex Lookahead Momentum (CLM), Triangle-Damped Convex Lookahead Momentum (TD-CLM), and `tanh`-free Triangle Family (`T1`/`T2`) using the triangle-inequality upper bound and optional 50% optimizer state memory reduction.
+- **Dual-Buffer CLM, Single-Buffer TD-CLM & Buffer T**: Convex Lookahead Momentum (CLM), Triangle-Damped Convex Lookahead Momentum (TD-CLM), and `tanh`-free Buffer T (`T1`/`T2`) using the triangle-inequality upper bound and optional 50% optimizer state memory reduction.
 - **`DataPipeline`, Dual-Layout `StringTensor` & Resumable Checkpoints**: Document-isolated `SequencePacker`, 16-byte `StringView16` + Arrow PyCapsule & contiguous GPU buffers, parallel Rayon preprocessing (`FusedPipeline`), two-stage `XXH3-128` `LMWL v2` WAL deduplication, and 256-byte `LMDL v2` Ping-Pong CRC32 checkpoints.
 - **Free-Threaded Python Support**: Compatible with Python 3.10 through 3.15+ via CPython Stable ABI (`abi3` & `abi3t` / PEP 703) with `py.detach()` GIL release during Rust execution.
