@@ -7,6 +7,7 @@ mod pipeline;
 mod state;
 mod text;
 mod tokenizer;
+mod unigram;
 mod wal;
 
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
@@ -32,6 +33,7 @@ pub use pipeline::{
 pub use state::{PyStateTracker, PyStreamCoordinate, PyStreamDeduplicator};
 pub use text::{PyMinHashDeduplicator, PyQualityFilter, PyStringTensor};
 pub use tokenizer::{PyEncodedTokenBuffer, PyFastBPETokenizer};
+pub use unigram::PyUnigramTokenizer;
 
 pub(super) fn to_py_err(err: DataLoaderError) -> PyErr {
     match err {
@@ -53,6 +55,7 @@ pub fn register_dataloader_module(parent_module: &Bound<'_, PyModule>) -> PyResu
     parent_module.add("StringTensor", parent_module.getattr("LuneString")?)?;
     parent_module.add_class::<PyFastBPETokenizer>()?;
     parent_module.add_class::<PyEncodedTokenBuffer>()?;
+    parent_module.add_class::<PyUnigramTokenizer>()?;
     parent_module.add_class::<PyLuneImage>()?;
     parent_module.add_class::<PyImageShardReader>()?;
     parent_module.add_class::<PyLuneWriter>()?;
