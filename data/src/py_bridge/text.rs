@@ -186,7 +186,7 @@ impl PyMinHashDeduplicator {
     }
 }
 
-#[pyclass(frozen, name = "StringTensor")]
+#[pyclass(frozen, name = "LuneString")]
 #[derive(Clone)]
 pub struct PyStringTensor {
     pub(super) inner: crate::string_tensor::StringTensor,
@@ -346,12 +346,12 @@ impl PyStringTensor {
         let len = self.inner.len() as isize;
         let resolved = if index < 0 { len + index } else { index };
         if resolved < 0 || resolved >= len {
-            return Err(PyIndexError::new_err("StringTensor index out of range"));
+            return Err(PyIndexError::new_err("LuneString index out of range"));
         }
         self.inner
             .get(resolved as usize)
             .map(|s| s.to_owned())
-            .ok_or_else(|| PyIndexError::new_err("StringTensor index out of range"))
+            .ok_or_else(|| PyIndexError::new_err("LuneString index out of range"))
     }
 
     pub fn get(&self, index: isize) -> Option<String> {
@@ -399,7 +399,7 @@ impl PyStringTensor {
     pub fn __repr__(&self) -> String {
         let inlined = self.inner.views.iter().filter(|v| v.is_inlined()).count();
         format!(
-            "StringTensor(count={}, inlined={}, heap={})",
+            "LuneString(count={}, inlined={}, heap={})",
             self.inner.len(),
             inlined,
             self.inner.len() - inlined

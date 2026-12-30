@@ -130,7 +130,7 @@ All default values below are defined in `luminamoon.optimizer.constants` and pri
     - See [`changelogs/LUMINAV_ALGORITHM_CHANGELOG.md`](changelogs/LUMINAV_ALGORITHM_CHANGELOG.md).
 
 3. **API 2.0 Stability & Deprecation Policy**:
-    - Starting from `2.0.0`, public interfaces (`LuminaV`, `luminamoon.nn`, `luminamoon.data`, and `luminamoon.cli`) keep backward compatibility across `2.x.y` releases; any deprecated public symbol or parameter emits an explicit `DeprecationWarning` and remains supported for **5 to 8 minor releases (`2.<minor>.x`)** before removal.
+    - Starting from `2.0.0`, public interfaces (`LuminaV`, `luminamoon.nn`, `luminamoon.data`, and `luminamoon.cli`) keep backward compatibility across `2.x.y` releases; any deprecated public symbol or parameter emits an explicit `DeprecationWarning` and remains supported for **at least 3 minor releases (`2.<minor>.x`)** before removal.
     - See [`docs/en/03_configuration_api.md`](docs/en/03_configuration_api.md#api-20-stability-and-deprecation-policy).
 
 ```python

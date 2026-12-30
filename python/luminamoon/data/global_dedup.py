@@ -22,7 +22,7 @@ class BucketMergeStats:
 class PartitionedHashDeduplicator:
     """Radix-partitioned 64-bit hash deduplicator for multi-node, multi-trillion corpora.
 
-    Splits 64-bit hashes (such as `PackedByteTensor.hash64()` or `StringTensor.hash_all()`)
+    Splits 64-bit hashes (such as `PackedByteTensor.hash64()` or `LuneString.hash_all()`)
     into `num_buckets` (`2^k`) compact binary bucket files using `hash & (num_buckets - 1)`.
     Each worker node writes its own shard files per batch without holding the full corpus
     in memory; a subsequent per-bucket reduce pass merges all nodes with bounded memory
