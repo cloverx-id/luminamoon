@@ -96,6 +96,7 @@ class RustStringTensor:
     def to_gpu_buffers(self) -> Tuple[bytes, bytes]:
         return self.get_gpu_buffers()
 
+LuneString = RustStringTensor
 StringTensor = RustStringTensor
 
-__all__ = ["RustStringTensor", "StringTensor"]
+__all__ = ["LuneString", "RustStringTensor", "StringTensor"]

@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from .collate import _extract_text
-from .string_tensor import StringTensor
+from .lune_string import LuneString
 
 
 def resolve_ring_dtype(
@@ -323,7 +323,7 @@ def extract_tokens_from_item(
         raise TypeError("Boolean values are not valid token IDs or text items.")
     if isinstance(item, int):
         return [item]
-    if isinstance(item, StringTensor):
+    if isinstance(item, LuneString):
         out: list[int] = []
         for text in item.to_list():
             out.extend(encode_text_to_tokens(tokenizer, eos_token_id, text))
