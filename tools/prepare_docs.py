@@ -48,6 +48,7 @@ DISPLAYSTYLE_LINE_RE = re.compile(
 )
 INLINE_GFM_MATH_RE = re.compile(r"\$`([^`\n]+)`\$")
 MARKDOWN_LINK_RE = re.compile(r"(?<!!)\[([^\]]+)\]\(([^)\s]+)\)")
+MARKDOWN_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
 HTML_HREF_RE = re.compile(r'href="([^"\s]+)"')
 HOME_RELEASE_PILL_RE = re.compile(r"(<span\b[^>]*\bdata-release-pill\b[^>]*>)(.*?)(</span>)", re.DOTALL)
 VERSION_TOKEN_RE = re.compile(
@@ -215,7 +216,26 @@ def rewrite_links(
             return f'href="{GITHUB_TREE_BASE}{rel_to_repo}{anchor}"'
         return f'href="{GITHUB_BLOB_BASE}{rel_to_repo}{anchor}"'
 
+    def _replace_image(match: re.Match[str]) -> str:
+        alt = match.group(1)
+        raw_target = match.group(2)
+        if raw_target.startswith(("http://", "https://", "data:", "/")):
+            return match.group(0)
+        resolved_from_origin = (source_origin_path.parent / raw_target).resolve()
+        if not resolved_from_origin.exists():
+            return match.group(0)
+        for candidate_docs_root in (docs_root, repo_docs_root):
+            try:
+                rel_to_docs = resolved_from_origin.relative_to(candidate_docs_root)
+                target_asset = docs_root / rel_to_docs
+                rel_link = Path(os.path.relpath(target_asset, current_doc_path.parent)).as_posix()
+                return f"![{alt}]({rel_link})"
+            except ValueError:
+                pass
+        return match.group(0)
+
     content = MARKDOWN_LINK_RE.sub(_replace_link, content)
+    content = MARKDOWN_IMAGE_RE.sub(_replace_image, content)
     return HTML_HREF_RE.sub(_replace_html_href, content)
 
 

@@ -14,14 +14,7 @@ $$
 \mathcal{H} _ {\text{committed}} \cap \mathcal{H} _ {\text{staged}} = \emptyset
 $$
 
-```mermaid
-flowchart LR
-    Record["Candidate Record"] --> Hash["Compute XXH3-128 (IdentityHasher)"]
-    Hash --> Drop["Duplicate Digest: Drop Record"]
-    Hash --> Stage["Unique Digest: Insert into staged_lookup"]
-    Stage --> Commit["commit_batch: Promote to committed_hashes & O(delta) WAL"]
-    Stage --> Evict["rollback_batch: Evict from staged_lookup"]
-```
+![TwoStageDeduplicator transactional XXH3-128 deduplication and WAL](../../assets/diagrams/dataloader_twostage_dedup.svg)
 
 ### Core Operations
 
