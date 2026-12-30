@@ -44,6 +44,20 @@ impl FastBPETokenizer {
         special_tokens: Vec<(String, u32)>,
         cfg: TokenizerConfig,
     ) -> Result<Self> {
+        let ranked = merges
+            .into_iter()
+            .enumerate()
+            .map(|(r, (l, ri, m))| (l, ri, r as u32, m))
+            .collect();
+        Self::from_parts_ranked(vocab, ranked, special_tokens, cfg)
+    }
+
+    pub fn from_parts_ranked(
+        vocab: Vec<(Vec<u8>, u32)>,
+        ranked_merges: Vec<(u32, u32, u32, u32)>,
+        special_tokens: Vec<(String, u32)>,
+        cfg: TokenizerConfig,
+    ) -> Result<Self> {
         let span_slots = validate_vocab_span_slots(&vocab, &special_tokens)?;
         let mut tmp_bytes = vec![Vec::new(); span_slots];
         let mut byte_to_id = [0u32; 256];
@@ -101,11 +115,12 @@ impl FastBPETokenizer {
             vocab_spans.push((off, len));
         }
 
-        let mut pair_ranks = FastMap::with_capacity_and_hasher(merges.len(), Default::default());
-        for (rank, &(l, r, merged)) in merges.iter().enumerate() {
-            pair_ranks
-                .entry(pair_key(l, r))
-                .or_insert((rank as u32, merged));
+        let mut pair_ranks =
+            FastMap::with_capacity_and_hasher(ranked_merges.len(), Default::default());
+        let mut merges_list = Vec::with_capacity(ranked_merges.len());
+        for (l, r, rank, merged) in ranked_merges {
+            pair_ranks.entry(pair_key(l, r)).or_insert((rank, merged));
+            merges_list.push((l, r, merged));
         }
 
         let mut sorted_specials = special_tokens;
@@ -117,7 +132,7 @@ impl FastBPETokenizer {
             pair_ranks,
             vocab_pool,
             vocab_spans,
-            merges_list: merges,
+            merges_list,
             token_to_id,
             special_tokens: sorted_specials,
             special_ids,
@@ -148,23 +163,8 @@ impl FastBPETokenizer {
         split_p: Option<bool>,
     ) -> Result<Self> {
         let p = parse_hf_tokenizer_json(json, norm, lower, byte_fb, split_d, split_p)?;
-        Self::from_parts(
-            p.vocab,
-            p.merges,
-            p.special_tokens,
-            TokenizerConfig {
-                pretokenizer: p.pretokenizer,
-                normalizer: p.normalizer,
-                lowercase: p.lowercase,
-                add_prefix_space: p.add_prefix_space,
-                byte_fallback: p.byte_fallback,
-                split_digits: p.split_digits,
-                split_punctuation: p.split_punctuation,
-                unk_id: p.unk_id,
-                bos_id: None,
-                eos_id: None,
-            },
-        )
+        let cfg = p.to_config();
+        Self::from_parts(p.vocab, p.merges, p.special_tokens, cfg)
     }
 
     #[inline]
@@ -198,11 +198,6 @@ impl FastBPETokenizer {
     #[inline]
     pub fn special_tokens_slice(&self) -> &[(String, u32)] {
         &self.special_tokens
-    }
-
-    #[inline]
-    pub fn token_byte_len(&self, id: u32) -> usize {
-        self.token_bytes(id).len()
     }
 
     pub fn merges_slice(&self) -> &[(u32, u32, u32)] {

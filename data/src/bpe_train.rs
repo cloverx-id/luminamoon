@@ -286,9 +286,11 @@ pub fn export_hf_tokenizer_json(
     special_tokens: &[(String, u32)],
     cfg: TokenizerConfig,
 ) -> Result<String> {
+    let special_id_set: hashbrown::HashSet<u32> =
+        special_tokens.iter().map(|(_, id)| *id).collect();
     let mut vocab_map = serde_json::Map::with_capacity(vocab_bytes.len());
     for (id, raw) in vocab_bytes.iter().enumerate() {
-        if !raw.is_empty() {
+        if !raw.is_empty() && !special_id_set.contains(&(id as u32)) {
             vocab_map.insert(bytes_to_gpt2_token(raw), json!(id));
         }
     }
@@ -343,6 +345,14 @@ pub fn export_hf_tokenizer_json(
     };
 
     let mut pretoks = Vec::new();
+    if cfg.pretokenizer == PreTokenizerMode::Digit3 {
+        pretoks.push(json!({
+            "type": "Split",
+            "pattern": {"Regex": "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}{1,3}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+"},
+            "behavior": "Isolated",
+            "invert": false
+        }));
+    }
     if cfg.split_digits {
         pretoks.push(json!({"type": "Digits", "individual_digits": true}));
     }
