@@ -11,7 +11,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License"></a>
 </p>
 
-**Loomy 2 (`luminamoon`)** provides low-precision numerical optimization, neural network components, and dataset processing utilities developed by **Silver Moon ([@cloverxion](https://github.com/cloverxion))** and **Lumina Moon ([@cloverx-id](https://github.com/cloverx-id)) contributors**.
+**Loomy 2 (`luminamoon`)** provides low-precision numerical optimization, neural network components, and dataset processing utilities in Rust and Python.
 
 > **Documentation & Branch Notice:** The `main` branch tracks the latest release-line snapshot and may include an active release candidate (`rc`). For versioned documentation matching a specific release (such as `2.0`, `2.1`, or a temporary `2.x-rc` pre-release slot that folds into `2.x` once the stable release ships), open the [GitHub Pages documentation](https://cloverx-id.github.io/luminamoon/) and select your version.
 
