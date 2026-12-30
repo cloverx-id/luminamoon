@@ -35,15 +35,7 @@ pub struct StreamCoordinate {
 
 To prevent checkpoint corruption from sudden power loss or process interruption, `DualMetadataManager` maintains a fixed 256-byte `.meta` file divided into two 128-byte slots (`Slot A` at `0..128` and `Slot B` at `128..256`):
 
-```mermaid
-flowchart LR
-    Commit["commit_gpu_batch(batch_id)"] --> WAL["Append Hashes to LMWL v2 .dedup WAL"]
-    WAL --> Epoch["Increment Epoch Counter"]
-    Epoch --> SlotA["Odd Epoch: Slot A (Bytes 0..128 + CRC32)"]
-    Epoch --> SlotB["Even Epoch: Slot B (Bytes 128..256 + CRC32)"]
-    SlotA --> Recover["Verify CRC32 & Select max(epoch)"]
-    SlotB --> Recover
-```
+![StateTracker 256-byte LMDL v2 ping-pong crash-safe checkpointing](../../assets/diagrams/dataloader_lmdl_pingpong.svg)
 
 ### 128-Byte `DiskSlot` Wire Format (`LMDL v2`)
 

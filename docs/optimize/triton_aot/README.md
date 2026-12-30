@@ -8,14 +8,7 @@
 
 To avoid mandatory linked GPU driver dependencies at build time, the crate probes driver shared libraries at runtime using `libloading`:
 
-```mermaid
-flowchart LR
-    Probe["libloading Runtime Probe"] --> CUDA["NVIDIA CUDA Driver (nvcuda: sm_75..sm_121 .cubin)"]
-    Probe --> ROCm["AMD ROCm HIP Driver (amdhip64: gfx908..gfx1250 .hsaco)"]
-    Probe --> Fallback["No GPU Driver: Fallback to CubeCL / CPU SIMD"]
-    CUDA --> Launch["ELF64 & Constexpr Check -> Kernel Launch"]
-    ROCm --> Launch
-```
+![luminav-triton-aot dynamic GPU driver probe and ELF64 launch](../../assets/diagrams/optimize_triton_aot.svg)
 
 ---
 

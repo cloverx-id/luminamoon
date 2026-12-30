@@ -157,3 +157,54 @@ def test_prepare_docs_syncs_homepage_release_pill(tmp_path: Path) -> None:
     pill_rc = prep.sync_home_release_pill(fake_repo, fake_repo / "docs", raw_version="v2.2.0rc1")
     assert pill_rc == "v2.2.0rc1 &middot; Pre-Release (API 2.0)"
     assert "v2.2.0rc1 &middot; Pre-Release (API 2.0)" in home_file.read_text(encoding="utf-8")
+
+
+def test_older_stable_patch_preserves_newer_patch_rc_slot(tmp_path: Path) -> None:
+    mod = _load_stage_module()
+    pages_dir = tmp_path / "pages"
+
+    def make_site(marker: str) -> Path:
+        s = tmp_path / f"site_{marker}"
+        s.mkdir(parents=True, exist_ok=True)
+        (s / "index.html").write_text(f"<h1>{marker}</h1>\n", encoding="utf-8")
+        return s
+
+    # Stage 2.1.4rc1 first (creates 2.1-rc with title "2.1.4 (rc)")
+    slot, title, stable = mod.parse_docs_slot("2.1.4rc1")
+    mod.stage_versioned_site(
+        make_site("2.1.4rc1"),
+        pages_dir,
+        version_slot=slot,
+        title=title,
+        is_stable=stable,
+        raw_version="2.1.4rc1",
+    )
+
+    # Staging older stable 2.1.3 (for example from release/2.1) must preserve 2.1-rc ("2.1.4 (rc)")
+    slot, title, stable = mod.parse_docs_slot("2.1.3")
+    versions = mod.stage_versioned_site(
+        make_site("2.1.3"),
+        pages_dir,
+        version_slot=slot,
+        title=title,
+        is_stable=stable,
+        raw_version="2.1.3",
+    )
+    assert versions == [
+        {"version": "2.1", "title": "2.1", "aliases": ["latest"]},
+        {"version": "2.1-rc", "title": "2.1.4 (rc)", "aliases": []},
+    ]
+    assert (pages_dir / "2.1-rc" / "index.html").is_file()
+
+    # Staging stable 2.1.4 supersedes and drops 2.1-rc ("2.1.4 (rc)")
+    slot, title, stable = mod.parse_docs_slot("2.1.4")
+    versions_ga = mod.stage_versioned_site(
+        make_site("2.1.4"),
+        pages_dir,
+        version_slot=slot,
+        title=title,
+        is_stable=stable,
+        raw_version="2.1.4",
+    )
+    assert versions_ga == [{"version": "2.1", "title": "2.1", "aliases": ["latest"]}]
+    assert not (pages_dir / "2.1-rc").exists()
