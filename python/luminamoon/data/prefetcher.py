@@ -37,12 +37,7 @@ def _import_torch() -> Any:
 def _to_host_tensors(obj: Any, *, pin_memory: bool, torch_mod: Any) -> Any:
     """Recursively converts `LuneString` / NumPy arrays into host PyTorch tensors."""
     if isinstance(obj, LuneString):
-        offsets, payload = obj.to_gpu_buffers()
-        if isinstance(offsets, (bytes, bytearray, memoryview)):
-            t_off = torch_mod.frombuffer(bytearray(offsets), dtype=torch_mod.int32)
-        else:
-            t_off = torch_mod.as_tensor(offsets, dtype=torch_mod.int32)
-        t_pay = torch_mod.frombuffer(bytearray(payload), dtype=torch_mod.uint8)
+        t_off, t_pay = obj.to_torch_gpu(device="cpu")
         if pin_memory:
             t_off = t_off.pin_memory()
             t_pay = t_pay.pin_memory()
@@ -55,6 +50,13 @@ def _to_host_tensors(obj: Any, *, pin_memory: bool, torch_mod: Any) -> Any:
 
     # Handle numpy.ndarray / numpy.memmap without hard-importing numpy at module load.
     if hasattr(obj, "__array_interface__") and not isinstance(obj, (bytes, bytearray)):
+        flags = getattr(obj, "flags", None)
+        strides = getattr(obj, "strides", None)
+        if (
+            (flags is not None and not getattr(flags, "writeable", True))
+            or (strides is not None and any(s < 0 for s in strides))
+        ):
+            obj = obj.copy()
         t = torch_mod.as_tensor(obj)
         if pin_memory and t.device.type == "cpu" and not t.is_pinned():
             t = t.pin_memory()
@@ -141,6 +143,7 @@ class PreTensorPrefetcher:
         self._producer: threading.Thread | None = None
         self._stream: Any = self._torch.cuda.Stream(device=self._device) if self._is_cuda else None
         self._exhausted = False
+        self._pending_error: BaseException | None = None
         self._closed = False
         self._batches_yielded = 0
 
@@ -184,8 +187,9 @@ class PreTensorPrefetcher:
             self._exhausted = True
             return False
         if tag == "err":
+            self._pending_error = payload
             self._exhausted = True
-            raise payload
+            return False
 
         if self._is_cuda and self._stream is not None:
             with self._torch.cuda.stream(self._stream):
@@ -244,7 +248,11 @@ class PreTensorPrefetcher:
         self._start_producer()
         self._fill_gpu_lookahead()
         if not self._gpu_queue:
+            err = self._pending_error
+            self._pending_error = None
             self.close()
+            if err is not None:
+                raise err
             raise StopIteration
 
         batch, ev = self._gpu_queue.popleft()

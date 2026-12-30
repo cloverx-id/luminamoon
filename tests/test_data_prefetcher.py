@@ -74,10 +74,38 @@ def test_prefetcher_early_break_closes_without_deadlock_and_propagates_errors() 
     assert seen == [0, 1, 2]
 
     def failing_source():
-        yield torch.tensor([1])
+        yield torch.tensor([10])
+        yield torch.tensor([20])
         raise ValueError("corrupt external shard")
 
+    seen_before_err: list[int] = []
     with pytest.raises(ValueError, match="corrupt external shard"):
         with PreTensorPrefetcher(failing_source(), device="cpu", prefetch_gpu=1, prefetch_ram=2) as loader:
-            for _ in loader:
+            for item in loader:
+                seen_before_err.append(int(item.item()))
                 time.sleep(0.001)
+    assert seen_before_err == [10, 20]
+
+
+def test_prefetcher_empty_lune_string_and_readonly_or_negative_stride_numpy(tmp_path: Path) -> None:
+    src = [
+        LuneString.from_list([]),
+        LuneString.from_list(["", ""]),
+        np.arange(6, dtype=np.int32)[::-1],
+    ]
+    mm_path = tmp_path / "ro.bin"
+    mm_w = np.memmap(mm_path, dtype=np.int32, mode="w+", shape=(4,))
+    mm_w[:] = [1, 2, 3, 4]
+    mm_w.flush()
+    del mm_w
+    mm_r = np.memmap(mm_path, dtype=np.int32, mode="r", shape=(4,))
+    src.append(mm_r)
+
+    with PreTensorPrefetcher(src, device="cpu", prefetch_gpu=1, prefetch_ram=2) as loader:
+        got = list(loader)
+    del mm_r
+
+    assert got[0]["payload"].numel() == 0
+    assert got[1]["payload"].numel() == 0
+    assert got[2].tolist() == [5, 4, 3, 2, 1, 0]
+    assert got[3].tolist() == [1, 2, 3, 4]
