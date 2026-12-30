@@ -127,6 +127,22 @@ def is_1d_token_array(item: Any, *, np_mod: Any, torch_mod: Any) -> bool:
     )
 
 
+def to_torch_compatible_ring_array(
+    arr_np: Any,
+    *,
+    np_mod: Any,
+    torch_mod: Any,
+    ring_dtype: Any,
+    torch_ring_dtype: Any,
+) -> Any:
+    """Cast uint16 ring arrays to int32 when the installed PyTorch build lacks torch.uint16."""
+    if ring_dtype == np_mod.dtype(np_mod.uint16) and torch_ring_dtype != getattr(
+        torch_mod, "uint16", None
+    ):
+        return arr_np.astype(np_mod.int32, copy=False)
+    return arr_np
+
+
 def transfer_ring_block_torch(
     block_np: Any,
     *,
@@ -148,13 +164,12 @@ def transfer_ring_block_torch(
         (isinstance(target_dev, str) and target_dev.startswith("cuda"))
         or (getattr(target_dev, "type", None) == "cuda")
     )
-    src_np = (
-        block_np.astype(np_mod.int32, copy=False)
-        if (
-            ring_dtype == np_mod.dtype(np_mod.uint16)
-            and torch_ring_dtype != getattr(torch_mod, "uint16", None)
-        )
-        else block_np
+    src_np = to_torch_compatible_ring_array(
+        block_np,
+        np_mod=np_mod,
+        torch_mod=torch_mod,
+        ring_dtype=ring_dtype,
+        torch_ring_dtype=torch_ring_dtype,
     )
     if is_cuda_target and pin_memory and cuda_available:
         with dma_lock:
@@ -414,6 +429,7 @@ __all__ = [
     "is_1d_token_array",
     "prepare_1d_token_chunk",
     "resolve_ring_dtype",
+    "to_torch_compatible_ring_array",
     "transfer_ring_block_torch",
     "try_extract_raw_text",
 ]

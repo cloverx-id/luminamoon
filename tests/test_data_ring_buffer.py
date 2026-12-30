@@ -168,3 +168,34 @@ def test_ring_buffer_local_uint16_memmap_streaming(tmp_path: Path) -> None:
     finally:
         if getattr(mm, "_mmap", None) is not None:
             mm._mmap.close()
+
+
+def test_ring_buffer_pop_tokens_without_torch_uint16() -> None:
+    import numpy as np
+    import torch
+
+    class _NoUint16TorchProxy:
+        int32 = torch.int32
+        int64 = torch.int64
+        Tensor = torch.Tensor
+
+        @staticmethod
+        def from_numpy(arr: np.ndarray) -> torch.Tensor:
+            if arr.dtype == np.uint16:
+                raise TypeError("can't convert np.ndarray of type numpy.uint16")
+            return torch.from_numpy(arr)
+
+    rb = TokenRingBuffer(
+        source=None,
+        capacity_tokens=16,
+        auto_prefill_tokens=0,
+        token_dtype="uint16",
+        pin_memory=False,
+    )
+    rb._torch = _NoUint16TorchProxy()
+    rb._torch_ring_dtype = torch.int32
+    rb._cuda_available = False
+    rb.push([0, 42, 65_535])
+    popped = rb.pop_tokens(3)
+    assert popped.dtype == torch.int64
+    assert popped.tolist() == [0, 42, 65_535]

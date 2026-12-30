@@ -14,6 +14,7 @@ from ._ring_codec import (
     is_1d_token_array,
     prepare_1d_token_chunk,
     resolve_ring_dtype,
+    to_torch_compatible_ring_array,
     transfer_ring_block_torch,
     try_extract_raw_text,
 )
@@ -374,29 +375,25 @@ class TokenRingBuffer:
         """Pop a contiguous 1D block of `num_tokens` token IDs from the ring buffer."""
         out = self._pop_tokens_numpy(num_tokens, timeout=timeout)
         if self._torch is not None:
-            t = self._torch.from_numpy(out)
+            src_np = to_torch_compatible_ring_array(
+                out, np_mod=self._np, torch_mod=self._torch,
+                ring_dtype=self._ring_dtype, torch_ring_dtype=self._torch_ring_dtype,
+            )
+            t = self._torch.from_numpy(src_np)
             if t.dtype != self._torch.int64:
                 t = t.to(dtype=self._torch.int64)
-            if self.pin_memory and self._cuda_available:
-                t = t.pin_memory()
-            return t
+            return t.pin_memory() if (self.pin_memory and self._cuda_available) else t
         return out
 
     def next_batch(
-        self,
-        batch_size: int | None = None,
-        seq_len: int | None = None,
-        *,
-        device: Any | None = None,
-        non_blocking: bool = True,
+        self, batch_size: int | None = None, seq_len: int | None = None,
+        *, device: Any | None = None, non_blocking: bool = True,
     ) -> tuple[Any, Any] | tuple[Any, Any, Any]:
         """Fetch the next `(x, y)` or `(x, y, doc_ids)` causal LM batch of shape `(batch_size, seq_len)`."""
         B = int(batch_size) if batch_size is not None else self.batch_size
         T = int(seq_len) if seq_len is not None else self.seq_len
-        if B <= 0:
-            raise ValueError(f"batch_size must be > 0, got {B}.")
-        if T <= 0:
-            raise ValueError(f"seq_len must be > 0, got {T}.")
+        if B <= 0 or T <= 0:
+            raise ValueError(f"batch_size ({B}) and seq_len ({T}) must be > 0.")
         target_dev = device if device is not None else self.device
 
         raw_np = self._pop_tokens_numpy(B * (T + 1))
