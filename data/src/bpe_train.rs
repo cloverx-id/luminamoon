@@ -55,18 +55,20 @@ fn count_pieces_in_text(text: &str, cfg: TokenizerConfig, acc: &mut HashMap<Vec<
     }
 }
 
+type TrainedBpeParts = (
+    FastBPETokenizer,
+    Vec<(Vec<u8>, u32)>,
+    Vec<(u32, u32, u32)>,
+    Vec<(String, u32)>,
+);
+
 fn train_from_piece_counts(
     piece_counts: HashMap<Vec<u8>, u64>,
     vocab_size: usize,
     min_frequency: u64,
     special_tokens: Vec<String>,
     cfg: TokenizerConfig,
-) -> Result<(
-    FastBPETokenizer,
-    Vec<(Vec<u8>, u32)>,
-    Vec<(u32, u32, u32)>,
-    Vec<(String, u32)>,
-)> {
+) -> Result<TrainedBpeParts> {
     let min_vocab = 256 + special_tokens.len();
     if vocab_size < min_vocab {
         return Err(DataLoaderError::InvalidConfig(format!(
