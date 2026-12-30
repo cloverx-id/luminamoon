@@ -4,8 +4,8 @@ from collections.abc import Sequence
 from typing import Any, overload
 
 from ._ffi import QualityFilter as _RawQualityFilter
-from ._ffi import StringTensor as _RawStringTensor
-from .string_tensor import StringTensor
+from ._ffi import LuneString as _RawLuneString
+from .lune_string import LuneString
 
 
 _FINEWEB_MIN_PUNCT_LINE_RATIO = 0.12
@@ -136,27 +136,27 @@ class QualityFilter:
         }
 
     @overload
-    def filter_batch(self, texts: StringTensor) -> StringTensor: ...
+    def filter_batch(self, texts: LuneString) -> LuneString: ...
 
     @overload
     def filter_batch(self, texts: Sequence[str]) -> list[str]: ...
 
-    def filter_batch(self, texts: Sequence[str] | StringTensor) -> list[str] | StringTensor:
-        """Filters a batch of texts or StringTensor, returning only items passing all quality checks."""
-        if isinstance(texts, StringTensor):
+    def filter_batch(self, texts: Sequence[str] | LuneString) -> list[str] | LuneString:
+        """Filters a batch of texts or LuneString, returning only items passing all quality checks."""
+        if isinstance(texts, LuneString):
             if len(texts) == 0:
-                return StringTensor()
+                return LuneString()
             res: Any = self._raw.filter_batch(texts._raw)
-            if isinstance(res, _RawStringTensor):
-                return StringTensor(res)
-            return StringTensor.from_list(res)
+            if isinstance(res, _RawLuneString):
+                return LuneString(res)
+            return LuneString.from_list(res)
         if not texts:
             return []
         return self._raw.filter_batch(texts)
 
-    def filter_flags(self, texts: Sequence[str] | StringTensor) -> list[bool]:
+    def filter_flags(self, texts: Sequence[str] | LuneString) -> list[bool]:
         """Returns a boolean mask of pass/fail decisions for each text in the batch."""
-        if isinstance(texts, StringTensor):
+        if isinstance(texts, LuneString):
             if len(texts) == 0:
                 return []
             return self._raw.filter_flags(texts._raw)
@@ -168,12 +168,12 @@ class QualityFilter:
     def __call__(self, target: str) -> bool: ...  # pyright: ignore[reportOverlappingOverload]
 
     @overload
-    def __call__(self, target: StringTensor) -> StringTensor: ...
+    def __call__(self, target: LuneString) -> LuneString: ...
 
     @overload
     def __call__(self, target: Sequence[str]) -> list[str]: ...
 
-    def __call__(self, target: str | Sequence[str] | StringTensor) -> bool | list[str] | StringTensor:
+    def __call__(self, target: str | Sequence[str] | LuneString) -> bool | list[str] | LuneString:
         if isinstance(target, str):
             return self.is_high_quality(target)
         return self.filter_batch(target)
