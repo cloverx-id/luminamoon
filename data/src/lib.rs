@@ -17,6 +17,7 @@ mod lune_wire;
 pub mod metadata;
 pub mod minhash;
 mod minhash_oph;
+pub mod packed_bytes;
 pub mod postprocess;
 pub mod py_bridge;
 pub mod quality;
