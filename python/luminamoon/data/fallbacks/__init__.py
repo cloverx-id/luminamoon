@@ -29,12 +29,14 @@ from .serialization import serialize_table_to_bytes
 from .string_tensor import LuneString, RustStringTensor, StringTensor
 from .tracker import StateTracker
 
+FastBPETokenizer: Any = None
 LuneWriter: Any = None
 LuneReader: Any = None
 is_lune_file: Any = None
 UnigramTokenizer: Any = None
 
 __all__ = [
+    "FastBPETokenizer",
     "ImageShardReader",
     "LuneImage",
     "LuneReader",

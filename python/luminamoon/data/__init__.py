@@ -50,12 +50,14 @@ from .sharded import (
     RemoteRangeReader,
     ShardDescriptor,
 )
+from .tokenizer import FastBPETokenizer
 from .unigram import UnigramTokenizer
 
 __all__ = [
     "BucketMergeStats",
     "DataPipeline",
     "DistributedShardPlanner",
+    "FastBPETokenizer",
     "FeistelPermuter",
     "FusedPipeline",
     "HashPinFilter",
