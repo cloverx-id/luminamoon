@@ -15,7 +15,7 @@ from .masker import PIIMasker
 from .minhash import MinHashDeduplicator
 from .packing import SequencePacker, TokenBatch
 from .quality import QualityFilter
-from .string_tensor import StringTensor
+from .lune_string import LuneString, _resolve_return_lune_string
 
 
 class DataPipeline:
@@ -38,7 +38,9 @@ class DataPipeline:
         mask_pii: bool | PIIMasker = False, filter_fn: Callable[[str], bool] | None = None,
         rank: int | None = None, world_size: int | None = None, seed: int | None = None,
         shuffle_buffer: int = 0, checkpoint: str | Path | None = None,
-        device: Any | None = None, non_blocking: bool = True, return_string_tensor: bool = False,
+        device: Any | None = None, non_blocking: bool = True,
+        return_lune_string: bool | None = None,
+        return_string_tensor: bool | None = None,
         prefetch_batches: int = 0, overlap: int = 0, position_mode: str = "global",
         cont_token_id: int | None = None, carry_boundary_label: bool | None = None,
         shift_labels: bool = True,
@@ -65,7 +67,11 @@ class DataPipeline:
             )
         self.ignore_index, self.drop_last, self.text_key = int(ignore_index), bool(drop_last), text_key
         self.filter_fn, self.seed, self.shuffle_buffer = filter_fn, seed, max(0, int(shuffle_buffer))
-        self.device, self.non_blocking, self.return_string_tensor = device, bool(non_blocking), bool(return_string_tensor)
+        self.device, self.non_blocking = device, bool(non_blocking)
+        self.return_lune_string = _resolve_return_lune_string(
+            return_lune_string, return_string_tensor, stacklevel=3
+        )
+        self.return_string_tensor = self.return_lune_string
         self.prefetch_batches = int(prefetch_batches)
 
         self.eos_token_id = eos_token_id if eos_token_id is not None else getattr(tokenizer, "eos_token_id", None)
@@ -293,7 +299,7 @@ class DataPipeline:
                         else:
                             pin_window_counts.pop(h_pin, None)
 
-    def __iter__(self) -> Iterator[TokenBatch | list[str] | StringTensor]:
+    def __iter__(self) -> Iterator[TokenBatch | list[str] | LuneString]:
         rank, world_size = resolve_distributed_context(self._explicit_rank, self._explicit_world_size)
         if (rank, world_size) != (self.rank, self.world_size):
             self.rank, self.world_size = rank, world_size
@@ -428,7 +434,7 @@ class DataPipeline:
             tokenizer=self.tokenizer,
             text_key=self.text_key,
             max_length=self.seq_len if self.tokenizer is not None else None,
-            return_string_tensor=self.return_string_tensor,
+            return_lune_string=self.return_lune_string,
         )
 
     def close(self) -> None:

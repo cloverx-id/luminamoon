@@ -6,6 +6,11 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from ._stubs import (
+        ImageShardReader,
+        LuneImage,
+        LuneReader,
+        LuneString,
+        LuneWriter,
         MinHashDeduplicator,
         QualityFilter,
         StateTracker,
@@ -15,8 +20,17 @@ if TYPE_CHECKING:
         clean_batch_records,
         clean_single_record,
         dataloader_cpu_isa,
+        dhash_hamming,
+        dhash_image_blobs,
+        filter_image_headers,
+        fused_cutmix_cpu,
+        fused_image_preprocess_cpu,
+        fused_mixup_cpu,
         fused_pipeline_process_batch,
         fused_pipeline_process_batch_indexed,
+        inspect_image_headers,
+        is_lune_file,
+        pack_image_shard,
         serialize_table_to_bytes,
         suggest_closest_matches,
     )
@@ -57,7 +71,21 @@ else:
         StateTracker = _rs_mod.StateTracker
         QualityFilter = _rs_mod.QualityFilter
         MinHashDeduplicator = _rs_mod.MinHashDeduplicator
-        StringTensor = _rs_mod.StringTensor
+        LuneString = getattr(_rs_mod, "LuneString", _rs_mod.StringTensor)
+        StringTensor = LuneString
+        LuneWriter = getattr(_rs_mod, "LuneWriter", None)
+        LuneReader = getattr(_rs_mod, "LuneReader", None)
+        is_lune_file = getattr(_rs_mod, "is_lune_file", None)
+        LuneImage = _rs_mod.LuneImage
+        ImageShardReader = getattr(_rs_mod, "ImageShardReader", None)
+        inspect_image_headers = _rs_mod.inspect_image_headers
+        filter_image_headers = _rs_mod.filter_image_headers
+        dhash_image_blobs = _rs_mod.dhash_image_blobs
+        dhash_hamming = _rs_mod.dhash_hamming
+        fused_image_preprocess_cpu = getattr(_rs_mod, "fused_image_preprocess_cpu", None)
+        fused_mixup_cpu = getattr(_rs_mod, "fused_mixup_cpu", None)
+        fused_cutmix_cpu = getattr(_rs_mod, "fused_cutmix_cpu", None)
+        pack_image_shard = getattr(_rs_mod, "pack_image_shard", None)
         dataloader_cpu_isa = _rs_mod.dataloader_cpu_isa
         suggest_closest_matches = _rs_mod.suggest_closest_matches
         serialize_table_to_bytes = _rs_mod.serialize_table_to_bytes
@@ -73,6 +101,10 @@ else:
             exc,
         )
         from .fallbacks import (
+            LuneImage,
+            LuneReader,
+            LuneString,
+            LuneWriter,
             MinHashDeduplicator,
             QualityFilter,
             StateTracker,
@@ -82,13 +114,28 @@ else:
             clean_batch_records,
             clean_single_record,
             dataloader_cpu_isa,
+            dhash_hamming,
+            dhash_image_blobs,
+            filter_image_headers,
             fused_pipeline_process_batch,
             fused_pipeline_process_batch_indexed,
+            inspect_image_headers,
+            is_lune_file,
             serialize_table_to_bytes,
             suggest_closest_matches,
         )
+        fused_image_preprocess_cpu = None
+        fused_mixup_cpu = None
+        fused_cutmix_cpu = None
+        pack_image_shard = None
+        ImageShardReader = None
 
 __all__ = [
+    "ImageShardReader",
+    "LuneImage",
+    "LuneReader",
+    "LuneString",
+    "LuneWriter",
     "MinHashDeduplicator",
     "QualityFilter",
     "StateTracker",
@@ -98,8 +145,17 @@ __all__ = [
     "clean_batch_records",
     "clean_single_record",
     "dataloader_cpu_isa",
+    "dhash_hamming",
+    "dhash_image_blobs",
+    "filter_image_headers",
+    "fused_cutmix_cpu",
+    "fused_image_preprocess_cpu",
+    "fused_mixup_cpu",
+    "inspect_image_headers",
+    "pack_image_shard",
     "fused_pipeline_process_batch",
     "fused_pipeline_process_batch_indexed",
+    "is_lune_file",
     "serialize_table_to_bytes",
     "suggest_closest_matches",
 ]
