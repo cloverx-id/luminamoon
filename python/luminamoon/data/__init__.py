@@ -35,6 +35,7 @@ from .packing import SequencePacker, TokenBatch, verify_causal_label_alignment
 from .packed_bytes import PackedByteTensor
 from .pin_hash import HashPinFilter
 from .pipeline import ResumablePipeline
+from .prefetcher import PrefetchStats, PreTensorPrefetcher
 from .quality import QualityFilter, filter_quality, is_high_quality
 from .ring_buffer import TokenRingBuffer
 from .serialization import (
@@ -71,6 +72,8 @@ __all__ = [
     "PIIMasker",
     "PackedByteTensor",
     "PartitionedHashDeduplicator",
+    "PreTensorPrefetcher",
+    "PrefetchStats",
     "QualityFilter",
     "RemoteRangeReader",
     "ResumablePipeline",
