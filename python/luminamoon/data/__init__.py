@@ -10,6 +10,7 @@ from .cleaner import TextCleaner, clean_batch, clean_text
 from .collate import create_resumable_collate
 from .dedup import StreamDeduplicator, hash_record
 from .fused import FusedPipeline, fused_process_batch
+from .global_dedup import BucketMergeStats, PartitionedHashDeduplicator
 from .image import (
     IMAGENET_MEAN,
     IMAGENET_STD,
@@ -43,9 +44,18 @@ from .serialization import (
     serialize_to_parquet,
 )
 from .lune_string import LuneString, StringTensor
+from .sharded import (
+    DistributedShardPlanner,
+    FeistelPermuter,
+    RemoteRangeReader,
+    ShardDescriptor,
+)
 
 __all__ = [
+    "BucketMergeStats",
     "DataPipeline",
+    "DistributedShardPlanner",
+    "FeistelPermuter",
     "FusedPipeline",
     "HashPinFilter",
     "IMAGENET_MEAN",
@@ -61,11 +71,14 @@ __all__ = [
     "MinHashDeduplicator",
     "PIIMasker",
     "PackedByteTensor",
+    "PartitionedHashDeduplicator",
     "PreTensorPrefetcher",
     "PrefetchStats",
     "QualityFilter",
+    "RemoteRangeReader",
     "ResumablePipeline",
     "SequencePacker",
+    "ShardDescriptor",
     "StateTracker",
     "StreamCoordinate",
     "StreamDeduplicator",
