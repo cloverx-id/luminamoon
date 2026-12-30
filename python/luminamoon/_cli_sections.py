@@ -8,7 +8,7 @@ ___
 
 Import:
   from luminamoon import (
-      RaNorm, RaBatchNorm2d, DynamicRaTanh, RaTanh, RaGELU, RaSwiGLU, RaGLU,
+      L1BatchNorm2d, RaNorm, DynamicRaTanh, RaTanh, RaGELU, RaSwiGLU, RaGLU,
       RaAttention, LinearCrossEntropy, RaMoE,
       ra_tanh, ra_gelu, pos_ra_gate, ra_swiglu, ra_glu,
       ra_attention, ra_softmax, linear_cross_entropy, permute_tokens_by_expert,
@@ -27,7 +27,7 @@ Modules & Functional APIs:
   Component / Function                                                       Default Arguments & Description
   RaNorm(normalized_shape, eps=1e-6, elementwise_affine=True, bias=False,    Zero-sqrt L1 rational normalization: x / (mean(|x|) + eps) (Gaussian var ~ pi/2).
          device=None, dtype=None)
-  RaBatchNorm2d(num_features, eps=1e-5, momentum=0.1, affine=True,           2D zero-sqrt L1 rational batch normalization with running L1 mean/dev.
+  L1BatchNorm2d(num_features, eps=1e-5, momentum=0.1, affine=True,           2D L1-norm (MAD) batch normalization (Wu et al. 2019; alias: RaBatchNorm2d).
                 track_running_stats=True, device=None, dtype=None)
   DynamicRaTanh(normalized_shape, *, alpha_init=0.5, shift_init=0.0,         Normalization-free rational tanh layer: weight * ra_tanh(alpha * x + shift; b) + bias.
                 learnable_shift=True, b=1.0, elementwise_affine=True,

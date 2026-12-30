@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pickle
 import warnings
 
 import numpy as np
@@ -30,11 +31,23 @@ def test_l1_batch_norm2d_and_deprecated_ra_batch_norm2d_alias(monkeypatch: pytes
     assert issubclass(L1BatchNorm2d, RaBatchNorm2d)
     assert issubclass(RaBatchNorm2d, L1BatchNorm2d)
 
+    # User subclasses of RaBatchNorm2d must not match plain L1BatchNorm2d instances.
+    class _UserCustomBN(RaBatchNorm2d):
+        pass
+
+    assert not isinstance(bn, _UserCustomBN)
+    assert not issubclass(L1BatchNorm2d, _UserCustomBN)
+
+    # Pickling deprecated RaBatchNorm2d instances must succeed without <locals> errors.
+    restored = pickle.loads(pickle.dumps(legacy))
+    assert isinstance(restored, L1BatchNorm2d)
+    np.testing.assert_allclose(restored(x), y, rtol=1e-6, atol=1e-6)
     np.testing.assert_allclose(legacy(x), y, rtol=1e-6, atol=1e-6)
 
-    # LUMINAMOON_SUPPRESS_WARNINGS=1 silences the deprecation warning.
-    monkeypatch.setenv("LUMINAMOON_SUPPRESS_WARNINGS", "1")
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        _ = RaBatchNorm2d(4)
-    assert not [w for w in caught if issubclass(w.category, DeprecationWarning)]
+    # LUMINAMOON_SUPPRESS_WARNINGS=1 or "on" silences the deprecation warning.
+    for flag in ("1", "on"):
+        monkeypatch.setenv("LUMINAMOON_SUPPRESS_WARNINGS", flag)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            _ = RaBatchNorm2d(4)
+        assert not [w for w in caught if issubclass(w.category, DeprecationWarning)]
