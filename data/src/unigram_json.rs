@@ -43,10 +43,24 @@ pub fn parse_hf_unigram_json(json_str: &str) -> Result<ParsedUnigramModel> {
         }
     }
 
-    let unk_id = model
-        .get("unk_id")
-        .and_then(Value::as_u64)
-        .map(|v| v as u32);
+    let unk_id = match model.get("unk_id") {
+        Some(v) if !v.is_null() => {
+            let raw = v.as_u64().ok_or_else(|| {
+                DataLoaderError::InvalidConfig("model.unk_id must be a non-negative integer".into())
+            })?;
+            let id = u32::try_from(raw).map_err(|_| {
+                DataLoaderError::InvalidConfig(format!("model.unk_id {raw} out of u32 range"))
+            })?;
+            if (id as usize) >= raw_vocab.len() {
+                return Err(DataLoaderError::InvalidConfig(format!(
+                    "model.unk_id {id} out of range for vocab size {}",
+                    raw_vocab.len()
+                )));
+            }
+            Some(id)
+        }
+        _ => None,
+    };
     let mut byte_fallback = model
         .get("byte_fallback")
         .and_then(Value::as_bool)
@@ -93,6 +107,9 @@ pub fn parse_hf_unigram_json(json_str: &str) -> Result<ParsedUnigramModel> {
             if pretok_str.contains("\"never\"") {
                 add_dummy_prefix = false;
             }
+        } else {
+            escape_whitespaces = false;
+            add_dummy_prefix = false;
         }
         if pretok_str.contains("\"Digits\"") {
             split_digits = true;
@@ -116,7 +133,10 @@ pub fn parse_hf_unigram_json(json_str: &str) -> Result<ParsedUnigramModel> {
 
 /// Serializes pieces and config into a Hugging Face `tokenizer.json` string (`model.type = "Unigram"`).
 pub fn export_hf_unigram_json(pieces: &[UnigramPiece], cfg: UnigramConfig) -> Result<String> {
-    let vocab: Vec<Value> = pieces.iter().map(|p| json!([p.piece, p.score])).collect();
+    let vocab: Vec<Value> = pieces
+        .iter()
+        .map(|p| json!([p.piece, if p.score.is_finite() { p.score } else { 0.0 }]))
+        .collect();
     let added_tokens: Vec<Value> = pieces
         .iter()
         .enumerate()
@@ -138,20 +158,21 @@ pub fn export_hf_unigram_json(pieces: &[UnigramPiece], cfg: UnigramConfig) -> Re
     } else {
         "never"
     };
-    let pretok = if cfg.split_digits {
-        json!({
+    let pretok = match (cfg.escape_whitespaces, cfg.split_digits) {
+        (true, true) => json!({
             "type": "Sequence",
             "pretokenizers": [
                 {"type": "Metaspace", "replacement": "\u{2581}", "prepend_scheme": prepend},
                 {"type": "Digits", "individual_digits": true}
             ]
-        })
-    } else {
-        json!({
+        }),
+        (true, false) => json!({
             "type": "Metaspace",
             "replacement": "\u{2581}",
             "prepend_scheme": prepend
-        })
+        }),
+        (false, true) => json!({"type": "Digits", "individual_digits": true}),
+        (false, false) => Value::Null,
     };
     let doc = json!({
         "version": "1.0",

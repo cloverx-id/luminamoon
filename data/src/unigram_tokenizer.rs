@@ -40,6 +40,21 @@ impl UnigramTokenizer {
                 "UnigramTokenizer requires a non-empty vocabulary".into(),
             ));
         }
+        for (name, opt_id) in [
+            ("unk_id", cfg.unk_id),
+            ("bos_id", cfg.bos_id),
+            ("eos_id", cfg.eos_id),
+            ("pad_id", cfg.pad_id),
+        ] {
+            if let Some(id) = opt_id
+                && (id as usize) >= pieces.len()
+            {
+                return Err(DataLoaderError::InvalidConfig(format!(
+                    "UnigramTokenizer {name} ({id}) out of range for vocab size {}",
+                    pieces.len()
+                )));
+            }
+        }
         let trie = Arc::new(UnigramTrie::build(&pieces));
         let mut token_to_id = HashMap::with_capacity(pieces.len());
         let mut byte_to_id = [None; 256];
@@ -159,15 +174,17 @@ impl UnigramTokenizer {
             out.push(bos);
             spans.push((0, 0));
         }
+        let mut norm_end = 0usize;
         if !text.is_empty() {
             TLS_UNIGRAM.with(|cell| {
                 let mut scratch = cell.borrow_mut();
-                self.encode_with_specials(text, &mut scratch, &mut out, Some(&mut spans));
+                norm_end =
+                    self.encode_with_specials(text, &mut scratch, &mut out, Some(&mut spans));
             });
         }
         if let Some(eos) = self.cfg.eos_id {
             out.push(eos);
-            spans.push((text.len(), text.len()));
+            spans.push((norm_end, norm_end));
         }
         (out, spans)
     }
@@ -366,14 +383,15 @@ impl UnigramTokenizer {
         scratch: &mut TlsUnigramScratch,
         out: &mut Vec<u32>,
         mut spans: Option<&mut Vec<(usize, usize)>>,
-    ) {
+    ) -> usize {
         let mut cursor = 0usize;
+        let mut norm_cursor = 0usize;
         while cursor < text.len() {
             if let Some((pos, len, sid)) = find_next_special(text, cursor, &self.special_tokens) {
                 if pos > cursor {
-                    self.encode_plain(
+                    norm_cursor = self.encode_plain(
                         &text[cursor..pos],
-                        cursor,
+                        norm_cursor,
                         scratch,
                         out,
                         spans.as_deref_mut(),
@@ -381,14 +399,22 @@ impl UnigramTokenizer {
                 }
                 out.push(sid);
                 if let Some(sp) = spans.as_deref_mut() {
-                    sp.push((pos, pos + len));
+                    sp.push((norm_cursor, norm_cursor + len));
                 }
+                norm_cursor += len;
                 cursor = pos + len;
             } else {
-                self.encode_plain(&text[cursor..], cursor, scratch, out, spans.as_deref_mut());
+                norm_cursor = self.encode_plain(
+                    &text[cursor..],
+                    norm_cursor,
+                    scratch,
+                    out,
+                    spans.as_deref_mut(),
+                );
                 break;
             }
         }
+        norm_cursor
     }
 
     fn encode_plain(
@@ -398,7 +424,7 @@ impl UnigramTokenizer {
         scratch: &mut TlsUnigramScratch,
         out: &mut Vec<u32>,
         mut spans: Option<&mut Vec<(usize, usize)>>,
-    ) {
+    ) -> usize {
         let norm = normalize_unigram_text(text, self.cfg);
         let mut seg_off = base_offset;
         for seg in split_for_digits(&norm, self.cfg.split_digits) {
@@ -414,6 +440,7 @@ impl UnigramTokenizer {
             );
             seg_off += seg.len();
         }
+        seg_off
     }
 }
 

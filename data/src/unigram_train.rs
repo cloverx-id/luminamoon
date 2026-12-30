@@ -234,13 +234,10 @@ fn build_special_list(user_specials: &[String]) -> Vec<String> {
 }
 
 fn split_training_segments(text: &str, split_digits: bool) -> Vec<&str> {
-    if !split_digits {
-        return text.split_inclusive(METASPACE).collect();
-    }
     let mut out = Vec::new();
     let mut start = 0usize;
     for (idx, ch) in text.char_indices() {
-        if ch.is_ascii_digit() {
+        if split_digits && ch.is_ascii_digit() {
             if idx > start {
                 out.push(&text[start..idx]);
             }
