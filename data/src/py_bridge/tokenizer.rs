@@ -175,26 +175,23 @@ impl PyFastBPETokenizer {
         py.detach(|| self.inner.decode_batch(&batches))
     }
 
-    /// Zero-copy parallel decode from a flat contiguous `u32` token buffer + `offsets` directly into a `StringTensor`.
-    pub fn decode_flat_ptr(
+    /// Safe parallel decode from a contiguous little-endian `u32` byte payload + `offsets` into a `LuneString`.
+    pub fn decode_flat_bytes(
         &self,
         py: Python<'_>,
-        tokens_ptr: usize,
-        n_tokens: usize,
+        tokens_bytes: &[u8],
         offsets: Vec<u64>,
     ) -> PyResult<PyStringTensor> {
-        if n_tokens > 0 && tokens_ptr == 0 {
-            return Err(PyValueError::new_err("tokens_ptr must not be null"));
+        if !tokens_bytes.len().is_multiple_of(4) {
+            return Err(PyValueError::new_err(format!(
+                "tokens_bytes length ({}) must be a multiple of 4",
+                tokens_bytes.len()
+            )));
         }
+        let (chunks, _) = tokens_bytes.as_chunks::<4>();
+        let ids: Vec<u32> = chunks.iter().map(|&c| u32::from_le_bytes(c)).collect();
         let st = py
-            .detach(|| {
-                let slice = if n_tokens == 0 {
-                    &[]
-                } else {
-                    unsafe { std::slice::from_raw_parts(tokens_ptr as *const u32, n_tokens) }
-                };
-                self.inner.decode_flat_to_string_tensor(slice, &offsets)
-            })
+            .detach(|| self.inner.decode_flat_to_string_tensor(&ids, &offsets))
             .map_err(to_py_err)?;
         Ok(PyStringTensor { inner: st })
     }

@@ -3,16 +3,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use hashbrown::HashMap;
 use rayon::prelude::*;
-use serde_json::Value;
 
 use crate::bpe_cache::{
     FastMap, INLINE_KEY_CAP, INLINE_VAL_CAP, InlinePieceKey, TLS_BPE, TlsBpeScratch,
     bpe_merge_into_work, cache_insert, merge_chunks, pair_key,
 };
-use crate::bpe_pretok::{
-    PreTokenizerMode, bytes_to_gpt2_token, detect_hf_pretokenizer, for_each_piece,
-    gpt2_token_to_bytes,
-};
+use crate::bpe_hf::parse_hf_json_parts;
+use crate::bpe_pretok::{PreTokenizerMode, bytes_to_gpt2_token, for_each_piece};
 use crate::error::{DataLoaderError, Result};
 use crate::string_tensor::StringTensor;
 
@@ -45,14 +42,33 @@ impl FastBPETokenizer {
         add_prefix_space: bool,
         unk_id: Option<u32>,
     ) -> Result<Self> {
-        let max_id = vocab
-            .iter()
-            .map(|(_, id)| *id)
-            .chain(special_tokens.iter().map(|(_, id)| *id))
-            .max()
-            .unwrap_or(0) as usize;
+        for (st, _) in &special_tokens {
+            if st.is_empty() {
+                return Err(DataLoaderError::InvalidConfig(
+                    "Special token string must not be empty".to_owned(),
+                ));
+            }
+        }
+        let total_entries = vocab.len().saturating_add(special_tokens.len());
+        let span_slots = if total_entries == 0 {
+            0usize
+        } else {
+            let max_id = vocab
+                .iter()
+                .map(|(_, id)| *id)
+                .chain(special_tokens.iter().map(|(_, id)| *id))
+                .max()
+                .unwrap_or(0) as usize;
+            let max_allowed = total_entries.saturating_mul(4).clamp(65_536, 2_000_000);
+            if max_id >= max_allowed {
+                return Err(DataLoaderError::InvalidConfig(format!(
+                    "Vocab token id {max_id} exceeds dense span limit ({max_allowed}) for {total_entries} entries"
+                )));
+            }
+            max_id + 1
+        };
 
-        let mut tmp_bytes = vec![Vec::new(); max_id + 1];
+        let mut tmp_bytes = vec![Vec::new(); span_slots];
         let mut byte_to_id = [0u32; 256];
         let mut has_byte = [false; 256];
         let mut token_to_id = HashMap::with_capacity(vocab.len() + special_tokens.len());
@@ -90,7 +106,9 @@ impl FastBPETokenizer {
 
         let mut pair_ranks = FastMap::with_capacity_and_hasher(merges.len(), Default::default());
         for (rank, (l, r, merged)) in merges.into_iter().enumerate() {
-            pair_ranks.insert(pair_key(l, r), (rank as u32, merged));
+            pair_ranks
+                .entry(pair_key(l, r))
+                .or_insert((rank as u32, merged));
         }
 
         let mut sorted_specials = special_tokens;
@@ -118,80 +136,14 @@ impl FastBPETokenizer {
     }
 
     pub fn from_hf_json_str(json: &str) -> Result<Self> {
-        let root: Value = serde_json::from_str(json)
-            .map_err(|e| DataLoaderError::InvalidConfig(format!("Invalid tokenizer JSON: {e}")))?;
-        let model = root.get("model").ok_or_else(|| {
-            DataLoaderError::InvalidConfig("Missing 'model' in tokenizer.json".to_owned())
-        })?;
-        let vocab_obj = model
-            .get("vocab")
-            .and_then(Value::as_object)
-            .ok_or_else(|| {
-                DataLoaderError::InvalidConfig("Missing 'model.vocab' object".to_owned())
-            })?;
-        let (pretokenizer, add_prefix_space, is_byte_level) = detect_hf_pretokenizer(&root);
-        let mut raw_vocab = Vec::with_capacity(vocab_obj.len());
-        let mut str_to_id: HashMap<String, u32> = HashMap::with_capacity(vocab_obj.len());
-        for (tok_str, id_val) in vocab_obj {
-            let id = id_val.as_u64().ok_or_else(|| {
-                DataLoaderError::InvalidConfig(format!("Non-integer vocab id for '{tok_str}'"))
-            })? as u32;
-            str_to_id.insert(tok_str.clone(), id);
-            let bytes = if is_byte_level {
-                gpt2_token_to_bytes(tok_str).unwrap_or_else(|| tok_str.as_bytes().to_vec())
-            } else {
-                tok_str.as_bytes().to_vec()
-            };
-            raw_vocab.push((bytes, id));
-        }
-        let merges_arr = model
-            .get("merges")
-            .and_then(Value::as_array)
-            .ok_or_else(|| {
-                DataLoaderError::InvalidConfig("Missing 'model.merges' array".to_owned())
-            })?;
-        let mut merges = Vec::with_capacity(merges_arr.len());
-        for entry in merges_arr {
-            let (a, b) = if let Some(s) = entry.as_str() {
-                let mut parts = s.splitn(2, ' ');
-                (parts.next().unwrap_or(""), parts.next().unwrap_or(""))
-            } else if let Some(pair) = entry.as_array()
-                && pair.len() == 2
-                && let (Some(a), Some(b)) = (pair[0].as_str(), pair[1].as_str())
-            {
-                (a, b)
-            } else {
-                continue;
-            };
-            if let (Some(&lid), Some(&rid)) = (str_to_id.get(a), str_to_id.get(b)) {
-                let combined = format!("{a}{b}");
-                if let Some(&mid) = str_to_id.get(&combined) {
-                    merges.push((lid, rid, mid));
-                }
-            }
-        }
-        let mut special_tokens = Vec::new();
-        if let Some(added) = root.get("added_tokens").and_then(Value::as_array) {
-            for item in added {
-                if let (Some(c), Some(id)) = (
-                    item.get("content").and_then(Value::as_str),
-                    item.get("id").and_then(Value::as_u64),
-                ) {
-                    special_tokens.push((c.to_owned(), id as u32));
-                }
-            }
-        }
-        let unk_id = model
-            .get("unk_token")
-            .and_then(Value::as_str)
-            .and_then(|u| str_to_id.get(u).copied());
+        let parts = parse_hf_json_parts(json)?;
         Self::from_parts(
-            raw_vocab,
-            merges,
-            special_tokens,
-            pretokenizer,
-            add_prefix_space,
-            unk_id,
+            parts.vocab,
+            parts.merges,
+            parts.special_tokens,
+            parts.pretokenizer,
+            parts.add_prefix_space,
+            parts.unk_id,
         )
     }
 

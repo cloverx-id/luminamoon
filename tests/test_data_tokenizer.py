@@ -66,10 +66,44 @@ def test_fast_bpe_exact_parity_with_hf_tokenizers() -> None:
     assert th_offs.tolist() == np_offs.tolist()
     assert th_toks.tolist() == np_toks.tolist()
 
-    # Zero-copy flat decode directly into LuneString (both NumPy & PyTorch).
+    # Flat decode directly into LuneString (both NumPy & PyTorch).
     dec_st_np = fast.decode_flat(np_toks, np_offs)
     assert isinstance(dec_st_np, LuneString)
     assert dec_st_np.to_list() == test_cases
     dec_st_th = fast.decode_flat(th_toks, th_offs)
     assert isinstance(dec_st_th, LuneString)
     assert dec_st_th.to_list() == test_cases
+
+
+def test_fast_bpe_safety_and_pretokenizer_regressions() -> None:
+    vocab = [(bytes([b]), b) for b in range(256)] + [(b"34", 256), (b"\n\n", 257)]
+    merges = [(ord("3"), ord("4"), 256), (ord("\n"), ord("\n"), 257)]
+
+    # Empty special token must be rejected instead of looping forever.
+    with pytest.raises(ValueError, match="empty"):
+        FastBPETokenizer.from_parts(vocab, merges, special_tokens=[("", 300)])
+
+    # Empty vocab must report vocab_size == 0.
+    empty_tok = FastBPETokenizer.from_parts([], [])
+    assert empty_tok.vocab_size == 0
+
+    # Sparse huge vocab ID must be rejected instead of causing OOM allocation.
+    with pytest.raises(ValueError, match="dense span limit"):
+        FastBPETokenizer.from_parts([(b"a", 0), (b"b", 100_000)], [])
+
+    # Llama-3 3-digit splitting must apply even after a leading space, in O(N) time.
+    llama_tok = FastBPETokenizer.from_parts(vocab, merges, pretokenizer="llama3")
+    assert llama_tok.encode("123456") == [49, 50, 51, 52, 53, 54]
+    assert llama_tok.encode(" 123456") == [32, 49, 50, 51, 52, 53, 54]
+
+    # GPT-2 multi-whitespace before non-whitespace must leave the trailing newline separate.
+    gpt2_tok = FastBPETokenizer.from_parts(vocab, merges, pretokenizer="gpt2")
+    assert gpt2_tok.encode("\n\nhello") == [10, 10, 104, 101, 108, 108, 111]
+
+    # Raw pointer FFI must not be exposed; safe decode_flat works for NumPy & PyTorch.
+    assert not hasattr(gpt2_tok._raw, "decode_flat_ptr")
+    ls = LuneString.from_list(["hello", " 123456", ""])
+    arr, off = llama_tok.encode_batch_to_numpy(ls)
+    assert llama_tok.decode_flat(arr, off).to_list() == ["hello", " 123456", ""]
+    th, th_off = llama_tok.encode_batch_to_torch(ls)
+    assert llama_tok.decode_flat(th, th_off).to_list() == ["hello", " 123456", ""]

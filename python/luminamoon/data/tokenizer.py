@@ -148,20 +148,20 @@ class FastBPETokenizer:
         return self._raw.decode_batch([list(b) for b in batches])
 
     def decode_flat(self, tokens: Any, offsets: Sequence[int] | Any) -> LuneString:
-        """Zero-copy parallel decode from flat `uint32`/`int32` NumPy or PyTorch tokens directly into a `LuneString`."""
+        """Parallel decode from flat `uint32`/`int32` NumPy or PyTorch tokens directly into a `LuneString`."""
+        import numpy as np
+
         off_list = [int(x) for x in offsets]
-        if hasattr(tokens, "data_ptr"):
+        if hasattr(tokens, "detach") and hasattr(tokens, "cpu"):
             import torch
 
             t = tokens.detach().cpu()
             if t.dtype not in (torch.int32, torch.uint32):
                 t = t.to(torch.int32)
-            t = t.contiguous()
-            return LuneString(self._raw.decode_flat_ptr(t.data_ptr(), t.numel(), off_list))
-        import numpy as np
-
-        arr = np.ascontiguousarray(tokens, dtype=np.uint32)
-        return LuneString(self._raw.decode_flat_ptr(arr.ctypes.data, arr.size, off_list))
+            raw_bytes = np.ascontiguousarray(t.contiguous().numpy()).astype("<u4", copy=False).tobytes()
+            return LuneString(self._raw.decode_flat_bytes(raw_bytes, off_list))
+        raw_bytes = np.ascontiguousarray(tokens, dtype="<u4").tobytes()
+        return LuneString(self._raw.decode_flat_bytes(raw_bytes, off_list))
 
     def __repr__(self) -> str:
         return repr(self._raw)
