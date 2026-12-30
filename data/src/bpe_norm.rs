@@ -133,6 +133,23 @@ pub struct ParsedHfTokenizer {
     pub unk_id: Option<u32>,
 }
 
+impl ParsedHfTokenizer {
+    pub fn to_config(&self) -> crate::bpe_cache::TokenizerConfig {
+        crate::bpe_cache::TokenizerConfig {
+            pretokenizer: self.pretokenizer,
+            normalizer: self.normalizer,
+            lowercase: self.lowercase,
+            add_prefix_space: self.add_prefix_space,
+            byte_fallback: self.byte_fallback,
+            split_digits: self.split_digits,
+            split_punctuation: self.split_punctuation,
+            unk_id: self.unk_id,
+            bos_id: None,
+            eos_id: None,
+        }
+    }
+}
+
 /// Parses a Hugging Face `tokenizer.json` string into vocabulary, merges, specials, and config.
 pub fn parse_hf_tokenizer_json(
     json: &str,
@@ -277,6 +294,11 @@ pub fn detect_hf_pretokenizer(root: &Value) -> (PreTokenizerMode, bool, bool) {
                     .get("add_prefix_space")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
+                if sub.get("use_regex").and_then(Value::as_bool) == Some(false)
+                    && mode != PreTokenizerMode::Digit3
+                {
+                    mode = PreTokenizerMode::None;
+                }
             } else if st == "Split"
                 && let Some(pat) = sub
                     .get("pattern")

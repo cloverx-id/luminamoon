@@ -7,7 +7,7 @@ use rayon::prelude::*;
 pub use crate::bpe_cache::TokenizerConfig;
 use crate::bpe_cache::{
     FastMap, INLINE_KEY_CAP, INLINE_VAL_CAP, InlinePieceKey, TLS_BPE, TlsBpeScratch,
-    bpe_merge_into_work, cache_insert, merge_chunks, pair_key,
+    bpe_merge_into_work, cache_insert, find_next_special, merge_chunks, pair_key,
 };
 use crate::bpe_norm::{
     NormalizerMode, normalize_text, parse_hex_byte_token, parse_hf_tokenizer_json,
@@ -30,6 +30,7 @@ pub struct FastBPETokenizer {
     pair_ranks: FastMap<u64, (u32, u32)>,
     vocab_pool: Vec<u8>,
     vocab_spans: Vec<(u32, u16)>,
+    merges_list: Vec<(u32, u32, u32)>,
     token_to_id: HashMap<String, u32>,
     special_tokens: Vec<(String, u32)>,
     special_ids: FastMap<u32, ()>,
@@ -40,6 +41,20 @@ impl FastBPETokenizer {
     pub fn from_parts(
         vocab: Vec<(Vec<u8>, u32)>,
         merges: Vec<(u32, u32, u32)>,
+        special_tokens: Vec<(String, u32)>,
+        cfg: TokenizerConfig,
+    ) -> Result<Self> {
+        let ranked = merges
+            .into_iter()
+            .enumerate()
+            .map(|(r, (l, ri, m))| (l, ri, r as u32, m))
+            .collect();
+        Self::from_parts_ranked(vocab, ranked, special_tokens, cfg)
+    }
+
+    pub fn from_parts_ranked(
+        vocab: Vec<(Vec<u8>, u32)>,
+        ranked_merges: Vec<(u32, u32, u32, u32)>,
         special_tokens: Vec<(String, u32)>,
         cfg: TokenizerConfig,
     ) -> Result<Self> {
@@ -83,21 +98,29 @@ impl FastBPETokenizer {
             }
         }
 
-        let total_pool: usize = tmp_bytes.iter().map(Vec::len).sum();
-        let mut vocab_pool = Vec::with_capacity(total_pool);
-        let mut vocab_spans = Vec::with_capacity(tmp_bytes.len());
+        let mut total_pool = 0usize;
+        for tok in &tmp_bytes {
+            total_pool += tok.len();
+        }
+        let (mut vocab_pool, mut vocab_spans) = (
+            Vec::with_capacity(total_pool),
+            Vec::with_capacity(tmp_bytes.len()),
+        );
         for tok in tmp_bytes {
-            let off = vocab_pool.len() as u32;
-            let len = tok.len().min(u16::MAX as usize) as u16;
+            let (off, len) = (
+                vocab_pool.len() as u32,
+                tok.len().min(u16::MAX as usize) as u16,
+            );
             vocab_pool.extend_from_slice(&tok[..len as usize]);
             vocab_spans.push((off, len));
         }
 
-        let mut pair_ranks = FastMap::with_capacity_and_hasher(merges.len(), Default::default());
-        for (rank, (l, r, merged)) in merges.into_iter().enumerate() {
-            pair_ranks
-                .entry(pair_key(l, r))
-                .or_insert((rank as u32, merged));
+        let mut pair_ranks =
+            FastMap::with_capacity_and_hasher(ranked_merges.len(), Default::default());
+        let mut merges_list = Vec::with_capacity(ranked_merges.len());
+        for (l, r, rank, merged) in ranked_merges {
+            pair_ranks.entry(pair_key(l, r)).or_insert((rank, merged));
+            merges_list.push((l, r, merged));
         }
 
         let mut sorted_specials = special_tokens;
@@ -109,6 +132,7 @@ impl FastBPETokenizer {
             pair_ranks,
             vocab_pool,
             vocab_spans,
+            merges_list,
             token_to_id,
             special_tokens: sorted_specials,
             special_ids,
@@ -118,58 +142,29 @@ impl FastBPETokenizer {
 
     pub fn from_hf_json_file(
         path: &str,
-        normalizer_override: Option<NormalizerMode>,
-        lowercase_override: Option<bool>,
-        byte_fallback: bool,
-        split_digits_override: Option<bool>,
-        split_punctuation_override: Option<bool>,
+        norm: Option<NormalizerMode>,
+        lower: Option<bool>,
+        byte_fb: bool,
+        split_d: Option<bool>,
+        split_p: Option<bool>,
     ) -> Result<Self> {
-        let content = fs::read_to_string(path).map_err(|e| {
+        let s = fs::read_to_string(path).map_err(|e| {
             DataLoaderError::InvalidConfig(format!("Failed to read tokenizer JSON '{path}': {e}"))
         })?;
-        Self::from_hf_json_str(
-            &content,
-            normalizer_override,
-            lowercase_override,
-            byte_fallback,
-            split_digits_override,
-            split_punctuation_override,
-        )
+        Self::from_hf_json_str(&s, norm, lower, byte_fb, split_d, split_p)
     }
 
     pub fn from_hf_json_str(
         json: &str,
-        normalizer_override: Option<NormalizerMode>,
-        lowercase_override: Option<bool>,
-        byte_fallback: bool,
-        split_digits_override: Option<bool>,
-        split_punctuation_override: Option<bool>,
+        norm: Option<NormalizerMode>,
+        lower: Option<bool>,
+        byte_fb: bool,
+        split_d: Option<bool>,
+        split_p: Option<bool>,
     ) -> Result<Self> {
-        let p = parse_hf_tokenizer_json(
-            json,
-            normalizer_override,
-            lowercase_override,
-            byte_fallback,
-            split_digits_override,
-            split_punctuation_override,
-        )?;
-        Self::from_parts(
-            p.vocab,
-            p.merges,
-            p.special_tokens,
-            TokenizerConfig {
-                pretokenizer: p.pretokenizer,
-                normalizer: p.normalizer,
-                lowercase: p.lowercase,
-                add_prefix_space: p.add_prefix_space,
-                byte_fallback: p.byte_fallback,
-                split_digits: p.split_digits,
-                split_punctuation: p.split_punctuation,
-                unk_id: p.unk_id,
-                bos_id: None,
-                eos_id: None,
-            },
-        )
+        let p = parse_hf_tokenizer_json(json, norm, lower, byte_fb, split_d, split_p)?;
+        let cfg = p.to_config();
+        Self::from_parts(p.vocab, p.merges, p.special_tokens, cfg)
     }
 
     #[inline]
@@ -192,11 +187,36 @@ impl FastBPETokenizer {
     #[inline]
     pub fn id_to_token(&self, id: u32) -> Option<String> {
         let b = self.token_bytes(id);
-        if b.is_empty() {
-            None
-        } else {
-            Some(String::from_utf8_lossy(b).into_owned())
-        }
+        (!b.is_empty()).then(|| String::from_utf8_lossy(b).into_owned())
+    }
+
+    #[inline]
+    pub fn config(&self) -> TokenizerConfig {
+        self.cfg
+    }
+
+    #[inline]
+    pub fn special_tokens_slice(&self) -> &[(String, u32)] {
+        &self.special_tokens
+    }
+
+    pub fn merges_slice(&self) -> &[(u32, u32, u32)] {
+        &self.merges_list
+    }
+
+    pub fn token_bytes_pub(&self, id: u32) -> &[u8] {
+        self.token_bytes(id)
+    }
+
+    pub fn encode_piece_standalone(&self, piece: &[u8], out: &mut Vec<u32>) {
+        TLS_BPE.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            if scratch.tok_id != self.id {
+                scratch.cache.clear();
+                scratch.tok_id = self.id;
+            }
+            self.encode_piece(piece, &mut scratch, out);
+        });
     }
 
     pub fn encode_into(&self, text: &str, out_ids: &mut Vec<u32>) {
@@ -319,18 +339,8 @@ impl FastBPETokenizer {
 
     fn encode_with_specials(&self, text: &str, scratch: &mut TlsBpeScratch, out: &mut Vec<u32>) {
         let mut cursor = 0;
-        let bytes = text.as_bytes();
-        while cursor < bytes.len() {
-            let mut next_match: Option<(usize, usize, u32)> = None;
-            for (st, id) in &self.special_tokens {
-                if let Some(rel) = text[cursor..].find(st.as_str()) {
-                    let pos = cursor + rel;
-                    if next_match.is_none_or(|(best_pos, _, _)| pos < best_pos) {
-                        next_match = Some((pos, st.len(), *id));
-                    }
-                }
-            }
-            if let Some((pos, len, sid)) = next_match {
+        while cursor < text.len() {
+            if let Some((pos, len, sid)) = find_next_special(text, cursor, &self.special_tokens) {
                 if pos > cursor {
                     self.encode_segment(&text[cursor..pos], scratch, out);
                 }

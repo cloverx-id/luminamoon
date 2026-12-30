@@ -218,3 +218,20 @@ pub(crate) fn bpe_merge_into_work(
         work.truncate(write);
     }
 }
+
+pub(crate) fn find_next_special(
+    text: &str,
+    cursor: usize,
+    specials: &[(String, u32)],
+) -> Option<(usize, usize, u32)> {
+    let mut next_match: Option<(usize, usize, u32)> = None;
+    for (st, id) in specials {
+        if let Some(rel) = text[cursor..].find(st.as_str()) {
+            let pos = cursor + rel;
+            if next_match.is_none_or(|(best_pos, _, _)| pos < best_pos) {
+                next_match = Some((pos, st.len(), *id));
+            }
+        }
+    }
+    next_match
+}
