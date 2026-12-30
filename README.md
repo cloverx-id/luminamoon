@@ -3,16 +3,17 @@
 <p align="left">
   <a href="https://doi.org/10.5281/zenodo.23973325"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.23973325.svg" alt="DOI"></a>
   <a href="https://pypi.org/project/luminamoon/"><img src="https://img.shields.io/pypi/v/luminamoon.svg?color=4f46e5" alt="PyPI version"></a>
-  <a href="https://github.com/cloverx-id/luminamoon/releases"><img src="https://img.shields.io/badge/pre--release-v2.1.4rc1-f59e0b" alt="Pre-release"></a>
+  <a href="https://github.com/cloverx-id/luminamoon/releases"><img src="https://img.shields.io/badge/pre--release-v2.1.4rc2-f59e0b" alt="Pre-release"></a>
   <a href="https://github.com/cloverx-id/luminamoon/actions/workflows/ci.yml"><img src="https://github.com/cloverx-id/luminamoon/actions/workflows/ci.yml/badge.svg" alt="CI Status"></a>
-  <a href="eval/LSE_Methodology.pdf"><img src="https://img.shields.io/badge/Eval_Methodology-PDF-b31b1b" alt="Eval Methodology"></a>
   <a href="https://cloverx-id.github.io/luminamoon/"><img src="https://img.shields.io/badge/docs-GitHub_Pages-06b6d4" alt="Documentation"></a>
   <a href="docs/faq/README.md"><img src="https://img.shields.io/badge/Q%26A-FAQ-f59e0b" alt="Q&amp;A (FAQ)"></a>
   <a href="https://pypi.org/project/luminamoon/"><img src="https://img.shields.io/badge/python-3.10%20%E2%86%92%203.15t%20(free--threaded)-10b981" alt="Python Versions"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License"></a>
 </p>
 
-**Loomy 2 (`luminamoon`)** provides low-precision numerical optimization, rational neural network layers, and dataset text preprocessing utilities developed by **Silver Moon ([@cloverxion](https://github.com/cloverxion))** and **Lumina Moon ([@cloverx-id](https://github.com/cloverx-id)) contributors**.
+**Loomy 2 (`luminamoon`)** provides low-precision numerical optimization, neural network components, and dataset processing utilities in Rust and Python.
+
+> **Documentation & Branch Notice:** The `main` branch tracks the latest release-line snapshot and may include an active release candidate (`rc`). For versioned documentation matching a specific release (such as `2.0`, `2.1`, or a temporary `2.x-rc` pre-release slot that folds into `2.x` once the stable release ships), open the [GitHub Pages documentation](https://cloverx-id.github.io/luminamoon/) and select your version.
 
 Written in Rust and Python, it includes:
 
@@ -20,14 +21,14 @@ Written in Rust and Python, it includes:
 
 | Project / Component | Path | Status | Description | Documentation |
 | :--- | :--- | :--- | :--- | :--- |
-| **LuminaV Optimizer** | [`optimizer/`](optimizer/README.md) | `Active` (`v2.1.4` / Math `v2.0.0`) | LuminaV v2.0.0 optimizer with CPU SIMD (AVX-512/AVX2/NEON), optional CubeCL GPU backend, Triton AOT (266 ELF64 GPU binaries) / JIT kernels, Dual-Buffer CLM, Single-Buffer Triangle-Damped CLM (`buffer=1`), Triangle Family (`buffer="T1"`, `"T2"`), CWD, RTV, opt-in RPM (`momentum_type="rpm"`, pairwise Cayley rotation), configurable `bound_floor`, FSDP2/DTensor/HSDP sync, and MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding. | [Optimizer Guide](optimizer/README.md) |
-| **Lumina Moon Data Engine** | [`data/`](data/README.md) | `Active` (`v2.1.4`) | Data pipeline and text preprocessing library: `DataPipeline`, `TokenBatch`, `SequencePacker`, AVX-512/AVX2/NEON SIMD normalization, `StringTensor` (Arrow PyCapsule + GPU buffers), Shannon entropy filtering, XXH3-128 WAL & MinHash LSH deduplication, PII masking, `TokenRingBuffer`, and 256B `LMDL v2` Ping-Pong checkpoint recovery. | [Data Engine Guide](data/README.md) |
+| **LuminaV Optimizer** | [`optimizer/`](optimizer/README.md) | `Active` (`v2.1.4` / Math `v2.0.0`) | LuminaV v2.0.0 optimizer with CPU SIMD (AVX-512/AVX2/NEON), optional CubeCL GPU backend, Triton AOT (266 ELF64 GPU binaries) / JIT kernels, Dual-Buffer CLM, Single-Buffer Triangle-Damped CLM (`buffer=1`), Buffer T (`buffer="T1"`, `"T2"`), CWD, RTV, opt-in RPM (`momentum_type="rpm"`, pairwise Cayley rotation), configurable `bound_floor`, FSDP2/DTensor/HSDP sync, and MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding. | [Optimizer Guide](optimizer/README.md) |
+| **Lumina Moon Data Engine** | [`data/`](data/README.md) | `Active` (`v2.1.4`) | Data pipeline and text preprocessing library: `DataPipeline`, `TokenBatch`, `SequencePacker`, AVX-512/AVX2/NEON SIMD normalization, `LuneString` (Arrow PyCapsule + GPU buffers), Shannon entropy filtering, XXH3-128 WAL & MinHash LSH deduplication, PII masking, `TokenRingBuffer`, and 256B `LMDL v2` Ping-Pong checkpoint recovery. | [Data Engine Guide](data/README.md) |
 | **LSE-Methodology (`v2.0.0`)** | [`eval/`](eval/README.md) | `Active` | Lumina Moon Standard Evaluation Methodology across optimizer, neural layers, data engine, runtime packaging, and experimental low-bit modules: Z3 SMT, numerical parity, three-tier distributed (`fake`/`gloo`/`nccl`), hash/kernel/data checks, and empirical protocols. | [Eval Methodology](eval/README.md) |
 | **Changelogs** | [`changelogs/`](changelogs/README.md) | `Active` | Version histories separating Software Package releases (`v1.0.0`–`v2.1.4`) and LuminaV Algorithm Math versions (`v1.0.0`–`v2.0.0`). | [Changelogs](changelogs/README.md) |
 | **Documentation** | [`docs/`](docs/README.md) | `Active` | Documentation index, developer guides (`docs/optimize/`, `docs/dataloader/`), and dependency compatibility notes (`docs/dependencies/`). | [Docs Index](docs/README.md) |
-| **Ra-Family Architecture** | [`python/luminamoon/nn/`](python/luminamoon/nn/) | `Active` (`v2.1.4`) | Rational, `tanh`-free & square-root-free neural layers (`RaNorm`, `RaBatchNorm2d`, `DynamicRaTanh`, `RaSwiGLU`, `RaAttention`, `LinearCrossEntropy`, `RaMoE`, and functional counterparts), plus PyTorch position, latent/slot attention, reversible blocks, and memory modules (`QRoPE`, `LatentKVAttention`, `ReversibleDKDBlock`, `ReversibleDKDStack`, `OrthogonalHub`, `TwoTierMemory`, `CausalMemoryTap`). | [Ra-Family Guide](docs/nn/README.md) |
+| **Neural Network Components** | [`python/luminamoon/nn/`](python/luminamoon/nn/) | `Active` (`v2.1.4`) | Rational `Ra*` primitives (`RaNorm`, `DynamicRaTanh`, `RaSwiGLU`, `RaAttention`, `RaMoE`, and functional counterparts), `L1BatchNorm2d` (Wu et al. 2019), `LinearCrossEntropy`, plus PyTorch position, latent/slot attention, reversible blocks, and memory modules (`QRoPE`, `LatentKVAttention`, `ReversibleDKDBlock`, `ReversibleDKDStack`, `OrthogonalHub`, `TwoTierMemory`, `CausalMemoryTap`). | [Neural Layers Guide](docs/nn/README.md) |
 | **Python Package & CLI** | [`python/luminamoon/`](python/luminamoon/__init__.py) | `Active` (`v2.1.4`) | Lazy-loaded free-threaded (`abi3t`) Python namespace exposing `optimizer`, `nn`, `data`, opt-in PyTorch `experimental`, and interactive CLI (`luminamoon --help` / `lm.help()`). | [API Reference](docs/en/03_configuration_api.md) |
-| **Theoretical References** | [`references/`](references/README.md) | `Active` | Comparison with prior work, mathematical formulas, component mapping, literature notes, and BibTeX citations for LuminaV, Ra-Family, and Data Engine. | [References Guide](references/README.md) |
+| **Theoretical References** | [`references/`](references/README.md) | `Active` | Comparison with prior work, mathematical formulas, component mapping, literature notes, and BibTeX citations for LuminaV, `luminamoon.nn`, and Data Engine. | [References Guide](references/README.md) |
 
 ## Quickstart
 
@@ -37,11 +38,11 @@ Install the latest `2.1.x` release from PyPI. Python 3.10 remains supported thro
 
 > **Full-Feature Dependencies:** The base `luminamoon` package declares `dependencies = []` (Rust/Python core only). To use the full feature set (GPU Triton kernels, `torch.compile`, all `luminamoon.nn` layers, and `SequencePacker` in `luminamoon.data`), install with `numpy`, `torch`, and `triton` (`triton-windows` on Windows), for example via `pip install "luminamoon[all]"`.
 
-> **Pre-Release (`2.1.4rc1`):** To test the `2.1.4rc1` release candidate explicitly, run `pip install --pre --upgrade luminamoon==2.1.4rc1`.
+> **Pre-Release (`2.1.4rc2`):** To test the `2.1.4rc2` release candidate explicitly, run `pip install --pre --upgrade luminamoon==2.1.4rc2`.
 
 ```bash
 pip install luminamoon               # Core Rust/Python package (no mandatory deps)
-pip install "luminamoon[torch]"      # PyTorch optimizer & Ra-Family layers
+pip install "luminamoon[torch]"      # PyTorch optimizer & neural network layers
 pip install "luminamoon[numpy]"      # Standalone NumPy & DataPipeline packing
 pip install "luminamoon[all]"        # All optional extras (NumPy, PyTorch, Triton GPU, Arrow, Polars)
 ```
@@ -91,10 +92,10 @@ All default values below are defined in `luminamoon.optimizer.constants` and pri
 | `variance_temper` | `float` | `3.0` | Outlier-tempering ratio for `"rtv"` relative to `max(sigma_prev, abs(m_prev))`. |
 | `momentum_type` | `str` | `"standard"` | Momentum update mode: `"standard"` (EMA) or `"rpm"` (opt-in pairwise Cayley rotation on adjacent coordinates with no extra state). |
 | `tau` | `float` | `0.8` | Denominator temperature scaling factor (τ) for 2-buffer variance damping (default `0.8`; `2.0`–`3.0` is a useful opt-in range for high-LR LLM pretraining; note: raising `lr` alongside `tau` also scales effective decoupled weight decay `lr * weight_decay` unless `weight_decay` is scaled down proportionally). |
-| `lam` | `float` | `0.3` | L1 residual damping weight (λ, practical range `0.1`–`0.3`) on `abs(d_t) = abs(g_t - m_{t-1})` in 1-Buffer Triangle-Damped CLM (`buffer=1`) and Triangle Family (`buffer="T1"`, `"T2"`), paired with the triangle-inequality upper bound `abs(w1 * m_{t-1} + w2 * g_t) <= w1 * abs(m_{t-1}) + w2 * abs(g_t)` (split `0.5 * lam * abs(d_t) + 0.5 * lam * sigma_t` in `"T2"`). |
+| `lam` | `float` | `0.3` | L1 residual damping weight (λ, practical range `0.1`–`0.3`) on `abs(d_t) = abs(g_t - m_{t-1})` in 1-Buffer Triangle-Damped CLM (`buffer=1`) and Buffer T (`buffer="T1"`, `"T2"`), paired with the triangle-inequality upper bound `abs(w1 * m_{t-1} + w2 * g_t) <= w1 * abs(m_{t-1}) + w2 * abs(g_t)` (split `0.5 * lam * abs(d_t) + 0.5 * lam * sigma_t` in `"T2"`). |
 | `cautious` | `bool` | `False` | Enables opt-in sign-aligned cautious update masking and lagged EMA scaling (default changed from `True` to `False` in `v2.1.0`, enabling a reduction-free elementwise single-pass path with `bound_type="coordinate"`; pass `cautious=True` to keep `v2.0.x` behavior). |
 | `cautious_clamp_min` | `float` | `0.5` | Lower bound in `(0.0, 1.0]` for cautious alignment scaling. |
-| `buffer` | <code>int &#124; str</code> | `2` | State mode: `2` for 2-Buffer CLM, `1` for 1-Buffer Triangle-Damped CLM (`TD-CLM`, triangle-inequality upper bound + L1 residual damping, -50% state memory), `"T2"` (`"t2"`) for 2-Buffer Triangle Family (`tanh`-free), or `"T1"` (`"t1"`) for 1-Buffer Triangle Family (`tanh`-free, `sqrt`-free, -50% state memory). |
+| `buffer` | <code>int &#124; str</code> | `2` | State mode: `2` for 2-Buffer CLM, `1` for 1-Buffer Triangle-Damped CLM (`TD-CLM`, triangle-inequality upper bound + L1 residual damping, -50% state memory), `"T2"` (`"t2"`) for 2-Buffer T (`T2`, `tanh`-free), or `"T1"` (`"t1"`) for 1-Buffer T (`T1`, `tanh`-free, `sqrt`-free, -50% state memory). |
 | `stochastic_rounding` | `bool` | `True` | Applies MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding when writing to `bfloat16` / `float16` weights and states. |
 | `bound` | `bool` | `True` | Enables adaptive update bounding. |
 | `bound_type` | `str` | `"coordinate"` | Bounding mode: `"coordinate"` (element-wise) or `"radial"` (per-tensor L2 norm). |
@@ -125,12 +126,12 @@ All default values below are defined in `luminamoon.optimizer.constants` and pri
     - See [`changelogs/SOFTWARE_CHANGELOG.md`](changelogs/SOFTWARE_CHANGELOG.md).
 
 2. **LuminaV Algorithm Math Version (`v2.0.0`)**:
-    - Tracks the optimizer mathematical specification (Dual-Buffer CLM, Single-Buffer TD-CLM, Triangle Family `T1`/`T2`, CWD, RTV, RPM, and MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding).
+    - Tracks the optimizer mathematical specification (Dual-Buffer CLM, Single-Buffer TD-CLM, Buffer T `T1`/`T2`, CWD, RTV, RPM, and MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding).
     - Exposed read-only via `LuminaV.MATH_VERSION` and `LuminaV.get_math_version()`.
     - See [`changelogs/LUMINAV_ALGORITHM_CHANGELOG.md`](changelogs/LUMINAV_ALGORITHM_CHANGELOG.md).
 
 3. **API 2.0 Stability & Deprecation Policy**:
-    - Starting from `2.0.0`, public interfaces (`LuminaV`, `luminamoon.nn`, `luminamoon.data`, and `luminamoon.cli`) keep backward compatibility across `2.x.y` releases; any deprecated public symbol or parameter emits an explicit `DeprecationWarning` and remains supported for **5 to 8 minor releases (`2.<minor>.x`)** before removal.
+    - Starting from `2.0.0`, public interfaces (`LuminaV`, `luminamoon.nn`, `luminamoon.data`, and `luminamoon.cli`) keep backward compatibility across `2.x.y` releases; any deprecated public symbol or parameter emits an explicit `DeprecationWarning` and remains supported for **at least 3 minor releases (`2.<minor>.x`)** before removal.
     - See [`docs/en/03_configuration_api.md`](docs/en/03_configuration_api.md#api-20-stability-and-deprecation-policy).
 
 ```python
@@ -183,9 +184,9 @@ for batch in pipe:
     pipe.commit()                         # Saves consumed document positions atomically
 ```
 
-For lower-level `FusedPipeline`, `StringTensor` (Arrow PyCapsule + GPU buffers), `SequencePacker`, `TokenRingBuffer`, and `ResumablePipeline`, see the [Data Engine Guide](data/README.md).
+For lower-level `FusedPipeline`, `LuneString` (Arrow PyCapsule + GPU buffers), `SequencePacker`, `TokenRingBuffer`, and `ResumablePipeline`, see the [Data Engine Guide](data/README.md).
 
-### Basic Usage (Ra-Family Rational Neural Architecture)
+### Basic Usage (Neural Network Components)
 
 ```python
 import torch
@@ -205,7 +206,7 @@ attn = RaAttention(dim=512, num_heads=8, qk_norm=True, is_causal=True)
 out = attn(x_norm)
 ```
 
-For architecture details, `Conv2d` parameter folding, reversible/latent/memory modules, and standalone NumPy usage, see the [Ra-Family Guide](docs/nn/README.md).
+For architecture details, `Conv2d` parameter folding, reversible/latent/memory modules, and standalone NumPy usage, see the [Neural Layers Guide](docs/nn/README.md).
 
 ## Verification & CI/CD
 
@@ -254,7 +255,7 @@ To cite this repository in academic work:
 ```bibtex
 @misc{loomy2026,
   author = {Silver Moon and {Lumina Moon contributors}},
-  title = {Loomy 2: Low-Precision Numerical Optimization, Rational Neural Architecture, and Data Processing Repository},
+  title = {Loomy 2: Low-Precision Numerical Optimization, Neural Network Components, and Data Processing Repository},
   year = {2026},
   publisher = {GitHub},
   howpublished = {\url{https://github.com/cloverx-id/luminamoon}},

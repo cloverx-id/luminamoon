@@ -1,11 +1,6 @@
----
-search:
-  boost: 1.5
----
-
 # Configuration & API Reference
 
-Class and function signatures, parameter tables, public methods, and validation rules for **LuminaV (`luminamoon.optimizer`)**, **Lumina Moon Data Engine (`luminamoon.data`)**, **Ra-Family (`luminamoon.nn`)**, and the **CLI (`luminamoon.cli`)**.
+Class and function signatures, parameter tables, public methods, and validation rules for **LuminaV (`luminamoon.optimizer`)**, **Lumina Moon Data Engine (`luminamoon.data`)**, **Neural Network Components (`luminamoon.nn`)**, and the **CLI (`luminamoon.cli`)**.
 
 ---
 
@@ -13,19 +8,19 @@ Class and function signatures, parameter tables, public methods, and validation 
 
 The **Lumina Moon 2.0** public API is stable across the `2.x.y` release line starting with `2.0.0`. Breaking changes to documented public signatures or return contracts are avoided across minor and patch updates; parameter default updates follow the rules in [Updates & Security Lifecycle](../updates_and_security/README.md#11-default-and-behavior-change-policy-within-2x).
 
-### Deprecation Window (`5–8` Minor Releases)
+### Deprecation Window (At Least `3` Minor Releases)
 
 Whenever a documented public class, function, keyword argument, or option value needs to be retired or replaced during the stable `2.x` series:
 
 1. **Explicit `DeprecationWarning`**: The deprecated interface emits a standard Python `DeprecationWarning` stating which version deprecated it, what replaces it, and the earliest target minor version for removal.
-2. **Compatibility Window**: Deprecated public APIs remain functional for **5 to 8 minor releases (`2.<minor>.x`)** before removal (for example, an argument deprecated in `2.1.0` remains supported at least through `2.6.0`–`2.9.0`), giving users time to migrate.
+2. **Compatibility Window**: Deprecated public APIs remain functional for **at least 3 minor releases (`2.<minor>.x`)** before removal (for example, a symbol deprecated in `2.2.0` remains supported through `2.2.x`, `2.3.x`, and `2.4.x`, and is eligible for removal starting in `2.5.0`), giving users time to migrate.
 3. **Documented Migration Notes**: Every deprecation and its replacement are recorded in [`changelogs/SOFTWARE_CHANGELOG.md`](../../changelogs/SOFTWARE_CHANGELOG.md) alongside a concrete before/after migration snippet.
 
 ### Stability Tiers
 
 | Surface Tier | Scope | Compatibility Commitment (`2.0.0+` GA) |
 | :--- | :--- | :--- |
-| **Stable Public API (`2.0.0+`)** | Top-level exports in `luminamoon`, `luminamoon.optimizer` (`LuminaV`, `AutoTune`, `ModelProfile`, `InBackwardController`, `attach_in_backward`), `luminamoon.nn` (`RaNorm`, `RaBatchNorm2d`, `DynamicRaTanh`, `RaTanh`, `RaGELU`, `RaSwiGLU`, `RaGLU`, `ra_softmax`, `RaAttention`, `LinearCrossEntropy`, `RaMoE`, functional counterparts, and PyTorch position/latent-attention/reversible-block/memory modules such as `QRoPE`, `LatentKVAttention`, `SlotCrossAttention`, `ReversibleDKDBlock`, `ReversibleDKDStack`, `OrthogonalHub`, `DirectiveGate`, `TwoTierMemory`, `CausalMemoryTap`, `use_attention_backend`), `luminamoon.data` (`DataPipeline`, `TokenBatch`, `SequencePacker`, `HashPinFilter`, `verify_causal_label_alignment`, `FusedPipeline`, `StringTensor`, `StateTracker`, `StreamCoordinate`, `ResumablePipeline`, `TokenRingBuffer`, filters, deduplicators), and `luminamoon.cli`. | Backward compatibility across `2.x.y`; any removal requires a `DeprecationWarning` kept active for **5–8 minor releases (`2.<minor>.x`)**. |
+| **Stable Public API (`2.0.0+`)** | Top-level exports in `luminamoon`, `luminamoon.optimizer` (`LuminaV`, `AutoTune`, `ModelProfile`, `InBackwardController`, `attach_in_backward`), `luminamoon.nn` (`L1BatchNorm2d`, `RaNorm`, `DynamicRaTanh`, `RaTanh`, `RaGELU`, `RaSwiGLU`, `RaGLU`, `ra_softmax`, `RaAttention`, `LinearCrossEntropy`, `RaMoE`, functional counterparts, and PyTorch position/latent-attention/reversible-block/memory modules such as `QRoPE`, `LatentKVAttention`, `SlotCrossAttention`, `ReversibleDKDBlock`, `ReversibleDKDStack`, `OrthogonalHub`, `DirectiveGate`, `TwoTierMemory`, `CausalMemoryTap`, `use_attention_backend`), `luminamoon.data` (`DataPipeline`, `TokenBatch`, `SequencePacker`, `HashPinFilter`, `verify_causal_label_alignment`, `FusedPipeline`, `LuneString`, `StateTracker`, `StreamCoordinate`, `ResumablePipeline`, `TokenRingBuffer`, filters, deduplicators), and `luminamoon.cli`. | Backward compatibility across `2.x.y`; any removal requires a `DeprecationWarning` kept active for **at least 3 minor releases (`2.<minor>.x`)**. |
 | **Opt-in & Hardware-Gated Backends** | Feature-gated crates (`cubecl`), pre-compiled AOT GPU targets, and upstream runtime hooks (such as `torch._grouped_mm` on `sm_90+`). | Public selection flags (`execution="auto"`, etc.) remain stable; internal dispatch automatically falls back to standard kernels if an optional runtime or driver is unavailable. |
 | **Experimental Modules (`luminamoon.experimental`)** | Opt-in research modules under `luminamoon.experimental` (`nn`, `optimizer`, `data`), such as `PrecisionWrapper`, `LuminaVL1Experimental`, `HadamardRaNorm`, and low-bit / compressed helpers. | Requires PyTorch when accessing `experimental.{nn, optimizer, data}`; emits `LuminaExperimentalWarning` on use (`warn=False`, `LUMINAMOON_SUPPRESS_EXPERIMENTAL_WARNINGS=1`, or `LUMINAMOON_SUPPRESS_WARNINGS=1` to silence) and may change or be removed across minor releases without a deprecation window. |
 | **Private Internals (`_*`)** | Underscore-prefixed modules, helpers, and raw FFI bindings (`_luminamoon_*`, `_compat`, `_sources`, `_loader_ops`, `_ring_codec`, `_attention_ops`, `_attention_bias_ops`, `_attention_dispatch`, `_reversible_ops`, `_custom_ops*`, `_loss_ops`, `_cli_sections`). | Internal implementation details; may change between minor releases without deprecation warnings. |
@@ -86,10 +81,10 @@ optimizer = LuminaV(
 | `variance_temper` | `float` | `3.0` | $> 0.0$ | RTV outlier-tempering ratio relative to $\max(\sigma _ {\text{prev}}, \lvert m _ {\text{prev}}\rvert)$. |
 | `momentum_type` | `str` | `"standard"` | `"standard"`, `"rpm"` | Momentum update: standard EMA or opt-in pairwise Cayley rotation (RPM) on adjacent coordinates. |
 | `tau` | `float` | `0.8` | $> 0.0$ | Temperature parameter for Dual-Buffer Convex Lookahead Momentum (CLM) scaling (default `0.8`; `2.0`–`3.0` is a useful opt-in range for high-LR LLM pretraining; note: raising `lr` alongside `tau` also scales effective decoupled weight decay `lr * weight_decay` unless `weight_decay` is scaled down proportionally). |
-| `lam` | `float` | `0.3` | $\ge 0.0$ | $L_1$ gradient-momentum residual damping weight ($\lambda$, practical tuning range `0.1`–`0.3`) on $\lvert d_t \rvert = \lvert g_t - m _ {t-1} \rvert$ in 1-Buffer TD-CLM (`buffer=1`) and Triangle Family (`buffer="T1"`, `"T2"`). |
+| `lam` | `float` | `0.3` | $\ge 0.0$ | $L_1$ gradient-momentum residual damping weight ($\lambda$, practical tuning range `0.1`–`0.3`) on $\lvert d_t \rvert = \lvert g_t - m _ {t-1} \rvert$ in 1-Buffer TD-CLM (`buffer=1`) and Buffer T (`buffer="T1"`, `"T2"`). |
 | `cautious` | `bool` | `False` | `True`, `False` | Enables opt-in cautious masking (updates only applied when $u \cdot g > 0$; default changed from `True` to `False` in `v2.1.0`, enabling a reduction-free elementwise single-pass path with `bound_type="coordinate"`; pass `cautious=True` to keep `v2.0.x` behavior). |
 | `cautious_clamp_min` | `float` | `0.5` | $0.0 < x \le 1.0$ | Floor clamp for cautious mask ratio to prevent over-amplification. |
-| `buffer` | `int \| str` | `2` | `2`, `1`, `"T2"`, `"T1"` (`"t2"`, `"t1"`) | Momentum buffer mode: `2` (2-Buffer CLM), `1` (1-Buffer Triangle-Damped CLM / TD-CLM), `"T2"` (2-Buffer Triangle Family `tanh`-free), or `"T1"` (1-Buffer Triangle Family `tanh`-free). |
+| `buffer` | `int \| str` | `2` | `2`, `1`, `"T2"`, `"T1"` (`"t2"`, `"t1"`) | Momentum buffer mode: `2` (2-Buffer CLM), `1` (1-Buffer Triangle-Damped CLM / TD-CLM), `"T2"` (Buffer T2, 2-buffer `tanh`-free), or `"T1"` (Buffer T1, 1-buffer `tanh`-free, `sqrt`-free). |
 | `stochastic_rounding` | `bool` | `True` | `True`, `False` | Enables MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding for FP16/BF16 weights and states. |
 | `bound` | `bool` | `True` | `True`, `False` | Enables gradient step bounding. |
 | `bound_type` | `str` | `"coordinate"` | `"coordinate"`, `"radial"` | Bounding mode: `"coordinate"` (element-wise / per-element) or `"radial"` (per-tensor $L_2$ norm). |
@@ -319,7 +314,7 @@ for batch in pipe:
 | Parameter | Type | Default | Allowed Values / Notes | Technical Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `source` | `Iterable \| Mapping[str, Any]` | *(Required)* | Single iterable or `{"name": iterable \| (iterable, weight)}` | Input record stream or weighted multi-source mixture (`weight > 0`). |
-| `tokenizer` | `Any \| None` | `None` | Callable / HF tokenizer or `None` | Tokenizer encoding cleaned text into token IDs (`None` yields raw text / `StringTensor` batches). |
+| `tokenizer` | `Any \| None` | `None` | Callable / HF tokenizer or `None` | Tokenizer encoding cleaned text into token IDs (`None` yields raw text / `LuneString` batches). |
 | `batch_size` | `int` | `4` | $> 0$ | Number of packed sequences (or text items) per yielded batch. |
 | `seq_len` | `int` | `2048` | $> 0$ | Target token sequence length per row when `tokenizer` is provided. |
 | `packing` | `str` | `"best_fit"` | `"best_fit"`, `"concat"`, `"pad"`, `"continue"` | Sequence packing strategy (maps to `SequencePacker.mode`). |
@@ -341,7 +336,7 @@ for batch in pipe:
 | `checkpoint` | `str \| Path \| None` | `None` | Base path stem or `None` | Base path for `.state.json` and `.dedup` WAL files (writes per-rank files `<checkpoint>/rank_<rank>.state.json` and `.dedup` when `world_size > 1`). |
 | `device` | `Any \| None` | `None` | PyTorch device or `None` | Optional target device for yielded `TokenBatch` tensors. |
 | `non_blocking` | `bool` | `True` | `True`, `False` | Uses asynchronous host-to-device tensor copies when `device` is set. |
-| `return_string_tensor` | `bool` | `False` | `True`, `False` | Returns a `StringTensor` instead of `list[str]` when running without a tokenizer. |
+| `return_lune_string` | `bool` | `False` | `True`, `False` | Returns a `LuneString` instead of `list[str]` when running without a tokenizer (`return_string_tensor` is kept as a deprecated alias until `2.5.0`). |
 | `prefetch_batches` | `int` | `0` | $\ge 0$ | Number of background worker batches to prefetch (`0` runs synchronously). |
 | `overlap` | `int` | `0` | `0` if `packing != "continue"`; else `0` to `seq_len - 1` (`seq_len - 2` if `cont_token_id` is set) | Token overlap carried across consecutive chunks in `packing="continue"`. |
 | `position_mode` | `str` | `"global"` | `"global"`, `"chunk_local"` | Position ID numbering across continuation chunks (`"global"` keeps monotonic offsets; `"chunk_local"` resets per chunk). |
@@ -454,7 +449,7 @@ train_filter = HashPinFilter(mode="record", exclude_path="val_split.lmpin")
 Fused multi-stage text normalization, heuristic filtering, and exact deduplication executed in parallel via Rayon and SIMD kernels (use `PIIMasker`, `DataPipeline`, or `ResumablePipeline` for PII masking):
 
 ```python
-from luminamoon.data import FusedPipeline, StringTensor
+from luminamoon.data import FusedPipeline, LuneString
 
 # Standard Instantiation:
 pipeline = FusedPipeline(
@@ -467,8 +462,8 @@ pipeline = FusedPipeline(
     max_symbol_ratio=0.2,
 )
 
-# Process batch -> returns dual-layout StringTensor
-tensor: StringTensor = pipeline(["Sample text line 1", "Sample text line 2"])
+# Process batch -> returns dual-layout LuneString
+tensor: LuneString = pipeline(["Sample text line 1", "Sample text line 2"])
 ```
 
 | Parameter | Type | Default | Technical Description |
@@ -489,13 +484,13 @@ tensor: StringTensor = pipeline(["Sample text line 1", "Sample text line 2"])
 | `deduplicator` | `StreamDeduplicator \| None` | `None` | Active exact deduplication SwissTable instance with WAL persistence. |
 | `commit_dedup` | `bool` | `False` | Automatically commits SwissTable deduplication state to WAL upon batch processing. |
 
-`FusedPipeline` also provides `process_indexed(records, *, include_dedup=True, batch_id=1) -> tuple[StringTensor, list[int]]` to return surviving strings alongside their original input indices, and a functional wrapper `fused_process_batch(records, ...)`.
+`FusedPipeline` also provides `process_indexed(records, *, include_dedup=True, batch_id=1) -> tuple[LuneString, list[int]]` to return surviving strings alongside their original input indices, and a functional wrapper `fused_process_batch(records, ...)`.
 
 ---
 
-### 3. `StringTensor`
+### 3. `LuneString` (Deprecated Alias: `StringTensor`)
 
-Dual-layout string container bridging 16-byte `StringView16` CPU processing, Apache Arrow C-Data Interface (`__arrow_c_array__`), and flat GPU offset/payload buffers:
+Dual-layout string container bridging 16-byte `StringView16` CPU processing, Apache Arrow C-Data Interface (`__arrow_c_array__`), and flat GPU offset/payload buffers (`StringTensor` remains available as a deprecated alias until `2.5.0`):
 
 ```python
 tensor = pipeline(["Sample text line 1", "Sample text line 2"])
@@ -511,9 +506,9 @@ offsets_cpu, payload_cpu = tensor.to_numpy_gpu()
 
 | Member | Type / Return Type | Description |
 | :--- | :--- | :--- |
-| `StringTensor(items=None)` | `StringTensor` | Constructs a dual-layout string container from `Sequence[str]`, raw FFI buffer, or empty (`None`). |
-| `from_list(strings)` / `from_numpy(array)` / `from_arrow(array)` | `StringTensor` | Class methods constructing a `StringTensor` from Python lists, NumPy string arrays, or Arrow arrays. |
-| `from_gpu_buffers(offsets, payload)` | `StringTensor` | Class method reconstructing a `StringTensor` from contiguous offset and UTF-8 byte buffers. |
+| `LuneString(items=None)` | `LuneString` | Constructs a dual-layout string container from `Sequence[str]`, raw FFI buffer, or empty (`None`). |
+| `from_list(strings)` / `from_numpy(array)` / `from_arrow(array)` | `LuneString` | Class methods constructing a `LuneString` from Python lists, NumPy string arrays, or Arrow arrays. |
+| `from_gpu_buffers(offsets, payload)` | `LuneString` | Class method reconstructing a `LuneString` from contiguous offset and UTF-8 byte buffers. |
 | `__arrow_c_array__(requested_schema=None)` | `tuple[PyCapsule, PyCapsule]` | Arrow C-Data Interface export (`Utf8View`) consumed directly by PyArrow and Polars. |
 | `to_polars()` | `polars.Series` | Exports to a Polars Series via Arrow PyCapsule (`pip install "luminamoon[data]"`). |
 | `to_arrow(zero_copy=True)` | `pyarrow.Array` | Exports to a PyArrow array via Arrow PyCapsule with offset/payload buffer fallback (`zero_copy=True`), or copies from Python strings (`zero_copy=False`). |
@@ -523,9 +518,23 @@ offsets_cpu, payload_cpu = tensor.to_numpy_gpu()
 | `get(index)` / `to_list()` | `str \| None` / `list[str]` | Reads a single string safely by index or materializes all items as Python strings. |
 | `lengths()` / `total_bytes()` | `list[int]` / `int` | Returns per-string UTF-8 byte lengths and total payload size in bytes. |
 | `is_inlined_mask()` / `inlined_count` / `heap_count` | `list[bool]` / `int` / `int` | Inspects which entries ($\le 12$ bytes) are stored inline inside `StringView16` vs heap-backed. |
-| `filter_by_length(min_len=None, max_len=None)` | `StringTensor` | Returns a filtered `StringTensor` keeping strings within the given byte-length bounds. |
-| `filter_by_prefix(prefix)` | `StringTensor` | Returns a filtered `StringTensor` matching the given UTF-8 prefix. |
+| `filter_by_length(min_len=None, max_len=None)` | `LuneString` | Returns a filtered `LuneString` keeping strings within the given byte-length bounds. |
+| `filter_by_prefix(prefix)` | `LuneString` | Returns a filtered `LuneString` matching the given UTF-8 prefix. |
 | `hash_all()` | `list[int]` | Computes 64-bit hashes across all entries in parallel. |
+
+---
+
+### 3.1. `.lune` Containers, `LuneImage`, Tokenizers & Distributed Prefetching
+
+| Component | Key Methods / Parameters | Description |
+| :--- | :--- | :--- |
+| `LuneWriter` / `LuneReader` / `is_lune_file` | `modality="text"\|"tokens"\|"image"\|"raw_rgb"\|"multimodal"`, `codec="lz4"\|"zstd"\|"none"`, `write_text_block`, `write_text_blocks_parallel`, `finish()`, `read_text_block`, `read_text_blocks_parallel` | Seekable binary `.lune` container with CRC32-checked block index, atomic rename on commit, and automatic temp-file cleanup on exception inside `__exit__`. |
+| `LuneImage` | `from_numpy(arr)`, `to_numpy()`, `from_torch(tensor)`, `to_torch(layout="nhwc", pin_memory=False)`, `nbytes` | Contiguous RGB image batch backed by Rust storage. |
+| `PackedByteTensor` | `from_lune_string(ls)`, `from_strings(items)`, `to_dense(pad_value=0, max_len=None)`, `to(device)`, `to_lune_string()`, `ascii_lower()`, `byte_histogram()`, `hash64()` | Flat variable-length `uint8` byte tensor with optional Triton CUDA kernels. |
+| `FastBPETokenizer` | `train(texts, vocab_size, *, superbpe_transition_vocab=None)`, `from_tiktoken_file`, `from_json`, `to_json`, `encode_batch_to_numpy`, `encode_with_offsets` | Rust BPE/SuperBPE tokenizer over `LuneString` using linear-time `BacktrackBpe` with $O(N \log N)$ fallback. |
+| `UnigramTokenizer` | `train(texts, vocab_size=8000, *, lowercase=False, remove_extra_whitespaces=False)`, `from_spm_model`, `from_json`, `to_json`, `sample_encode` | Rust SentencePiece / Unigram LM tokenizer with Double-Array Viterbi and Kudo (2018) FFBS subword regularization. |
+| `PreTensorPrefetcher` | `PreTensorPrefetcher(source, *, device=None, prefetch_ram=8, prefetch_gpu=2, transform=None, pin_memory=None)`, `close()` | Dual-stage background RAM-to-GPU prefetcher (`device=None` auto-selects CUDA if available, else CPU) with shutdown wake-up sentinel. |
+| `DistributedShardPlanner` & `ShardDescriptor` | `ShardDescriptor(uri, num_blocks, total_rows=0)`, `rank`, `world_size`, `state_dict()`, `load_state_dict()` | $O(1)$-memory Feistel-permuted distributed shard planner with topology-checked checkpoints. |
 
 ---
 
@@ -676,7 +685,7 @@ for batch in pipe:
 
 collate_fn = create_resumable_collate(
     fused_pipeline=pipeline,
-    return_string_tensor=True,
+    return_lune_string=True,
 )
 
 ring = TokenRingBuffer(
@@ -685,7 +694,7 @@ ring = TokenRingBuffer(
     batch_size=8,
     seq_len=1024,
     tokenizer_batch_size=256,
-    token_dtype="int32",  # or "int64" (default)
+    token_dtype="int32",  # "int64" (default), "int32", or "uint16"
 )
 ```
 
@@ -704,7 +713,7 @@ ring = TokenRingBuffer(
 | `text_key` | `str` | `"text"` | Dictionary field key when `source` yields mappings. |
 | `batch_size` | `int` | `64` | Number of surviving records per yielded batch (clamped to $\ge 1$). |
 | `prefetch_batches` | `int` | `0` | Background prefetch queue depth (`0` runs synchronously). |
-| `return_string_tensor` | `bool` | `False` | Yields `StringTensor` instead of `list[str]`. |
+| `return_lune_string` | `bool` | `False` | Yields `LuneString` instead of `list[str]` (`return_string_tensor` is kept as a deprecated alias until `2.5.0`). |
 | `rank` | `int` | `0` | Worker shard index (`0` to `world_size - 1`). |
 | `world_size` | `int` | `1` | Total shard count ($> 0$). |
 
@@ -726,7 +735,7 @@ Public members on `ResumablePipeline`: `start_coordinate` (property returning `S
 | `device` | `Any \| None` | `None` | Optional target PyTorch device for yielded batches. |
 | `producer_chunk_tokens` | `int` | `16_384` | Token chunk size pushed per producer write cycle. |
 | `tokenizer_batch_size` | `int` | `256` | Number of raw text documents batched per tokenizer call in the background thread. |
-| `token_dtype` | `str \| np.dtype` | `"int64"` | Host ring storage dtype: `"int64"` or `"int32"` (halves host RAM and PCIe transfer volume). |
+| `token_dtype` | `str \| np.dtype` | `"int64"` | Host ring storage dtype: `"int64"`, `"int32"`, or `"uint16"` (reduces host RAM and PCIe transfer volume). |
 | `prefill_timeout` | `float \| None` | `30.0` | Timeout in seconds for the initial `auto_prefill_tokens` warmup barrier. |
 
 Public members on `TokenRingBuffer`: properties `available_tokens`, `total_read_tokens`, `is_eof`; methods `push(tokens)`, `mark_eof()`, `wait_for_prefill(target_tokens=None, timeout=30.0)`, `pop_tokens(num_tokens, *, timeout=None)`, `next_batch(...)`, `pop_batch(...)`, and `close()`.
@@ -747,21 +756,21 @@ Public members on `TokenRingBuffer`: properties `available_tokens`, `total_read_
 | `padding` | `bool \| str` | `True` | Padding mode forwarded to `tokenizer`. |
 | `truncation` | `bool` | `True` | Truncation flag forwarded to `tokenizer`. |
 | `return_tensors` | `str` | `"pt"` | Tensor format forwarded to `tokenizer` (`"pt"`, `"np"`, etc.). |
-| `return_string_tensor` | `bool` | `False` | Returns a `StringTensor` instead of `list[str]` when `tokenizer=None`. |
+| `return_lune_string` | `bool` | `False` | Returns a `LuneString` instead of `list[str]` when `tokenizer=None` (`return_string_tensor` is kept as a deprecated alias until `2.5.0`). |
 | `filter_fn` | `Callable[[str], bool] \| None` | `None` | Optional custom predicate applied after curation stages. |
 
 ---
 
-## Part III: Ra-Family Neural Modules (`luminamoon.nn`) & CLI (`luminamoon.cli`)
+## Part III: Neural Network Components (`luminamoon.nn`) & CLI (`luminamoon.cli`)
 
-### 1. Core Ra-Family Exports (PyTorch & Standalone NumPy)
+### 1. Core `luminamoon.nn` Exports (PyTorch & Standalone NumPy)
 
 Stateful modules below also accept optional `device=None, dtype=None` keyword arguments when PyTorch is installed (except parameterless `RaTanh` and `RaGELU`).
 
 | Component / Function | Complete Signature | Behavior |
 | :--- | :--- | :--- |
 | `RaNorm` | `RaNorm(normalized_shape, eps=1e-6, elementwise_affine=True, bias=False, device=None, dtype=None)` | Square-root-free $L_1$ token normalization ($x / (\mathrm{mean}(\lvert x \rvert) + \epsilon)$). |
-| `RaBatchNorm2d` | `RaBatchNorm2d(num_features, eps=1e-5, momentum=0.1, affine=True, track_running_stats=True, device=None, dtype=None)` | 2D MAD batch normalization with `fold_into_conv(conv)`. |
+| `L1BatchNorm2d` | `L1BatchNorm2d(num_features, eps=1e-5, momentum=0.1, affine=True, track_running_stats=True, device=None, dtype=None)` | 2D L1-Norm (MAD) batch normalization (Wu et al. 2019, Alg. 1) with `fold_into_conv(conv)`. (`RaBatchNorm2d` remains as a deprecated alias until `2.5.0`.) |
 | `DynamicRaTanh` | `DynamicRaTanh(normalized_shape, *, alpha_init=0.5, shift_init=0.0, learnable_shift=True, b=1.0, elementwise_affine=True, bias=True, device=None, dtype=None)` | Normalization-free rational tanh layer (`weight * ra_tanh(alpha * x + shift; b) + bias`). |
 | `RaTanh` / `ra_tanh` | `RaTanh(b=1.0)` / `ra_tanh(x, b=1.0)` | Rational hyperbolic tangent bounded on $(-b, b)$. |
 | `RaGELU` / `ra_gelu` / `pos_ra_gate` | `RaGELU()` / `ra_gelu(x)` / `pos_ra_gate(z, b=1.0)` | Rational GELU and strictly positive rational gate on $(0, 1)$. |
@@ -859,7 +868,7 @@ These modules require PyTorch (`ImportError` if PyTorch is absent).
 | `is_rust_simd_available()` | `bool` | `True` when the compiled Rust SIMD optimizer extension is loaded. |
 | `is_cubecl_available()` | `bool` | `True` when optional CubeCL GPU acceleration is compiled in and available. |
 
-See [Ra-Family Neural Architecture](../nn/README.md) for architecture diagrams, standalone NumPy behavior, and PyTorch pipeline examples.
+See [Neural Network Components](../nn/README.md) for architecture diagrams, standalone NumPy behavior, and PyTorch pipeline examples.
 
 ### 4. Command-Line Interface (`luminamoon` / `luminamoon.cli`)
 

@@ -1,6 +1,6 @@
-# Ra-Family Standalone Guide
+# Neural Network Components Standalone Guide
 
-This guide provides practical examples for integrating **Ra-Family (`luminamoon.nn`)** modules in training and inference pipelines.
+This guide provides practical examples for integrating **`luminamoon.nn`** modules in training and inference pipelines.
 
 ---
 
@@ -54,20 +54,20 @@ out = ra_attention(q, k, v, is_causal=True)
 
 ---
 
-## 2. ConvNet Parameter Folding with `RaBatchNorm2d`
+## 2. ConvNet Parameter Folding with `L1BatchNorm2d`
 
 In vision models, folding batch normalization into preceding convolutional weights removes the memory and compute cost of normalization during inference:
 
 ```python
 import torch
 import torch.nn as nn
-from luminamoon.nn import RaBatchNorm2d
+from luminamoon.nn import L1BatchNorm2d
 
 class SimpleVisionBlock(nn.Module):
     def __init__(self, in_channels: int, out_channels: int):
         super().__init__()
         self.conv = nn.Conv2d(in_channels, out_channels, kernel_size=3, padding=1, bias=False)
-        self.bn = RaBatchNorm2d(out_channels)
+        self.bn = L1BatchNorm2d(out_channels)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.bn(self.conv(x))
@@ -129,4 +129,4 @@ print(f"Rust SIMD CPU:       {is_rust_simd_available()}")
 print(f"CubeCL GPU:          {is_cubecl_available()}")
 ```
 
-If PyTorch is absent, `RaNorm`, `RaBatchNorm2d`, `DynamicRaTanh`, `RaTanh`, `RaGELU`, `ra_tanh`, `ra_gelu`, `pos_ra_gate`, `ra_swiglu`, `RaSwiGLU`, `ra_glu`, `RaGLU`, `ra_softmax`, `ra_attention`, `RaAttention`, `LinearCrossEntropy`, `linear_cross_entropy`, and `RaMoE` run using standard NumPy arrays without import errors.
+If PyTorch is absent, `RaNorm`, `L1BatchNorm2d`, `DynamicRaTanh`, `RaTanh`, `RaGELU`, `ra_tanh`, `ra_gelu`, `pos_ra_gate`, `ra_swiglu`, `RaSwiGLU`, `ra_glu`, `RaGLU`, `ra_softmax`, `ra_attention`, `RaAttention`, `LinearCrossEntropy`, `linear_cross_entropy`, and `RaMoE` run using standard NumPy arrays without import errors.

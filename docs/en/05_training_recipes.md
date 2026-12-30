@@ -1,6 +1,6 @@
 # Practical Training & Data Recipes
 
-Copy-ready usage patterns for common training workflows in **Loomy 2 (`luminamoon` v2.1.1)**: skipping already-trained tokens on resume, preventing duplicate training across runs, masking prompt/padding tokens in SFT loss, long-context chunk continuation, and end-to-end training loops.
+Copy-ready usage patterns for common training workflows in **Loomy 2 (`luminamoon` v2.1.4)**: skipping already-trained tokens on resume, preventing duplicate training across runs, masking prompt/padding tokens in SFT loss, long-context chunk continuation, and end-to-end training loops.
 
 ---
 
@@ -469,7 +469,7 @@ model = torch.compile(model)
 
 params = [*model.parameters(), *loss_fn.parameters()]
 
-# 1-buffer Triangle mode (50% lower optimizer state memory)
+# Buffer T1 (1-buffer, 50% lower optimizer state memory)
 opt = LuminaV(
     params,
     lr=3e-4,

@@ -3,9 +3,9 @@ search:
   boost: 1.5
 ---
 
-# Ra-Family: Rational Neural Architecture
+# Neural Network Components (`luminamoon.nn`)
 
-The **Ra-Family (`luminamoon.nn`)** provides neural network components built around rational arithmetic and bounded polynomial approximations.
+The **`luminamoon.nn`** subpackage provides rational `Ra*` primitives alongside `L1BatchNorm2d`, `LinearCrossEntropy`, and PyTorch position, attention, reversible block, and memory modules.
 
 By avoiding per-element $\tanh$, $\exp$, and square-root operations in normalization, activation, and attention layers, these components simplify arithmetic evaluation while keeping gradient propagation stable within their documented operating regimes (dense activations for `RaNorm` and `qk_norm=True` for `RaAttention` when training from scratch).
 
@@ -15,7 +15,7 @@ By avoiding per-element $\tanh$, $\exp$, and square-root operations in normaliza
 
 Standard transformer and convolutional architectures rely on non-linear operations that map to specialized hardware circuits:
 
-1. **Square-Root-Free Normalization**: Standard `LayerNorm` computes centered standard deviation ($\sqrt{\sigma^2 + \epsilon}$) and `RMSNorm` computes root-mean-square ($\sqrt{\frac{1}{D}\sum x_i^2 + \epsilon}$), both of which translate to reciprocal square-root instructions (`rsqrt`) on CPUs and GPUs. `RaNorm` instead computes the mean-free $L_1$-mean ($\frac{1}{D}\sum |x_i|$), evaluating one scalar reciprocal per token vector (while `RaBatchNorm2d` uses centered mean absolute deviation).
+1. **Square-Root-Free Normalization**: Standard `LayerNorm` computes centered standard deviation ($\sqrt{\sigma^2 + \epsilon}$) and `RMSNorm` computes root-mean-square ($\sqrt{\frac{1}{D}\sum x_i^2 + \epsilon}$), both of which translate to reciprocal square-root instructions (`rsqrt`) on CPUs and GPUs. `RaNorm` instead computes the mean-free $L_1$-mean ($\frac{1}{D}\sum |x_i|$), evaluating one scalar reciprocal per token vector (while `L1BatchNorm2d` implements Wu et al. 2019 centered mean absolute deviation).
 2. **Rational Gated FFNs**: `RaSwiGLU` replaces `SiLU(x) = x / (1 + exp(-x))` with `x * pos_ra_gate(x)` (no per-element `exp()`), while `RaGLU` provides hard-bounded gating via `RaTanh(gate; b) * up` for tighter activation bounds under low-precision quantization (FP8 / INT4).
 3. **Rational Softmax & Tiled Attention**: Standard softmax computes $\exp(x)$, which runs on GPU Special Function Units (SFU) at lower throughput than standard FMA pipelines. `ra_softmax` uses a Cayley-Padé rational approximation with compact support for large negative differences ($\Delta \ge 16$), while `ra_attention` and `RaAttention` tile the computation so the full $[B, H, N, N]$ matrix is not materialized in GPU memory.
 4. **Optional PyTorch Dependency**: The core package declares `dependencies = []`. When PyTorch is installed, modules inherit from `torch.nn.Module`. When PyTorch is absent, components run on standalone NumPy arrays.
@@ -45,15 +45,15 @@ x = torch.randn(2, 128, 768)
 out = norm(x)
 ```
 
-#### `RaBatchNorm2d`
-2D batch normalization using cross-batch mean absolute deviation (MAD). On CUDA with Triton, uses Triton forward (3-kernel training, 1-kernel eval) and 2-kernel backward kernels (`python/luminamoon/nn/kernels/vision_act.py`) without saving intermediate 4D autograd buffers. Includes inference weight folding (`fold_into_conv`) to compute folded `(w_conv, b_conv)` tensors for preceding `torch.nn.Conv2d` layers:
+#### `L1BatchNorm2d`
+2D L1-norm batch normalization using cross-batch mean absolute deviation (MAD; Wu et al., IEEE TNNLS 2019, Alg. 1). The previous name `RaBatchNorm2d` remains as a deprecated alias until `2.5.0`. On CUDA with Triton, uses Triton forward (3-kernel training, 1-kernel eval) and 2-kernel backward kernels (`python/luminamoon/nn/kernels/vision_act.py`) without saving intermediate 4D autograd buffers. Includes inference weight folding (`fold_into_conv`) to compute folded `(w_conv, b_conv)` tensors for preceding `torch.nn.Conv2d` layers:
 
 ```python
 import torch.nn as nn
-from luminamoon.nn import RaBatchNorm2d
+from luminamoon.nn import L1BatchNorm2d
 
 conv = nn.Conv2d(32, 64, kernel_size=3, padding=1)
-bn = RaBatchNorm2d(num_features=64)
+bn = L1BatchNorm2d(num_features=64)
 
 # Before inference: compute folded (w_conv, b_conv) parameters
 bn.eval()
@@ -199,7 +199,7 @@ out = moe(x)
 
 ### 5. Position, Latent Attention, Reversible Blocks, and Memory (PyTorch)
 
-These PyTorch modules are exported from `luminamoon.nn` alongside the Ra-Family components. `LatentKVAttention`, `SlotCrossAttention`, `ReversibleDKDBlock`, and `ReversibleDKDStack` default to `attention_backend="auto"`, which inherits an active `use_attention_backend(...)` context or otherwise calls PyTorch Scaled Dot-Product Attention (SDPA) without overriding external `torch.nn.attention.sdpa_kernel(...)` settings. They also accept short backend presets (`"sdpa"`, `"ra"`, `"flash"`, `"cudnn"`, `"fa3"`, `"flex"`) or a custom `attention_fn` callable.
+These PyTorch modules are exported from `luminamoon.nn` alongside the rational `Ra*` primitives. `LatentKVAttention`, `SlotCrossAttention`, `ReversibleDKDBlock`, and `ReversibleDKDStack` default to `attention_backend="auto"`, which inherits an active `use_attention_backend(...)` context or otherwise calls PyTorch Scaled Dot-Product Attention (SDPA) without overriding external `torch.nn.attention.sdpa_kernel(...)` settings. They also accept short backend presets (`"sdpa"`, `"ra"`, `"flash"`, `"cudnn"`, `"fa3"`, `"flex"`) or a custom `attention_fn` callable.
 
 #### 5.1 Position (`luminamoon.nn.position`)
 
@@ -233,7 +233,7 @@ These PyTorch modules are exported from `luminamoon.nn` alongside the Ra-Family 
 
 **Example Pipeline**
 
-![Ra-Family backbone reversible DKD and causal memory architecture](../assets/diagrams/nn_reversible_dkd_pipeline.svg)
+![luminamoon.nn backbone reversible DKD and causal memory architecture](../assets/diagrams/nn_reversible_dkd_pipeline.svg)
 
 **Single `ReversibleDKDBlock` Step (Drift-Kick-Drift; total length $L = H + S$ when prefixed by `OrthogonalHub`)**
 
@@ -284,7 +284,7 @@ out_tokens = torch.cat((q_next, p_next), dim=-1)[:, hub_size:, :]  # [B, S, D]
 
 ## Standalone NumPy Execution (Zero-PyTorch Mode)
 
-When PyTorch is not installed, `RaNorm`, `RaBatchNorm2d`, `DynamicRaTanh`, `RaTanh`, `RaGELU`, `ra_tanh`, `ra_gelu`, `pos_ra_gate`, `ra_swiglu`, `RaSwiGLU`, `ra_glu`, `RaGLU`, `ra_softmax`, `ra_attention`, `RaAttention`, `LinearCrossEntropy`, `linear_cross_entropy`, and `RaMoE` run on NumPy arrays:
+When PyTorch is not installed, `RaNorm`, `L1BatchNorm2d`, `DynamicRaTanh`, `RaTanh`, `RaGELU`, `ra_tanh`, `ra_gelu`, `pos_ra_gate`, `ra_swiglu`, `RaSwiGLU`, `ra_glu`, `RaGLU`, `ra_softmax`, `ra_attention`, `RaAttention`, `LinearCrossEntropy`, `linear_cross_entropy`, and `RaMoE` run on NumPy arrays:
 
 ```python
 import numpy as np
@@ -302,13 +302,13 @@ probs = ra_softmax(logits, dim=-1)
 
 ## Hardware Acceleration
 
-Ra-Family modules include built-in hardware paths:
+`luminamoon.nn` modules include built-in hardware paths:
 
-1. **GPU (Triton JIT)**: On CUDA GPUs with Triton installed, `RaNorm`, `RaBatchNorm2d`, `RaTanh`, `RaGELU` (`ra_gelu`), `RaSwiGLU`, `RaGLU`, `QRoPE` (`qrope`), `ra_softmax`, `ra_attention` / `RaAttention` (including SRAM `doc_ids` with block-sparse tile skipping), `linear_cross_entropy` / `LinearCrossEntropy` (chunked LCE targeting a ~400 MiB VRAM budget), and `RaMoE` (`moe_grouped_gemm.py` + `triton_ra_gated_packed`, or `torch._grouped_mm` on `sm_90+`) dispatch to fused Triton kernels under `python/luminamoon/nn/kernels/`.
+1. **GPU (Triton JIT)**: On CUDA GPUs with Triton installed, `RaNorm`, `L1BatchNorm2d`, `RaTanh`, `RaGELU` (`ra_gelu`), `RaSwiGLU`, `RaGLU`, `QRoPE` (`qrope`), `ra_softmax`, `ra_attention` / `RaAttention` (including SRAM `doc_ids` with block-sparse tile skipping), `linear_cross_entropy` / `LinearCrossEntropy` (chunked LCE targeting a ~400 MiB VRAM budget), and `RaMoE` (`moe_grouped_gemm.py` + `triton_ra_gated_packed`, or `torch._grouped_mm` on `sm_90+`) dispatch to fused Triton kernels under `python/luminamoon/nn/kernels/`.
 2. **Optional GPU Backend (CubeCL)**: When built with a CubeCL backend feature (e.g., `--features cubecl-wgpu`), `luminav-cubecl` runs five FP32 forward ops (`RaNorm`, `ra_tanh`, `ra_swiglu`, `ra_glu`, and `ra_softmax`) across `wgpu`, Vulkan, Metal, CUDA, and HIP (`is_cubecl_available()`), gated at $\ge 65{,}536$ elements with a `MAX_GRID_X = 65_535` launch guard.
 3. **CPU (Rust SIMD)**: On x86_64 CPUs, FP32 passes dispatch through `luminav-simd` via PyO3 FFI with `py.detach()`—using `AVX2+FMA` kernels for `RaNorm`, `RaTanh`, `RaSwiGLU`, and `RaGLU`, and `AVX-512` / `AVX2+FMA` kernels for `ra_softmax` (fwd+bwd) and `ra_attention` (fwd+bwd)—falling back to portable scalar Rust on ARM64 / non-AVX2 hosts.
 
-> **Internal Test Note**: In internal development tests on an NVIDIA L4 GPU (no public benchmarks are published yet), passing `doc_ids=batch.doc_ids` directly to Triton `RaAttention` reduced packed-sequence memory overhead compared to dense `[B, 1, N, N]` masks while block-sparse tile skipping reduced packed attention latency by ~2.0x–2.3x, and fused Triton `RaBatchNorm2d` / `RaGELU` improved ResNet-34 128x128 training throughput from ~293 img/s (9.44 GiB) to ~2,020 img/s (1.22 GiB).
+> **Internal Test Note**: In internal development tests on an NVIDIA L4 GPU (no public benchmarks are published yet), passing `doc_ids=batch.doc_ids` directly to Triton `RaAttention` reduced packed-sequence memory overhead compared to dense `[B, 1, N, N]` masks while block-sparse tile skipping reduced packed attention latency by ~2.0x–2.3x, and fused Triton `L1BatchNorm2d` / `RaGELU` improved ResNet-34 128x128 training throughput from ~293 img/s (9.44 GiB) to ~2,020 img/s (1.22 GiB).
 
 ---
 

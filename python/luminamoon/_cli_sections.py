@@ -8,7 +8,7 @@ ___
 
 Import:
   from luminamoon import (
-      RaNorm, RaBatchNorm2d, DynamicRaTanh, RaTanh, RaGELU, RaSwiGLU, RaGLU,
+      L1BatchNorm2d, RaNorm, DynamicRaTanh, RaTanh, RaGELU, RaSwiGLU, RaGLU,
       RaAttention, LinearCrossEntropy, RaMoE,
       ra_tanh, ra_gelu, pos_ra_gate, ra_swiglu, ra_glu,
       ra_attention, ra_softmax, linear_cross_entropy, permute_tokens_by_expert,
@@ -27,7 +27,7 @@ Modules & Functional APIs:
   Component / Function                                                       Default Arguments & Description
   RaNorm(normalized_shape, eps=1e-6, elementwise_affine=True, bias=False,    Zero-sqrt L1 rational normalization: x / (mean(|x|) + eps) (Gaussian var ~ pi/2).
          device=None, dtype=None)
-  RaBatchNorm2d(num_features, eps=1e-5, momentum=0.1, affine=True,           2D zero-sqrt L1 rational batch normalization with running L1 mean/dev.
+  L1BatchNorm2d(num_features, eps=1e-5, momentum=0.1, affine=True,           2D L1-norm (MAD) batch normalization (Wu et al. 2019; alias: RaBatchNorm2d).
                 track_running_stats=True, device=None, dtype=None)
   DynamicRaTanh(normalized_shape, *, alpha_init=0.5, shift_init=0.0,         Normalization-free rational tanh layer: weight * ra_tanh(alpha * x + shift; b) + bias.
                 learnable_shift=True, b=1.0, elementwise_affine=True,
@@ -102,8 +102,11 @@ Import:
       DataPipeline, TokenBatch, SequencePacker,
       FusedPipeline, ResumablePipeline, TokenRingBuffer, create_resumable_collate,
       TextCleaner, QualityFilter, PIIMasker,
-      StreamDeduplicator, MinHashDeduplicator, StringTensor, HashPinFilter,
-      StateTracker, StreamCoordinate,
+      StreamDeduplicator, MinHashDeduplicator, LuneString, LuneImage,
+      LuneWriter, LuneReader, is_lune_file, PackedByteTensor,
+      FastBPETokenizer, UnigramTokenizer, PreTensorPrefetcher,
+      DistributedShardPlanner, RemoteRangeReader, PartitionedHashDeduplicator,
+      HashPinFilter, StateTracker, StreamCoordinate,
       clean_text, clean_batch, filter_quality, is_high_quality, mask_pii,
       hash_record, jaccard_similarity, fused_process_batch,
       serialize_to_arrow, serialize_to_parquet, serialize_to_jsonl,
@@ -118,7 +121,7 @@ Core Classes & Functions:
                text_key="text", clean=True, quality=None, dedup=None,        `overlap`/`position_mode`/`cont_token_id`/`carry_boundary_label`,
                mask_pii=False, filter_fn=None, rank=None, world_size=None,   optional `prefetch_batches`, `commit()`, and PyTorch `state_dict()`.
                seed=None, shuffle_buffer=0, checkpoint=None, device=None,
-               non_blocking=True, return_string_tensor=False,
+               non_blocking=True, return_lune_string=False,
                prefetch_batches=0, overlap=0, position_mode="global",
                cont_token_id=None, carry_boundary_label=None,
                shift_labels=True)
@@ -136,7 +139,7 @@ Core Classes & Functions:
   verify_causal_label_alignment(input_ids, labels, *, ignore_index=-100,     Step-0 check returning `"shifted"`, `"unshifted"`, `"double_shifted"`,
                                 min_match_ratio=0.95)                        `"ambiguous"`, `"empty"`, or `"unknown"`.
   FusedPipeline(*, trim_whitespace=True, normalize_newlines=True,            Single-pass Rust Rayon text cleaning, quality filtering, and
-                min_byte_len=None, max_byte_len=None,                        128-bit exact deduplication returning `StringTensor`.
+                min_byte_len=None, max_byte_len=None,                        128-bit exact deduplication returning `LuneString`.
                 truncate_over_max=False, json_extract_key=None,
                 filter_quality=None, min_chars=None, max_chars=None,
                 min_words=None, min_entropy=None, max_repetition_ratio=None,
@@ -152,12 +155,15 @@ Core Classes & Functions:
   PIIMasker(mask_emails=True, mask_ips=True, mask_api_keys=True,             PII masker with boundary checks and Luhn card validation
             mask_cards=True, mask_phones=False, *, validate_luhn=True)       (`[EMAIL]`, `[IP]`, `[API_KEY]`, `[CARD]`, `[PHONE]`).
   StreamDeduplicator(wal_path=None, initial_hashes=None, max_capacity=None)  128-bit XXH3 two-stage deduplicator with O(delta) append-only WAL.
-  MinHashDeduplicator(threshold=0.85, k_shingle=5, num_perm=64)              Single-pass XXH3-128 double-hashed MinHash LSH + Rayon `filter_batch`.
-  StringTensor(items=None)                                                   Arrow `Utf8View`-aligned 16-byte string views + `__arrow_c_array__` PyCapsule.
+  MinHashDeduplicator(threshold=0.85, k_shingle=5, num_perm=64)              Densified One-Permutation Hashing MinHash LSH + Rayon `filter_batch`.
+  LuneString(items=None)                                                     Arrow `Utf8View`-aligned 16-byte string views + `__arrow_c_array__` PyCapsule (`StringTensor` deprecated alias).
+  LuneImage / LuneWriter / LuneReader / is_lune_file                         Unified `.lune` seekable binary container (text, tokens, images, raw RGB, multimodal) and contiguous RGB image batch.
+  PackedByteTensor / FastBPETokenizer / UnigramTokenizer                     Device-ready packed byte tensor, linear-time BPE/SuperBPE tokenizer, and SentencePiece Unigram tokenizer.
+  PreTensorPrefetcher / DistributedShardPlanner / RemoteRangeReader          Dual-stage RAM-to-GPU prefetcher, Feistel distributed shard planner, and HTTP/file range reader.
   StateTracker(meta_path)                                                    256B dual-slot LMDL v2 CRC32 checkpoint (`commit_up_to`, `consumed_tokens`).
   ResumablePipeline(source, checkpoint_path=None, ..., batch_size=64,        Low-level resumable streaming text pipeline with `commit()` & sharding.
                     prefetch_batches=0, rank=0, world_size=1)
-  TokenRingBuffer(source=None, *, capacity_tokens=1_000_000,                 Circular token ring buffer (`token_dtype="int64"|"int32"`), batched
+  TokenRingBuffer(source=None, *, capacity_tokens=1_000_000,                 Circular token ring buffer (`token_dtype="int64"|"int32"|"uint16"`), batched
                   auto_prefill_tokens=500_000, batch_size=4, seq_len=2048,   background tokenization (`tokenizer_batch_size`), pinned CUDA DMA.
                   ..., tokenizer_batch_size=256, token_dtype="int64", ...)
   create_resumable_collate(cleaner=None, quality_filter=None, ...,           PyTorch DataLoader `collate_fn` factory.

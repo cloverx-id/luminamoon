@@ -25,7 +25,6 @@ REMOVED_NN_MIGRATION: Dict[str, str] = {
     "flash_ra_attention": "Renamed in v2.0.0. Use `ra_attention` instead.",
     "L1Norm": "Renamed in v2.0.0. Use `RaNorm` instead.",
     "L1LayerNorm": "Renamed in v2.0.0. Use `RaNorm` instead.",
-    "L1BatchNorm2d": "Renamed in v2.0.0. Use `RaBatchNorm2d` instead.",
     "RationalTanh": "Renamed in v2.0.0. Use `RaTanh` instead.",
     "RationalGELU": "Renamed in v2.0.0. Use `RaGELU` instead.",
 }

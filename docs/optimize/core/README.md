@@ -70,23 +70,23 @@ $$
 
 Equating the two magnitudes $\lvert u _ {\text{spike}} \rvert = \lvert u _ {\text{rev}} \rvert$, i.e., $\frac{w_2}{w_2 + \lambda} = \frac{w_1 - w_2}{1 + 2\lambda}$ (with $w_1 = 1 - w_2$), gives $\lambda^* = \frac{2 w_2^2}{1 - 4 w_2} = \frac{2(1 - \beta_1^2)^2}{4\beta_1^2 - 3}$, which evaluates to $\lambda^* \approx 0.3008$ at $\beta_1 = 0.9$ (hence default `lam=0.3`).
 
-### 1.3 Triangle Family (T-Family, `buffer="T2"` & `buffer="T1"`)
+### 1.3 Buffer T (`buffer="T2"` & `buffer="T1"`)
 
-The **Triangle Family (T-Family)** modes use the same triangle-inequality upper bound $\lvert \tilde{m}_t \rvert = \lvert w_1 m _ {t-1} + w_2 g_t \rvert \le w_1 \lvert m _ {t-1} \rvert + w_2 \lvert g_t \rvert < \mathcal{E}_t$ (so adding non-negative damping terms preserves $u_t \in (-1, 1)$ algebraically) together with `tanh`-free rational update bounds:
+The **Buffer T** modes (`T2` and `T1`) use the same triangle-inequality upper bound $\lvert \tilde{m}_t \rvert = \lvert w_1 m _ {t-1} + w_2 g_t \rvert \le w_1 \lvert m _ {t-1} \rvert + w_2 \lvert g_t \rvert < \mathcal{E}_t$ (so adding non-negative damping terms preserves $u_t \in (-1, 1)$ algebraically) together with `tanh`-free rational update bounds:
 
-- **Two-Buffer Triangle Family (`buffer="T2"`)**: Uses the lagged residual $d_t = \mathrm{clamp}(g_t - m _ {t-1}, -10^{18}, 10^{18})$ (unlike `buffer=2`, which uses $m_t$) to update $v_t = \beta_2 v _ {t-1} + (1 - \beta_2) d_t^2$ (stored with Bitwise-BF16 encoding inside 16-bit FP16 state containers so $v_t$ retains an 8-bit exponent range), with bias-corrected scale $\sigma_t^{(\text{T2})} = \sqrt{\frac{\max(v_t, 0)}{\hat{\beta} _ {2, t}}}$:
+- **Buffer T2 (`buffer="T2"`, 2-buffer)**: Uses the lagged residual $d_t = \mathrm{clamp}(g_t - m _ {t-1}, -10^{18}, 10^{18})$ (unlike `buffer=2`, which uses $m_t$) to update $v_t = \beta_2 v _ {t-1} + (1 - \beta_2) d_t^2$ (stored with Bitwise-BF16 encoding inside 16-bit FP16 state containers so $v_t$ retains an 8-bit exponent range), with bias-corrected scale $\sigma_t^{(\text{T2})} = \sqrt{\frac{\max(v_t, 0)}{\hat{\beta} _ {2, t}}}$:
 
 $$
 d_t = \mathrm{clamp}(g_t - m _ {t-1}, -10^{18}, 10^{18}), \qquad \mathcal{E}_t^{(\text{T2})} = w_1 \lvert m _ {t-1} \rvert + w_2 \lvert g_t \rvert + 0.5\lambda \lvert d_t \rvert + 0.5\lambda \sigma_t^{(\text{T2})} + \epsilon _ {\text{eff}}, \qquad u_t^{(\text{T2})} = \frac{\tilde{m}_t}{\mathcal{E}_t^{(\text{T2})}} \in (-1, 1)
 $$
 
-- **Single-Buffer Triangle Family (`buffer="T1"`)**: Omits the variance buffer $v_t$ (50% state memory reduction) and uses the same update quotient as TD-CLM ($u_t^{(\text{T1})} = u_t^{(\text{B1})}$), paired with rational coordinate and radial bounds:
+- **Buffer T1 (`buffer="T1"`, 1-buffer)**: Omits the variance buffer $v_t$ (50% state memory reduction) and uses the same update quotient as TD-CLM ($u_t^{(\text{T1})} = u_t^{(\text{B1})}$), paired with rational coordinate and radial bounds:
 
 $$
 \mathcal{E}_t^{(\text{T1})} = w_1 \lvert m _ {t-1} \rvert + w_2 \lvert g_t \rvert + \lambda \lvert d_t \rvert + \epsilon _ {\text{eff}}, \qquad u_t^{(\text{T1})} = \frac{\tilde{m}_t}{\mathcal{E}_t^{(\text{T1})}} \in (-1, 1)
 $$
 
-Both T-Family modes replace $\tanh$ in coordinate and radial update bounds with rational bounds (`apply_coordinate_bound_t2`, `compute_radial_bound_scale_t2`), where $s_i = s _ {t, i}$ is the scaled update coordinate before bounding, $f = \mathrm{bound} _ {\text{floor}}$ (default $10^{-2}$), and $r = r_t$ is the normalized radial ratio:
+Both Buffer T modes (`T1` and `T2`) replace $\tanh$ in coordinate and radial update bounds with rational bounds (`apply_coordinate_bound_t2`, `compute_radial_bound_scale_t2`), where $s_i = s _ {t, i}$ is the scaled update coordinate before bounding, $f = \mathrm{bound} _ {\text{floor}}$ (default $10^{-2}$), and $r = r_t$ is the normalized radial ratio:
 
 $$
 b_i = \rho \cdot (\lvert p _ {\text{init}, i} \rvert + f), \qquad s _ {\text{bounded}, i} = \frac{b_i (b_i + \lvert s_i \rvert) s_i}{b_i (b_i + \lvert s_i \rvert) + s_i^2}, \qquad \mathrm{scale} _ {\text{radial}} = \frac{1 + r}{1 + r + r^2}
@@ -120,13 +120,13 @@ $$
 
 With `cautious=True`, the applied alignment scalar is $\gamma_t = \gamma _ {\text{target}, t}$ in 2-Pass mode or at $t = 1$, and $\gamma_t = \mathrm{sc}[3] _ {t-1}$ in 1-Pass mode for $t > 1$.
 
-- **Coordinate-Wise Bound (`bound_type="coordinate"`)** for `buffer=1` and `buffer=2` (with $\rho = \mathrm{bound} _ {\text{ratio}}$, $f = \mathrm{bound} _ {\text{floor}}$ defaulting to $10^{-2}$, and $s_t = \eta \cdot u _ {\text{eff}, t} \cdot \gamma_t$; T-Family uses the rational bound in Section 1.3):
+- **Coordinate-Wise Bound (`bound_type="coordinate"`)** for `buffer=1` and `buffer=2` (with $\rho = \mathrm{bound} _ {\text{ratio}}$, $f = \mathrm{bound} _ {\text{floor}}$ defaulting to $10^{-2}$, and $s_t = \eta \cdot u _ {\text{eff}, t} \cdot \gamma_t$; Buffer T uses the rational bound in Section 1.3):
 
 $$
 b_i = \rho \cdot \sqrt{p _ {\text{init}, i}^2 + f^2}, \qquad s _ {\text{bounded}, i} = b_i \cdot \tanh _ {\mathrm{rat}[13/6]}\left(\frac{s _ {t, i}}{b_i}\right)
 $$
 
-- **Radial ($L_2$-Norm) Bound (`bound_type="radial"`)** (T-Family guards $R$ with $\max(R, 10^{-12})$ and computes $\beta _ {\text{target}, t} = \frac{1 + r_t}{1 + r_t + r_t^2}$):
+- **Radial ($L_2$-Norm) Bound (`bound_type="radial"`)** (Buffer T guards $R$ with $\max(R, 10^{-12})$ and computes $\beta _ {\text{target}, t} = \frac{1 + r_t}{1 + r_t + r_t^2}$):
 
 ```math
 R = \rho \cdot \max(\lVert p _ {\text{init}} \rVert_2, 1.0), \qquad r_t = \frac{\eta \cdot \gamma _ {\text{eff}} \lVert u _ {\text{eff}, t} \rVert_2}{R}, \qquad \beta _ {\text{target}, t} = \begin{cases} 1.0 & \text{if } r_t < 10^{-4} \\ \dfrac{\tanh _ {\mathrm{rat}[13/6]}(r_t)}{\max(r_t, 10^{-8})} & \text{otherwise} \end{cases}
@@ -140,7 +140,7 @@ $$
 \mathrm{sc}[3]_t = \alpha\,\mathrm{sc}[3] _ {t-1} + (1 - \alpha)\,\gamma _ {\text{target}, t}, \qquad \mathrm{sc}[4]_t = \alpha _ {\text{eff}}\,\mathrm{sc}[4] _ {t-1} + (1 - \alpha _ {\text{eff}})\,\beta _ {\text{target}, t}
 $$
 
-- **FP16 Safety Bound & Decoupled / Cautious Weight Decay**: When the parameter dtype is `Float16`, safety radius $b _ {\text{safe}, i} = \max(0.01 \lvert p _ {\text{init}, i} \rvert, 1.5 \times 10^{-4})$ is enforced. Under `BoundType::Coordinate`, it is folded into a single bounding pass via $b _ {\text{eff}, i} = \min(b _ {\text{coord}, i}, b _ {\text{safe}, i})$; under `BoundType::Radial` and `BoundType::None`, it is applied directly to the scaled step using the active mode's bound (`apply_rational_bound` for T-Family or degree-(13, 6) minimax rational $\tanh$ otherwise). Decoupled weight decay then applies $p_t = p _ {\text{init}} (1 - \eta\,\mathrm{wd}) - s _ {\text{bounded}}$ (or only on coordinates where $s _ {\text{bounded}, i} \cdot p _ {\text{init}, i} \ge 0$ when `cautious_weight_decay=True`).
+- **FP16 Safety Bound & Decoupled / Cautious Weight Decay**: When the parameter dtype is `Float16`, safety radius $b _ {\text{safe}, i} = \max(0.01 \lvert p _ {\text{init}, i} \rvert, 1.5 \times 10^{-4})$ is enforced. Under `BoundType::Coordinate`, it is folded into a single bounding pass via $b _ {\text{eff}, i} = \min(b _ {\text{coord}, i}, b _ {\text{safe}, i})$; under `BoundType::Radial` and `BoundType::None`, it is applied directly to the scaled step using the active mode's bound (`apply_rational_bound` for Buffer T or degree-(13, 6) minimax rational $\tanh$ otherwise). Decoupled weight decay then applies $p_t = p _ {\text{init}} (1 - \eta\,\mathrm{wd}) - s _ {\text{bounded}}$ (or only on coordinates where $s _ {\text{bounded}, i} \cdot p _ {\text{init}, i} \ge 0$ when `cautious_weight_decay=True`).
 
 ---
 

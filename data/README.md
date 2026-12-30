@@ -1,4 +1,4 @@
-# Lumina Moon Data Engine v2.1.1
+# Lumina Moon Data Engine v2.1.4
 
 Lumina Moon Data (`luminamoon.data`) provides text cleaning, SIMD normalization, heuristic quality filtering, exact and fuzzy deduplication, and crash-resilient checkpointing for Python and Rust data pipelines, including PyTorch, Hugging Face datasets, Ray, and WebDataset.
 
@@ -20,11 +20,13 @@ Lumina Moon Data focuses on in-memory text processing and deterministic state tr
 | **`luminamoon.data.cleaner`** | Whitespace trimming, SIMD newline normalization (`\r\n` $\rightarrow$ `\n`), byte length boundaries, and JSON path extraction. | `simd_cpu.rs`, `postprocess.rs` (Rayon parallel multi-threading, AVX-512BW, AVX2, NEON) |
 | **`luminamoon.data.quality`** | Shannon Character Entropy, trigram repetition detector, and visible symbol ratio (`symbols / visible`) filtering (`QualityFilter.for_pretraining()`). | `quality.rs` (Parallel Rayon heuristic quality filter) |
 | **`luminamoon.data.dedup`** | Stateful 128-bit exact hashing and deduplication with $O(\Delta)$ append-only `LMWL v2` WAL persistence (`LMWP v2` in pure-Python `BLAKE2b-128` fallback). | `dedup.rs` (`xxh3_128` + `IdentityBuildHasher` SwissTable) |
-| **`luminamoon.data.minhash`** | Fuzzy near-duplicate detection via single-pass XXH3-128 double-hashed MinHash LSH (adapted from Kirsch-Mitzenmacher) and Jaccard similarity. | `minhash.rs` (Auto-tuned LSH bands + Rayon parallel `filter_batch`) |
+| **`luminamoon.data.minhash`** | Fuzzy near-duplicate detection via Densified One-Permutation Hashing MinHash LSH (Shrivastava, ICML 2017; Broder, 1997) and Jaccard similarity. | `minhash.rs`, `minhash_oph.rs` (Auto-tuned LSH bands + Rayon parallel `filter_batch`) |
 | **`luminamoon.data.masker`** | Code-safe PII masking for emails, IPs, API keys/tokens, phones, and Luhn-validated payment cards. | `masker.py` (Compiled multi-pattern regex sanitizer) |
 | **`luminamoon.data.checkpoint`** | Dual-slot atomic checkpointing (`StreamCoordinate`: `shard_id`, `row_offset_in_page`, `byte_offset`, `global_row_idx`; plus `StateTracker.consumed_tokens`). | `metadata.rs`, `coord.rs` (256-byte `LMDL v2` Ping-Pong Slot A/B CRC32) |
-| **`luminamoon.data.string_tensor`** | Columnar string container with Arrow `Utf8View`-aligned `StringView16`, `__arrow_c_array__` PyCapsule, and GPU contiguous offset/payload buffers. | `string_tensor.rs` (16-byte `StringView16`, 4-byte inline prefix filter, contiguous u32 offsets + u8 payload) |
-| **`luminamoon.data.collate`**, **`pipeline`**, **`ring_buffer`** | PyTorch `collate_fn` factory (`create_resumable_collate`), `ResumablePipeline`, and `TokenRingBuffer` circular token buffer. | `collate.py`, `pipeline.py`, `ring_buffer.py` |
+| **`luminamoon.data.lune_string`**, **`lune`**, **`lune_image`** | `LuneString` (Arrow `Utf8View`-aligned 16-byte `StringView16`, `__arrow_c_array__` PyCapsule, GPU offset/payload buffers; `StringTensor` deprecated alias until `2.5.0`), `LuneImage`, and seekable `.lune` containers (`LuneWriter`, `LuneReader`, `is_lune_file`). | `string_tensor.rs`, `image_tensor.rs`, `lune_*.rs` |
+| **`luminamoon.data.tokenizer`**, **`unigram`** | `FastBPETokenizer` (SuperBPE + linear-time `BacktrackBpe`, `.tiktoken` & HF JSON) and `UnigramTokenizer` (Double-Array Viterbi, FFBS, SentencePiece `.model` & HF JSON). | `bpe_*.rs`, `unigram_*.rs` |
+| **`luminamoon.data.packed_bytes`**, **`prefetcher`**, **`sharded`** | `PackedByteTensor` (with Triton CUDA kernels), dual-stage RAM-to-GPU `PreTensorPrefetcher`, `DistributedShardPlanner`, `RemoteRangeReader`, and `PartitionedHashDeduplicator`. | `packed_bytes.rs`, `packed_bytes_triton.py`, `prefetcher.py`, `sharded.py`, `global_dedup.py` |
+| **`luminamoon.data.collate`**, **`pipeline`**, **`ring_buffer`** | PyTorch `collate_fn` factory (`create_resumable_collate`), `ResumablePipeline`, and `TokenRingBuffer` (`int64`, `int32`, `uint16`, EOD masking, `doc_ids`). | `collate.py`, `pipeline.py`, `ring_buffer.py` |
 | **`luminamoon.data.serialization`** | 64-bit columnar serialization (`LargeUtf8` / `LargeBinary`) of Python dictionaries to Parquet, JSONL, or Arrow IPC bytes. | `serialize.rs` (Arrow RecordBatch & Parquet ArrowWriter with ZSTD) |
 
 ---
@@ -106,13 +108,13 @@ safe_text = masker.mask("Contact support@example.com with key Bearer sk-12345678
 # Result: "Contact [EMAIL] with key [API_KEY]"
 ```
 
-### 3.5. Dual-Layout StringTensor (CPU StringView & GPU Buffers)
+### 3.5. Dual-Layout `LuneString` (CPU StringView & GPU Buffers)
 ```python
-from luminamoon.data import StringTensor
+from luminamoon.data import LuneString
 
-# 1. CPU Layout (Pattern 2 - Umbra / DuckDB / Arrow 2.0 StringView)
+# 1. CPU Layout (Umbra / DuckDB / Arrow Utf8View)
 # Strings <= 12 bytes are stored inline in a 16-byte struct
-st = StringTensor(["short", "this is a longer sample exceeding 12 bytes", "pref_sample"])
+st = LuneString(["short", "this is a longer sample exceeding 12 bytes", "pref_sample"])
 print(st.is_inlined_mask())  # [True, False, True]
 
 # 4-byte inline prefix and length filtering
@@ -141,7 +143,7 @@ pipeline = FusedPipeline(
 )
 
 # Process a batch in a single multi-threaded Rayon pass
-string_tensor = pipeline(raw_records)
+lune_str = pipeline(raw_records)
 ```
 
 ### 3.7. PyTorch Collate & Async Prefetch Pipeline
@@ -152,7 +154,7 @@ from luminamoon.data import create_resumable_collate, ResumablePipeline, FusedPi
 # 1. As PyTorch collate_fn
 collate_fn = create_resumable_collate(
     fused_pipeline=FusedPipeline(),
-    return_string_tensor=True,
+    return_lune_string=True,
     tokenizer=my_tokenizer,
     max_length=512,
 )
@@ -164,10 +166,47 @@ resumable_pipe = ResumablePipeline(
     fused_pipeline=FusedPipeline(),
     batch_size=64,
     prefetch_batches=4,  # Background prefetch worker for processed batches
-    return_string_tensor=True,
+    return_lune_string=True,
 )
 for batch in resumable_pipe:
     ...
+```
+
+### 3.8. `.lune` Containers, `LuneImage`, Tokenizers & Distributed Prefetching
+```python
+import numpy as np
+from luminamoon.data import (
+    DistributedShardPlanner,
+    FastBPETokenizer,
+    LuneImage,
+    LuneReader,
+    LuneString,
+    LuneWriter,
+    PackedByteTensor,
+    PreTensorPrefetcher,
+    ShardDescriptor,
+    UnigramTokenizer,
+)
+
+# 1. Seekable .lune container (text, tokens, images, raw RGB, or multimodal)
+ls = LuneString.from_list(["sample document one", "sample document two"])
+with LuneWriter("corpus.lune", modality="text", codec="lz4") as writer:
+    writer.write_text_block(ls)
+reader = LuneReader.open("corpus.lune")
+restored = reader.read_text_block(0)
+
+# 2. Contiguous RGB image batch (LuneImage) and device-ready PackedByteTensor
+images = LuneImage.from_numpy(np.zeros((4, 64, 64, 3), dtype=np.uint8))
+pbt = PackedByteTensor.from_lune_string(ls)
+
+# 3. Rust/Python tokenizers operating directly over LuneString
+bpe = FastBPETokenizer.train(ls, vocab_size=512, min_frequency=1)
+flat_ids, offsets = bpe.encode_batch_to_numpy(ls)
+uni = UnigramTokenizer.train(ls, vocab_size=300)
+
+# 4. Distributed shard planning & dual-stage RAM-to-GPU prefetcher
+planner = DistributedShardPlanner([ShardDescriptor(uri="corpus.lune", num_blocks=1, total_rows=2)], rank=0, world_size=1)
+prefetcher = PreTensorPrefetcher(iter([{"tokens": flat_ids}]), device="cpu", prefetch_ram=2, prefetch_gpu=1)
 ```
 
 ---

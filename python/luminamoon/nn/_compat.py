@@ -155,7 +155,7 @@ def _linear_np(x: Any, layer: Any) -> Any:
 class StandaloneModule:
     """
     Lightweight fallback base class when PyTorch is not installed.
-    Allows Ra-Family components to be imported, instantiated, and inspected
+    Allows luminamoon.nn components to be imported, instantiated, and inspected
     in zero-dependency environments (e.g. edge microcontrollers, web servers)
     without raising ModuleNotFoundError.
     """

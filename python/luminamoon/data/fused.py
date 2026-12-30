@@ -7,7 +7,7 @@ from ._ffi import (
     fused_pipeline_process_batch as _raw_fused_pipeline,
     fused_pipeline_process_batch_indexed as _raw_fused_pipeline_indexed,
 )
-from .string_tensor import StringTensor
+from .lune_string import LuneString
 
 if TYPE_CHECKING:
     from .dedup import StreamDeduplicator
@@ -38,7 +38,7 @@ def _resolve_filter_quality(
 
 
 def fused_process_batch(
-    records: Sequence[str] | StringTensor,
+    records: Sequence[str] | LuneString,
     *,
     trim_whitespace: bool = True,
     normalize_newlines: bool = True,
@@ -56,7 +56,7 @@ def fused_process_batch(
     deduplicator: StreamDeduplicator | None = None,
     commit_dedup: bool = False,
     batch_id: int = 1,
-) -> StringTensor:
+) -> LuneString:
     """Executes single-pass fused preprocessing in Rust without Python GIL.
 
     If `filter_quality` is None, quality filtering is automatically enabled
@@ -73,7 +73,7 @@ def fused_process_batch(
     )
     raw_dedup = deduplicator._raw if deduplicator is not None and hasattr(deduplicator, "_raw") else None
 
-    raw_records: Any = records._raw if isinstance(records, StringTensor) and hasattr(records, "_raw") else list(records)
+    raw_records: Any = records._raw if isinstance(records, LuneString) and hasattr(records, "_raw") else list(records)
     raw_result = _raw_fused_pipeline(
         records=raw_records,
         trim_whitespace=trim_whitespace,
@@ -97,7 +97,7 @@ def fused_process_batch(
     if commit_dedup and deduplicator is not None and deduplicator._wal_path:
         deduplicator.save_wal()
 
-    return StringTensor(raw_result)
+    return LuneString(raw_result)
 
 
 class FusedPipeline:
@@ -148,17 +148,17 @@ class FusedPipeline:
 
     def process_indexed(
         self,
-        records: Sequence[str] | StringTensor,
+        records: Sequence[str] | LuneString,
         *,
         include_dedup: bool = True,
         batch_id: int = 1,
-    ) -> tuple[StringTensor, list[int]]:
-        """Process a batch and return `(StringTensor, surviving_record_indices)`."""
+    ) -> tuple[LuneString, list[int]]:
+        """Process a batch and return `(LuneString, surviving_record_indices)`."""
         dedup = self.deduplicator if include_dedup else None
         raw_dedup = dedup._raw if dedup is not None and hasattr(dedup, "_raw") else None
         commit = self.commit_dedup if include_dedup else False
         raw_records: Any = (
-            records._raw if isinstance(records, StringTensor) and hasattr(records, "_raw") else list(records)
+            records._raw if isinstance(records, LuneString) and hasattr(records, "_raw") else list(records)
         )
         raw_st, indices = _raw_fused_pipeline_indexed(
             records=raw_records,
@@ -181,9 +181,9 @@ class FusedPipeline:
         )
         if commit and dedup is not None and dedup._wal_path:
             dedup.save_wal()
-        return StringTensor(raw_st), list(indices)
+        return LuneString(raw_st), list(indices)
 
-    def __call__(self, records: Sequence[str] | StringTensor, *, batch_id: int = 1) -> StringTensor:
+    def __call__(self, records: Sequence[str] | LuneString, *, batch_id: int = 1) -> LuneString:
         """Processes a batch of records via fused single-pass execution."""
         return fused_process_batch(
             records,

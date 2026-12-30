@@ -1,4 +1,4 @@
-"""Lumina Moon Neural Network Architecture Components (Ra-Family)."""
+"""Lumina Moon Neural Network Components."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ from .dynamic_tanh import DynamicRaTanh
 from .loss import LinearCrossEntropy, linear_cross_entropy
 from .memory import CausalMemoryTap, DirectiveGate, OrthogonalHub, TwoTierMemory, assert_causal_no_leak
 from .moe import RaMoE, permute_tokens_by_expert
-from .norm import RaBatchNorm2d, RaNorm
+from .norm import L1BatchNorm2d, RaBatchNorm2d, RaNorm
 from .position import DistanceDecayBias, QRoPE, Sinusoidal3DEmbedding, qrope
 from .softmax import ra_softmax
 
@@ -64,6 +64,7 @@ __all__ = [
     "is_rust_simd_available",
     "is_cubecl_available",
     # Normalization
+    "L1BatchNorm2d",
     "RaNorm",
     "RaBatchNorm2d",
     "DynamicRaTanh",

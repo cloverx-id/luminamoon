@@ -1,6 +1,6 @@
 # Getting Started
 
-Setup guide, system requirements, source compilation, hardware verification, and framework integration examples for **Lumina Moon `v2.1.4`** (**LuminaV Math `v2.0.0`**, **Ra-Family**, and **Data Engine**).
+Setup guide, system requirements, source compilation, hardware verification, and framework integration examples for **Lumina Moon `v2.1.4`** (**LuminaV Math `v2.0.0`**, **`luminamoon.nn`**, and **Data Engine**).
 
 ## System Requirements
 
@@ -187,7 +187,7 @@ for step in range(1, 11):
     print(f"Step {step:02d} | Loss: {loss.item():.6f}")
 ```
 
-## Quickstart: Lumina Moon Data Engine (`DataPipeline` & `StringTensor`)
+## Quickstart: Lumina Moon Data Engine (`DataPipeline` & `LuneString`)
 
 Use `DataPipeline` as the main `v2.x` entrypoint for streaming curation, `XXH3-128` deduplication, document-isolated Best-Fit sequence packing (`TokenBatch`), and resumable checkpointing:
 
@@ -216,7 +216,7 @@ for batch in pipe:
     # Forward / backward / optimizer.step() ...
     pipe.commit()  # Atomically persists consumed boundaries and O(delta) .dedup WAL
 
-# 2. Low-level fused SIMD preprocessing into StringTensor (Arrow PyCapsule + GPU buffers)
+# 2. Low-level fused SIMD preprocessing into LuneString (Arrow PyCapsule + GPU buffers)
 fused = FusedPipeline(
     trim_whitespace=True,
     normalize_newlines=True,
@@ -263,7 +263,7 @@ trainer = Trainer(
 trainer.train()
 ```
 
-### 2. PyTorch `FSDP2` (`DTensor`) + `torch.compile` + `Ra-Family` Layers
+### 2. PyTorch `FSDP2` (`DTensor`) + `torch.compile` + `luminamoon.nn` Layers
 
 Mix `luminamoon.nn` layers selectively inside an existing PyTorch `nn.Module` alongside standard `nn.Linear` / `nn.Embedding`, compile with `torch.compile`, and shard with PyTorch FSDP2 (`fully_shard`):
 

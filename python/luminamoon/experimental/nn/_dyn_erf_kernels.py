@@ -238,7 +238,7 @@ def _launch_dyn_ra_erf_bwd(
     da = torch.empty_like(a_c)
     ds = torch.empty_like(s_c) if has_shift else None
     dw = torch.empty_like(w_c) if has_weight else None
-    db = torch.empty_like(bias) if has_bias else None
+    db = torch.empty_like(bias) if bias is not None else None
 
     rd_blk = 256
     n_col_blks = triton.cdiv(D, rd_blk) if (has_weight or has_bias) else 0

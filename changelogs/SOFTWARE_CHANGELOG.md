@@ -12,6 +12,53 @@ For the mathematical and kernel evolution of the **LuminaV Optimizer** specifica
 
 ---
 
+## [2.1.4rc2] - 2026-12-30
+
+Second release candidate (`2.1.4rc2`) for the `2.1.x` line introducing the unified `Lune` data container family (`.lune`, `LuneString`, `LuneImage`), Rust/Python tokenizers (`FastBPETokenizer` with SuperBPE and linear-time `BacktrackBpe`, plus `UnigramTokenizer`), `PackedByteTensor`, `PreTensorPrefetcher`, `DistributedShardPlanner`, `TokenRingBuffer` upgrades, `L1BatchNorm2d` and `Buffer T` naming alignment, and the `08. Naming & Attribution` documentation page.
+
+### Pre-Release Installation
+Because `2.1.4rc2` is a pre-release, `pip install luminamoon` skips it by default. Install this release candidate explicitly with:
+
+```bash
+pip install --pre --upgrade luminamoon==2.1.4rc2
+```
+
+Or with `uv`:
+
+```bash
+uv pip install --pre luminamoon==2.1.4rc2
+```
+
+### Added
+- **Unified `Lune` Container Family (`luminamoon.data`, `#318`, `#309`, `#293`)**:
+  - Added `LuneString` (replacing deprecated `StringTensor`), `LuneImage`, and the seekable binary `.lune` container (`LuneWriter`, `LuneReader`, `is_lune_file`) unifying text, tokens, encoded image blobs, raw RGB vision shards (`ImageShard` / `RawRgbImage`), and multimodal records.
+  - Added `PackedByteTensor` with Triton CUDA kernels (`#311`), dual-stage RAM-to-GPU `PreTensorPrefetcher` (`#310`), `DistributedShardPlanner`, `RemoteRangeReader`, and `PartitionedHashDeduplicator` (`#312`), plus `uint16` storage, EOD label masking, and `doc_ids` on `TokenRingBuffer` (`#319`).
+- **Rust & Python Tokenizers (`luminamoon.data`, `#294`, `#295`, `#296`, `#302`, `#307`, `#308`)**:
+  - Added `FastBPETokenizer` operating directly over `LuneString`, with Unicode normalization, `<0xNN>` hex byte fallback, standalone digit/punctuation splitting, `.tiktoken` loading, HF JSON export/import, `encode_with_offsets`, two-stage SuperBPE training, and a linear-time `BacktrackBpe` encoder with an $O(N \log N)$ heap fallback.
+  - Added `UnigramTokenizer` with Double-Array Viterbi, FFBS subword regularization, SentencePiece Proto2 I/O, HF JSON export/import, and EM trainer.
+- **GPU Kernel & Experimental FP16 Upgrades (`luminamoon.nn`, `luminamoon.experimental`, `#304`, `#313`, `#315`, `#316`)**:
+  - Added 2D-tiled cuBLAS hybrid `Flash-RaAttention` and `doc_ids` tile skipping for long contexts on pre-Ampere GPUs (`sm_70`/`sm_75`) with tile-normalized Pass 2 accumulation to prevent FP16 overflow (`#315`).
+  - Kept `LinearCrossEntropy` FP16 `dW` GEMM on Tensor Cores for `M > 4096` (`#304`).
+  - Fused FP16-E8M0 `PrecisionWrapper` scaling into Triton kernels (`#313`) and added opt-in `LuminaVFP16FusedExperimental` + `FusedFP16GradScaler` under `luminamoon.experimental.optimizer` (`#316`).
+- **Naming, Attribution & Documentation (`#320`, `#321`, `#322`, `#323`, `#324`)**:
+  - Added `docs/en/08_naming_and_attribution.md` in the User Guide explaining project, package, optimizer, neural layer, and data engine naming principles and primary-source attribution.
+  - Added the `README.md` branch snapshot notice pointing to versioned GitHub Pages documentation (`2.0`, `2.1`, and temporary `2.x-rc` slots), and synced the 17 unified SVG diagrams and `stage_versioned_docs.py` patch-RC fix into `development`.
+
+### Changed & Deprecated
+- **`RaBatchNorm2d` -> `L1BatchNorm2d` (`luminamoon.nn`, `#322`)**: Renamed `RaBatchNorm2d` to `L1BatchNorm2d` to match Wu et al. (IEEE TNNLS 2019, Alg. 1 `L1BN`) directly. `RaBatchNorm2d` remains exported as a deprecated alias (with `isinstance`/`issubclass` working both ways and `pickle`/`torch.save` support) through `2.5.0`.
+- **`StringTensor` -> `LuneString` (`luminamoon.data`, `#318`)**: `StringTensor` and `return_string_tensor` emit `DeprecationWarning` naming `LuneString` / `return_lune_string` and remain supported through `2.5.0`.
+- **API 2.0 Deprecation Window (`#318`)**: Documented a minimum 3-minor compatibility window (`2.<minor>.x`) for deprecated public symbols; warnings can be silenced via `LUMINAMOON_SUPPRESS_WARNINGS=1`.
+- **Documentation Framing (`#321`, `#322`)**: Reframed `"Triangle Family"` to `Buffer T` (`buffer="T1"`, `"T2"`) and retired the package-wide `"Ra-Family"` umbrella label in favor of `luminamoon.nn` (*Neural Network Components*, reserving **rational `Ra*` primitives** for the algebraic subset).
+
+### Fixed
+- **Stability & Correctness Fixes (`luminamoon.data`, `luminamoon.nn`, `luminamoon.experimental.nn`)**:
+  - Fixed a consumer deadlock in `PreTensorPrefetcher.close()` by posting a terminal wake-up sentinel to `_ram_queue` on shutdown.
+  - Preserved `bos_id`, `eos_id`, `pad_id`, `lowercase`, and `remove_extra_whitespaces` in `UnigramTokenizer.to_json()`/`from_json()` and `unk_id`, `bos_id`, and `eos_id` in `FastBPETokenizer.to_json()`/`from_json()`.
+  - Released staged `.lune.tmp` handles immediately on exception in `LuneWriter.__exit__` via `abort()`.
+  - Guarded `_DeprecatedStringTensorMeta` against matching unrelated user subclasses, added topology mismatch validation to `DistributedShardPlanner.load_state_dict()`, rejected non-finite scores in `UnigramTokenizer.from_parts()`, added overlap checks to `PyLuneImage::copy_into_ptr`, handled empty `LuneImage.to_numpy()`, added `int32` bounds checks in `TokenRingBuffer`, added a one-time CUDA `q_chunk_size` warning in `ra_attention`, and resolved 2 local Pyright typing issues in `experimental/nn/` kernels.
+
+---
+
 ## [2.1.4rc1] - 2026-12-24
 
 Pre-release candidate (`2.1.4rc1`) for the `2.1.x` line introducing broad GPU (Triton / CUDA / ROCm), CPU (AVX-512 SIMD), and `luminamoon.data` throughput upgrades across `luminamoon.nn`, `luminamoon.experimental.nn`, `luminamoon.optimizer`, and `luminamoon.data` without changing `LuminaV.MATH_VERSION` (`2.0.0`), existing public defaults, or numerical parity.

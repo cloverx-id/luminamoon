@@ -265,12 +265,8 @@ def _linear_ce_backward_impl(
         prescale_factor = fp16_dz_scale / (safe_mag * logit_scale)
         grad_loss_1d = grad_loss_1d * prescale_factor
         post_dx_db_scale = (safe_mag * logit_scale) / fp16_dz_scale
-        if use_fp16_dw_f32_accum:
-            dw_gemm_alpha = 1.0
-            post_dw_scale = post_dx_db_scale
-        else:
-            dw_gemm_alpha = 1.0 / (float(min(max(M, 1), 256)) * fp16_dz_scale)
-            post_dw_scale = safe_mag * (float(min(max(M, 1), 256)) * logit_scale)
+        dw_gemm_alpha = 1.0 / (float(min(max(M, 1), 256)) * fp16_dz_scale)
+        post_dw_scale = safe_mag * (float(min(max(M, 1), 256)) * logit_scale)
 
     use_triton_ce = bool(_HAS_TRITON and x_2d.is_cuda and work_dtype == torch.float32)
     w_mm = weight if weight.dtype == gemm_dtype else weight.to(gemm_dtype)
@@ -283,6 +279,11 @@ def _linear_ce_backward_impl(
     dx_buf = torch.empty((M, D), device=x_2d.device, dtype=gemm_dtype) if need_dx else None
     dw_dtype = work_dtype if use_fp16_dw_f32_accum else gemm_dtype
     dw_buf = torch.zeros((V, D), device=weight.device, dtype=dw_dtype) if need_dw else None
+    dw_chunk = (
+        torch.empty((V, D), device=weight.device, dtype=gemm_dtype)
+        if (need_dw and use_fp16_dw_f32_accum)
+        else None
+    )
     db_work = torch.zeros((V,), device=weight.device, dtype=work_dtype) if need_db else None
     z_buf = torch.empty((min(M, eff_chunk), V), device=x_2d.device, dtype=z_buf_dtype)
 
@@ -339,8 +340,9 @@ def _linear_ce_backward_impl(
         if dx_buf is not None:
             torch.mm(z_mm, w_mm, out=dx_buf[start:end])
         if dw_buf is not None:
-            if use_fp16_dw_f32_accum:
-                dw_buf.addmm_(z_mm.t().to(work_dtype), x_c.to(work_dtype))
+            if use_fp16_dw_f32_accum and dw_chunk is not None:
+                torch.addmm(dw_chunk, z_mm.t(), x_c, beta=0.0, alpha=dw_gemm_alpha, out=dw_chunk)
+                dw_buf.add_(dw_chunk)
             elif use_fp16_prescale:
                 dw_buf.addmm_(z_mm.t(), x_c, beta=0.0 if start == 0 else 1.0, alpha=dw_gemm_alpha)
             elif start == 0:

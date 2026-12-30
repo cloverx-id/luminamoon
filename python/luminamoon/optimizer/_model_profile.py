@@ -224,12 +224,12 @@ def recommend_hyperparameters(
     # 1. Buffer mode selection (memory budget vs speed vs balanced accuracy)
     if memory_priority == "low_memory" or vram_tight or profile.total_params >= 1_000_000_000:
         buffer_mode: Any = "t1"
-        notes.append("Selected single-buffer Triangle mode ('t1') to cut optimizer state memory by ~50%.")
+        notes.append("Selected Buffer T1 ('t1', 1-buffer) to cut optimizer state memory by ~50%.")
     elif memory_priority == "speed" or (
         profile.architecture in ("transformer", "vit") and profile.total_params >= 50_000_000
     ):
         buffer_mode = "t2"
-        notes.append("Selected dual-buffer tanh-free Triangle mode ('t2') for high-throughput stability.")
+        notes.append("Selected Buffer T2 ('t2', 2-buffer, tanh-free) for high-throughput stability.")
     else:
         buffer_mode = _c.DEFAULT_BUFFER
 

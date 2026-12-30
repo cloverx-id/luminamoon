@@ -1,42 +1,39 @@
-# StringTensor: Concept, Origins & v2.1.3 vs v2.1.4 Data Benchmarks
+# StringTensor (now `LuneString`): Concept, Origins & v2.1.3 vs v2.1.4 Data Benchmarks
 
-`StringTensor` is the Rust-backed text batch container in `luminamoon.data` ([`data/src/string_tensor.rs`](https://github.com/cloverx-id/luminamoon/blob/main/data/src/string_tensor.rs)). It stores variable-length UTF-8 strings in flat, contiguous memory so cleaning, quality filtering, deduplication, columnar export, and tensor handoff can run without repeatedly allocating Python `str` objects or holding the GIL.
+> **Naming Update:** This container is now named **`LuneString`** (see [08. Naming & Attribution](../en/08_naming_and_attribution.md)). `StringTensor` remains available as a deprecated alias through `2.5.0` (minimum 3-minor compatibility window). The `v2.1.3` vs `v2.1.4rc1` benchmark tables and diagrams below retain the original `StringTensor` label used when those measurements were recorded.
 
-This page explains what `StringTensor` is, where its design and name come from, how it works internally, and how the `v2.1.4rc1` `luminamoon.data` pipeline compares against `v2.1.3`.
+`LuneString` (formerly `StringTensor`) is the Rust-backed text batch container in `luminamoon.data` ([`data/src/string_tensor.rs`](https://github.com/cloverx-id/luminamoon/blob/main/data/src/string_tensor.rs)). It stores variable-length UTF-8 strings in flat, contiguous memory so cleaning, quality filtering, deduplication, columnar export, and tensor handoff can run without repeatedly allocating Python `str` objects or holding the GIL.
+
+This page explains what `LuneString` (formerly `StringTensor`) is, where its design and original name came from, how it works internally, and how the `v2.1.4rc1` `luminamoon.data` pipeline compares against `v2.1.3`.
 
 ---
 
-## 1. What `StringTensor` Is (and Why It Exists)
+## 1. What `LuneString` Is (and Why It Exists)
 
 In standard Python data pipelines, a batch of 4,000 text documents is passed around as a `list[str]`. Each element is a separate heap-allocated `PyUnicodeObject` with its own reference count, object header, and memory address. When that list crosses the Python-to-Rust boundary repeatedly across stages (cleaning, quality filtering, MinHash deduplication, serialization), the runtime pays three recurring costs:
 
 1. **Pointer chasing**: CPU caches miss while following scattered heap pointers for every string.
-2. **Repeated FFI marshalling**: Converting `list[str]` into Rust `&str` slices and reconstructing new Python `str` objects at the end of every stage consumes a large share of total wall time.
+2. **Repeated Python-to-Rust conversion**: Converting `list[str]` into Rust `&str` slices and reconstructing new Python `str` objects at the end of every stage consumes a large share of total wall time.
 3. **GIL contention**: Building or destroying thousands of Python `str` objects requires holding the Global Interpreter Lock (on GIL-enabled CPython builds).
 
-`StringTensor` keeps the entire batch inside Rust-managed contiguous byte pools and passes a lightweight handle between `luminamoon.data` stages. Python code can still convert to `list[str]` when needed, but multi-stage curation pipelines stay in contiguous memory end to end.
+`LuneString` keeps the entire batch inside Rust-managed contiguous byte pools and passes a lightweight handle between `luminamoon.data` stages. Python code can still convert to `list[str]` when needed, but multi-stage curation pipelines stay in contiguous memory end to end.
 
 ---
 
 ## 2. Where the Idea and Name Come From
 
-`StringTensor` combines two established memory layouts from data engineering and machine learning systems:
+`LuneString` combines two established memory layouts from data engineering and machine learning systems:
 
-| Inspiration | Origin Ecosystem | Role in `StringTensor` |
+| Inspiration | Origin Ecosystem | Role in `LuneString` |
 | :--- | :--- | :--- |
 | **16-byte German-style String Views (`Utf8View` / `ByteView`)** | Umbra, DuckDB, Velox, Apache Arrow `StringViewArray`, Polars | Used for the **CPU layout** (`StringView16`). Short strings ($\le 12$ bytes) live inline inside the 16-byte descriptor; longer strings carry a 4-byte inline prefix for fast mismatch rejection without dereferencing the byte pool. |
 | **Flat Jagged Buffers (`offsets` + `payload`)** | PyTorch `NestedTensor` (jagged layout), TensorFlow `tf.string` / `RaggedTensor`, cuDF `StringColumn` | Used for the **NumPy / PyTorch / GPU export layout** (`to_gpu_buffers()`, `to_numpy_gpu()`, `to_torch_gpu()`): a contiguous `uint8` UTF-8 payload paired with a `uint32` / `int32` offset array `[0, off_1, ..., off_N]`. |
 
-### Why Name It `StringTensor`?
+### Why It Was Originally Named `StringTensor` (and Renamed to `LuneString`)
 
-In mathematics and classic PyTorch usage, a *tensor* usually means a fixed-shape, rectangular grid of numbers (such as `float32[B, H, W]`), whereas text documents have variable lengths (*ragged* or *jagged* shapes). Data-frame libraries therefore call similar structures `StringArray`, `StringViewArray`, or `StringColumn`.
+In mathematics and classic PyTorch usage, a *tensor* usually means a fixed-shape, rectangular grid of numbers (such as `float32[B, H, W]`), whereas text documents have variable lengths. The container was originally named **`StringTensor`** to signal a flat, contiguous ML batch buffer whose `offsets + payload` view maps directly onto `torch.Tensor`.
 
-`luminamoon.data` uses the name **`StringTensor`** for two practical reasons:
-
-1. **Mental model for PyTorch users**: The name signals that a text batch is stored in a flat, contiguous, tensor-style buffer designed to feed ML training loops rather than a heap-heavy Python `list[str]`.
-2. **Consistency with ML batch containers**: Its `offsets + payload` view maps directly onto `torch.Tensor` (`int32` offsets + `uint8` bytes) and mirrors PyTorch's ragged/nested tensor model.
-
-To keep expectations clear: `StringTensor` is a ragged UTF-8 byte container with Arrow `Utf8View` and contiguous buffer views, not a fixed-shape numeric tensor supporting matrix arithmetic.
+To avoid framing variable-length UTF-8 strings as a numeric tensor and to unify text, image, and binary storage under one family (`.lune`, `LuneString`, `LuneImage`), the primary name was updated to **`LuneString`** (with `StringTensor` kept as a deprecated alias through `2.5.0`). `LuneString` is a container for variable-length UTF-8 strings with Arrow `Utf8View` and contiguous buffer views, not a fixed-shape numeric tensor supporting matrix arithmetic.
 
 ---
 
@@ -46,7 +43,7 @@ To keep expectations clear: `StringTensor` is a ragged UTF-8 byte container with
 
 ### 3.1 CPU Layout: `StringView16`
 
-Each entry in `StringTensor` is a 16-byte `#[repr(C)]` struct binary-compatible with Apache Arrow `Utf8View`:
+Each entry in `LuneString` is a 16-byte `#[repr(C)]` struct binary-compatible with Apache Arrow `Utf8View`:
 
 ```rust
 #[repr(C)]
@@ -67,9 +64,9 @@ pub struct StringView16 {
 
 ### 3.2 Zero-Copy Interoperability
 
-- **Apache Arrow & Polars**: `StringTensor` implements `__arrow_c_schema__()` and `__arrow_c_array__()` (the Arrow C-Data Interface PyCapsule protocol), allowing `to_arrow()` and `to_polars()` to exchange `Utf8View` arrays across the Rust-to-Python boundary without materializing Python `str` objects.
+- **Apache Arrow & Polars**: `LuneString` implements `__arrow_c_schema__()` and `__arrow_c_array__()` (the Arrow C-Data Interface PyCapsule protocol), allowing `to_arrow()` and `to_polars()` to exchange `Utf8View` arrays across the Rust-to-Python boundary without materializing Python `str` objects.
 - **NumPy & PyTorch**: `to_gpu_buffers()` emits `(offsets_bytes, payload_bytes)` where `offsets` is a `uint32` array of length $N + 1$ and `payload` is a flat `uint8` UTF-8 buffer. `to_numpy_gpu()` and `to_torch_gpu(device=...)` expose those buffers directly as NumPy arrays or PyTorch tensors (`torch.int32` offsets + `torch.uint8` payload).
-- **Zero-Copy Curation Stages (`v2.1.4rc1+`)**: `FusedPipeline` / `fused_process_batch`, `QualityFilter.filter_batch`, `QualityFilter.filter_flags`, and `MinHashDeduplicator.filter_batch` accept and return `StringTensor` directly while releasing the GIL (`py.detach()`) and processing in parallel with Rayon.
+- **Zero-Copy Curation Stages (`v2.1.4+`)**: `FusedPipeline` / `fused_process_batch`, `QualityFilter.filter_batch`, `QualityFilter.filter_flags`, and `MinHashDeduplicator.filter_batch` accept and return `LuneString` directly while releasing the GIL (`py.detach()`) and processing in parallel with Rayon.
 
 ---
 
@@ -119,7 +116,7 @@ For users on the **`2.1` release line** evaluating **`2.1.4rc1`** (installable w
 
 ### Why `v2.1.4rc1` Is Faster
 
-1. **Zero-copy `StringTensor` handoff**: Eliminates repeated `list[str]` ↔ Rust FFI marshalling between `FusedPipeline` (`fused_process_batch`), `QualityFilter`, and `MinHashDeduplicator` while releasing the GIL (`py.detach()`).
+1. **Zero-copy `StringTensor` (`LuneString`) handoff**: Eliminates repeated conversion between `list[str]` and Rust across `FusedPipeline` (`fused_process_batch`), `QualityFilter`, and `MinHashDeduplicator` while releasing the GIL (`py.detach()`).
 2. **`MinHashDeduplicator` ($O(L \cdot P) \to O(L + P)$)**: Replaced per-shingle full permutation sweeps with Densified One-Permutation Hashing and parallel per-band LSH probing/insertion using `IdentityU64Hasher`.
 3. **`QualityFilter` single-pass ASCII fusion**: Merged ASCII character statistics into one byte pass with a stack-backed streaming 64-bit trigram repetition tracker (promoting to `HashSet<u64>` only above 256 unique trigrams).
 4. **`SequencePacker` NumPy + `deque` storage**: Replaced Python list front-slicing with 1D `int64`/`bool` NumPy arrays and `collections.deque`, and skipped unused `snapshot_state()` serialization inside `pop_ready_batches` and `flush`.
@@ -127,10 +124,10 @@ For users on the **`2.1` release line** evaluating **`2.1.4rc1`** (installable w
 
 ---
 
-## 5. Practical Usage & When to Use `StringTensor`
+## 5. Practical Usage & When to Use `LuneString`
 
 ```python
-from luminamoon.data import MinHashDeduplicator, QualityFilter, StringTensor
+from luminamoon.data import LuneString, MinHashDeduplicator, QualityFilter
 
 docs = [
     "Lumina Moon processes contiguous UTF-8 batches in Rust.",
@@ -139,7 +136,7 @@ docs = [
 ]
 
 # Build once in contiguous Rust memory
-st = StringTensor.from_list(docs)
+st = LuneString.from_list(docs)
 
 # Run Rust curation stages without round-tripping through Python list[str]
 qf = QualityFilter()
@@ -157,14 +154,14 @@ arrow_arr = unique_st.to_arrow()        # Arrow C-Data Interface (Utf8View)
 
 | Scenario | Recommended Type | Reason |
 | :--- | :--- | :--- |
-| Multi-stage Rust curation (`FusedPipeline` -> `QualityFilter` -> `MinHashDeduplicator`) | `StringTensor` | Eliminates repeated Python `str` allocation and FFI conversion between stages. |
-| Passing batches to PyArrow, Polars, Parquet, or flat `uint8` tensor buffers | `StringTensor` | Uses Arrow PyCapsule export or contiguous `(offsets, payload)` buffers directly. |
+| Multi-stage Rust curation (`FusedPipeline` -> `QualityFilter` -> `MinHashDeduplicator`) | `LuneString` | Eliminates repeated Python `str` allocation and FFI conversion between stages. |
+| Passing batches to PyArrow, Polars, Parquet, or flat `uint8` tensor buffers | `LuneString` | Uses Arrow PyCapsule export or contiguous `(offsets, payload)` buffers directly. |
 | Small one-off batches or pure-Python string manipulation | `list[str]` | Simpler when data is already in Python and only inspected once; all `luminamoon.data` APIs keep full `list[str]` compatibility. |
 
 ---
 
 ## Related Documentation
 
-- [05. StringTensor, Packing & Pipelines](preram/README.md)
+- [05. LuneString, Packing & Pipelines](preram/README.md)
 - [Data Engine Architecture Index](README.md)
-- [Software Release Changelog (`2.1.4rc1` & `2.1.3`)](../../changelogs/SOFTWARE_CHANGELOG.md)
+- [Software Release Changelog (`2.1.4rc2` & `2.1.3`)](../../changelogs/SOFTWARE_CHANGELOG.md)
