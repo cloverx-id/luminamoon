@@ -18,7 +18,7 @@ from .packed_bytes_triton import (
 if TYPE_CHECKING:
     import torch
 
-    from .string_tensor import StringTensor
+    from .lune_string import LuneString
 
 
 def _get_rust_kernel(name: str) -> Any | None:
@@ -139,19 +139,19 @@ class PackedByteTensor:
         return bool(self._offsets.is_pinned() and self._payload.is_pinned())
 
     @classmethod
-    def from_string_tensor(
+    def from_lune_string(
         cls,
-        tensor: StringTensor,
+        strings: LuneString,
         *,
         device: str | Any = "cpu",
         pin_memory: bool = False,
     ) -> PackedByteTensor:
-        """Converts a `StringTensor` into a device-agnostic `PackedByteTensor`."""
+        """Converts a `LuneString` into a `PackedByteTensor`."""
         torch = _require_torch()
-        offset_bytes, payload_bytes = tensor.to_gpu_buffers()
+        offset_bytes, payload_bytes = strings.to_gpu_buffers()
         if len(payload_bytes) > 0x7FFF_FFFF:
             raise ValueError(
-                f"StringTensor payload ({len(payload_bytes)} bytes) exceeds int32 offset limit."
+                f"LuneString payload ({len(payload_bytes)} bytes) exceeds int32 offset limit."
             )
         if offset_bytes:
             offsets = torch.frombuffer(bytearray(offset_bytes), dtype=torch.int32)
@@ -183,10 +183,10 @@ class PackedByteTensor:
         pin_memory: bool = False,
     ) -> PackedByteTensor:
         """Constructs a `PackedByteTensor` from a sequence of Python strings."""
-        from .string_tensor import StringTensor
+        from .lune_string import LuneString
 
-        st = StringTensor.from_list(strings)
-        return cls.from_string_tensor(st, device=device, pin_memory=pin_memory)
+        st = LuneString.from_list(strings)
+        return cls.from_lune_string(st, device=device, pin_memory=pin_memory)
 
     @classmethod
     def from_dense(
@@ -390,16 +390,16 @@ class PackedByteTensor:
             return out
         return torch.bincount(self._payload.to(torch.int64), minlength=256)
 
-    def to_string_tensor(self) -> StringTensor:
-        """Converts back to a CPU `StringTensor`."""
-        from .string_tensor import StringTensor
+    def to_lune_string(self) -> LuneString:
+        """Converts back to a CPU `LuneString`."""
+        from .lune_string import LuneString
 
         cpu_bt = self.cpu() if self.device.type != "cpu" else self
-        return StringTensor.from_gpu_buffers(cpu_bt._offsets, cpu_bt._payload)
+        return LuneString.from_gpu_buffers(cpu_bt._offsets, cpu_bt._payload)
 
     def to_strings(self) -> list[str]:
         """Decodes all sequences back to Python UTF-8 strings."""
-        return self.to_string_tensor().to_list()
+        return self.to_lune_string().to_list()
 
     def __len__(self) -> int:
         return int(self._offsets.numel()) - 1

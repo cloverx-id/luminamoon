@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 import torch
 
-from luminamoon.data import PackedByteTensor, StringTensor
+from luminamoon.data import LuneString, PackedByteTensor
 from luminamoon.data.packed_bytes_triton import FNV1A_OFFSET_BASIS_U64, FNV1A_PRIME_U64
 
 
@@ -16,7 +16,7 @@ def _ref_fnv1a_i64(data: bytes, seed: int = 0) -> int:
 
 def test_packed_bytes_roundtrip_and_utf8() -> None:
     samples = ["", "Hello World!", "Halo Dunia 2026", "日本語テスト", "emoji\U0001f680\U0001f525", "A-Z_0-9"]
-    st = StringTensor.from_list(samples)
+    st = LuneString.from_list(samples)
     bt = st.to_packed_bytes()
 
     assert isinstance(bt, PackedByteTensor)
@@ -25,7 +25,7 @@ def test_packed_bytes_roundtrip_and_utf8() -> None:
     assert bt.offsets.dtype == torch.int32
     assert bt.payload.dtype == torch.uint8
     assert bt.to_strings() == samples
-    assert bt.to_string_tensor().to_list() == samples
+    assert bt.to_lune_string().to_list() == samples
     assert bt.lengths().tolist() == [len(s.encode("utf-8")) for s in samples]
 
 
