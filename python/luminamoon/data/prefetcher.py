@@ -1,4 +1,4 @@
-"""Composable dual-stage RAM -> GPU lookahead prefetcher for `StringTensor`, `LMST`,
+"""Dual-stage RAM -> GPU lookahead prefetcher for `LuneString`, `.lune`,
 external `numpy.memmap`, tokenizers, and PyTorch `DataLoader` pipelines.
 """
 
@@ -11,7 +11,7 @@ import queue
 import threading
 from typing import Any
 
-from .string_tensor import StringTensor
+from .lune_string import LuneString
 
 _SENTINEL = object()
 
@@ -35,8 +35,8 @@ def _import_torch() -> Any:
 
 
 def _to_host_tensors(obj: Any, *, pin_memory: bool, torch_mod: Any) -> Any:
-    """Recursively converts `StringTensor` / NumPy arrays into host PyTorch tensors."""
-    if isinstance(obj, StringTensor):
+    """Recursively converts `LuneString` / NumPy arrays into host PyTorch tensors."""
+    if isinstance(obj, LuneString):
         offsets, payload = obj.to_gpu_buffers()
         if isinstance(offsets, (bytes, bytearray, memoryview)):
             t_off = torch_mod.frombuffer(bytearray(offsets), dtype=torch_mod.int32)
@@ -96,10 +96,10 @@ def _record_stream(obj: Any, stream: Any, torch_mod: Any) -> None:
 class PreTensorPrefetcher:
     """Dual-stage bounded RAM -> GPU lookahead prefetcher.
 
-    Stage 1 (background thread): pulls batches from any iterable `source` (`LMSTReader`,
-    `StringTensor` chunks, external `numpy.memmap`, Hugging Face datasets, or PyTorch
+    Stage 1 (background thread): pulls batches from any iterable `source` (`LuneReader`,
+    `LuneString` chunks, external `numpy.memmap`, Hugging Face datasets, or PyTorch
     `DataLoader`), applies optional `transform` (e.g., an external tokenizer or image
-    preprocessor), converts `StringTensor` / NumPy arrays into tensors, and buffers up to
+    preprocessor), converts `LuneString` / NumPy arrays into tensors, and buffers up to
     `prefetch_ram` batches in pinned host RAM.
 
     Stage 2 (GPU lookahead): stages `prefetch_gpu` batches ahead onto `device` using a

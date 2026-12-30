@@ -9,13 +9,13 @@ import numpy as np
 import pytest
 import torch
 
-from luminamoon.data import PreTensorPrefetcher, PrefetchStats, StringTensor
+from luminamoon.data import LuneString, PreTensorPrefetcher, PrefetchStats
 
 
 def test_prefetcher_string_tensor_auto_conversion_and_stats() -> None:
     batches = [
-        StringTensor.from_list(["hello", "world"]),
-        StringTensor.from_list(["luminamoon", "2026"]),
+        LuneString.from_list(["hello", "world"]),
+        LuneString.from_list(["luminamoon", "2026"]),
     ]
     with PreTensorPrefetcher(batches, device="cpu", prefetch_gpu=2, prefetch_ram=4) as loader:
         out = list(loader)
