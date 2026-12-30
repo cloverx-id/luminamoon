@@ -40,8 +40,8 @@ All four modes share `MATH_VERSION = "2.0.0"` (lowercase `"t2"`/`"t1"` are accep
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **`buffer=2`** *(default)* | Dual-Buffer CLM (Convex Lookahead Momentum) | `exp_avg` ($m$), `exp_avg_sq` ($v$) | `4 B/param` | Minimax rational `tanh` + `sqrt` | General pre-training and baseline checks |
 | **`buffer=1`** | Single-Buffer TD-CLM (Triangle-Damped CLM) | `exp_avg` ($m$) only | `2 B/param` (-50%) | Minimax rational `tanh` (no variance `sqrt`; coord bound uses `sqrt`) | Memory-tight training and fine-tuning |
-| **`buffer="T2"`** | 2-Buffer Triangle Family | `exp_avg` ($m$), `exp_avg_sq` ($v$) | `4 B/param` | `tanh`-free (keeps `sqrt` on $v$) | `tanh`-free pre-training with wider rational bound headroom |
-| **`buffer="T1"`** | 1-Buffer Triangle Family | `exp_avg` ($m$) only | `2 B/param` (-50%) | `tanh`-free and `sqrt`-free | Single-buffer memory savings with rational bounds |
+| **`buffer="T2"`** | Buffer T2 (2-buffer) | `exp_avg` ($m$), `exp_avg_sq` ($v$) | `4 B/param` | `tanh`-free (keeps `sqrt` on $v$) | `tanh`-free pre-training with wider rational bound headroom |
+| **`buffer="T1"`** | Buffer T1 (1-buffer) | `exp_avg` ($m$) only | `2 B/param` (-50%) | `tanh`-free and `sqrt`-free | Single-buffer memory savings with rational bounds |
 
 Under the hood, `buffer=2` uses one-step convex lookahead ($\hat{\beta} _ {1,t} = 1 - \beta_1^{t+1}$) with degree-(13, 6) minimax rational $\tanh$; `buffer=1` replaces $v$ via the triangle-inequality upper-bound denominator plus an $L_1$ gradient-momentum residual damping penalty $\lambda \lvert g_t - m _ {t-1} \rvert$ (`lam=0.3`); `buffer="T2"` blends $0.5\lambda\lvert d_t \rvert + 0.5\lambda\sigma_t$ ($\sigma_t = \sqrt{\max(v_t, 0)/\hat{\beta} _ {2,t}}$) with rational bounds; and `buffer="T1"` pairs the triangle-inequality upper-bound denominator with rational bounds.
 
@@ -290,7 +290,7 @@ Swap in just `RaNorm` for `nn.RMSNorm`, or just chunked `LinearCrossEntropy` for
 
 Short version: GPUs fly through fused multiply-adds (`FMA`), while special math functions (`MUFU`: `exp`, `tanh`, `sqrt`) run much slower and can create sharp numerical extremes in 16-bit precision.
 
-The `luminamoon.nn` modules (`RaNorm`, `ra_softmax`, `RaSwiGLU`, `RaTanh`) and Triangle Family optimizer modes (`"T2"` `tanh`-free; `"T1"` `tanh`-free and `sqrt`-free) rely on bounded algebraic ratios, compact support in `ra_softmax` ($\Delta < 1 / \mathrm{scale}$), and cancellation-free backward formulas.
+The `luminamoon.nn` modules (`RaNorm`, `ra_softmax`, `RaSwiGLU`, `RaTanh`) and Buffer T optimizer modes (`"T2"` `tanh`-free; `"T1"` `tanh`-free and `sqrt`-free) rely on bounded algebraic ratios, compact support in `ra_softmax` ($\Delta < 1 / \mathrm{scale}$), and cancellation-free backward formulas.
 
 And the honest catch:
 
