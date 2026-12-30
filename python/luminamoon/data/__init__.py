@@ -51,6 +51,7 @@ from .sharded import (
     ShardDescriptor,
 )
 from .tokenizer import FastBPETokenizer
+from .unigram import UnigramTokenizer
 
 __all__ = [
     "BucketMergeStats",
@@ -88,6 +89,7 @@ __all__ = [
     "TextCleaner",
     "TokenBatch",
     "TokenRingBuffer",
+    "UnigramTokenizer",
     "clean_batch",
     "clean_text",
     "collate",

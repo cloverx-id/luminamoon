@@ -18,6 +18,7 @@ if TYPE_CHECKING:
         StreamCoordinate,
         StreamDeduplicator,
         StringTensor,
+        UnigramTokenizer,
         clean_batch_records,
         clean_single_record,
         dataloader_cpu_isa,
@@ -75,6 +76,7 @@ else:
         LuneString = getattr(_rs_mod, "LuneString", _rs_mod.StringTensor)
         StringTensor = LuneString
         FastBPETokenizer = getattr(_rs_mod, "FastBPETokenizer", None)
+        UnigramTokenizer = getattr(_rs_mod, "UnigramTokenizer", None)
         LuneWriter = getattr(_rs_mod, "LuneWriter", None)
         LuneReader = getattr(_rs_mod, "LuneReader", None)
         is_lune_file = getattr(_rs_mod, "is_lune_file", None)
@@ -113,6 +115,7 @@ else:
             StreamCoordinate,
             StreamDeduplicator,
             StringTensor,
+            UnigramTokenizer,
             clean_batch_records,
             clean_single_record,
             dataloader_cpu_isa,
@@ -146,6 +149,7 @@ __all__ = [
     "StreamCoordinate",
     "StreamDeduplicator",
     "StringTensor",
+    "UnigramTokenizer",
     "clean_batch_records",
     "clean_single_record",
     "dataloader_cpu_isa",

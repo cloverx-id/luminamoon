@@ -33,6 +33,7 @@ FastBPETokenizer: Any = None
 LuneWriter: Any = None
 LuneReader: Any = None
 is_lune_file: Any = None
+UnigramTokenizer: Any = None
 
 __all__ = [
     "FastBPETokenizer",
@@ -50,6 +51,7 @@ __all__ = [
     "StreamDeduplicator",
     "StringTensor",
     "TextCleaner",
+    "UnigramTokenizer",
     "clean_batch_records",
     "clean_single_record",
     "dataloader_cpu_isa",
