@@ -226,6 +226,28 @@ def test_fast_bpe_rust_trainer_json_roundtrip_tiktoken_and_offsets() -> None:
     assert reloaded_none.encode("a b") == tok_none.encode("a b")
 
 
+def test_fast_bpe_superbpe_two_stage_curriculum_and_json_roundtrip() -> None:
+    docs = [
+        "by the way, the neural network processes data in parallel\n",
+        "in order to improve compression ratio for large language models\n",
+    ] * 80
+    st = LuneString.from_list(docs)
+    std_tok = FastBPETokenizer.train(st, vocab_size=512, min_frequency=2)
+    sup_tok = FastBPETokenizer.train(
+        st,
+        vocab_size=512,
+        min_frequency=2,
+        superbpe_transition_vocab=384,
+    )
+    sample = "by the way, the neural network processes data in parallel\n"
+    std_ids = std_tok.encode(sample)
+    sup_ids = sup_tok.encode(sample)
+    assert len(sup_ids) < len(std_ids)
+    assert sup_tok.decode(sup_ids) == sample
+    reloaded = FastBPETokenizer.from_json(sup_tok.to_json())
+    assert reloaded.encode(sample) == sup_ids
+
+
 def test_fast_bpe_safety_and_pretokenizer_regressions() -> None:
     vocab = [(bytes([b]), b) for b in range(256)] + [(b"34", 256), (b"\n\n", 257)]
     merges = [(ord("3"), ord("4"), 256), (ord("\n"), ord("\n"), 257)]

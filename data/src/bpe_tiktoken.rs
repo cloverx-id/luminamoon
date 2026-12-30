@@ -1,10 +1,11 @@
 use std::fs;
 
 use hashbrown::HashMap;
+use serde_json::json;
 
 use crate::bpe_cache::TokenizerConfig;
-use crate::bpe_norm::normalize_text;
-use crate::bpe_pretok::for_each_piece;
+use crate::bpe_norm::{NormalizerMode, normalize_text};
+use crate::bpe_pretok::{PreTokenizerMode, bytes_to_gpt2_token, for_each_piece};
 use crate::bpe_tokenizer::FastBPETokenizer;
 use crate::error::{DataLoaderError, Result};
 
@@ -192,4 +193,108 @@ pub fn encode_with_offsets(tok: &FastBPETokenizer, text: &str) -> (Vec<u32>, Vec
         offsets.push((norm_cursor, norm_cursor));
     }
     (ids, offsets)
+}
+
+/// Serializes a tokenizer's vocabulary, merges, specials, and config into Hugging Face `tokenizer.json`.
+pub fn export_hf_tokenizer_json(
+    vocab_bytes: &[Vec<u8>],
+    merges: &[(u32, u32, u32)],
+    special_tokens: &[(String, u32)],
+    cfg: TokenizerConfig,
+) -> Result<String> {
+    let special_id_set: hashbrown::HashSet<u32> =
+        special_tokens.iter().map(|(_, id)| *id).collect();
+    let mut vocab_map = serde_json::Map::with_capacity(vocab_bytes.len());
+    for (id, raw) in vocab_bytes.iter().enumerate() {
+        if !raw.is_empty() && !special_id_set.contains(&(id as u32)) {
+            vocab_map.insert(bytes_to_gpt2_token(raw), json!(id));
+        }
+    }
+    for (st, id) in special_tokens {
+        vocab_map.insert(st.clone(), json!(id));
+    }
+
+    let merge_list: Vec<serde_json::Value> = merges
+        .iter()
+        .filter_map(|&(l, r, _)| {
+            let lb = vocab_bytes.get(l as usize)?;
+            let rb = vocab_bytes.get(r as usize)?;
+            Some(json!([bytes_to_gpt2_token(lb), bytes_to_gpt2_token(rb)]))
+        })
+        .collect();
+
+    let added_tokens: Vec<serde_json::Value> = special_tokens
+        .iter()
+        .map(|(content, id)| {
+            json!({
+                "id": id, "content": content, "single_word": false,
+                "lstrip": false, "rstrip": false, "normalized": false, "special": true
+            })
+        })
+        .collect();
+
+    let normalizer = match (cfg.normalizer, cfg.lowercase) {
+        (NormalizerMode::None, false) => serde_json::Value::Null,
+        (mode, lower) => {
+            let mut norms = Vec::new();
+            match mode {
+                NormalizerMode::Nfc => norms.push(json!({"type": "NFC"})),
+                NormalizerMode::Nfkc => norms.push(json!({"type": "NFKC"})),
+                NormalizerMode::Nfd => norms.push(json!({"type": "NFD"})),
+                NormalizerMode::Nfkd => norms.push(json!({"type": "NFKD"})),
+                NormalizerMode::None => {}
+            }
+            if lower {
+                norms.push(json!({"type": "Lowercase"}));
+            }
+            if norms.len() == 1 {
+                norms.into_iter().next().unwrap()
+            } else {
+                json!({"type": "Sequence", "normalizers": norms})
+            }
+        }
+    };
+
+    let mut pretoks = Vec::new();
+    if cfg.pretokenizer == PreTokenizerMode::Digit3 {
+        pretoks.push(json!({
+            "type": "Split",
+            "pattern": {"Regex": "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}{1,3}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+"},
+            "behavior": "Isolated",
+            "invert": false
+        }));
+    }
+    if cfg.split_digits {
+        pretoks.push(json!({"type": "Digits", "individual_digits": true}));
+    }
+    if cfg.split_punctuation {
+        pretoks.push(json!({"type": "Punctuation", "behavior": "Isolated"}));
+    }
+    pretoks.push(json!({
+        "type": "ByteLevel",
+        "add_prefix_space": cfg.add_prefix_space,
+        "trim_offsets": true,
+        "use_regex": cfg.pretokenizer != PreTokenizerMode::None
+    }));
+    let pre_tokenizer = if pretoks.len() == 1 {
+        pretoks.into_iter().next().unwrap()
+    } else {
+        json!({"type": "Sequence", "pretokenizers": pretoks})
+    };
+
+    let doc = json!({
+        "version": "1.0", "truncation": null, "padding": null,
+        "added_tokens": added_tokens, "normalizer": normalizer,
+        "pre_tokenizer": pre_tokenizer, "post_processor": null,
+        "decoder": {"type": "ByteLevel", "add_prefix_space": cfg.add_prefix_space, "trim_offsets": true, "use_regex": true},
+        "model": {
+            "type": "BPE", "dropout": null, "unk_token": null,
+            "continuing_subword_prefix": "", "end_of_word_suffix": "",
+            "fuse_unk": false, "byte_fallback": cfg.byte_fallback,
+            "vocab": vocab_map, "merges": merge_list
+        }
+    });
+    serde_json::to_string(&doc).map_err(|e| {
+        DataLoaderError::InvalidConfig(format!("Failed to serialize tokenizer JSON: {e}"))
+    })
 }
