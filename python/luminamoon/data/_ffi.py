@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from ._stubs import (
+        FastBPETokenizer,
         ImageShardReader,
         LuneImage,
         LuneReader,
@@ -73,6 +74,7 @@ else:
         MinHashDeduplicator = _rs_mod.MinHashDeduplicator
         LuneString = getattr(_rs_mod, "LuneString", _rs_mod.StringTensor)
         StringTensor = LuneString
+        FastBPETokenizer = getattr(_rs_mod, "FastBPETokenizer", None)
         LuneWriter = getattr(_rs_mod, "LuneWriter", None)
         LuneReader = getattr(_rs_mod, "LuneReader", None)
         is_lune_file = getattr(_rs_mod, "is_lune_file", None)
@@ -124,6 +126,7 @@ else:
             serialize_table_to_bytes,
             suggest_closest_matches,
         )
+        FastBPETokenizer = None
         fused_image_preprocess_cpu = None
         fused_mixup_cpu = None
         fused_cutmix_cpu = None
@@ -131,6 +134,7 @@ else:
         ImageShardReader = None
 
 __all__ = [
+    "FastBPETokenizer",
     "ImageShardReader",
     "LuneImage",
     "LuneReader",
