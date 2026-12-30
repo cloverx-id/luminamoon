@@ -264,6 +264,7 @@ elif HAS_TRITON:
         scores_ptr,
         m_chunk_ptr,
         l_chunk_ptr,
+        tile_l_chunk_ptr,
         doc_ids_ptr,
         stride_db,
         n_rows,
@@ -280,7 +281,7 @@ elif HAS_TRITON:
         BLOCK_N: tl.constexpr,
         ROWS_PER_CTA: tl.constexpr,
     ):
-        """Pass 2 of 2D-tiled forward: emit unnormalized rational phi in-place and accumulate sum(phi)."""
+        """Pass 2 of 2D-tiled forward: emit tile-normalized weights in-place and record tile/global l."""
         pid = tl.program_id(0)
         cols = tl.arange(0, BLOCK_N)
         mask_c = cols < K_LEN
@@ -321,12 +322,15 @@ elif HAS_TRITON:
                 q2 = q_r * q_r
                 q4 = q2 * q2
                 phi = tl.where(finite, q4 * q4, 0.0)
+                tile_l = tl.sum(phi, axis=0)
                 cur_l = tl.load(l_chunk_ptr + row)
-                tl.store(l_chunk_ptr + row, cur_l + tl.sum(phi, axis=0))
+                tl.store(l_chunk_ptr + row, cur_l + tile_l)
+                tl.store(tile_l_chunk_ptr + row, tile_l)
+                p_tile = phi / tl.where(tile_l > 0.0, tile_l, 1.0)
                 if EVEN_N:
-                    tl.store(scores_ptr + off + cols, phi)
+                    tl.store(scores_ptr + off + cols, p_tile)
                 else:
-                    tl.store(scores_ptr + off + cols, phi, mask=mask_c)
+                    tl.store(scores_ptr + off + cols, p_tile, mask=mask_c)
 
     @triton.jit
     def _ra_hybrid_scores_bwd_tile_kernel(

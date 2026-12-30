@@ -98,7 +98,7 @@ def _resolve_active_k_tiles(
         return tiles, False, 0, k_lim
 
     q_max = q_maxs[qi]
-    if q_max == 0:
+    if q_max <= 0:
         return [], False, 0, 0
     q_min = q_mins[qi]
     tiles = []
@@ -106,7 +106,7 @@ def _resolve_active_k_tiles(
     for ki, ks in enumerate(range(0, k_lim, k_chunk)):
         ke = min(k_lim, ks + k_chunk)
         k_max = k_maxs[ki]
-        if k_max == 0 or q_max < k_mins[ki] or q_min > k_max:
+        if k_max <= 0 or q_max < k_mins[ki] or q_min > k_max:
             continue
         tiles.append((ks, ke))
         active_len += ke - ks
@@ -222,20 +222,25 @@ def triton_hybrid_ra_attention_fwd(
             )
 
         l_q = torch.zeros((B, H, q_len), device=q_c.device, dtype=torch.float32)
+        tile_l_q = torch.empty((B, H, q_len), device=q_c.device, dtype=torch.float32)
         o_acc = torch.zeros((bh_kv, group * q_len, D), device=q_c.device, dtype=torch.float32)
         for ks, ke in tiles:
             k_len = ke - ks
             scores = torch.bmm(q_sl, k3[:, ks:ke, :].transpose(1, 2))
             bn, even_n, nw, rpcta = _hybrid_launch_params(k_len)
             _ra_hybrid_scores_phi_tile_kernel[(triton.cdiv(n_rows, rpcta),)](
-                scores, m_q, l_q, doc_c, stride_db,
+                scores, m_q, l_q, tile_l_q, doc_c, stride_db,
                 n_rows, H, q_len, k_len, qs, ks,
                 sm_scale=float(sm_scale), ra_scale=float(ra_scale),
                 IS_CAUSAL=bool(is_causal), HAS_DOC_IDS=has_doc,
                 EVEN_N=even_n, BLOCK_N=bn, ROWS_PER_CTA=rpcta,
                 num_warps=nw, enable_fp_fusion=True,
             )
-            o_acc.add_(torch.bmm(scores, v3[:, ks:ke, :]).to(torch.float32))
+            # Tile rows are normalized to sum to 1 before FP16 bmm so large V values cannot overflow FP16.
+            o_acc.add_(
+                torch.bmm(scores, v3[:, ks:ke, :]).to(torch.float32)
+                * tile_l_q.view(bh_kv, group * q_len, 1)
+            )
 
         safe_l = torch.where(l_q > 0.0, l_q, 1.0)
         o_fin = (o_acc.view(B, H, q_len, D) / safe_l.unsqueeze(-1)).to(q_c.dtype)

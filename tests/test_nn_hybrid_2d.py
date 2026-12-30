@@ -152,3 +152,50 @@ def test_cuda_hybrid_2d_tiled_fwd_bwd_parity(
     torch.testing.assert_close(dq.float().cpu(), qc.grad, atol=atol, rtol=rtol)
     torch.testing.assert_close(dk.float().cpu(), kc.grad, atol=atol, rtol=rtol)
     torch.testing.assert_close(dv.float().cpu(), vc.grad, atol=atol, rtol=rtol)
+
+
+def test_resolve_active_k_tiles_negative_doc_ids_short_circuit() -> None:
+    tiles, use_1d, k_lo, k_hi = hybrid_mod._resolve_active_k_tiles(
+        qi=0,
+        qe=64,
+        N_K=128,
+        k_chunk=64,
+        is_causal=False,
+        has_doc=True,
+        q_mins=[-5, 1],
+        q_maxs=[-1, 2],
+        k_mins=[-5, 1],
+        k_maxs=[-1, 2],
+    )
+    assert tiles == []
+    assert use_1d is False
+    assert (k_lo, k_hi) == (0, 0)
+
+    tiles_q1, _, _, _ = hybrid_mod._resolve_active_k_tiles(
+        qi=1,
+        qe=128,
+        N_K=128,
+        k_chunk=64,
+        is_causal=False,
+        has_doc=True,
+        q_mins=[-5, 1],
+        q_maxs=[-1, 2],
+        k_mins=[-5, 1],
+        k_maxs=[-1, 2],
+    )
+    assert tiles_q1 == [(64, 128)]
+
+
+@pytest.mark.skipif(not (torch.cuda.is_available() and HAS_TRITON), reason="requires CUDA + Triton")
+def test_hybrid_2d_fp16_large_value_no_overflow(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(hybrid_mod, "_HYBRID_1D_MAX_NK", 512)
+    monkeypatch.setattr(hybrid_mod, "_HYBRID_K_CHUNK", 2048)
+
+    q = torch.zeros((1, 2, 16, 32), device="cuda", dtype=torch.float16)
+    k = torch.zeros((1, 2, 2048, 32), device="cuda", dtype=torch.float16)
+    v = torch.full((1, 2, 2048, 32), 40.0, device="cuda", dtype=torch.float16)
+    out, _, _, _ = hybrid_mod.triton_hybrid_ra_attention_fwd(
+        q, k, v, is_causal=False, sm_scale=1.0 / (32.0 ** 0.5), ra_scale=0.0625, doc_ids=None
+    )
+    assert torch.isfinite(out).all()
+    torch.testing.assert_close(out.float().cpu(), torch.full((1, 2, 16, 32), 40.0), atol=1e-1, rtol=1e-2)
