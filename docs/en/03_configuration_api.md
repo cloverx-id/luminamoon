@@ -1,8 +1,3 @@
----
-search:
-  boost: 1.5
----
-
 # Configuration & API Reference
 
 Class and function signatures, parameter tables, public methods, and validation rules for **LuminaV (`luminamoon.optimizer`)**, **Lumina Moon Data Engine (`luminamoon.data`)**, **Neural Network Components (`luminamoon.nn`)**, and the **CLI (`luminamoon.cli`)**.
@@ -319,7 +314,7 @@ for batch in pipe:
 | Parameter | Type | Default | Allowed Values / Notes | Technical Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `source` | `Iterable \| Mapping[str, Any]` | *(Required)* | Single iterable or `{"name": iterable \| (iterable, weight)}` | Input record stream or weighted multi-source mixture (`weight > 0`). |
-| `tokenizer` | `Any \| None` | `None` | Callable / HF tokenizer or `None` | Tokenizer encoding cleaned text into token IDs (`None` yields raw text / `StringTensor` batches). |
+| `tokenizer` | `Any \| None` | `None` | Callable / HF tokenizer or `None` | Tokenizer encoding cleaned text into token IDs (`None` yields raw text / `LuneString` batches). |
 | `batch_size` | `int` | `4` | $> 0$ | Number of packed sequences (or text items) per yielded batch. |
 | `seq_len` | `int` | `2048` | $> 0$ | Target token sequence length per row when `tokenizer` is provided. |
 | `packing` | `str` | `"best_fit"` | `"best_fit"`, `"concat"`, `"pad"`, `"continue"` | Sequence packing strategy (maps to `SequencePacker.mode`). |
@@ -454,7 +449,7 @@ train_filter = HashPinFilter(mode="record", exclude_path="val_split.lmpin")
 Fused multi-stage text normalization, heuristic filtering, and exact deduplication executed in parallel via Rayon and SIMD kernels (use `PIIMasker`, `DataPipeline`, or `ResumablePipeline` for PII masking):
 
 ```python
-from luminamoon.data import FusedPipeline, StringTensor
+from luminamoon.data import FusedPipeline, LuneString
 
 # Standard Instantiation:
 pipeline = FusedPipeline(
@@ -467,8 +462,8 @@ pipeline = FusedPipeline(
     max_symbol_ratio=0.2,
 )
 
-# Process batch -> returns dual-layout StringTensor
-tensor: StringTensor = pipeline(["Sample text line 1", "Sample text line 2"])
+# Process batch -> returns dual-layout LuneString
+tensor: LuneString = pipeline(["Sample text line 1", "Sample text line 2"])
 ```
 
 | Parameter | Type | Default | Technical Description |
@@ -489,13 +484,13 @@ tensor: StringTensor = pipeline(["Sample text line 1", "Sample text line 2"])
 | `deduplicator` | `StreamDeduplicator \| None` | `None` | Active exact deduplication SwissTable instance with WAL persistence. |
 | `commit_dedup` | `bool` | `False` | Automatically commits SwissTable deduplication state to WAL upon batch processing. |
 
-`FusedPipeline` also provides `process_indexed(records, *, include_dedup=True, batch_id=1) -> tuple[StringTensor, list[int]]` to return surviving strings alongside their original input indices, and a functional wrapper `fused_process_batch(records, ...)`.
+`FusedPipeline` also provides `process_indexed(records, *, include_dedup=True, batch_id=1) -> tuple[LuneString, list[int]]` to return surviving strings alongside their original input indices, and a functional wrapper `fused_process_batch(records, ...)`.
 
 ---
 
-### 3. `StringTensor`
+### 3. `LuneString` (Deprecated Alias: `StringTensor`)
 
-Dual-layout string container bridging 16-byte `StringView16` CPU processing, Apache Arrow C-Data Interface (`__arrow_c_array__`), and flat GPU offset/payload buffers:
+Dual-layout string container bridging 16-byte `StringView16` CPU processing, Apache Arrow C-Data Interface (`__arrow_c_array__`), and flat GPU offset/payload buffers (`StringTensor` remains available as a deprecated alias until `2.5.0`):
 
 ```python
 tensor = pipeline(["Sample text line 1", "Sample text line 2"])
@@ -511,9 +506,9 @@ offsets_cpu, payload_cpu = tensor.to_numpy_gpu()
 
 | Member | Type / Return Type | Description |
 | :--- | :--- | :--- |
-| `StringTensor(items=None)` | `StringTensor` | Constructs a dual-layout string container from `Sequence[str]`, raw FFI buffer, or empty (`None`). |
-| `from_list(strings)` / `from_numpy(array)` / `from_arrow(array)` | `StringTensor` | Class methods constructing a `StringTensor` from Python lists, NumPy string arrays, or Arrow arrays. |
-| `from_gpu_buffers(offsets, payload)` | `StringTensor` | Class method reconstructing a `StringTensor` from contiguous offset and UTF-8 byte buffers. |
+| `LuneString(items=None)` | `LuneString` | Constructs a dual-layout string container from `Sequence[str]`, raw FFI buffer, or empty (`None`). |
+| `from_list(strings)` / `from_numpy(array)` / `from_arrow(array)` | `LuneString` | Class methods constructing a `LuneString` from Python lists, NumPy string arrays, or Arrow arrays. |
+| `from_gpu_buffers(offsets, payload)` | `LuneString` | Class method reconstructing a `LuneString` from contiguous offset and UTF-8 byte buffers. |
 | `__arrow_c_array__(requested_schema=None)` | `tuple[PyCapsule, PyCapsule]` | Arrow C-Data Interface export (`Utf8View`) consumed directly by PyArrow and Polars. |
 | `to_polars()` | `polars.Series` | Exports to a Polars Series via Arrow PyCapsule (`pip install "luminamoon[data]"`). |
 | `to_arrow(zero_copy=True)` | `pyarrow.Array` | Exports to a PyArrow array via Arrow PyCapsule with offset/payload buffer fallback (`zero_copy=True`), or copies from Python strings (`zero_copy=False`). |
@@ -523,9 +518,23 @@ offsets_cpu, payload_cpu = tensor.to_numpy_gpu()
 | `get(index)` / `to_list()` | `str \| None` / `list[str]` | Reads a single string safely by index or materializes all items as Python strings. |
 | `lengths()` / `total_bytes()` | `list[int]` / `int` | Returns per-string UTF-8 byte lengths and total payload size in bytes. |
 | `is_inlined_mask()` / `inlined_count` / `heap_count` | `list[bool]` / `int` / `int` | Inspects which entries ($\le 12$ bytes) are stored inline inside `StringView16` vs heap-backed. |
-| `filter_by_length(min_len=None, max_len=None)` | `StringTensor` | Returns a filtered `StringTensor` keeping strings within the given byte-length bounds. |
-| `filter_by_prefix(prefix)` | `StringTensor` | Returns a filtered `StringTensor` matching the given UTF-8 prefix. |
+| `filter_by_length(min_len=None, max_len=None)` | `LuneString` | Returns a filtered `LuneString` keeping strings within the given byte-length bounds. |
+| `filter_by_prefix(prefix)` | `LuneString` | Returns a filtered `LuneString` matching the given UTF-8 prefix. |
 | `hash_all()` | `list[int]` | Computes 64-bit hashes across all entries in parallel. |
+
+---
+
+### 3.1. `.lune` Containers, `LuneImage`, Tokenizers & Distributed Prefetching
+
+| Component | Key Methods / Parameters | Description |
+| :--- | :--- | :--- |
+| `LuneWriter` / `LuneReader` / `is_lune_file` | `modality="text"\|"tokens"\|"image"\|"raw_rgb"\|"multimodal"`, `codec="lz4"\|"zstd"\|"none"`, `write_text_block`, `write_text_blocks_parallel`, `finish()`, `read_text_block`, `read_text_blocks_parallel` | Seekable binary `.lune` container with CRC32-checked block index, atomic rename on commit, and automatic temp-file cleanup on exception inside `__exit__`. |
+| `LuneImage` | `from_numpy(arr)`, `to_numpy()`, `from_torch(tensor)`, `to_torch(layout="nhwc", pin_memory=False)`, `nbytes` | Contiguous RGB image batch backed by Rust storage. |
+| `PackedByteTensor` | `from_lune_string(ls)`, `from_strings(items)`, `to_dense(pad_value=0, max_len=None)`, `to(device)`, `to_lune_string()`, `ascii_lower()`, `byte_histogram()`, `hash64()` | Flat variable-length `uint8` byte tensor with optional Triton CUDA kernels. |
+| `FastBPETokenizer` | `train(texts, vocab_size, *, superbpe_transition_vocab=None)`, `from_tiktoken_file`, `from_json`, `to_json`, `encode_batch_to_numpy`, `encode_with_offsets` | Rust BPE/SuperBPE tokenizer over `LuneString` using linear-time `BacktrackBpe` with $O(N \log N)$ fallback. |
+| `UnigramTokenizer` | `train(texts, vocab_size=8000, *, lowercase=False, remove_extra_whitespaces=False)`, `from_spm_model`, `from_json`, `to_json`, `sample_encode` | Rust SentencePiece / Unigram LM tokenizer with Double-Array Viterbi and Kudo (2018) FFBS subword regularization. |
+| `PreTensorPrefetcher` | `PreTensorPrefetcher(source, *, device=None, prefetch_ram=8, prefetch_gpu=2, transform=None, pin_memory=None)`, `close()` | Dual-stage background RAM-to-GPU prefetcher (`device=None` auto-selects CUDA if available, else CPU) with shutdown wake-up sentinel. |
+| `DistributedShardPlanner` & `ShardDescriptor` | `ShardDescriptor(uri, num_blocks, total_rows=0)`, `rank`, `world_size`, `state_dict()`, `load_state_dict()` | $O(1)$-memory Feistel-permuted distributed shard planner with topology-checked checkpoints. |
 
 ---
 
@@ -685,7 +694,7 @@ ring = TokenRingBuffer(
     batch_size=8,
     seq_len=1024,
     tokenizer_batch_size=256,
-    token_dtype="int32",  # or "int64" (default)
+    token_dtype="int32",  # "int64" (default), "int32", or "uint16"
 )
 ```
 
@@ -726,7 +735,7 @@ Public members on `ResumablePipeline`: `start_coordinate` (property returning `S
 | `device` | `Any \| None` | `None` | Optional target PyTorch device for yielded batches. |
 | `producer_chunk_tokens` | `int` | `16_384` | Token chunk size pushed per producer write cycle. |
 | `tokenizer_batch_size` | `int` | `256` | Number of raw text documents batched per tokenizer call in the background thread. |
-| `token_dtype` | `str \| np.dtype` | `"int64"` | Host ring storage dtype: `"int64"` or `"int32"` (halves host RAM and PCIe transfer volume). |
+| `token_dtype` | `str \| np.dtype` | `"int64"` | Host ring storage dtype: `"int64"`, `"int32"`, or `"uint16"` (reduces host RAM and PCIe transfer volume). |
 | `prefill_timeout` | `float \| None` | `30.0` | Timeout in seconds for the initial `auto_prefill_tokens` warmup barrier. |
 
 Public members on `TokenRingBuffer`: properties `available_tokens`, `total_read_tokens`, `is_eof`; methods `push(tokens)`, `mark_eof()`, `wait_for_prefill(target_tokens=None, timeout=30.0)`, `pop_tokens(num_tokens, *, timeout=None)`, `next_batch(...)`, `pop_batch(...)`, and `close()`.
