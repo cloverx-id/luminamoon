@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from luminamoon.data import StringTensor, UnigramTokenizer
+from luminamoon.data import LuneString, UnigramTokenizer
 from luminamoon.data._ffi import UnigramTokenizer as _RawUnigramTokenizer
 
 
@@ -23,7 +23,7 @@ def test_unigram_export_surface() -> None:
         "encode_batch_flat",
         "decode",
         "decode_batch",
-        "decode_flat_to_string_tensor",
+        "decode_flat_to_lune_string",
         "to_json",
         "to_spm_model_bytes",
     ):
@@ -38,14 +38,15 @@ def test_unigram_train_roundtrip_proto_json_and_ffbs() -> None:
     corpus = [
         "the quick brown fox jumps over the lazy dog",
         "sentencepiece unigram language model trains with expectation maximization",
-        "multilingual 2026 test 🚀 日本語",
+        "multilingual 2026 test \U0001f680 日本語",
     ]
-    st = StringTensor.from_list(corpus)
+    st = LuneString.from_list(corpus)
     tok = UnigramTokenizer.train(st, vocab_size=340, special_tokens=["<pad>"])
     assert tok.vocab_size <= 340
 
     flat, offsets = tok.encode_batch_flat(st)
-    dec = tok.decode_flat_to_string_tensor(flat, offsets, skip_special_tokens=True)
+    dec = tok.decode_flat_to_lune_string(flat, offsets, skip_special_tokens=True)
+    assert isinstance(dec, LuneString)
     assert dec.to_list() == corpus
 
     # Proto2 .model & HF tokenizer.json roundtrip

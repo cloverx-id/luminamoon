@@ -1,4 +1,4 @@
-//! PyO3 bridge exposing `UnigramTokenizer` over `str`, `list[str]`, and `StringTensor`.
+//! PyO3 bridge exposing `UnigramTokenizer` over `str`, `list[str]`, and `LuneString`.
 
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;

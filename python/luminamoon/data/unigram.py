@@ -1,4 +1,4 @@
-"""SentencePiece / Unigram LM tokenizer operating directly over `StringTensor` or `str`."""
+"""SentencePiece / Unigram LM tokenizer operating directly over `LuneString` or `str`."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from ._ffi import UnigramTokenizer as _RawUnigramTokenizer
-from .string_tensor import StringTensor
+from .lune_string import LuneString
 
 
 def _require_native() -> Any:
@@ -19,12 +19,12 @@ def _require_native() -> Any:
 
 
 class UnigramTokenizer:
-    """High-throughput Rust SentencePiece / Unigram LM tokenizer.
+    """Rust SentencePiece / Unigram LM tokenizer.
 
     Supports Double-Array Trie Viterbi DP, Kudo (2018) Forward-Filtering Backward-Sampling
     (FFBS) subword regularization, lossless `<0xXX>` UTF-8 byte fallback, standalone digit
     splitting, `.model` Proto2 and Hugging Face `tokenizer.json` I/O, and EM + Digamma
-    vocabulary training directly over `StringTensor`.
+    vocabulary training directly over `LuneString`.
     """
 
     def __init__(self, raw: Any) -> None:
@@ -53,7 +53,7 @@ class UnigramTokenizer:
     @classmethod
     def train(
         cls,
-        texts: Sequence[str] | StringTensor,
+        texts: Sequence[str] | LuneString,
         vocab_size: int = 8000,
         *,
         special_tokens: Sequence[str] | None = None,
@@ -67,7 +67,7 @@ class UnigramTokenizer:
         """Trains a Unigram LM tokenizer using Forward-Backward EM, Digamma M-step, and pruning."""
         raw_cls = _require_native()
         specials = list(special_tokens) if special_tokens is not None else None
-        if isinstance(texts, StringTensor):
+        if isinstance(texts, LuneString):
             return cls(
                 raw_cls.train_from_string_tensor(
                     texts._raw,
@@ -127,16 +127,16 @@ class UnigramTokenizer:
         """Samples a subword segmentation via Forward-Filtering Backward-Sampling (FFBS)."""
         return list(self._raw.sample_encode(text, float(alpha), int(seed)))
 
-    def encode_batch(self, texts: Sequence[str] | StringTensor) -> list[list[int]]:
-        if isinstance(texts, StringTensor):
+    def encode_batch(self, texts: Sequence[str] | LuneString) -> list[list[int]]:
+        if isinstance(texts, LuneString):
             return [list(row) for row in self._raw.encode_string_tensor(texts._raw)]
         return [list(row) for row in self._raw.encode_batch(list(texts))]
 
     def encode_batch_flat(
-        self, texts: Sequence[str] | StringTensor
+        self, texts: Sequence[str] | LuneString
     ) -> tuple[list[int], list[int]]:
-        """Encodes a batch or `StringTensor` in parallel into `(flat_ids, doc_offsets)`."""
-        if isinstance(texts, StringTensor):
+        """Encodes a batch or `LuneString` in parallel into `(flat_ids, doc_offsets)`."""
+        if isinstance(texts, LuneString):
             flat, offsets = self._raw.encode_string_tensor_flat(texts._raw)
         else:
             flat, offsets = self._raw.encode_batch_flat(list(texts))
@@ -151,20 +151,20 @@ class UnigramTokenizer:
         nested = [[int(i) for i in row] for row in batches]
         return list(self._raw.decode_batch(nested, skip_special_tokens))
 
-    def decode_flat_to_string_tensor(
+    def decode_flat_to_lune_string(
         self,
         flat_ids: Sequence[int],
         offsets: Sequence[int],
         *,
         skip_special_tokens: bool = True,
-    ) -> StringTensor:
-        """Decodes flat token IDs and offsets in parallel directly into a `StringTensor`."""
+    ) -> LuneString:
+        """Decodes flat token IDs and offsets in parallel directly into a `LuneString`."""
         raw_st = self._raw.decode_flat_to_string_tensor(
             [int(i) for i in flat_ids],
             [int(o) for o in offsets],
             skip_special_tokens,
         )
-        return StringTensor(raw_st)
+        return LuneString(raw_st)
 
 
 __all__ = ["UnigramTokenizer"]

@@ -48,7 +48,7 @@ Let's see... trying to remember the exact list here:
 And what about bigger multi-node clusters? Haha, no... where on earth would I even get the money to rent a cluster that expensive? Maybe someday, if luck is feeling generous...
 
 ### How stable is the `2.x` series (`v2.1.1`), and why is `luminamoon.experimental` there?
-Starting with `2.0.0`, the public API across `LuminaV`, `luminamoon.nn`, `luminamoon.data`, and `luminamoon.cli` follows our `2.x` compatibility policy (`5–8` minor releases with a `DeprecationWarning` before any removal).
+Starting with `2.0.0`, the public API across `LuminaV`, `luminamoon.nn`, `luminamoon.data`, and `luminamoon.cli` follows our `2.x` compatibility policy (at least `3` minor releases with a `DeprecationWarning` before any removal).
 
 As for `luminamoon.experimental`, it stays separate from the main modules, and it ships alongside the current releases mostly so testing is easier and faster without messing up the core API.
 
