@@ -12,7 +12,7 @@ from .dedup import StreamDeduplicator
 from .masker import PIIMasker
 from .minhash import MinHashDeduplicator
 from .quality import QualityFilter
-from .string_tensor import StringTensor
+from .lune_string import LuneString, _resolve_return_lune_string
 
 if TYPE_CHECKING:
     from .fused import FusedPipeline
@@ -34,8 +34,9 @@ class ResumablePipeline:
         text_key: str = "text",
         batch_size: int = 64,
         prefetch_batches: int = 0,
-        return_string_tensor: bool = False,
+        return_lune_string: bool | None = None,
         *,
+        return_string_tensor: bool | None = None,
         rank: int = 0,
         world_size: int = 1,
     ) -> None:
@@ -56,7 +57,10 @@ class ResumablePipeline:
         self.text_key = text_key
         self.batch_size = max(1, int(batch_size))
         self.prefetch_batches = max(0, int(prefetch_batches))
-        self.return_string_tensor = bool(return_string_tensor)
+        self.return_lune_string = _resolve_return_lune_string(
+            return_lune_string, return_string_tensor, stacklevel=3
+        )
+        self.return_string_tensor = self.return_lune_string
         self.rank = int(rank)
         self.world_size = int(world_size)
 
@@ -86,7 +90,7 @@ class ResumablePipeline:
             return self.fused_pipeline.deduplicator
         return None
 
-    def _finalize_batch(self, buffer: list[tuple[str, int]]) -> tuple[list[str] | StringTensor, int]:
+    def _finalize_batch(self, buffer: list[tuple[str, int]]) -> tuple[list[str] | LuneString, int]:
         with self._state_lock:
             prev_row = self._current_row
             prev_bid = self._batch_id
@@ -120,7 +124,7 @@ class ResumablePipeline:
             ):
                 self._effective_deduplicator.commit_up_to(batch_id=bid)
                 self._last_committed_bid = bid
-        payload: list[str] | StringTensor = StringTensor(texts) if self.return_string_tensor else texts
+        payload: list[str] | LuneString = LuneString(texts) if self.return_lune_string else texts
         return payload, bid
 
     def _drain_fused_chunk(
@@ -129,7 +133,7 @@ class ResumablePipeline:
         row_indices: list[int],
         buffer: list[tuple[str, int]],
         stop_event: threading.Event | None = None,
-    ) -> Iterator[tuple[list[str] | StringTensor, int]]:
+    ) -> Iterator[tuple[list[str] | LuneString, int]]:
         assert self.fused_pipeline is not None
         dedup = self._effective_deduplicator
         st, survivor_local_indices = self.fused_pipeline.process_indexed(
@@ -158,7 +162,7 @@ class ResumablePipeline:
     def _generate_batches(
         self,
         stop_event: threading.Event | None = None,
-    ) -> Iterator[tuple[list[str] | StringTensor, int]]:
+    ) -> Iterator[tuple[list[str] | LuneString, int]]:
         resume_coord = self.start_coordinate
         target_row = int(self._current_row)
         if resume_coord is not None:
@@ -257,7 +261,7 @@ class ResumablePipeline:
                     self._consumed_row = self._current_row
                     self._consumed_samples = self._emitted_samples
 
-    def __iter__(self) -> Iterator[list[str] | StringTensor]:
+    def __iter__(self) -> Iterator[list[str] | LuneString]:
         if self.prefetch_batches <= 0:
             for batch_data, bid in self._generate_batches():
                 self._active_batch_id = bid

@@ -11,6 +11,7 @@ use crate::bpe_cache::{
 };
 use crate::bpe_norm::{
     NormalizerMode, normalize_text, parse_hex_byte_token, parse_hf_tokenizer_json,
+    validate_vocab_span_slots,
 };
 use crate::bpe_pretok::{bytes_to_gpt2_token, for_each_piece};
 use crate::error::{DataLoaderError, Result};
@@ -43,14 +44,22 @@ impl FastBPETokenizer {
         special_tokens: Vec<(String, u32)>,
         cfg: TokenizerConfig,
     ) -> Result<Self> {
-        let max_id = vocab
-            .iter()
-            .map(|(_, id)| *id)
-            .chain(special_tokens.iter().map(|(_, id)| *id))
-            .max()
-            .unwrap_or(0) as usize;
+        let ranked = merges
+            .into_iter()
+            .enumerate()
+            .map(|(r, (l, ri, m))| (l, ri, r as u32, m))
+            .collect();
+        Self::from_parts_ranked(vocab, ranked, special_tokens, cfg)
+    }
 
-        let mut tmp_bytes = vec![Vec::new(); max_id + 1];
+    pub fn from_parts_ranked(
+        vocab: Vec<(Vec<u8>, u32)>,
+        ranked_merges: Vec<(u32, u32, u32, u32)>,
+        special_tokens: Vec<(String, u32)>,
+        cfg: TokenizerConfig,
+    ) -> Result<Self> {
+        let span_slots = validate_vocab_span_slots(&vocab, &special_tokens)?;
+        let mut tmp_bytes = vec![Vec::new(); span_slots];
         let mut byte_to_id = [0u32; 256];
         let mut has_byte = [false; 256];
         let mut token_to_id = HashMap::with_capacity(vocab.len() + special_tokens.len());
@@ -106,13 +115,16 @@ impl FastBPETokenizer {
             vocab_spans.push((off, len));
         }
 
-        let mut pair_ranks = FastMap::with_capacity_and_hasher(merges.len(), Default::default());
-        for (rank, &(l, r, merged)) in merges.iter().enumerate() {
-            pair_ranks.insert(pair_key(l, r), (rank as u32, merged));
+        let mut pair_ranks =
+            FastMap::with_capacity_and_hasher(ranked_merges.len(), Default::default());
+        let mut merges_list = Vec::with_capacity(ranked_merges.len());
+        for (l, r, rank, merged) in ranked_merges {
+            pair_ranks.entry(pair_key(l, r)).or_insert((rank, merged));
+            merges_list.push((l, r, merged));
         }
 
         let mut sorted_specials = special_tokens;
-        sorted_specials.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+        sorted_specials.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
         Ok(Self {
             id: NEXT_TOKENIZER_ID.fetch_add(1, Ordering::Relaxed),
             byte_to_id,
@@ -120,7 +132,7 @@ impl FastBPETokenizer {
             pair_ranks,
             vocab_pool,
             vocab_spans,
-            merges_list: merges,
+            merges_list,
             token_to_id,
             special_tokens: sorted_specials,
             special_ids,
@@ -151,18 +163,7 @@ impl FastBPETokenizer {
         split_p: Option<bool>,
     ) -> Result<Self> {
         let p = parse_hf_tokenizer_json(json, norm, lower, byte_fb, split_d, split_p)?;
-        let cfg = TokenizerConfig {
-            pretokenizer: p.pretokenizer,
-            normalizer: p.normalizer,
-            lowercase: p.lowercase,
-            add_prefix_space: p.add_prefix_space,
-            byte_fallback: p.byte_fallback,
-            split_digits: p.split_digits,
-            split_punctuation: p.split_punctuation,
-            unk_id: p.unk_id,
-            bos_id: None,
-            eos_id: None,
-        };
+        let cfg = p.to_config();
         Self::from_parts(p.vocab, p.merges, p.special_tokens, cfg)
     }
 
@@ -192,9 +193,6 @@ impl FastBPETokenizer {
     }
     pub fn special_tokens_slice(&self) -> &[(String, u32)] {
         &self.special_tokens
-    }
-    pub fn token_byte_len(&self, id: u32) -> usize {
-        self.token_bytes(id).len()
     }
     pub fn merges_slice(&self) -> &[(u32, u32, u32)] {
         &self.merges_list
@@ -246,50 +244,39 @@ impl FastBPETokenizer {
         texts.par_iter().map(|t| self.encode(t)).collect()
     }
 
-    pub fn encode_batch_flat(&self, texts: &[&str]) -> (Vec<u32>, Vec<u64>) {
-        if texts.is_empty() {
-            return (Vec::new(), vec![0]);
-        }
-        let chunk = (texts.len() / (rayon::current_num_threads() * 4).max(1)).max(16);
-        let chunks = texts
-            .par_chunks(chunk)
-            .map(|slice| {
-                let (mut ids, mut lens) = (
-                    Vec::with_capacity(slice.len() * 64),
-                    Vec::with_capacity(slice.len()),
-                );
-                for &s in slice {
-                    let b = ids.len();
-                    self.encode_into(s, &mut ids);
-                    lens.push((ids.len() - b) as u32);
-                }
-                (ids, lens)
-            })
-            .collect();
-        merge_chunks(chunks, texts.len())
-    }
-
-    pub fn encode_string_tensor_flat(&self, st: &StringTensor) -> (Vec<u32>, Vec<u64>) {
-        let n = st.len();
+    fn encode_indexed_flat<'a>(
+        &self,
+        n: usize,
+        get: impl Fn(usize) -> &'a str + Sync,
+    ) -> (Vec<u32>, Vec<u64>) {
         if n == 0 {
             return (Vec::new(), vec![0]);
         }
-        let chunk = (n / (rayon::current_num_threads() * 4).max(1)).max(16);
-        let chunks = (0..n.div_ceil(chunk))
+        let chunk_size = (n / (rayon::current_num_threads() * 4).max(1)).max(16);
+        let chunks: Vec<(Vec<u32>, Vec<u32>)> = (0..n.div_ceil(chunk_size))
             .into_par_iter()
             .map(|c| {
-                let (s, e) = (c * chunk, ((c + 1) * chunk).min(n));
-                let (mut ids, mut lens) =
-                    (Vec::with_capacity((e - s) * 64), Vec::with_capacity(e - s));
-                for i in s..e {
-                    let b = ids.len();
-                    self.encode_into(st.get(i).unwrap_or(""), &mut ids);
-                    lens.push((ids.len() - b) as u32);
+                let start = c * chunk_size;
+                let end = (start + chunk_size).min(n);
+                let mut ids = Vec::with_capacity((end - start) * 64);
+                let mut lens = Vec::with_capacity(end - start);
+                for i in start..end {
+                    let before = ids.len();
+                    self.encode_into(get(i), &mut ids);
+                    lens.push((ids.len() - before) as u32);
                 }
                 (ids, lens)
             })
             .collect();
         merge_chunks(chunks, n)
+    }
+
+    pub fn encode_batch_flat(&self, texts: &[&str]) -> (Vec<u32>, Vec<u64>) {
+        self.encode_indexed_flat(texts.len(), |i| texts[i])
+    }
+
+    pub fn encode_string_tensor_flat(&self, st: &StringTensor) -> (Vec<u32>, Vec<u64>) {
+        self.encode_indexed_flat(st.len(), |i| st.get(i).unwrap_or(""))
     }
 
     pub fn encode_string_tensor(&self, st: &StringTensor) -> Vec<Vec<u32>> {
@@ -302,15 +289,12 @@ impl FastBPETokenizer {
     pub fn decode(&self, ids: &[u32], skip_special_tokens: bool) -> String {
         let mut bytes = Vec::with_capacity(ids.len() * 4);
         for &id in ids {
-            if skip_special_tokens && self.special_ids.contains_key(&id) {
-                continue;
+            if !(skip_special_tokens && self.special_ids.contains_key(&id)) {
+                bytes.extend_from_slice(self.token_bytes(id));
             }
-            bytes.extend_from_slice(self.token_bytes(id));
         }
-        match String::from_utf8(bytes) {
-            Ok(s) => s,
-            Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
-        }
+        String::from_utf8(bytes)
+            .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
     }
 
     pub fn decode_batch(&self, batches: &[Vec<u32>], skip_special_tokens: bool) -> Vec<String> {

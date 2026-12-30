@@ -1,5 +1,4 @@
 use hashbrown::HashMap;
-use serde_json::Value;
 use std::sync::OnceLock;
 
 use crate::error::{DataLoaderError, Result};
@@ -59,7 +58,7 @@ pub fn gpt2_byte_to_char_table() -> &'static [char; 256] {
             }
         }
         let mut out = ['\0'; 256];
-        for (b, c) in bs.into_iter().zip(cs.into_iter()) {
+        for (b, c) in bs.into_iter().zip(cs) {
             out[b as usize] = char::from_u32(c).unwrap_or('\0');
         }
         out
@@ -214,62 +213,91 @@ fn match_contraction_ascii(bytes: &[u8], i: usize, case_insensitive: bool) -> us
     0
 }
 
-/// Hand-written standard Byte-Level BPE scanner.
-fn split_byte_level(text: &str, emit: &mut impl FnMut(&[u8])) {
+/// Single-pass O(N) scanner for ByteLevel (`digit3 = false`) and 3-digit (`digit3 = true`) modes.
+fn split_bpe(text: &str, llama3: bool, emit: &mut impl FnMut(&[u8])) {
     let bytes = text.as_bytes();
     let n = bytes.len();
     let mut i = 0;
 
     while i < n {
         // 1. Contractions
-        let clen = match_contraction_ascii(bytes, i, false);
+        let clen = match_contraction_ascii(bytes, i, llama3);
         if clen > 0 {
             emit(&bytes[i..i + clen]);
             i += clen;
             continue;
         }
 
-        // 2. Fast ASCII path
+        // 2. Peek first char and optional single leading space (` ?\p{L}+`, ` ?\p{N}+`, ` ?[^\s\p{L}\p{N}]+`)
         let b0 = bytes[i];
-        if b0 < 0x80 {
-            let has_lead_space =
-                b0 == b' ' && i + 1 < n && bytes[i + 1] < 0x80 && !is_ascii_ws(bytes[i + 1]);
-            if has_lead_space || !is_ascii_ws(b0) {
-                let start = i;
-                if has_lead_space {
-                    i += 1;
-                }
-                let c = bytes[i];
-                if is_ascii_letter(c) {
-                    i += 1;
-                    while i < n {
-                        let bx = bytes[i];
-                        if bx < 0x80 {
-                            if is_ascii_letter(bx) {
-                                i += 1;
-                            } else {
-                                break;
-                            }
+        let start = i;
+        let has_lead_space = if b0 == b' ' && i + 1 < n {
+            let next_b = bytes[i + 1];
+            if next_b < 0x80 {
+                !is_ascii_ws(next_b) && (!llama3 || !is_ascii_digit(next_b))
+            } else {
+                let next_ch = text[i + 1..].chars().next().unwrap();
+                !next_ch.is_whitespace() && (!llama3 || !next_ch.is_numeric())
+            }
+        } else {
+            false
+        };
+
+        if has_lead_space {
+            i += 1;
+        }
+
+        let cur_b = bytes[i];
+        if cur_b < 0x80 {
+            if is_ascii_letter(cur_b) {
+                i += 1;
+                while i < n {
+                    let bx = bytes[i];
+                    if bx < 0x80 {
+                        if is_ascii_letter(bx) {
+                            i += 1;
                         } else {
-                            let ch = text[i..].chars().next().unwrap();
-                            if ch.is_alphabetic() {
-                                i += ch.len_utf8();
-                            } else {
-                                break;
-                            }
+                            break;
+                        }
+                    } else {
+                        let ch = text[i..].chars().next().unwrap();
+                        if ch.is_alphabetic() {
+                            i += ch.len_utf8();
+                        } else {
+                            break;
                         }
                     }
-                    emit(&bytes[start..i]);
-                    continue;
                 }
-                if is_ascii_digit(c) {
-                    i += 1;
-                    while i < n && bytes[i] < 0x80 && is_ascii_digit(bytes[i]) {
-                        i += 1;
+                emit(&bytes[start..i]);
+                continue;
+            }
+            if is_ascii_digit(cur_b) {
+                let max_digits = if llama3 { 3 } else { usize::MAX };
+                let mut count = 1usize;
+                i += 1;
+                while i < n && count < max_digits {
+                    let bx = bytes[i];
+                    if bx < 0x80 {
+                        if is_ascii_digit(bx) {
+                            i += 1;
+                            count += 1;
+                        } else {
+                            break;
+                        }
+                    } else {
+                        let ch = text[i..].chars().next().unwrap();
+                        if ch.is_numeric() {
+                            i += ch.len_utf8();
+                            count += 1;
+                        } else {
+                            break;
+                        }
                     }
-                    emit(&bytes[start..i]);
-                    continue;
                 }
+                emit(&bytes[start..i]);
+                continue;
+            }
+            if !is_ascii_ws(cur_b) {
                 // Punctuation / symbols: ` ?[^\s\p{L}\p{N}]+`
                 i += 1;
                 while i < n {
@@ -294,21 +322,36 @@ fn split_byte_level(text: &str, emit: &mut impl FnMut(&[u8])) {
             }
 
             // Whitespace run: `\s+(?!\S)|\s+`
-            let start = i;
+            let mut last_ws_len = 1usize;
             i += 1;
-            while i < n && bytes[i] < 0x80 && is_ascii_ws(bytes[i]) {
-                i += 1;
+            while i < n {
+                let bx = bytes[i];
+                if bx < 0x80 {
+                    if is_ascii_ws(bx) {
+                        last_ws_len = 1;
+                        i += 1;
+                    } else {
+                        break;
+                    }
+                } else {
+                    let ch = text[i..].chars().next().unwrap();
+                    if ch.is_whitespace() {
+                        last_ws_len = ch.len_utf8();
+                        i += last_ws_len;
+                    } else {
+                        break;
+                    }
+                }
             }
-            if i - start > 1 && i < n && bytes[i - 1] == b' ' {
-                // Leave trailing single space for the next word (` ?\p{L}+`).
-                i -= 1;
+            if i < n && i - start > last_ws_len {
+                // `\s+(?!\S)` leaves the final whitespace char before `\S`.
+                i -= last_ws_len;
             }
             emit(&bytes[start..i]);
             continue;
         }
 
-        // 3. Non-ASCII Unicode fallback
-        let start = i;
+        // Non-ASCII Unicode char (with or without leading space)
         let ch0 = text[i..].chars().next().unwrap();
         i += ch0.len_utf8();
         if ch0.is_alphabetic() {
@@ -321,22 +364,30 @@ fn split_byte_level(text: &str, emit: &mut impl FnMut(&[u8])) {
                 }
             }
         } else if ch0.is_numeric() {
-            while i < n {
+            let max_digits = if llama3 { 3 } else { usize::MAX };
+            let mut count = 1usize;
+            while i < n && count < max_digits {
                 let ch = text[i..].chars().next().unwrap();
                 if ch.is_numeric() {
                     i += ch.len_utf8();
+                    count += 1;
                 } else {
                     break;
                 }
             }
         } else if ch0.is_whitespace() {
+            let mut last_ws_len = ch0.len_utf8();
             while i < n {
                 let ch = text[i..].chars().next().unwrap();
                 if ch.is_whitespace() {
-                    i += ch.len_utf8();
+                    last_ws_len = ch.len_utf8();
+                    i += last_ws_len;
                 } else {
                     break;
                 }
+            }
+            if i < n && i - start > last_ws_len {
+                i -= last_ws_len;
             }
         } else {
             while i < n {
@@ -352,91 +403,10 @@ fn split_byte_level(text: &str, emit: &mut impl FnMut(&[u8])) {
     }
 }
 
-/// Hand-written Byte-Level BPE scanner with 3-digit numeric chunking and case-insensitive contractions.
-fn split_digit3(text: &str, emit: &mut impl FnMut(&[u8])) {
-    let bytes = text.as_bytes();
-    let n = bytes.len();
-    let mut i = 0;
-
-    while i < n {
-        let clen = match_contraction_ascii(bytes, i, true);
-        if clen > 0 {
-            emit(&bytes[i..i + clen]);
-            i += clen;
-            continue;
-        }
-        let b0 = bytes[i];
-        if b0 < 0x80 && is_ascii_digit(b0) {
-            let start = i;
-            let end = (i + 3).min(n);
-            i += 1;
-            while i < end && bytes[i] < 0x80 && is_ascii_digit(bytes[i]) {
-                i += 1;
-            }
-            emit(&bytes[start..i]);
-            continue;
-        }
-        let mut emitted_one = false;
-        split_byte_level(&text[i..], &mut |piece| {
-            if !emitted_one {
-                emit(piece);
-                i += piece.len();
-                emitted_one = true;
-            }
-        });
-        if !emitted_one {
-            break;
-        }
-    }
+fn split_byte_level(text: &str, emit: &mut impl FnMut(&[u8])) {
+    split_bpe(text, false, emit);
 }
 
-/// Detects pre-tokenizer mode, `add_prefix_space`, and ByteLevel encoding from HF `tokenizer.json`.
-pub fn detect_hf_pretokenizer(root: &Value) -> (PreTokenizerMode, bool, bool) {
-    let Some(pt) = root.get("pre_tokenizer") else {
-        return (PreTokenizerMode::ByteLevel, false, true);
-    };
-    let pt_type = pt.get("type").and_then(Value::as_str).unwrap_or("");
-    if pt_type == "ByteLevel" {
-        let add_prefix = pt
-            .get("add_prefix_space")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let use_regex = pt.get("use_regex").and_then(Value::as_bool).unwrap_or(true);
-        let mode = if use_regex {
-            PreTokenizerMode::ByteLevel
-        } else {
-            PreTokenizerMode::None
-        };
-        return (mode, add_prefix, true);
-    }
-    if pt_type == "Sequence"
-        && let Some(items) = pt.get("pretokenizers").and_then(Value::as_array)
-    {
-        let mut is_byte_level = false;
-        let mut add_prefix = false;
-        let mut mode = PreTokenizerMode::ByteLevel;
-        for sub in items {
-            let st = sub.get("type").and_then(Value::as_str).unwrap_or("");
-            if st == "ByteLevel" {
-                is_byte_level = true;
-                add_prefix = sub
-                    .get("add_prefix_space")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                if sub.get("use_regex").and_then(Value::as_bool) == Some(false) {
-                    mode = PreTokenizerMode::None;
-                }
-            } else if st == "Split"
-                && let Some(pat) = sub
-                    .get("pattern")
-                    .and_then(|p| p.get("Regex"))
-                    .and_then(Value::as_str)
-                && pat.contains("{1,3}")
-            {
-                mode = PreTokenizerMode::Digit3;
-            }
-        }
-        return (mode, add_prefix, is_byte_level);
-    }
-    (PreTokenizerMode::ByteLevel, false, true)
+fn split_digit3(text: &str, emit: &mut impl FnMut(&[u8])) {
+    split_bpe(text, true, emit);
 }
