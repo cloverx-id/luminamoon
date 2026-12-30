@@ -187,7 +187,7 @@ for step in range(1, 11):
     print(f"Step {step:02d} | Loss: {loss.item():.6f}")
 ```
 
-## Quickstart: Lumina Moon Data Engine (`DataPipeline` & `StringTensor`)
+## Quickstart: Lumina Moon Data Engine (`DataPipeline` & `LuneString`)
 
 Use `DataPipeline` as the main `v2.x` entrypoint for streaming curation, `XXH3-128` deduplication, document-isolated Best-Fit sequence packing (`TokenBatch`), and resumable checkpointing:
 
@@ -216,7 +216,7 @@ for batch in pipe:
     # Forward / backward / optimizer.step() ...
     pipe.commit()  # Atomically persists consumed boundaries and O(delta) .dedup WAL
 
-# 2. Low-level fused SIMD preprocessing into StringTensor (Arrow PyCapsule + GPU buffers)
+# 2. Low-level fused SIMD preprocessing into LuneString (Arrow PyCapsule + GPU buffers)
 fused = FusedPipeline(
     trim_whitespace=True,
     normalize_newlines=True,

@@ -1,6 +1,6 @@
 # User Guide
 
-User guide for the **LuminaV Optimizer** (buffer modes, mixed precision, step bounding, checkpointing, distributed training) and the **Lumina Moon Data Engine** (parallel text preprocessing, `StringTensor`, deduplication, and resumable state tracking).
+User guide for the **LuminaV Optimizer** (buffer modes, mixed precision, step bounding, checkpointing, distributed training) and the **Lumina Moon Data Engine** (parallel text preprocessing, `LuneString`, `.lune` containers, tokenizers, deduplication, and resumable state tracking).
 
 ## 1. Selecting Optimizer Buffer Modes (`2`, `1`, `"T2"`, `"T1"`)
 
@@ -75,7 +75,7 @@ Although LuminaV protects its internal 16-bit state buffers (`exp_avg`, `exp_avg
 
 The forward pass and `loss.backward()` across external model layers run outside the optimizer boundary:
 
-- **`torch.float16` (5-bit exponent)**: Normal values underflow below $2^{-14} \approx 6.10 \times 10^{-5}$ (smallest subnormal $2^{-24} \approx 5.96 \times 10^{-8}$; values below $2^{-25}$ round to zero under RNE), while values above $65504$ overflow to `Inf`. When training language models (Transformers/LLMs) or image/vision models (ViT, CNN, Diffusion) in `float16`, layer-to-layer gradients—such as gradients averaged across spatial $(B \times H \times W)$ dimensions or deep residual blocks—can underflow to `0.0` or overflow during `loss.backward()` before reaching the optimizer. Enable `torch.amp.GradScaler` when training in `float16` so gradients stay within the representable `float16` range during backpropagation.
+- **`torch.float16` (5-bit exponent)**: Normal values underflow below $2^{-14} \approx 6.10 \times 10^{-5}$ (smallest subnormal $2^{-24} \approx 5.96 \times 10^{-8}$; values below $2^{-25}$ round to zero under RNE), while values above $65504$ overflow to `Inf`. When training language models (Transformers/LLMs) or image/vision models (ViT, CNN, Diffusion) in `float16`, layer-to-layer gradients (such as gradients averaged across spatial $(B \times H \times W)$ dimensions or deep residual blocks) can underflow to `0.0` or overflow during `loss.backward()` before reaching the optimizer. Enable `torch.amp.GradScaler` when training in `float16` so gradients stay within the representable `float16` range during backpropagation.
 - **`torch.bfloat16` (8-bit exponent)**: Provides the same exponent dynamic range as `float32` throughout both the model graph and the optimizer, so `GradScaler` is not needed.
 
 ```python
@@ -329,7 +329,7 @@ train_replay = HashPinFilter.load("./cache/train_pins.lmpn", exclude_path="./cac
 # Check val_replay.missing_count after replay to detect missing upstream documents.
 ```
 
-For lower-level batch text curation without tokenization or packing, `FusedPipeline` runs cleaning, quality filtering, and deduplication in one Rust Rayon pass and returns a `StringTensor`:
+For lower-level batch text curation without tokenization or packing, `FusedPipeline` runs cleaning, quality filtering, and deduplication in one Rust Rayon pass and returns a `LuneString` (`StringTensor` remains a deprecated alias until `2.5.0`):
 
 ```python
 from luminamoon.data import FusedPipeline, StreamDeduplicator
@@ -383,7 +383,7 @@ from luminamoon.data import create_resumable_collate
 # Reuses `pipeline` (FusedPipeline) configured in Section 9 above
 collate_fn = create_resumable_collate(
     fused_pipeline=pipeline,
-    return_string_tensor=True,
+    return_lune_string=True,
 )
 ```
 
@@ -391,12 +391,12 @@ collate_fn = create_resumable_collate(
 
 ## 11. Fuzzy Deduplication & PII Sanitization (`MinHashDeduplicator` & `PIIMasker`)
 
-Beyond exact 128-bit `XXH3-128` hashing, `luminamoon.data` provides double-hashed MinHash LSH (adapted from Kirsch-Mitzenmacher) for near-duplicate filtering and code-safe PII redaction:
+Beyond exact 128-bit `XXH3-128` hashing, `luminamoon.data` provides Densified One-Permutation Hashing MinHash LSH (Shrivastava, ICML 2017; Broder, 1997) for near-duplicate filtering and code-safe PII redaction:
 
 ```python
 from luminamoon.data import MinHashDeduplicator, PIIMasker, jaccard_similarity
 
-# 1. Fuzzy near-duplicate shingling with double-hashed MinHash LSH (adapted from Kirsch-Mitzenmacher)
+# 1. Fuzzy near-duplicate shingling with Densified OPH MinHash LSH
 minhash = MinHashDeduplicator(threshold=0.8, k_shingle=5, num_perm=64)
 doc_a = "Numerical optimization library with SIMD vectorization."
 doc_b = "Numerical optimization library with AVX vectorization."
@@ -409,4 +409,42 @@ print(f"Estimated Jaccard Similarity: {similarity:.2f}")
 masker = PIIMasker()
 cleaned = masker.mask("Contact support at admin@example.com with key sk-1234567890abcdef123456")
 print(cleaned)  # "Contact support at [EMAIL] with key [API_KEY]"
+```
+
+---
+
+## 12. `.lune` Containers, `LuneImage`, Tokenizers & Distributed Prefetching
+
+In `v2.1.4`, `luminamoon.data` adds seekable binary `.lune` containers (`LuneWriter`, `LuneReader`, `is_lune_file`), contiguous RGB image batches (`LuneImage`), Rust/Python tokenizers (`FastBPETokenizer` with SuperBPE and linear-time `BacktrackBpe`, plus `UnigramTokenizer`), device-ready `PackedByteTensor`, dual-stage `PreTensorPrefetcher`, and `DistributedShardPlanner`:
+
+```python
+import numpy as np
+from luminamoon.data import (
+    DistributedShardPlanner,
+    FastBPETokenizer,
+    LuneImage,
+    LuneReader,
+    LuneString,
+    LuneWriter,
+    PackedByteTensor,
+    PreTensorPrefetcher,
+    ShardDescriptor,
+    UnigramTokenizer,
+)
+
+ls = LuneString.from_list(["Lumina Moon data container.", "Second training sample."])
+with LuneWriter("./cache/shard_0.lune", modality="text", codec="lz4") as writer:
+    writer.write_text_block(ls)
+reader = LuneReader.open("./cache/shard_0.lune")
+restored = reader.read_text_block(0)
+
+images = LuneImage.from_numpy(np.zeros((2, 64, 64, 3), dtype=np.uint8))
+pbt = PackedByteTensor.from_lune_string(ls)
+
+bpe = FastBPETokenizer.train(ls, vocab_size=512, min_frequency=1)
+flat_ids, offsets = bpe.encode_batch_to_numpy(ls)
+uni = UnigramTokenizer.train(ls, vocab_size=300)
+
+planner = DistributedShardPlanner([ShardDescriptor(uri="./cache/shard_0.lune", num_blocks=1, total_rows=2)], rank=0, world_size=1)
+prefetcher = PreTensorPrefetcher(iter([{"tokens": flat_ids}]), device="cpu", prefetch_ram=2, prefetch_gpu=1)
 ```
