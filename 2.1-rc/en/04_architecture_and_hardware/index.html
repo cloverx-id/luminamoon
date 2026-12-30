@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Triangle Family), Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
+        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Buffer T), Neural Network Components (including rational Ra* primitives), SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
       
       
         <meta name="author" content="Silver Moon (@cloverxion) & Lumina Moon (@cloverx-id)">
@@ -452,7 +452,7 @@
         <a href="../../nn/" class="md-tabs__link">
           
   
-  Ra-Family
+  Neural Layers
 
         </a>
       </li>
@@ -1092,6 +1092,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../08_naming_and_attribution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  08. Naming & Attribution
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -1428,7 +1455,7 @@
   <span class="md-ellipsis">
     
   
-  Ra-Family
+  Neural Layers
 
     
   </span>
@@ -1444,7 +1471,7 @@
               <span class="md-nav__icon md-icon"></span>
               
   
-  Ra-Family
+  Neural Layers
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
@@ -1655,7 +1682,7 @@
   <span class="md-ellipsis">
     
   
-  StringTensor: Concept & Benchmarks
+  LuneString: Concept & Benchmarks
 
     
   </span>
@@ -1790,7 +1817,7 @@
   <span class="md-ellipsis">
     
   
-  05. StringTensor, Packing & Pipelines
+  05. LuneString, Packing & Pipelines
 
     
   </span>
@@ -2933,13 +2960,13 @@
 <h2 id="0-unified-system-architecture-luminamoon-v214">0. Unified System Architecture (<code>luminamoon</code> <code>v2.1.4</code>)<a class="headerlink" href="#0-unified-system-architecture-luminamoon-v214" title="Permanent link">&para;</a></h2>
 <p><code>luminamoon</code> is structured as three composable core subsystems (<code>luminamoon.data</code>, <code>luminamoon.nn</code>, <code>luminamoon.optimizer</code>), an offline/diagnostic CLI (<code>luminamoon.cli</code>), and an isolated opt-in research namespace (<code>luminamoon.experimental</code>) that reuses production primitives one-way without altering stable <code>2.x</code> contracts:</p>
 <p><img alt="Lumina Moon unified system architecture" src="../../assets/diagrams/unified_system_architecture.svg" /></p>
-<p>For an interactive layer-by-layer schematic of the <code>luminamoon.nn</code> backbone and training loop, see the <a href="../../nn/architecture/">Ra-Family Architecture Explorer</a>.</p>
+<p>For an interactive layer-by-layer schematic of the <code>luminamoon.nn</code> backbone and training loop, see the <a href="../../nn/architecture/">Neural Architecture Explorer</a>.</p>
 <hr />
 <h2 id="1-luminav-optimizer-architecture-dispatch-optimizer">1. LuminaV Optimizer Architecture &amp; Dispatch (<code>optimizer/</code>)<a class="headerlink" href="#1-luminav-optimizer-architecture-dispatch-optimizer" title="Permanent link">&para;</a></h2>
 <p><img alt="LuminaV Optimizer multi-backend execution and dispatch hierarchy" src="../../assets/diagrams/optimizer_architecture_dispatch.svg" /></p>
 <h3 id="optimizer-rust-workspace-crates-optimizercrates">Optimizer Rust Workspace Crates (<code>optimizer/crates/</code>)<a class="headerlink" href="#optimizer-rust-workspace-crates-optimizercrates" title="Permanent link">&para;</a></h3>
 <ol>
-<li><strong><code>luminav-core</code></strong>: Mathematical formulas (CLM, TD-CLM, Triangle Family <code>T1</code>/<code>T2</code>, CWD, RTV, opt-in pairwise Cayley <code>momentum_type="rpm"</code>, and <code>bound_floor</code> in <code>reference_cpu/{dual,t2,tdclm}.rs</code>), state structs (<code>ParamState</code>), mode enums (<code>config/{mod,modes}.rs</code>), 32-bit MurmurHash3-style spatial hashing (<code>_prng</code>) + 3D Weyl-Kronecker step offsets (<code>_prng_weyl</code>), and numeric conversions (<code>f32_to_f16_bits_rne</code>, <code>f16_bits_to_f32</code>).</li>
+<li><strong><code>luminav-core</code></strong>: Mathematical formulas (CLM, TD-CLM, Buffer T <code>T1</code>/<code>T2</code>, CWD, RTV, opt-in pairwise Cayley <code>momentum_type="rpm"</code>, and <code>bound_floor</code> in <code>reference_cpu/{dual,t2,tdclm}.rs</code>), state structs (<code>ParamState</code>), mode enums (<code>config/{mod,modes}.rs</code>), 32-bit MurmurHash3-style spatial hashing (<code>_prng</code>) + 3D Weyl-Kronecker step offsets (<code>_prng_weyl</code>), and numeric conversions (<code>f32_to_f16_bits_rne</code>, <code>f16_bits_to_f32</code>).</li>
 <li><strong><code>luminav-simd</code></strong>: Explicit SIMD vectorization via x86_64 <code>__m512</code> (<code>AVX-512</code> F, DQ, BW, VL: 16 floats/register), <code>__m256</code> (<code>AVX2 + FMA</code>: 8 floats/register), and ARM64 <code>float32x4_t</code> (<code>NEON</code>: 4 floats/register), parallelized across CPU cores via Rayon (<code>ELEM_CHUNK_SIZE = 65,536</code>-element chunks in <code>src/parallel/mod.rs</code>).</li>
 <li><strong><code>luminav-cubecl</code></strong>: Optional CubeCL (<code>0.11.4</code>) portable GPU compute crate (<code>wgpu</code>, <code>vulkan</code>, <code>metal</code>, <code>cuda</code>, <code>hip</code>, <code>cpu</code> features) supporting all four optimizer modes (<code>Dual</code>, <code>TdClm</code>, <code>T1</code>, <code>T2</code>) and <code>luminamoon.nn</code> ops.</li>
 <li><strong><code>luminav-dispatch</code></strong>: Runtime hardware capability detector (<code>detect_hardware</code>) and dynamic router (<code>N &gt;= 16,384</code> tries Triton AOT first when config matches the AOT <code>constexpr</code> profile, then CubeCL when compiled in, and falls back to Rayon CPU SIMD; <code>N &lt; 16,384</code> runs directly on Rayon CPU SIMD).</li>
@@ -2953,18 +2980,18 @@
 <ol>
 <li><strong><code>constants.rs</code> &amp; <code>error.rs</code></strong>: Centralized magic bytes, buffer bounds, and <code>DataLoaderError</code> with Damerau-Levenshtein suggestions (<code>did_you_mean</code>).</li>
 <li><strong><code>coord.rs</code> &amp; <code>metadata.rs</code></strong>: 32-byte little-endian <code>StreamCoordinate</code> and 256-byte Dual-Slot Ping-Pong <code>LMDL v2</code> <code>.meta</code> checkpoints (<code>Slot A</code> / <code>Slot B</code> protected by IEEE CRC32, tracking <code>consumed_tokens</code>) with <span class="arithmatex">\(O(\Delta)\)</span> append-only <code>LMWL v2</code> <code>.dedup</code> logging.</li>
-<li><strong><code>dedup.rs</code>, <code>minhash.rs</code> &amp; <code>minhash_oph.rs</code></strong>: 128-bit <code>XXH3-128</code> deduplication via SwissTable <code>IdentityBuildHasher</code> and <span class="arithmatex">\(O(L + P)\)</span> Densified One-Permutation Hashing (Shrivastava, ICML 2017) with parallel per-band LSH probing/insertion and zero-copy <code>StringTensor</code> support in <code>filter_batch</code>.</li>
+<li><strong><code>dedup.rs</code>, <code>minhash.rs</code> &amp; <code>minhash_oph.rs</code></strong>: 128-bit <code>XXH3-128</code> deduplication via SwissTable <code>IdentityBuildHasher</code> and <span class="arithmatex">\(O(L + P)\)</span> Densified One-Permutation Hashing (Shrivastava, ICML 2017) with parallel per-band LSH probing/insertion and zero-copy <code>LuneString</code> support in <code>filter_batch</code>.</li>
 <li><strong><code>simd_cpu.rs</code> &amp; <code>postprocess.rs</code></strong>: Self-contained CPU SIMD byte-scanning kernels (<code>AVX-512BW</code> 64-byte ZMM, <code>AVX2</code> 32-byte YMM, <code>ARM64 NEON</code> 16-byte) for whitespace trimming and newline normalization.</li>
 <li><strong><code>string_tensor.rs</code></strong>: Dual-layout container maintaining 16-byte Arrow <code>Utf8View</code>-aligned <code>StringView16</code> views (&lt;= 12 bytes inline with 4-byte prefix comparison), Arrow C-Data Interface (<code>__arrow_c_array__</code>) PyCapsule export, and contiguous GPU flat offset (<code>uint32</code> in Rust/NumPy, <code>torch.int32</code> in PyTorch) + <code>uint8</code> UTF-8 payload buffers.</li>
 <li><strong><code>quality.rs</code></strong>: Parallel Rayon heuristic quality filter computing Shannon Character Entropy, trigram repetition fraction, and symbol-to-visible-character ratios (<code>symbols / visible</code>).</li>
 <li><strong><code>serialize.rs</code></strong>: GIL-detached 64-bit columnar serialization (<code>LargeUtf8</code> / <code>LargeBinary</code>) to Apache Arrow IPC, ZSTD Parquet, and NDJSON format buffers.</li>
-<li><strong><code>py_bridge/</code> (<code>mod.rs</code>, <code>state.rs</code>, <code>text.rs</code>, <code>pipeline.rs</code>, <code>wal.rs</code>)</strong>: PyO3 (<code>abi3t</code>) bindings exposing <code>FusedPipeline</code>, <code>StringTensor</code>, <code>StateTracker</code>, <code>StreamDeduplicator</code>, <code>QualityFilter</code>, <code>MinHashDeduplicator</code>, and <code>serialize_table_to_bytes</code> with <code>py.detach()</code> GIL release.</li>
+<li><strong><code>py_bridge/</code> (<code>mod.rs</code>, <code>state.rs</code>, <code>text.rs</code>, <code>pipeline.rs</code>, <code>wal.rs</code>, <code>lune.rs</code>, <code>image.rs</code>, <code>tokenizer.rs</code>, <code>unigram.rs</code>, <code>packed_bytes.rs</code>)</strong>: PyO3 (<code>abi3t</code>) bindings exposing <code>FusedPipeline</code>, <code>LuneString</code>, <code>LuneImage</code>, <code>LuneWriter</code>, <code>LuneReader</code>, <code>FastBPETokenizer</code>, <code>UnigramTokenizer</code>, <code>PackedByteTensor</code>, <code>StateTracker</code>, <code>StreamDeduplicator</code>, <code>QualityFilter</code>, <code>MinHashDeduplicator</code>, and <code>serialize_table_to_bytes</code> with <code>py.detach()</code> GIL release.</li>
 </ol>
 <hr />
 <h2 id="3-buffer-memory-interoperability">3. Buffer &amp; Memory Interoperability<a class="headerlink" href="#3-buffer-memory-interoperability" title="Permanent link">&para;</a></h2>
 <ol>
 <li><strong>Optimizer Tensor Pointers</strong>: Extracts raw host memory pointers directly via NumPy <code>__array_interface__['data'][0]</code> or PyTorch <code>tensor.data_ptr()</code>, validating C-contiguity and byte-range pointer anti-aliasing before mutating <code>&amp;mut [f32]</code> slices in-place.</li>
-<li><strong>Data Engine <code>StringTensor</code></strong>: Maintains 16-byte <code>Utf8View</code>-compatible <code>StringView16</code> views alongside contiguous offset (<code>uint32</code> via <code>to_numpy_gpu()</code>, <code>torch.int32</code> via <code>to_torch_gpu()</code>) + <code>uint8</code> UTF-8 payload buffers, exporting to Apache Arrow and Polars via <code>__arrow_c_array__</code> PyCapsules.</li>
+<li><strong>Data Engine <code>LuneString</code></strong>: Maintains 16-byte <code>Utf8View</code>-compatible <code>StringView16</code> views alongside contiguous offset (<code>uint32</code> via <code>to_numpy_gpu()</code>, <code>torch.int32</code> via <code>to_torch_gpu()</code>) + <code>uint8</code> UTF-8 payload buffers, exporting to Apache Arrow and Polars via <code>__arrow_c_array__</code> PyCapsules.</li>
 </ol>
 <hr />
 <h2 id="4-hardware-support-matrix-backend-selection">4. Hardware Support Matrix &amp; Backend Selection<a class="headerlink" href="#4-hardware-support-matrix-backend-selection" title="Permanent link">&para;</a></h2>
@@ -3032,7 +3059,7 @@
 <tbody>
 <tr>
 <td style="text-align: left;"><strong>BF16 LLM Pretraining (Single-GPU or FSDP2/HSDP)</strong></td>
-<td style="text-align: left;"><code>LuminaV(buffer=2, master_weights="none", cautious=False, stochastic_rounding=True)</code> (<code>buffer=1</code> for 50% lower state VRAM; <code>fsdp_sync=True</code> on FSDP2/HSDP; opt-in <code>tau</code> in <code>2.0–3.0</code> for high LR — note: raising <code>lr</code> alongside <code>tau</code> also scales effective decoupled weight decay <code>lr * weight_decay</code> unless <code>weight_decay</code> is scaled down proportionally)</td>
+<td style="text-align: left;"><code>LuminaV(buffer=2, master_weights="none", cautious=False, stochastic_rounding=True)</code> (<code>buffer=1</code> for 50% lower state VRAM; <code>fsdp_sync=True</code> on FSDP2/HSDP; opt-in <code>tau</code> in <code>2.0–3.0</code> for high LR; note that raising <code>lr</code> alongside <code>tau</code> also scales effective decoupled weight decay <code>lr * weight_decay</code> unless <code>weight_decay</code> is scaled down proportionally)</td>
 <td style="text-align: left;">Keep <code>fuse_tensors=False</code> on LLMs and FSDP2; leave <code>fsdp_sync=False</code> for replicated DDP; <code>attach_in_backward()</code> disables cross-rank <code>fsdp_sync</code> collectives inside hooks.</td>
 <td style="text-align: left;"><a href="../05_training_recipes/#5-end-to-end-fsdp2-torchcompile-and-attach_in_backward-loop">05. Training Recipes</a></td>
 </tr>
@@ -3063,7 +3090,7 @@
 <tr>
 <td style="text-align: left;"><strong>High-Stakes Run Requiring Established Baselines</strong></td>
 <td style="text-align: left;">Stick with <code>torch.optim.AdamW</code> and standard PyTorch layers (optionally pairing only <code>DataPipeline</code> or <code>LinearCrossEntropy</code>)</td>
-<td style="text-align: left;"><code>luminamoon</code> modules are composable—adopt only the components verified on your own workload.</td>
+<td style="text-align: left;"><code>luminamoon</code> modules are composable; adopt only the components verified on your own workload.</td>
 <td style="text-align: left;"><a href="../../faq/#when-should-i-not-use-luminamoon">General Q&amp;A</a></td>
 </tr>
 </tbody>

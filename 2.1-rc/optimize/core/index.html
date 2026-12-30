@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Triangle Family), Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
+        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Buffer T), Neural Network Components (including rational Ra* primitives), SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
       
       
         <meta name="author" content="Silver Moon (@cloverxion) & Lumina Moon (@cloverx-id)">
@@ -452,7 +452,7 @@
         <a href="../../nn/" class="md-tabs__link">
           
   
-  Ra-Family
+  Neural Layers
 
         </a>
       </li>
@@ -918,6 +918,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../en/08_naming_and_attribution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  08. Naming & Attribution
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -1134,10 +1161,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#13-triangle-family-t-family-buffert2-buffert1" class="md-nav__link">
+  <a href="#13-buffer-t-buffert2-buffert1" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        1.3 Triangle Family (T-Family, <code>buffer="T2"</code> &amp; <code>buffer="T1"</code>)
+        1.3 Buffer T (<code>buffer="T2"</code> &amp; <code>buffer="T1"</code>)
       </span>
     </span>
   </a>
@@ -1411,7 +1438,7 @@
   <span class="md-ellipsis">
     
   
-  Ra-Family
+  Neural Layers
 
     
   </span>
@@ -1427,7 +1454,7 @@
               <span class="md-nav__icon md-icon"></span>
               
   
-  Ra-Family
+  Neural Layers
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
@@ -1638,7 +1665,7 @@
   <span class="md-ellipsis">
     
   
-  StringTensor: Concept & Benchmarks
+  LuneString: Concept & Benchmarks
 
     
   </span>
@@ -1773,7 +1800,7 @@
   <span class="md-ellipsis">
     
   
-  05. StringTensor, Packing & Pipelines
+  05. LuneString, Packing & Pipelines
 
     
   </span>
@@ -2750,10 +2777,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#13-triangle-family-t-family-buffert2-buffert1" class="md-nav__link">
+  <a href="#13-buffer-t-buffert2-buffert1" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        1.3 Triangle Family (T-Family, <code>buffer="T2"</code> &amp; <code>buffer="T1"</code>)
+        1.3 Buffer T (<code>buffer="T2"</code> &amp; <code>buffer="T1"</code>)
       </span>
     </span>
   </a>
@@ -2989,21 +3016,21 @@ d_t^{(\text{B1})} = \mathrm{clamp}(g_t - m _ {t-1}, -10^{18}, 10^{18}), \qquad \
 - <em>Isolated spike</em> (<span class="arithmatex">\(m _ {t-1} = 0\)</span>, <span class="arithmatex">\(g_t \ne 0\)</span>): <span class="arithmatex">\(\lvert d_t \rvert = \lvert g_t \rvert\)</span>, so <span class="arithmatex">\(u _ {\text{spike}} = \frac{w_2}{w_2 + \lambda} \mathrm{sgn}(g_t)\)</span>, yielding magnitude <span class="arithmatex">\(\lvert u _ {\text{spike}} \rvert = \frac{w_2}{w_2 + \lambda}\)</span>.
 - <em>Sign reversal</em> (<span class="arithmatex">\(g_t = -m _ {t-1}\)</span>, <span class="arithmatex">\(m _ {t-1} \ne 0\)</span>): <span class="arithmatex">\(\lvert d_t \rvert = 2\lvert m _ {t-1} \rvert\)</span>, so <span class="arithmatex">\(u _ {\text{rev}} = \frac{w_1 - w_2}{1 + 2\lambda} \mathrm{sgn}(m _ {t-1})\)</span>, yielding magnitude <span class="arithmatex">\(\lvert u _ {\text{rev}} \rvert = \frac{w_1 - w_2}{1 + 2\lambda}\)</span>.</p>
 <p>Equating the two magnitudes <span class="arithmatex">\(\lvert u _ {\text{spike}} \rvert = \lvert u _ {\text{rev}} \rvert\)</span>, i.e., <span class="arithmatex">\(\frac{w_2}{w_2 + \lambda} = \frac{w_1 - w_2}{1 + 2\lambda}\)</span> (with <span class="arithmatex">\(w_1 = 1 - w_2\)</span>), gives <span class="arithmatex">\(\lambda^* = \frac{2 w_2^2}{1 - 4 w_2} = \frac{2(1 - \beta_1^2)^2}{4\beta_1^2 - 3}\)</span>, which evaluates to <span class="arithmatex">\(\lambda^* \approx 0.3008\)</span> at <span class="arithmatex">\(\beta_1 = 0.9\)</span> (hence default <code>lam=0.3</code>).</p>
-<h3 id="13-triangle-family-t-family-buffert2-buffert1">1.3 Triangle Family (T-Family, <code>buffer="T2"</code> &amp; <code>buffer="T1"</code>)<a class="headerlink" href="#13-triangle-family-t-family-buffert2-buffert1" title="Permanent link">&para;</a></h3>
-<p>The <strong>Triangle Family (T-Family)</strong> modes use the same triangle-inequality upper bound <span class="arithmatex">\(\lvert \tilde{m}_t \rvert = \lvert w_1 m _ {t-1} + w_2 g_t \rvert \le w_1 \lvert m _ {t-1} \rvert + w_2 \lvert g_t \rvert &lt; \mathcal{E}_t\)</span> (so adding non-negative damping terms preserves <span class="arithmatex">\(u_t \in (-1, 1)\)</span> algebraically) together with <code>tanh</code>-free rational update bounds:</p>
+<h3 id="13-buffer-t-buffert2-buffert1">1.3 Buffer T (<code>buffer="T2"</code> &amp; <code>buffer="T1"</code>)<a class="headerlink" href="#13-buffer-t-buffert2-buffert1" title="Permanent link">&para;</a></h3>
+<p>The <strong>Buffer T</strong> modes (<code>T2</code> and <code>T1</code>) use the same triangle-inequality upper bound <span class="arithmatex">\(\lvert \tilde{m}_t \rvert = \lvert w_1 m _ {t-1} + w_2 g_t \rvert \le w_1 \lvert m _ {t-1} \rvert + w_2 \lvert g_t \rvert &lt; \mathcal{E}_t\)</span> (so adding non-negative damping terms preserves <span class="arithmatex">\(u_t \in (-1, 1)\)</span> algebraically) together with <code>tanh</code>-free rational update bounds:</p>
 <ul>
-<li><strong>Two-Buffer Triangle Family (<code>buffer="T2"</code>)</strong>: Uses the lagged residual <span class="arithmatex">\(d_t = \mathrm{clamp}(g_t - m _ {t-1}, -10^{18}, 10^{18})\)</span> (unlike <code>buffer=2</code>, which uses <span class="arithmatex">\(m_t\)</span>) to update <span class="arithmatex">\(v_t = \beta_2 v _ {t-1} + (1 - \beta_2) d_t^2\)</span> (stored with Bitwise-BF16 encoding inside 16-bit FP16 state containers so <span class="arithmatex">\(v_t\)</span> retains an 8-bit exponent range), with bias-corrected scale <span class="arithmatex">\(\sigma_t^{(\text{T2})} = \sqrt{\frac{\max(v_t, 0)}{\hat{\beta} _ {2, t}}}\)</span>:</li>
+<li><strong>Buffer T2 (<code>buffer="T2"</code>, 2-buffer)</strong>: Uses the lagged residual <span class="arithmatex">\(d_t = \mathrm{clamp}(g_t - m _ {t-1}, -10^{18}, 10^{18})\)</span> (unlike <code>buffer=2</code>, which uses <span class="arithmatex">\(m_t\)</span>) to update <span class="arithmatex">\(v_t = \beta_2 v _ {t-1} + (1 - \beta_2) d_t^2\)</span> (stored with Bitwise-BF16 encoding inside 16-bit FP16 state containers so <span class="arithmatex">\(v_t\)</span> retains an 8-bit exponent range), with bias-corrected scale <span class="arithmatex">\(\sigma_t^{(\text{T2})} = \sqrt{\frac{\max(v_t, 0)}{\hat{\beta} _ {2, t}}}\)</span>:</li>
 </ul>
 <div class="arithmatex">\[
 d_t = \mathrm{clamp}(g_t - m _ {t-1}, -10^{18}, 10^{18}), \qquad \mathcal{E}_t^{(\text{T2})} = w_1 \lvert m _ {t-1} \rvert + w_2 \lvert g_t \rvert + 0.5\lambda \lvert d_t \rvert + 0.5\lambda \sigma_t^{(\text{T2})} + \epsilon _ {\text{eff}}, \qquad u_t^{(\text{T2})} = \frac{\tilde{m}_t}{\mathcal{E}_t^{(\text{T2})}} \in (-1, 1)
 \]</div>
 <ul>
-<li><strong>Single-Buffer Triangle Family (<code>buffer="T1"</code>)</strong>: Omits the variance buffer <span class="arithmatex">\(v_t\)</span> (50% state memory reduction) and uses the same update quotient as TD-CLM (<span class="arithmatex">\(u_t^{(\text{T1})} = u_t^{(\text{B1})}\)</span>), paired with rational coordinate and radial bounds:</li>
+<li><strong>Buffer T1 (<code>buffer="T1"</code>, 1-buffer)</strong>: Omits the variance buffer <span class="arithmatex">\(v_t\)</span> (50% state memory reduction) and uses the same update quotient as TD-CLM (<span class="arithmatex">\(u_t^{(\text{T1})} = u_t^{(\text{B1})}\)</span>), paired with rational coordinate and radial bounds:</li>
 </ul>
 <div class="arithmatex">\[
 \mathcal{E}_t^{(\text{T1})} = w_1 \lvert m _ {t-1} \rvert + w_2 \lvert g_t \rvert + \lambda \lvert d_t \rvert + \epsilon _ {\text{eff}}, \qquad u_t^{(\text{T1})} = \frac{\tilde{m}_t}{\mathcal{E}_t^{(\text{T1})}} \in (-1, 1)
 \]</div>
-<p>Both T-Family modes replace <span class="arithmatex">\(\tanh\)</span> in coordinate and radial update bounds with rational bounds (<code>apply_coordinate_bound_t2</code>, <code>compute_radial_bound_scale_t2</code>), where <span class="arithmatex">\(s_i = s _ {t, i}\)</span> is the scaled update coordinate before bounding, <span class="arithmatex">\(f = \mathrm{bound} _ {\text{floor}}\)</span> (default <span class="arithmatex">\(10^{-2}\)</span>), and <span class="arithmatex">\(r = r_t\)</span> is the normalized radial ratio:</p>
+<p>Both Buffer T modes (<code>T1</code> and <code>T2</code>) replace <span class="arithmatex">\(\tanh\)</span> in coordinate and radial update bounds with rational bounds (<code>apply_coordinate_bound_t2</code>, <code>compute_radial_bound_scale_t2</code>), where <span class="arithmatex">\(s_i = s _ {t, i}\)</span> is the scaled update coordinate before bounding, <span class="arithmatex">\(f = \mathrm{bound} _ {\text{floor}}\)</span> (default <span class="arithmatex">\(10^{-2}\)</span>), and <span class="arithmatex">\(r = r_t\)</span> is the normalized radial ratio:</p>
 <div class="arithmatex">\[
 b_i = \rho \cdot (\lvert p _ {\text{init}, i} \rvert + f), \qquad s _ {\text{bounded}, i} = \frac{b_i (b_i + \lvert s_i \rvert) s_i}{b_i (b_i + \lvert s_i \rvert) + s_i^2}, \qquad \mathrm{scale} _ {\text{radial}} = \frac{1 + r}{1 + r + r^2}
 \]</div>
@@ -3028,13 +3055,13 @@ c _ {\text{rot}} = \frac{1 - s^2}{1 + s^2}, \qquad s _ {\text{rot}} = \frac{2s}{
 \]</div>
 <p>With <code>cautious=True</code>, the applied alignment scalar is <span class="arithmatex">\(\gamma_t = \gamma _ {\text{target}, t}\)</span> in 2-Pass mode or at <span class="arithmatex">\(t = 1\)</span>, and <span class="arithmatex">\(\gamma_t = \mathrm{sc}[3] _ {t-1}\)</span> in 1-Pass mode for <span class="arithmatex">\(t &gt; 1\)</span>.</p>
 <ul>
-<li><strong>Coordinate-Wise Bound (<code>bound_type="coordinate"</code>)</strong> for <code>buffer=1</code> and <code>buffer=2</code> (with <span class="arithmatex">\(\rho = \mathrm{bound} _ {\text{ratio}}\)</span>, <span class="arithmatex">\(f = \mathrm{bound} _ {\text{floor}}\)</span> defaulting to <span class="arithmatex">\(10^{-2}\)</span>, and <span class="arithmatex">\(s_t = \eta \cdot u _ {\text{eff}, t} \cdot \gamma_t\)</span>; T-Family uses the rational bound in Section 1.3):</li>
+<li><strong>Coordinate-Wise Bound (<code>bound_type="coordinate"</code>)</strong> for <code>buffer=1</code> and <code>buffer=2</code> (with <span class="arithmatex">\(\rho = \mathrm{bound} _ {\text{ratio}}\)</span>, <span class="arithmatex">\(f = \mathrm{bound} _ {\text{floor}}\)</span> defaulting to <span class="arithmatex">\(10^{-2}\)</span>, and <span class="arithmatex">\(s_t = \eta \cdot u _ {\text{eff}, t} \cdot \gamma_t\)</span>; Buffer T uses the rational bound in Section 1.3):</li>
 </ul>
 <div class="arithmatex">\[
 b_i = \rho \cdot \sqrt{p _ {\text{init}, i}^2 + f^2}, \qquad s _ {\text{bounded}, i} = b_i \cdot \tanh _ {\mathrm{rat}[13/6]}\left(\frac{s _ {t, i}}{b_i}\right)
 \]</div>
 <ul>
-<li><strong>Radial (<span class="arithmatex">\(L_2\)</span>-Norm) Bound (<code>bound_type="radial"</code>)</strong> (T-Family guards <span class="arithmatex">\(R\)</span> with <span class="arithmatex">\(\max(R, 10^{-12})\)</span> and computes <span class="arithmatex">\(\beta _ {\text{target}, t} = \frac{1 + r_t}{1 + r_t + r_t^2}\)</span>):</li>
+<li><strong>Radial (<span class="arithmatex">\(L_2\)</span>-Norm) Bound (<code>bound_type="radial"</code>)</strong> (Buffer T guards <span class="arithmatex">\(R\)</span> with <span class="arithmatex">\(\max(R, 10^{-12})\)</span> and computes <span class="arithmatex">\(\beta _ {\text{target}, t} = \frac{1 + r_t}{1 + r_t + r_t^2}\)</span>):</li>
 </ul>
 <div class="arithmatex">\[
 R = \rho \cdot \max(\lVert p _ {\text{init}} \rVert_2, 1.0), \qquad r_t = \frac{\eta \cdot \gamma _ {\text{eff}} \lVert u _ {\text{eff}, t} \rVert_2}{R}, \qquad \beta _ {\text{target}, t} = \begin{cases} 1.0 &amp; \text{if } r_t &lt; 10^{-4} \\ \dfrac{\tanh _ {\mathrm{rat}[13/6]}(r_t)}{\max(r_t, 10^{-8})} &amp; \text{otherwise} \end{cases}
@@ -3047,7 +3074,7 @@ R = \rho \cdot \max(\lVert p _ {\text{init}} \rVert_2, 1.0), \qquad r_t = \frac{
 \mathrm{sc}[3]_t = \alpha\,\mathrm{sc}[3] _ {t-1} + (1 - \alpha)\,\gamma _ {\text{target}, t}, \qquad \mathrm{sc}[4]_t = \alpha _ {\text{eff}}\,\mathrm{sc}[4] _ {t-1} + (1 - \alpha _ {\text{eff}})\,\beta _ {\text{target}, t}
 \]</div>
 <ul>
-<li><strong>FP16 Safety Bound &amp; Decoupled / Cautious Weight Decay</strong>: When the parameter dtype is <code>Float16</code>, safety radius <span class="arithmatex">\(b _ {\text{safe}, i} = \max(0.01 \lvert p _ {\text{init}, i} \rvert, 1.5 \times 10^{-4})\)</span> is enforced. Under <code>BoundType::Coordinate</code>, it is folded into a single bounding pass via <span class="arithmatex">\(b _ {\text{eff}, i} = \min(b _ {\text{coord}, i}, b _ {\text{safe}, i})\)</span>; under <code>BoundType::Radial</code> and <code>BoundType::None</code>, it is applied directly to the scaled step using the active mode's bound (<code>apply_rational_bound</code> for T-Family or degree-(13, 6) minimax rational <span class="arithmatex">\(\tanh\)</span> otherwise). Decoupled weight decay then applies <span class="arithmatex">\(p_t = p _ {\text{init}} (1 - \eta\,\mathrm{wd}) - s _ {\text{bounded}}\)</span> (or only on coordinates where <span class="arithmatex">\(s _ {\text{bounded}, i} \cdot p _ {\text{init}, i} \ge 0\)</span> when <code>cautious_weight_decay=True</code>).</li>
+<li><strong>FP16 Safety Bound &amp; Decoupled / Cautious Weight Decay</strong>: When the parameter dtype is <code>Float16</code>, safety radius <span class="arithmatex">\(b _ {\text{safe}, i} = \max(0.01 \lvert p _ {\text{init}, i} \rvert, 1.5 \times 10^{-4})\)</span> is enforced. Under <code>BoundType::Coordinate</code>, it is folded into a single bounding pass via <span class="arithmatex">\(b _ {\text{eff}, i} = \min(b _ {\text{coord}, i}, b _ {\text{safe}, i})\)</span>; under <code>BoundType::Radial</code> and <code>BoundType::None</code>, it is applied directly to the scaled step using the active mode's bound (<code>apply_rational_bound</code> for Buffer T or degree-(13, 6) minimax rational <span class="arithmatex">\(\tanh\)</span> otherwise). Decoupled weight decay then applies <span class="arithmatex">\(p_t = p _ {\text{init}} (1 - \eta\,\mathrm{wd}) - s _ {\text{bounded}}\)</span> (or only on coordinates where <span class="arithmatex">\(s _ {\text{bounded}, i} \cdot p _ {\text{init}, i} \ge 0\)</span> when <code>cautious_weight_decay=True</code>).</li>
 </ul>
 <hr />
 <h2 id="2-deterministic-bitwise-stochastic-rounding">2. Deterministic Bitwise Stochastic Rounding<a class="headerlink" href="#2-deterministic-bitwise-stochastic-rounding" title="Permanent link">&para;</a></h2>

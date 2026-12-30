@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Triangle Family), Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
+        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Buffer T), Neural Network Components (including rational Ra* primitives), SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
       
       
         <meta name="author" content="Silver Moon (@cloverxion) & Lumina Moon (@cloverx-id)">
@@ -450,7 +450,7 @@
         <a href="../nn/" class="md-tabs__link">
           
   
-  Ra-Family
+  Neural Layers
 
         </a>
       </li>
@@ -918,6 +918,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/08_naming_and_attribution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  08. Naming & Attribution
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -1254,7 +1281,7 @@
   <span class="md-ellipsis">
     
   
-  Ra-Family
+  Neural Layers
 
     
   </span>
@@ -1270,7 +1297,7 @@
               <span class="md-nav__icon md-icon"></span>
               
   
-  Ra-Family
+  Neural Layers
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
@@ -1577,7 +1604,7 @@
   <span class="md-ellipsis">
     
   
-  StringTensor: Concept & Benchmarks
+  LuneString: Concept & Benchmarks
 
     
   </span>
@@ -1712,7 +1739,7 @@
   <span class="md-ellipsis">
     
   
-  05. StringTensor, Packing & Pipelines
+  05. LuneString, Packing & Pipelines
 
     
   </span>
@@ -2810,20 +2837,20 @@
 <tr>
 <td style="text-align: left;"><strong>Heuristic Quality &amp; MinHash LSH</strong></td>
 <td style="text-align: left;"><code>data/src/quality.rs</code>, <code>minhash.rs</code></td>
-<td style="text-align: left;">Shannon character entropy, trigram repetition ratio, symbol ratio, and double-hashed MinHash LSH (adapted from Kirsch-Mitzenmacher)</td>
+<td style="text-align: left;">Shannon character entropy, trigram repetition ratio, symbol ratio, and Densified One-Permutation Hashing MinHash LSH (Shrivastava, ICML 2017; Broder, 1997)</td>
 <td style="text-align: left;"><a href="sources_and_streaming/">04. Quality &amp; MinHash</a></td>
 </tr>
 <tr>
-<td style="text-align: left;"><strong>StringTensor Concept &amp; Data Benchmarks</strong></td>
-<td style="text-align: left;"><code>data/src/string_tensor.rs</code></td>
-<td style="text-align: left;">Dedicated guide to <code>StringTensor</code>: origins, why the name is used, 16-byte <code>StringView16</code> inline/prefix layout, Arrow PyCapsule, contiguous GPU buffers, and <code>v2.1.3</code> vs <code>v2.1.4rc1</code> <code>luminamoon.data</code> benchmarks</td>
-<td style="text-align: left;"><a href="string_tensor/">StringTensor Guide</a></td>
+<td style="text-align: left;"><strong>LuneString Concept &amp; Data Benchmarks</strong></td>
+<td style="text-align: left;"><code>data/src/string_tensor.rs</code>, <code>python/luminamoon/data/lune_string.py</code></td>
+<td style="text-align: left;">Dedicated guide to <code>LuneString</code> (formerly <code>StringTensor</code>): origins, 16-byte <code>StringView16</code> inline/prefix layout, Arrow PyCapsule, contiguous GPU buffers, and <code>v2.1.3</code> vs <code>v2.1.4rc1</code> <code>luminamoon.data</code> measurements</td>
+<td style="text-align: left;"><a href="string_tensor/">LuneString Guide</a></td>
 </tr>
 <tr>
-<td style="text-align: left;"><strong>StringTensor, Packing &amp; Streaming Pipelines</strong></td>
-<td style="text-align: left;"><code>data/src/string_tensor.rs</code>, <code>python/luminamoon/data/{loader,_sources,packing,pin_hash,collate,pipeline,ring_buffer}.py</code></td>
-<td style="text-align: left;">16-byte <code>StringView16</code> + Arrow PyCapsule (<code>__arrow_c_array__</code>), <code>DataPipeline</code>, <code>TokenBatch</code>, <code>SequencePacker</code>, <code>HashPinFilter</code>, <code>ResumablePipeline</code>, <code>TokenRingBuffer</code></td>
-<td style="text-align: left;"><a href="preram/">05. StringTensor &amp; Pipelines</a></td>
+<td style="text-align: left;"><strong>LuneString, Packing &amp; Streaming Pipelines</strong></td>
+<td style="text-align: left;"><code>data/src/string_tensor.rs</code>, <code>data/src/{lune_*,bpe_*,unigram_*,packed_bytes,image_*}.rs</code>, <code>python/luminamoon/data/</code></td>
+<td style="text-align: left;">16-byte <code>StringView16</code> + Arrow PyCapsule (<code>__arrow_c_array__</code>), <code>.lune</code> containers (<code>LuneWriter</code>/<code>LuneReader</code>), <code>LuneImage</code>, <code>FastBPETokenizer</code>, <code>UnigramTokenizer</code>, <code>PackedByteTensor</code>, <code>PreTensorPrefetcher</code>, <code>DistributedShardPlanner</code>, <code>DataPipeline</code>, <code>TokenBatch</code>, <code>SequencePacker</code>, <code>HashPinFilter</code>, <code>ResumablePipeline</code>, <code>TokenRingBuffer</code></td>
+<td style="text-align: left;"><a href="preram/">05. LuneString &amp; Pipelines</a></td>
 </tr>
 <tr>
 <td style="text-align: left;"><strong>Columnar Serialization Engine</strong></td>
@@ -2842,7 +2869,7 @@
 <hr />
 <h2 id="3-developer-invariants-coding-standards">3. Developer Invariants &amp; Coding Standards<a class="headerlink" href="#3-developer-invariants-coding-standards" title="Permanent link">&para;</a></h2>
 <ol>
-<li><strong>Dual-Layout String Representation (<code>StringTensor</code>)</strong>:<ul>
+<li><strong>Dual-Layout String Representation (<code>LuneString</code>)</strong>:<ul>
 <li>CPU operations use a 16-byte Arrow <code>Utf8View</code>-aligned <code>StringView16</code> struct (storing strings <span class="arithmatex">\(\le 12\)</span> bytes inline and comparing 4-byte prefixes in a register), while Arrow/Polars exports use <code>__arrow_c_array__</code> PyCapsules and GPU exports emit contiguous offset (<code>uint32</code> in Rust/NumPy, <code>torch.int32</code> in PyTorch) + <code>uint8</code> UTF-8 payload buffers.</li>
 </ul>
 </li>
@@ -2873,8 +2900,8 @@
 </span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="c1"># Run Python static type check</span>
 </span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>npx<span class="w"> </span>pyright<span class="w"> </span>python/luminamoon
 </span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>
-</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="c1"># Run Python Data Engine &amp; StringTensor tests</span>
-</span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>pytest<span class="w"> </span>-q<span class="w"> </span>tests/test_data_core.py<span class="w"> </span>tests/test_data_fallbacks_modular.py<span class="w"> </span>tests/test_data_pipeline.py<span class="w"> </span>tests/test_data_unified.py
+</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="c1"># Run Python Data Engine &amp; LuneString tests</span>
+</span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>pytest<span class="w"> </span>-q<span class="w"> </span>tests/test_data_core.py<span class="w"> </span>tests/test_data_fallbacks_modular.py<span class="w"> </span>tests/test_data_pipeline.py<span class="w"> </span>tests/test_data_unified.py<span class="w"> </span>tests/test_lune_string.py
 </span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>python<span class="w"> </span>-B<span class="w"> </span>tests/test_string_tensor_layouts.py
 </span></code></pre></div>
 
@@ -2935,13 +2962,13 @@
         
         
           
-          <a href="./string_tensor/" class="md-footer__link md-footer__link--next" aria-label="Next: StringTensor: Concept &amp; Benchmarks">
+          <a href="./string_tensor/" class="md-footer__link md-footer__link--next" aria-label="Next: LuneString: Concept &amp; Benchmarks">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                StringTensor: Concept & Benchmarks
+                LuneString: Concept & Benchmarks
               </div>
             </div>
             <div class="md-footer__button md-icon">

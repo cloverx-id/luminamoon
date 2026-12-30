@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Triangle Family), Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
+        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Buffer T), Neural Network Components (including rational Ra* primitives), SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
       
       
         <meta name="author" content="Silver Moon (@cloverxion) & Lumina Moon (@cloverx-id)">
@@ -452,7 +452,7 @@
         <a href="../nn/" class="md-tabs__link">
           
   
-  Ra-Family
+  Neural Layers
 
         </a>
       </li>
@@ -851,10 +851,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#basic-usage-ra-family-rational-neural-architecture" class="md-nav__link">
+  <a href="#basic-usage-neural-network-components" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Basic Usage (Ra-Family Rational Neural Architecture)
+        Basic Usage (Neural Network Components)
       </span>
     </span>
   </a>
@@ -1107,6 +1107,33 @@
     
   
   07. Migration & CLI Reference
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/08_naming_and_attribution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  08. Naming & Attribution
 
     
   </span>
@@ -1455,7 +1482,7 @@
   <span class="md-ellipsis">
     
   
-  Ra-Family
+  Neural Layers
 
     
   </span>
@@ -1471,7 +1498,7 @@
               <span class="md-nav__icon md-icon"></span>
               
   
-  Ra-Family
+  Neural Layers
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
@@ -1682,7 +1709,7 @@
   <span class="md-ellipsis">
     
   
-  StringTensor: Concept & Benchmarks
+  LuneString: Concept & Benchmarks
 
     
   </span>
@@ -1817,7 +1844,7 @@
   <span class="md-ellipsis">
     
   
-  05. StringTensor, Packing & Pipelines
+  05. LuneString, Packing & Pipelines
 
     
   </span>
@@ -2838,10 +2865,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#basic-usage-ra-family-rational-neural-architecture" class="md-nav__link">
+  <a href="#basic-usage-neural-network-components" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Basic Usage (Ra-Family Rational Neural Architecture)
+        Basic Usage (Neural Network Components)
       </span>
     </span>
   </a>
@@ -2985,16 +3012,18 @@
 <p align="left">
   <a href="https://doi.org/10.5281/zenodo.23973325"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.23973325.svg" alt="DOI"></a>
   <a href="https://pypi.org/project/luminamoon/"><img src="https://img.shields.io/pypi/v/luminamoon.svg?color=4f46e5" alt="PyPI version"></a>
-  <a href="https://github.com/cloverx-id/luminamoon/releases"><img src="https://img.shields.io/badge/pre--release-v2.1.4rc1-f59e0b" alt="Pre-release"></a>
+  <a href="https://github.com/cloverx-id/luminamoon/releases"><img src="https://img.shields.io/badge/pre--release-v2.1.4rc2-f59e0b" alt="Pre-release"></a>
   <a href="https://github.com/cloverx-id/luminamoon/actions/workflows/ci.yml"><img src="https://github.com/cloverx-id/luminamoon/actions/workflows/ci.yml/badge.svg" alt="CI Status"></a>
-  <a href="https://github.com/cloverx-id/luminamoon/blob/main/eval/LSE_Methodology.pdf"><img src="https://img.shields.io/badge/Eval_Methodology-PDF-b31b1b" alt="Eval Methodology"></a>
   <a href="https://cloverx-id.github.io/luminamoon/"><img src="https://img.shields.io/badge/docs-GitHub_Pages-06b6d4" alt="Documentation"></a>
   <a href="../faq/"><img src="https://img.shields.io/badge/Q%26A-FAQ-f59e0b" alt="Q&amp;A (FAQ)"></a>
   <a href="https://pypi.org/project/luminamoon/"><img src="https://img.shields.io/badge/python-3.10%20%E2%86%92%203.15t%20(free--threaded)-10b981" alt="Python Versions"></a>
   <a href="https://github.com/cloverx-id/luminamoon/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License"></a>
 </p>
 
-<p><strong>Loomy 2 (<code>luminamoon</code>)</strong> provides low-precision numerical optimization, rational neural network layers, and dataset text preprocessing utilities developed by <strong>Silver Moon (<a href="https://github.com/cloverxion">@cloverxion</a>)</strong> and <strong>Lumina Moon (<a href="https://github.com/cloverx-id">@cloverx-id</a>) contributors</strong>.</p>
+<p><strong>Loomy 2 (<code>luminamoon</code>)</strong> provides low-precision numerical optimization, neural network components, and dataset processing utilities in Rust and Python.</p>
+<blockquote>
+<p><strong>Documentation &amp; Branch Notice:</strong> The <code>main</code> branch tracks the latest release-line snapshot and may include an active release candidate (<code>rc</code>). For versioned documentation matching a specific release (such as <code>2.0</code>, <code>2.1</code>, or a temporary <code>2.x-rc</code> pre-release slot that folds into <code>2.x</code> once the stable release ships), open the <a href="https://cloverx-id.github.io/luminamoon/">GitHub Pages documentation</a> and select your version.</p>
+</blockquote>
 <p>Written in Rust and Python, it includes:</p>
 <h2 id="projects-components">Projects &amp; Components<a class="headerlink" href="#projects-components" title="Permanent link">&para;</a></h2>
 <table>
@@ -3012,14 +3041,14 @@
 <td style="text-align: left;"><strong>LuminaV Optimizer</strong></td>
 <td style="text-align: left;"><a href="../optimize/standalone_guide/"><code>optimizer/</code></a></td>
 <td style="text-align: left;"><code>Active</code> (<code>v2.1.4</code> / Math <code>v2.0.0</code>)</td>
-<td style="text-align: left;">LuminaV v2.0.0 optimizer with CPU SIMD (AVX-512/AVX2/NEON), optional CubeCL GPU backend, Triton AOT (266 ELF64 GPU binaries) / JIT kernels, Dual-Buffer CLM, Single-Buffer Triangle-Damped CLM (<code>buffer=1</code>), Triangle Family (<code>buffer="T1"</code>, <code>"T2"</code>), CWD, RTV, opt-in RPM (<code>momentum_type="rpm"</code>, pairwise Cayley rotation), configurable <code>bound_floor</code>, FSDP2/DTensor/HSDP sync, and MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding.</td>
+<td style="text-align: left;">LuminaV v2.0.0 optimizer with CPU SIMD (AVX-512/AVX2/NEON), optional CubeCL GPU backend, Triton AOT (266 ELF64 GPU binaries) / JIT kernels, Dual-Buffer CLM, Single-Buffer Triangle-Damped CLM (<code>buffer=1</code>), Buffer T (<code>buffer="T1"</code>, <code>"T2"</code>), CWD, RTV, opt-in RPM (<code>momentum_type="rpm"</code>, pairwise Cayley rotation), configurable <code>bound_floor</code>, FSDP2/DTensor/HSDP sync, and MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding.</td>
 <td style="text-align: left;"><a href="../optimize/standalone_guide/">Optimizer Guide</a></td>
 </tr>
 <tr>
 <td style="text-align: left;"><strong>Lumina Moon Data Engine</strong></td>
 <td style="text-align: left;"><a href="../dataloader/standalone_guide/"><code>data/</code></a></td>
 <td style="text-align: left;"><code>Active</code> (<code>v2.1.4</code>)</td>
-<td style="text-align: left;">Data pipeline and text preprocessing library: <code>DataPipeline</code>, <code>TokenBatch</code>, <code>SequencePacker</code>, AVX-512/AVX2/NEON SIMD normalization, <code>StringTensor</code> (Arrow PyCapsule + GPU buffers), Shannon entropy filtering, XXH3-128 WAL &amp; MinHash LSH deduplication, PII masking, <code>TokenRingBuffer</code>, and 256B <code>LMDL v2</code> Ping-Pong checkpoint recovery.</td>
+<td style="text-align: left;">Data pipeline and text preprocessing library: <code>DataPipeline</code>, <code>TokenBatch</code>, <code>SequencePacker</code>, AVX-512/AVX2/NEON SIMD normalization, <code>LuneString</code> (Arrow PyCapsule + GPU buffers), Shannon entropy filtering, XXH3-128 WAL &amp; MinHash LSH deduplication, PII masking, <code>TokenRingBuffer</code>, and 256B <code>LMDL v2</code> Ping-Pong checkpoint recovery.</td>
 <td style="text-align: left;"><a href="../dataloader/standalone_guide/">Data Engine Guide</a></td>
 </tr>
 <tr>
@@ -3044,11 +3073,11 @@
 <td style="text-align: left;"><a href="../">Docs Index</a></td>
 </tr>
 <tr>
-<td style="text-align: left;"><strong>Ra-Family Architecture</strong></td>
+<td style="text-align: left;"><strong>Neural Network Components</strong></td>
 <td style="text-align: left;"><a href="https://github.com/cloverx-id/luminamoon/tree/main/python/luminamoon/nn"><code>python/luminamoon/nn/</code></a></td>
 <td style="text-align: left;"><code>Active</code> (<code>v2.1.4</code>)</td>
-<td style="text-align: left;">Rational, <code>tanh</code>-free &amp; square-root-free neural layers (<code>RaNorm</code>, <code>RaBatchNorm2d</code>, <code>DynamicRaTanh</code>, <code>RaSwiGLU</code>, <code>RaAttention</code>, <code>LinearCrossEntropy</code>, <code>RaMoE</code>, and functional counterparts), plus PyTorch position, latent/slot attention, reversible blocks, and memory modules (<code>QRoPE</code>, <code>LatentKVAttention</code>, <code>ReversibleDKDBlock</code>, <code>ReversibleDKDStack</code>, <code>OrthogonalHub</code>, <code>TwoTierMemory</code>, <code>CausalMemoryTap</code>).</td>
-<td style="text-align: left;"><a href="../nn/">Ra-Family Guide</a></td>
+<td style="text-align: left;">Rational <code>Ra*</code> primitives (<code>RaNorm</code>, <code>DynamicRaTanh</code>, <code>RaSwiGLU</code>, <code>RaAttention</code>, <code>RaMoE</code>, and functional counterparts), <code>L1BatchNorm2d</code> (Wu et al. 2019), <code>LinearCrossEntropy</code>, plus PyTorch position, latent/slot attention, reversible blocks, and memory modules (<code>QRoPE</code>, <code>LatentKVAttention</code>, <code>ReversibleDKDBlock</code>, <code>ReversibleDKDStack</code>, <code>OrthogonalHub</code>, <code>TwoTierMemory</code>, <code>CausalMemoryTap</code>).</td>
+<td style="text-align: left;"><a href="../nn/">Neural Layers Guide</a></td>
 </tr>
 <tr>
 <td style="text-align: left;"><strong>Python Package &amp; CLI</strong></td>
@@ -3061,7 +3090,7 @@
 <td style="text-align: left;"><strong>Theoretical References</strong></td>
 <td style="text-align: left;"><a href="../references/"><code>references/</code></a></td>
 <td style="text-align: left;"><code>Active</code></td>
-<td style="text-align: left;">Comparison with prior work, mathematical formulas, component mapping, literature notes, and BibTeX citations for LuminaV, Ra-Family, and Data Engine.</td>
+<td style="text-align: left;">Comparison with prior work, mathematical formulas, component mapping, literature notes, and BibTeX citations for LuminaV, <code>luminamoon.nn</code>, and Data Engine.</td>
 <td style="text-align: left;"><a href="../references/">References Guide</a></td>
 </tr>
 </tbody>
@@ -3071,10 +3100,10 @@
 <p>Install the latest <code>2.1.x</code> release from PyPI. Python 3.10 remains supported through <code>2.0.x</code> and <code>2.1.x</code>, with support scheduled to end in <code>2.2.0</code>.</p>
 <blockquote>
 <p><strong>Full-Feature Dependencies:</strong> The base <code>luminamoon</code> package declares <code>dependencies = []</code> (Rust/Python core only). To use the full feature set (GPU Triton kernels, <code>torch.compile</code>, all <code>luminamoon.nn</code> layers, and <code>SequencePacker</code> in <code>luminamoon.data</code>), install with <code>numpy</code>, <code>torch</code>, and <code>triton</code> (<code>triton-windows</code> on Windows), for example via <code>pip install "luminamoon[all]"</code>.</p>
-<p><strong>Pre-Release (<code>2.1.4rc1</code>):</strong> To test the <code>2.1.4rc1</code> release candidate explicitly, run <code>pip install --pre --upgrade luminamoon==2.1.4rc1</code>.</p>
+<p><strong>Pre-Release (<code>2.1.4rc2</code>):</strong> To test the <code>2.1.4rc2</code> release candidate explicitly, run <code>pip install --pre --upgrade luminamoon==2.1.4rc2</code>.</p>
 </blockquote>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pip<span class="w"> </span>install<span class="w"> </span>luminamoon<span class="w">               </span><span class="c1"># Core Rust/Python package (no mandatory deps)</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"luminamoon[torch]"</span><span class="w">      </span><span class="c1"># PyTorch optimizer &amp; Ra-Family layers</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"luminamoon[torch]"</span><span class="w">      </span><span class="c1"># PyTorch optimizer &amp; neural network layers</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"luminamoon[numpy]"</span><span class="w">      </span><span class="c1"># Standalone NumPy &amp; DataPipeline packing</span>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"luminamoon[all]"</span><span class="w">        </span><span class="c1"># All optional extras (NumPy, PyTorch, Triton GPU, Arrow, Polars)</span>
 </span></code></pre></div>
@@ -3171,7 +3200,7 @@
 <td style="text-align: left;"><code>lam</code></td>
 <td style="text-align: left;"><code>float</code></td>
 <td style="text-align: left;"><code>0.3</code></td>
-<td style="text-align: left;">L1 residual damping weight (λ, practical range <code>0.1</code>–<code>0.3</code>) on <code>abs(d_t) = abs(g_t - m_{t-1})</code> in 1-Buffer Triangle-Damped CLM (<code>buffer=1</code>) and Triangle Family (<code>buffer="T1"</code>, <code>"T2"</code>), paired with the triangle-inequality upper bound <code>abs(w1 * m_{t-1} + w2 * g_t) &lt;= w1 * abs(m_{t-1}) + w2 * abs(g_t)</code> (split <code>0.5 * lam * abs(d_t) + 0.5 * lam * sigma_t</code> in <code>"T2"</code>).</td>
+<td style="text-align: left;">L1 residual damping weight (λ, practical range <code>0.1</code>–<code>0.3</code>) on <code>abs(d_t) = abs(g_t - m_{t-1})</code> in 1-Buffer Triangle-Damped CLM (<code>buffer=1</code>) and Buffer T (<code>buffer="T1"</code>, <code>"T2"</code>), paired with the triangle-inequality upper bound <code>abs(w1 * m_{t-1} + w2 * g_t) &lt;= w1 * abs(m_{t-1}) + w2 * abs(g_t)</code> (split <code>0.5 * lam * abs(d_t) + 0.5 * lam * sigma_t</code> in <code>"T2"</code>).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>cautious</code></td>
@@ -3189,7 +3218,7 @@
 <td style="text-align: left;"><code>buffer</code></td>
 <td style="text-align: left;"><code>int &#124; str</code></td>
 <td style="text-align: left;"><code>2</code></td>
-<td style="text-align: left;">State mode: <code>2</code> for 2-Buffer CLM, <code>1</code> for 1-Buffer Triangle-Damped CLM (<code>TD-CLM</code>, triangle-inequality upper bound + L1 residual damping, -50% state memory), <code>"T2"</code> (<code>"t2"</code>) for 2-Buffer Triangle Family (<code>tanh</code>-free), or <code>"T1"</code> (<code>"t1"</code>) for 1-Buffer Triangle Family (<code>tanh</code>-free, <code>sqrt</code>-free, -50% state memory).</td>
+<td style="text-align: left;">State mode: <code>2</code> for 2-Buffer CLM, <code>1</code> for 1-Buffer Triangle-Damped CLM (<code>TD-CLM</code>, triangle-inequality upper bound + L1 residual damping, -50% state memory), <code>"T2"</code> (<code>"t2"</code>) for 2-Buffer T (<code>T2</code>, <code>tanh</code>-free), or <code>"T1"</code> (<code>"t1"</code>) for 1-Buffer T (<code>T1</code>, <code>tanh</code>-free, <code>sqrt</code>-free, -50% state memory).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>stochastic_rounding</code></td>
@@ -3301,7 +3330,7 @@
 <li>
 <p><strong>LuminaV Algorithm Math Version (<code>v2.0.0</code>)</strong>:</p>
 <ul>
-<li>Tracks the optimizer mathematical specification (Dual-Buffer CLM, Single-Buffer TD-CLM, Triangle Family <code>T1</code>/<code>T2</code>, CWD, RTV, RPM, and MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding).</li>
+<li>Tracks the optimizer mathematical specification (Dual-Buffer CLM, Single-Buffer TD-CLM, Buffer T <code>T1</code>/<code>T2</code>, CWD, RTV, RPM, and MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding).</li>
 <li>Exposed read-only via <code>LuminaV.MATH_VERSION</code> and <code>LuminaV.get_math_version()</code>.</li>
 <li>See <a href="../changelogs/LUMINAV_ALGORITHM_CHANGELOG/"><code>changelogs/LUMINAV_ALGORITHM_CHANGELOG.md</code></a>.</li>
 </ul>
@@ -3309,7 +3338,7 @@
 <li>
 <p><strong>API 2.0 Stability &amp; Deprecation Policy</strong>:</p>
 <ul>
-<li>Starting from <code>2.0.0</code>, public interfaces (<code>LuminaV</code>, <code>luminamoon.nn</code>, <code>luminamoon.data</code>, and <code>luminamoon.cli</code>) keep backward compatibility across <code>2.x.y</code> releases; any deprecated public symbol or parameter emits an explicit <code>DeprecationWarning</code> and remains supported for <strong>5 to 8 minor releases (<code>2.&lt;minor&gt;.x</code>)</strong> before removal.</li>
+<li>Starting from <code>2.0.0</code>, public interfaces (<code>LuminaV</code>, <code>luminamoon.nn</code>, <code>luminamoon.data</code>, and <code>luminamoon.cli</code>) keep backward compatibility across <code>2.x.y</code> releases; any deprecated public symbol or parameter emits an explicit <code>DeprecationWarning</code> and remains supported for <strong>at least 3 minor releases (<code>2.&lt;minor&gt;.x</code>)</strong> before removal.</li>
 <li>See <a href="../en/03_configuration_api/#api-20-stability-and-deprecation-policy"><code>docs/en/03_configuration_api.md</code></a>.</li>
 </ul>
 </li>
@@ -3357,8 +3386,8 @@
 </span><span id="__span-5-25"><a id="__codelineno-5-25" name="__codelineno-5-25" href="#__codelineno-5-25"></a>    <span class="c1"># Forward / backward / optimizer.step() ...</span>
 </span><span id="__span-5-26"><a id="__codelineno-5-26" name="__codelineno-5-26" href="#__codelineno-5-26"></a>    <span class="n">pipe</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>                         <span class="c1"># Saves consumed document positions atomically</span>
 </span></code></pre></div>
-<p>For lower-level <code>FusedPipeline</code>, <code>StringTensor</code> (Arrow PyCapsule + GPU buffers), <code>SequencePacker</code>, <code>TokenRingBuffer</code>, and <code>ResumablePipeline</code>, see the <a href="../dataloader/standalone_guide/">Data Engine Guide</a>.</p>
-<h3 id="basic-usage-ra-family-rational-neural-architecture">Basic Usage (Ra-Family Rational Neural Architecture)<a class="headerlink" href="#basic-usage-ra-family-rational-neural-architecture" title="Permanent link">&para;</a></h3>
+<p>For lower-level <code>FusedPipeline</code>, <code>LuneString</code> (Arrow PyCapsule + GPU buffers), <code>SequencePacker</code>, <code>TokenRingBuffer</code>, and <code>ResumablePipeline</code>, see the <a href="../dataloader/standalone_guide/">Data Engine Guide</a>.</p>
+<h3 id="basic-usage-neural-network-components">Basic Usage (Neural Network Components)<a class="headerlink" href="#basic-usage-neural-network-components" title="Permanent link">&para;</a></h3>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
 </span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.nn</span><span class="w"> </span><span class="kn">import</span> <span class="n">RaNorm</span><span class="p">,</span> <span class="n">RaSwiGLU</span><span class="p">,</span> <span class="n">RaAttention</span>
 </span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>
@@ -3375,7 +3404,7 @@
 </span><span id="__span-6-14"><a id="__codelineno-6-14" name="__codelineno-6-14" href="#__codelineno-6-14"></a><span class="n">attn</span> <span class="o">=</span> <span class="n">RaAttention</span><span class="p">(</span><span class="n">dim</span><span class="o">=</span><span class="mi">512</span><span class="p">,</span> <span class="n">num_heads</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span> <span class="n">qk_norm</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">is_causal</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </span><span id="__span-6-15"><a id="__codelineno-6-15" name="__codelineno-6-15" href="#__codelineno-6-15"></a><span class="n">out</span> <span class="o">=</span> <span class="n">attn</span><span class="p">(</span><span class="n">x_norm</span><span class="p">)</span>
 </span></code></pre></div>
-<p>For architecture details, <code>Conv2d</code> parameter folding, reversible/latent/memory modules, and standalone NumPy usage, see the <a href="../nn/">Ra-Family Guide</a>.</p>
+<p>For architecture details, <code>Conv2d</code> parameter folding, reversible/latent/memory modules, and standalone NumPy usage, see the <a href="../nn/">Neural Layers Guide</a>.</p>
 <h2 id="verification-cicd">Verification &amp; CI/CD<a class="headerlink" href="#verification-cicd" title="Permanent link">&para;</a></h2>
 <p>All pull requests and releases are tested across Linux, Windows, and macOS:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="c1"># Run static analysis across the Rust workspace</span>
@@ -3413,7 +3442,7 @@
 <p>To cite this repository in academic work:</p>
 <div class="language-bibtex highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="nc">@misc</span><span class="p">{</span><span class="nl">loomy2026</span><span class="p">,</span>
 </span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="w">  </span><span class="na">author</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s">{Silver Moon and {Lumina Moon contributors}}</span><span class="p">,</span>
-</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="w">  </span><span class="na">title</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s">{Loomy 2: Low-Precision Numerical Optimization, Rational Neural Architecture, and Data Processing Repository}</span><span class="p">,</span>
+</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="w">  </span><span class="na">title</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s">{Loomy 2: Low-Precision Numerical Optimization, Neural Network Components, and Data Processing Repository}</span><span class="p">,</span>
 </span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="w">  </span><span class="na">year</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s">{2026}</span><span class="p">,</span>
 </span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="w">  </span><span class="na">publisher</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s">{GitHub}</span><span class="p">,</span>
 </span><span id="__span-8-6"><a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a><span class="w">  </span><span class="na">howpublished</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s">{\url{https://github.com/cloverx-id/luminamoon}}</span><span class="p">,</span>

@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Triangle Family), Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
+        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Buffer T), Neural Network Components (including rational Ra* primitives), SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
       
       
         <meta name="author" content="Silver Moon (@cloverxion) & Lumina Moon (@cloverx-id)">
@@ -33,7 +33,7 @@
     
     
       
-        <title>StringTensor: Concept & Benchmarks - Loomy 2 (luminamoon)</title>
+        <title>LuneString: Concept & Benchmarks - Loomy 2 (luminamoon)</title>
       
     
     
@@ -303,7 +303,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              StringTensor: Concept & Benchmarks
+              LuneString: Concept & Benchmarks
             
           </span>
         </div>
@@ -450,7 +450,7 @@
         <a href="../../nn/" class="md-tabs__link">
           
   
-  Ra-Family
+  Neural Layers
 
         </a>
       </li>
@@ -918,6 +918,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../en/08_naming_and_attribution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  08. Naming & Attribution
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -1254,7 +1281,7 @@
   <span class="md-ellipsis">
     
   
-  Ra-Family
+  Neural Layers
 
     
   </span>
@@ -1270,7 +1297,7 @@
               <span class="md-nav__icon md-icon"></span>
               
   
-  Ra-Family
+  Neural Layers
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
@@ -1495,7 +1522,7 @@
   <span class="md-ellipsis">
     
   
-  StringTensor: Concept & Benchmarks
+  LuneString: Concept & Benchmarks
 
     
   </span>
@@ -1512,7 +1539,7 @@
   <span class="md-ellipsis">
     
   
-  StringTensor: Concept & Benchmarks
+  LuneString: Concept & Benchmarks
 
     
   </span>
@@ -1538,10 +1565,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#1-what-stringtensor-is-and-why-it-exists" class="md-nav__link">
+  <a href="#1-what-lunestring-is-and-why-it-exists" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        1. What <code>StringTensor</code> Is (and Why It Exists)
+        1. What <code>LuneString</code> Is (and Why It Exists)
       </span>
     </span>
   </a>
@@ -1561,10 +1588,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#why-name-it-stringtensor" class="md-nav__link">
+  <a href="#why-it-was-originally-named-stringtensor-and-renamed-to-lunestring" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Why Name It <code>StringTensor</code>?
+        Why It Was Originally Named <code>StringTensor</code> (and Renamed to <code>LuneString</code>)
       </span>
     </span>
   </a>
@@ -1677,10 +1704,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#5-practical-usage-when-to-use-stringtensor" class="md-nav__link">
+  <a href="#5-practical-usage-when-to-use-lunestring" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        5. Practical Usage &amp; When to Use <code>StringTensor</code>
+        5. Practical Usage &amp; When to Use <code>LuneString</code>
       </span>
     </span>
   </a>
@@ -1829,7 +1856,7 @@
   <span class="md-ellipsis">
     
   
-  05. StringTensor, Packing & Pipelines
+  05. LuneString, Packing & Pipelines
 
     
   </span>
@@ -2772,10 +2799,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#1-what-stringtensor-is-and-why-it-exists" class="md-nav__link">
+  <a href="#1-what-lunestring-is-and-why-it-exists" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        1. What <code>StringTensor</code> Is (and Why It Exists)
+        1. What <code>LuneString</code> Is (and Why It Exists)
       </span>
     </span>
   </a>
@@ -2795,10 +2822,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#why-name-it-stringtensor" class="md-nav__link">
+  <a href="#why-it-was-originally-named-stringtensor-and-renamed-to-lunestring" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Why Name It <code>StringTensor</code>?
+        Why It Was Originally Named <code>StringTensor</code> (and Renamed to <code>LuneString</code>)
       </span>
     </span>
   </a>
@@ -2911,10 +2938,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#5-practical-usage-when-to-use-stringtensor" class="md-nav__link">
+  <a href="#5-practical-usage-when-to-use-lunestring" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        5. Practical Usage &amp; When to Use <code>StringTensor</code>
+        5. Practical Usage &amp; When to Use <code>LuneString</code>
       </span>
     </span>
   </a>
@@ -3005,27 +3032,30 @@
   
 
 
-<h1 id="stringtensor-concept-origins-v213-vs-v214-data-benchmarks">StringTensor: Concept, Origins &amp; v2.1.3 vs v2.1.4 Data Benchmarks<a class="headerlink" href="#stringtensor-concept-origins-v213-vs-v214-data-benchmarks" title="Permanent link">&para;</a></h1>
-<p><code>StringTensor</code> is the Rust-backed text batch container in <code>luminamoon.data</code> (<a href="https://github.com/cloverx-id/luminamoon/blob/main/data/src/string_tensor.rs"><code>data/src/string_tensor.rs</code></a>). It stores variable-length UTF-8 strings in flat, contiguous memory so cleaning, quality filtering, deduplication, columnar export, and tensor handoff can run without repeatedly allocating Python <code>str</code> objects or holding the GIL.</p>
-<p>This page explains what <code>StringTensor</code> is, where its design and name come from, how it works internally, and how the <code>v2.1.4rc1</code> <code>luminamoon.data</code> pipeline compares against <code>v2.1.3</code>.</p>
+<h1 id="stringtensor-now-lunestring-concept-origins-v213-vs-v214-data-benchmarks">StringTensor (now <code>LuneString</code>): Concept, Origins &amp; v2.1.3 vs v2.1.4 Data Benchmarks<a class="headerlink" href="#stringtensor-now-lunestring-concept-origins-v213-vs-v214-data-benchmarks" title="Permanent link">&para;</a></h1>
+<blockquote>
+<p><strong>Naming Update:</strong> This container is now named <strong><code>LuneString</code></strong> (see <a href="../../en/08_naming_and_attribution/">08. Naming &amp; Attribution</a>). <code>StringTensor</code> remains available as a deprecated alias through <code>2.5.0</code> (minimum 3-minor compatibility window). The <code>v2.1.3</code> vs <code>v2.1.4rc1</code> benchmark tables and diagrams below retain the original <code>StringTensor</code> label used when those measurements were recorded.</p>
+</blockquote>
+<p><code>LuneString</code> (formerly <code>StringTensor</code>) is the Rust-backed text batch container in <code>luminamoon.data</code> (<a href="https://github.com/cloverx-id/luminamoon/blob/main/data/src/string_tensor.rs"><code>data/src/string_tensor.rs</code></a>). It stores variable-length UTF-8 strings in flat, contiguous memory so cleaning, quality filtering, deduplication, columnar export, and tensor handoff can run without repeatedly allocating Python <code>str</code> objects or holding the GIL.</p>
+<p>This page explains what <code>LuneString</code> (formerly <code>StringTensor</code>) is, where its design and original name came from, how it works internally, and how the <code>v2.1.4rc1</code> <code>luminamoon.data</code> pipeline compares against <code>v2.1.3</code>.</p>
 <hr />
-<h2 id="1-what-stringtensor-is-and-why-it-exists">1. What <code>StringTensor</code> Is (and Why It Exists)<a class="headerlink" href="#1-what-stringtensor-is-and-why-it-exists" title="Permanent link">&para;</a></h2>
+<h2 id="1-what-lunestring-is-and-why-it-exists">1. What <code>LuneString</code> Is (and Why It Exists)<a class="headerlink" href="#1-what-lunestring-is-and-why-it-exists" title="Permanent link">&para;</a></h2>
 <p>In standard Python data pipelines, a batch of 4,000 text documents is passed around as a <code>list[str]</code>. Each element is a separate heap-allocated <code>PyUnicodeObject</code> with its own reference count, object header, and memory address. When that list crosses the Python-to-Rust boundary repeatedly across stages (cleaning, quality filtering, MinHash deduplication, serialization), the runtime pays three recurring costs:</p>
 <ol>
 <li><strong>Pointer chasing</strong>: CPU caches miss while following scattered heap pointers for every string.</li>
-<li><strong>Repeated FFI marshalling</strong>: Converting <code>list[str]</code> into Rust <code>&amp;str</code> slices and reconstructing new Python <code>str</code> objects at the end of every stage consumes a large share of total wall time.</li>
+<li><strong>Repeated Python-to-Rust conversion</strong>: Converting <code>list[str]</code> into Rust <code>&amp;str</code> slices and reconstructing new Python <code>str</code> objects at the end of every stage consumes a large share of total wall time.</li>
 <li><strong>GIL contention</strong>: Building or destroying thousands of Python <code>str</code> objects requires holding the Global Interpreter Lock (on GIL-enabled CPython builds).</li>
 </ol>
-<p><code>StringTensor</code> keeps the entire batch inside Rust-managed contiguous byte pools and passes a lightweight handle between <code>luminamoon.data</code> stages. Python code can still convert to <code>list[str]</code> when needed, but multi-stage curation pipelines stay in contiguous memory end to end.</p>
+<p><code>LuneString</code> keeps the entire batch inside Rust-managed contiguous byte pools and passes a lightweight handle between <code>luminamoon.data</code> stages. Python code can still convert to <code>list[str]</code> when needed, but multi-stage curation pipelines stay in contiguous memory end to end.</p>
 <hr />
 <h2 id="2-where-the-idea-and-name-come-from">2. Where the Idea and Name Come From<a class="headerlink" href="#2-where-the-idea-and-name-come-from" title="Permanent link">&para;</a></h2>
-<p><code>StringTensor</code> combines two established memory layouts from data engineering and machine learning systems:</p>
+<p><code>LuneString</code> combines two established memory layouts from data engineering and machine learning systems:</p>
 <table>
 <thead>
 <tr>
 <th style="text-align: left;">Inspiration</th>
 <th style="text-align: left;">Origin Ecosystem</th>
-<th style="text-align: left;">Role in <code>StringTensor</code></th>
+<th style="text-align: left;">Role in <code>LuneString</code></th>
 </tr>
 </thead>
 <tbody>
@@ -3041,19 +3071,14 @@
 </tr>
 </tbody>
 </table>
-<h3 id="why-name-it-stringtensor">Why Name It <code>StringTensor</code>?<a class="headerlink" href="#why-name-it-stringtensor" title="Permanent link">&para;</a></h3>
-<p>In mathematics and classic PyTorch usage, a <em>tensor</em> usually means a fixed-shape, rectangular grid of numbers (such as <code>float32[B, H, W]</code>), whereas text documents have variable lengths (<em>ragged</em> or <em>jagged</em> shapes). Data-frame libraries therefore call similar structures <code>StringArray</code>, <code>StringViewArray</code>, or <code>StringColumn</code>.</p>
-<p><code>luminamoon.data</code> uses the name <strong><code>StringTensor</code></strong> for two practical reasons:</p>
-<ol>
-<li><strong>Mental model for PyTorch users</strong>: The name signals that a text batch is stored in a flat, contiguous, tensor-style buffer designed to feed ML training loops rather than a heap-heavy Python <code>list[str]</code>.</li>
-<li><strong>Consistency with ML batch containers</strong>: Its <code>offsets + payload</code> view maps directly onto <code>torch.Tensor</code> (<code>int32</code> offsets + <code>uint8</code> bytes) and mirrors PyTorch's ragged/nested tensor model.</li>
-</ol>
-<p>To keep expectations clear: <code>StringTensor</code> is a ragged UTF-8 byte container with Arrow <code>Utf8View</code> and contiguous buffer views, not a fixed-shape numeric tensor supporting matrix arithmetic.</p>
+<h3 id="why-it-was-originally-named-stringtensor-and-renamed-to-lunestring">Why It Was Originally Named <code>StringTensor</code> (and Renamed to <code>LuneString</code>)<a class="headerlink" href="#why-it-was-originally-named-stringtensor-and-renamed-to-lunestring" title="Permanent link">&para;</a></h3>
+<p>In mathematics and classic PyTorch usage, a <em>tensor</em> usually means a fixed-shape, rectangular grid of numbers (such as <code>float32[B, H, W]</code>), whereas text documents have variable lengths. The container was originally named <strong><code>StringTensor</code></strong> to signal a flat, contiguous ML batch buffer whose <code>offsets + payload</code> view maps directly onto <code>torch.Tensor</code>.</p>
+<p>To avoid framing variable-length UTF-8 strings as a numeric tensor and to unify text, image, and binary storage under one family (<code>.lune</code>, <code>LuneString</code>, <code>LuneImage</code>), the primary name was updated to <strong><code>LuneString</code></strong> (with <code>StringTensor</code> kept as a deprecated alias through <code>2.5.0</code>). <code>LuneString</code> is a container for variable-length UTF-8 strings with Arrow <code>Utf8View</code> and contiguous buffer views, not a fixed-shape numeric tensor supporting matrix arithmetic.</p>
 <hr />
 <h2 id="3-how-it-works-internally">3. How It Works Internally<a class="headerlink" href="#3-how-it-works-internally" title="Permanent link">&para;</a></h2>
 <p><img alt="StringTensor dual-layout memory architecture" src="../../assets/string_tensor_architecture.svg" /></p>
 <h3 id="31-cpu-layout-stringview16">3.1 CPU Layout: <code>StringView16</code><a class="headerlink" href="#31-cpu-layout-stringview16" title="Permanent link">&para;</a></h3>
-<p>Each entry in <code>StringTensor</code> is a 16-byte <code>#[repr(C)]</code> struct binary-compatible with Apache Arrow <code>Utf8View</code>:</p>
+<p>Each entry in <code>LuneString</code> is a 16-byte <code>#[repr(C)]</code> struct binary-compatible with Apache Arrow <code>Utf8View</code>:</p>
 <div class="language-rust highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="cp">#[repr(C)]</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="cp">#[derive(Clone, Copy, Debug, PartialEq, Eq)]</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="k">pub</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">StringView16</span><span class="w"> </span><span class="p">{</span>
@@ -3072,9 +3097,9 @@
 </ul>
 <h3 id="32-zero-copy-interoperability">3.2 Zero-Copy Interoperability<a class="headerlink" href="#32-zero-copy-interoperability" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong>Apache Arrow &amp; Polars</strong>: <code>StringTensor</code> implements <code>__arrow_c_schema__()</code> and <code>__arrow_c_array__()</code> (the Arrow C-Data Interface PyCapsule protocol), allowing <code>to_arrow()</code> and <code>to_polars()</code> to exchange <code>Utf8View</code> arrays across the Rust-to-Python boundary without materializing Python <code>str</code> objects.</li>
+<li><strong>Apache Arrow &amp; Polars</strong>: <code>LuneString</code> implements <code>__arrow_c_schema__()</code> and <code>__arrow_c_array__()</code> (the Arrow C-Data Interface PyCapsule protocol), allowing <code>to_arrow()</code> and <code>to_polars()</code> to exchange <code>Utf8View</code> arrays across the Rust-to-Python boundary without materializing Python <code>str</code> objects.</li>
 <li><strong>NumPy &amp; PyTorch</strong>: <code>to_gpu_buffers()</code> emits <code>(offsets_bytes, payload_bytes)</code> where <code>offsets</code> is a <code>uint32</code> array of length <span class="arithmatex">\(N + 1\)</span> and <code>payload</code> is a flat <code>uint8</code> UTF-8 buffer. <code>to_numpy_gpu()</code> and <code>to_torch_gpu(device=...)</code> expose those buffers directly as NumPy arrays or PyTorch tensors (<code>torch.int32</code> offsets + <code>torch.uint8</code> payload).</li>
-<li><strong>Zero-Copy Curation Stages (<code>v2.1.4rc1+</code>)</strong>: <code>FusedPipeline</code> / <code>fused_process_batch</code>, <code>QualityFilter.filter_batch</code>, <code>QualityFilter.filter_flags</code>, and <code>MinHashDeduplicator.filter_batch</code> accept and return <code>StringTensor</code> directly while releasing the GIL (<code>py.detach()</code>) and processing in parallel with Rayon.</li>
+<li><strong>Zero-Copy Curation Stages (<code>v2.1.4+</code>)</strong>: <code>FusedPipeline</code> / <code>fused_process_batch</code>, <code>QualityFilter.filter_batch</code>, <code>QualityFilter.filter_flags</code>, and <code>MinHashDeduplicator.filter_batch</code> accept and return <code>LuneString</code> directly while releasing the GIL (<code>py.detach()</code>) and processing in parallel with Rayon.</li>
 </ul>
 <hr />
 <h2 id="4-v213-vs-v214-214rc1-luminamoondata-benchmarks">4. <code>v2.1.3</code> vs <code>v2.1.4</code> (<code>2.1.4rc1</code>) <code>luminamoon.data</code> Benchmarks<a class="headerlink" href="#4-v213-vs-v214-214rc1-luminamoondata-benchmarks" title="Permanent link">&para;</a></h2>
@@ -3259,15 +3284,15 @@
 </table>
 <h3 id="why-v214rc1-is-faster">Why <code>v2.1.4rc1</code> Is Faster<a class="headerlink" href="#why-v214rc1-is-faster" title="Permanent link">&para;</a></h3>
 <ol>
-<li><strong>Zero-copy <code>StringTensor</code> handoff</strong>: Eliminates repeated <code>list[str]</code> ↔ Rust FFI marshalling between <code>FusedPipeline</code> (<code>fused_process_batch</code>), <code>QualityFilter</code>, and <code>MinHashDeduplicator</code> while releasing the GIL (<code>py.detach()</code>).</li>
+<li><strong>Zero-copy <code>StringTensor</code> (<code>LuneString</code>) handoff</strong>: Eliminates repeated conversion between <code>list[str]</code> and Rust across <code>FusedPipeline</code> (<code>fused_process_batch</code>), <code>QualityFilter</code>, and <code>MinHashDeduplicator</code> while releasing the GIL (<code>py.detach()</code>).</li>
 <li><strong><code>MinHashDeduplicator</code> (<span class="arithmatex">\(O(L \cdot P) \to O(L + P)\)</span>)</strong>: Replaced per-shingle full permutation sweeps with Densified One-Permutation Hashing and parallel per-band LSH probing/insertion using <code>IdentityU64Hasher</code>.</li>
 <li><strong><code>QualityFilter</code> single-pass ASCII fusion</strong>: Merged ASCII character statistics into one byte pass with a stack-backed streaming 64-bit trigram repetition tracker (promoting to <code>HashSet&lt;u64&gt;</code> only above 256 unique trigrams).</li>
 <li><strong><code>SequencePacker</code> NumPy + <code>deque</code> storage</strong>: Replaced Python list front-slicing with 1D <code>int64</code>/<code>bool</code> NumPy arrays and <code>collections.deque</code>, and skipped unused <code>snapshot_state()</code> serialization inside <code>pop_ready_batches</code> and <code>flush</code>.</li>
 <li><strong>Unchanged / bandwidth-bound stages</strong>: <code>StreamDeduplicator</code> (<code>list[str]</code>) and <code>StringTensor.hash_all</code> (<code>XXH3-64</code>) already operate near FFI and L3/DRAM bandwidth limits on <code>v2.1.3</code>, so <code>v2.1.4rc1</code> stays within normal run-to-run variance on those workloads.</li>
 </ol>
 <hr />
-<h2 id="5-practical-usage-when-to-use-stringtensor">5. Practical Usage &amp; When to Use <code>StringTensor</code><a class="headerlink" href="#5-practical-usage-when-to-use-stringtensor" title="Permanent link">&para;</a></h2>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">MinHashDeduplicator</span><span class="p">,</span> <span class="n">QualityFilter</span><span class="p">,</span> <span class="n">StringTensor</span>
+<h2 id="5-practical-usage-when-to-use-lunestring">5. Practical Usage &amp; When to Use <code>LuneString</code><a class="headerlink" href="#5-practical-usage-when-to-use-lunestring" title="Permanent link">&para;</a></h2>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">LuneString</span><span class="p">,</span> <span class="n">MinHashDeduplicator</span><span class="p">,</span> <span class="n">QualityFilter</span>
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">docs</span> <span class="o">=</span> <span class="p">[</span>
 </span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>    <span class="s2">"Lumina Moon processes contiguous UTF-8 batches in Rust."</span><span class="p">,</span>
@@ -3276,7 +3301,7 @@
 </span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="p">]</span>
 </span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a>
 </span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="c1"># Build once in contiguous Rust memory</span>
-</span><span id="__span-1-10"><a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="n">st</span> <span class="o">=</span> <span class="n">StringTensor</span><span class="o">.</span><span class="n">from_list</span><span class="p">(</span><span class="n">docs</span><span class="p">)</span>
+</span><span id="__span-1-10"><a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="n">st</span> <span class="o">=</span> <span class="n">LuneString</span><span class="o">.</span><span class="n">from_list</span><span class="p">(</span><span class="n">docs</span><span class="p">)</span>
 </span><span id="__span-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a>
 </span><span id="__span-1-12"><a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="c1"># Run Rust curation stages without round-tripping through Python list[str]</span>
 </span><span id="__span-1-13"><a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a><span class="n">qf</span> <span class="o">=</span> <span class="n">QualityFilter</span><span class="p">()</span>
@@ -3302,12 +3327,12 @@
 <tbody>
 <tr>
 <td style="text-align: left;">Multi-stage Rust curation (<code>FusedPipeline</code> -&gt; <code>QualityFilter</code> -&gt; <code>MinHashDeduplicator</code>)</td>
-<td style="text-align: left;"><code>StringTensor</code></td>
+<td style="text-align: left;"><code>LuneString</code></td>
 <td style="text-align: left;">Eliminates repeated Python <code>str</code> allocation and FFI conversion between stages.</td>
 </tr>
 <tr>
 <td style="text-align: left;">Passing batches to PyArrow, Polars, Parquet, or flat <code>uint8</code> tensor buffers</td>
-<td style="text-align: left;"><code>StringTensor</code></td>
+<td style="text-align: left;"><code>LuneString</code></td>
 <td style="text-align: left;">Uses Arrow PyCapsule export or contiguous <code>(offsets, payload)</code> buffers directly.</td>
 </tr>
 <tr>
@@ -3320,9 +3345,9 @@
 <hr />
 <h2 id="related-documentation">Related Documentation<a class="headerlink" href="#related-documentation" title="Permanent link">&para;</a></h2>
 <ul>
-<li><a href="../preram/">05. StringTensor, Packing &amp; Pipelines</a></li>
+<li><a href="../preram/">05. LuneString, Packing &amp; Pipelines</a></li>
 <li><a href="../">Data Engine Architecture Index</a></li>
-<li><a href="../../changelogs/SOFTWARE_CHANGELOG/">Software Release Changelog (<code>2.1.4rc1</code> &amp; <code>2.1.3</code>)</a></li>
+<li><a href="../../changelogs/SOFTWARE_CHANGELOG/">Software Release Changelog (<code>2.1.4rc2</code> &amp; <code>2.1.3</code>)</a></li>
 </ul>
 
 

@@ -651,7 +651,7 @@
       whenTitle: "Precision Choice",
       when: "Leave precision up to your training setup: run FP32, cast to BF16/FP16 paired with LuminaV(master_weights='none' | 'semi' | 'full'), or optionally wrap linear layers with luminamoon.experimental.nn.PrecisionWrapper.",
       notes: [
-        "All Ra-family layers (RaNorm, QRoPE, OrthogonalHub, LinearCrossEntropy) run cleanly across FP32, BF16, and FP16.",
+        "All luminamoon.nn layers (RaNorm, QRoPE, OrthogonalHub, LinearCrossEntropy) run cleanly across FP32, BF16, and FP16.",
         "LuminaV exposes master_weights='none' | 'semi' | 'full' so parameter precision stays configurable per run.",
         "Optional experimental wrap_scale_resilient(model, mode='auto' | 'fp16_e8m0') or PrecisionWrapper lives in luminamoon.experimental.nn (PrecisionWrapper exposes the wrapped model at model.module).",
         "Detach past_chunks (past_chunks = h_prev.detach()) between sequential chunks for truncated BPTT."

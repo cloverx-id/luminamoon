@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Triangle Family), Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
+        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Buffer T), Neural Network Components (including rational Ra* primitives), SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
       
       
         <meta name="author" content="Silver Moon (@cloverxion) & Lumina Moon (@cloverx-id)">
@@ -450,7 +450,7 @@
         <a href="../nn/" class="md-tabs__link">
           
   
-  Ra-Family
+  Neural Layers
 
         </a>
       </li>
@@ -918,6 +918,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/08_naming_and_attribution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  08. Naming & Attribution
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -1254,7 +1281,7 @@
   <span class="md-ellipsis">
     
   
-  Ra-Family
+  Neural Layers
 
     
   </span>
@@ -1270,7 +1297,7 @@
               <span class="md-nav__icon md-icon"></span>
               
   
-  Ra-Family
+  Neural Layers
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
@@ -1481,7 +1508,7 @@
   <span class="md-ellipsis">
     
   
-  StringTensor: Concept & Benchmarks
+  LuneString: Concept & Benchmarks
 
     
   </span>
@@ -1616,7 +1643,7 @@
   <span class="md-ellipsis">
     
   
-  05. StringTensor, Packing & Pipelines
+  05. LuneString, Packing & Pipelines
 
     
   </span>
@@ -2121,10 +2148,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#35-luminav-optimizer-clm-td-clm-and-triangle-family" class="md-nav__link">
+  <a href="#35-luminav-optimizer-clm-td-clm-and-buffer-t-t1-t2" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        3.5 LuminaV Optimizer: CLM, TD-CLM, and Triangle Family
+        3.5 LuminaV Optimizer: CLM, TD-CLM, and Buffer T (<code>T1</code> / <code>T2</code>)
       </span>
     </span>
   </a>
@@ -2939,10 +2966,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#35-luminav-optimizer-clm-td-clm-and-triangle-family" class="md-nav__link">
+  <a href="#35-luminav-optimizer-clm-td-clm-and-buffer-t-t1-t2" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        3.5 LuminaV Optimizer: CLM, TD-CLM, and Triangle Family
+        3.5 LuminaV Optimizer: CLM, TD-CLM, and Buffer T (<code>T1</code> / <code>T2</code>)
       </span>
     </span>
   </a>
@@ -3050,7 +3077,7 @@
 
 
 <h1 id="theoretical-references-architectural-positioning">Theoretical References &amp; Architectural Positioning<a class="headerlink" href="#theoretical-references-architectural-positioning" title="Permanent link">&para;</a></h1>
-<p>This document explains how <code>luminamoon</code> (<code>v2.1.4</code>, LuminaV Math <code>v2.0.0</code>) differs from prior implementations across <code>luminamoon.nn</code>, <code>luminamoon.optimizer</code>, and <code>luminamoon.data</code>, maps each component to its mathematical basis and primary literature, and records current scope and limitations.</p>
+<p>This document explains how <code>luminamoon</code> (<code>v2.1.4</code>, LuminaV Math <code>v2.0.0</code>) differs from prior implementations across <code>luminamoon.nn</code>, <code>luminamoon.optimizer</code>, and <code>luminamoon.data</code>, maps each component to its mathematical basis and primary literature, and records current scope and limitations. For the rationale behind public API names and deprecations, see <a href="../en/08_naming_and_attribution/">08. Naming &amp; Attribution</a>.</p>
 <hr />
 <h2 id="1-architectural-positioning-differences-from-prior-work">1. Architectural Positioning &amp; Differences from Prior Work<a class="headerlink" href="#1-architectural-positioning-differences-from-prior-work" title="Permanent link">&para;</a></h2>
 <p>Modern LLM training stacks face four coupled bottlenecks documented in 2024–2026 literature:</p>
@@ -3073,7 +3100,7 @@
 </thead>
 <tbody>
 <tr>
-<td style="text-align: left;"><strong>1. Rational Layers (<code>Ra-Family</code>)</strong></td>
+<td style="text-align: left;"><strong>1. Rational <code>Ra*</code> Primitives (<code>luminamoon.nn</code>)</strong></td>
 <td style="text-align: left;"><code>FlashAttention-4</code> emulates <code>exp</code> on FMA units; <code>DyT</code> / <code>Derf</code> drop scale invariance and tune <span class="arithmatex">\(\alpha_0\)</span>; adaptive rationals (<code>PAU</code> / Tang &amp; Townsend, ICML 2026) interact with normalization; <code>Saratchandran et al.</code> use unnormalized <span class="arithmatex">\(\frac{1}{\sqrt{N}}x^3\)</span>; <code>AdaSplash</code> runs 3-iteration Halley-bisection.</td>
 <td style="text-align: left;">Uses <strong>fixed-shape / single-anchor</strong> rational kernels across norm (<code>RaNorm</code>, scale-homogeneous as <span class="arithmatex">\(\epsilon \to 0\)</span>, no <code>sqrt</code>), FFNs (<code>RaSwiGLU</code>/<code>RaGLU</code>, no <code>exp</code>), norm-free <code>DynamicRaTanh</code>, and attention (<code>ra_softmax</code>, <strong>0-iteration closed-form compact support</strong> <span class="arithmatex">\(\Delta _ {ij} \ge 16\)</span>). Preserves non-negativity, row normalization, and deterministic Frobenius bound without trainable rational polynomial coefficients.</td>
 <td style="text-align: left;"><code>ra_attention</code> skips fully zero <span class="arithmatex">\(V\)</span> tiles in forward; an opt-in forward-to-backward <code>block_mask</code> exists (<code>return_block_mask=False</code> by default) because per-tile branching slows dense backward passes. Comparative training benchmarks against external baselines are not published in this release.</td>
@@ -3093,7 +3120,7 @@
 <tr>
 <td style="text-align: left;"><strong>4. Streaming Data Engine</strong></td>
 <td style="text-align: left;"><code>FineWeb</code> runs offline cluster stages; <code>Best-Fit Packing</code> (ICML 2024) packs offline corpus batches; <code>Umbra</code>/<code>Velox</code> 16B <code>StringView</code> lives in SQL engines.</td>
-<td style="text-align: left;">Unifies SIMD cleaning, Shannon/trigram filtering, <code>XXH3-128</code> dedup, Densified One-Permutation Hashing MinHash LSH (Shrivastava, ICML 2017; Broder, 1997), PII masking, 16B Arrow <code>Utf8View</code> PyCapsule <code>StringTensor</code>, and streaming Best-Fit <code>SequencePacker</code> behind one <code>DataPipeline</code> with <strong>atomic commit-boundary crash/resume</strong> (<code>emitted_above</code>, <code>is_final</code>, <span class="arithmatex">\(O(\Delta)\)</span> WAL, 256B Ping-Pong <code>LMDL v2</code>).</td>
+<td style="text-align: left;">Unifies SIMD cleaning, Shannon/trigram filtering, <code>XXH3-128</code> dedup, Densified One-Permutation Hashing MinHash LSH (Shrivastava, ICML 2017; Broder, 1997), PII masking, 16B Arrow <code>Utf8View</code> PyCapsule <code>LuneString</code>, and streaming Best-Fit <code>SequencePacker</code> behind one <code>DataPipeline</code> with <strong>atomic commit-boundary crash/resume</strong> (<code>emitted_above</code>, <code>is_final</code>, <span class="arithmatex">\(O(\Delta)\)</span> WAL, 256B Ping-Pong <code>LMDL v2</code>).</td>
 <td style="text-align: left;">Streaming Best-Fit Packing operates over a bounded lookahead window (<code>pack_window</code>, default <code>64</code>) rather than a global full-corpus sort, trading bin optimality for bounded RAM and online resumability.</td>
 </tr>
 </tbody>
@@ -3123,9 +3150,9 @@
 <td style="text-align: left;">Hoffer et al. (NeurIPS 2018)<br>Wu et al. (IEEE TNNLS 2019)<br>Zhang &amp; Sennrich (NeurIPS 2019)<br>Zhu et al. (CVPR 2025 / DyT)<br>Chen et al. (CVPR 2026 / Derf)</td>
 </tr>
 <tr>
-<td style="text-align: left;"><strong><code>RaBatchNorm2d</code></strong></td>
+<td style="text-align: left;"><strong><code>L1BatchNorm2d</code></strong> <em>(alias: <code>RaBatchNorm2d</code>, deprecated)</em></td>
 <td style="text-align: left;">Cross-batch Mean Absolute Deviation (MAD) 2D batch normalization with batch-mean centering and <code>Conv2d</code> parameter folding</td>
-<td style="text-align: left;">Wu et al. (IEEE TNNLS 2019)<br>Hoffer et al. (NeurIPS 2018)</td>
+<td style="text-align: left;">Wu et al. (IEEE TNNLS 2019, Alg. 1)<br>Hoffer et al. (NeurIPS 2018)</td>
 </tr>
 <tr>
 <td style="text-align: left;"><strong><code>RaTanh</code></strong>, <code>ra_tanh</code></td>
@@ -3188,7 +3215,7 @@
 <td style="text-align: left;">Boyd &amp; Vandenberghe (2004)<br>Dozat (ICLR Workshop 2016 / Nadam)<br>Zhang et al. (NeurIPS 2019, contrast)<br>Zhuang et al. (NeurIPS 2020)<br>Jiang et al. (NeurIPS 2024 / Ada-STORM, contrast)<br>Dettmers et al. (ICLR 2022, contrast)<br>Zhao et al. (ICML 2024 / GaLore, contrast)</td>
 </tr>
 <tr>
-<td style="text-align: left;"><strong>Triangle Family (T-Family)</strong></td>
+<td style="text-align: left;"><strong>Buffer T (<code>T1</code> / <code>T2</code>)</strong></td>
 <td style="text-align: left;"><code>buffer="T1"</code>, <code>buffer="T2"</code></td>
 <td style="text-align: left;"><code>tanh</code>-free triangle-inequality upper-bound denominators (<span class="arithmatex">\(\lvert w_1 m _ {t-1} + w_2 g_t \rvert \le w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert &lt; \mathcal{E}_t\)</span>) removing <span class="arithmatex">\(\tanh\)</span> and square roots in <code>T1</code> (<code>buffer="T1"</code>, step update and default coordinate bound) and removing <span class="arithmatex">\(\tanh\)</span> across step updates and rational update bounds in <code>T2</code> (<code>buffer="T2"</code>)</td>
 <td style="text-align: left;">Boyd &amp; Vandenberghe (2004)<br>Chen et al. (NeurIPS 2023 / Lion, single-buffer contrast)</td>
@@ -3280,8 +3307,8 @@
 <td style="text-align: left;">Broder (SEQUENCES 1997)<br>Shrivastava (ICML 2017)<br>Penedo et al. (NeurIPS 2024 / FineWeb)</td>
 </tr>
 <tr>
-<td style="text-align: left;"><strong>Columnar <code>StringTensor</code> &amp; Checkpoints</strong></td>
-<td style="text-align: left;"><code>StringTensor</code>, <code>StateTracker</code>, <code>StreamCoordinate</code>, <code>ResumablePipeline</code></td>
+<td style="text-align: left;"><strong>Columnar <code>LuneString</code> &amp; Checkpoints</strong></td>
+<td style="text-align: left;"><code>LuneString</code> <em>(deprecated alias: <code>StringTensor</code>)</em>, <code>StateTracker</code>, <code>StreamCoordinate</code>, <code>ResumablePipeline</code></td>
 <td style="text-align: left;">16-byte Arrow <code>Utf8View</code>-aligned <code>StringView16</code> (12B inline / 4B prefix) + PyCapsule export, and 256-byte <code>LMDL v2</code> Dual-Slot Ping-Pong (<code>Slot A</code> / <code>Slot B</code>) CRC32 checkpoints</td>
 <td style="text-align: left;">Neumann &amp; Freitag (CIDR 2020 / Umbra)<br>Pedreira et al. (PVLDB 2022 / Velox)<br>Penedo et al. (NeurIPS 2024 / FineWeb)</td>
 </tr>
@@ -3290,7 +3317,7 @@
 <hr />
 <h2 id="3-detailed-comparison-with-literature">3. Detailed Comparison with Literature<a class="headerlink" href="#3-detailed-comparison-with-literature" title="Permanent link">&para;</a></h2>
 <h3 id="31-normalization-mean-free-l1-norm-layers">3.1 Normalization: Mean-Free L1-Norm Layers<a class="headerlink" href="#31-normalization-mean-free-l1-norm-layers" title="Permanent link">&para;</a></h3>
-<p><em>Components: <code>RaNorm</code>, <code>RaBatchNorm2d</code> · Compared works: Hoffer et al. (2018), Wu et al. (2019), Zhang &amp; Sennrich (2019), Zhu et al. (2025), Chen et al. (2026 / Derf).</em></p>
+<p><em>Components: <code>RaNorm</code>, <code>L1BatchNorm2d</code> · Compared works: Hoffer et al. (2018), Wu et al. (2019), Zhang &amp; Sennrich (2019), Zhu et al. (2025), Chen et al. (2026 / Derf).</em></p>
 <ul>
 <li><strong>Literature Baseline</strong>:<ul>
 <li><strong>Hoffer et al. (NeurIPS 2018, Sec. 4.1 &amp; 4.3)</strong> studied <span class="arithmatex">\(L_1\)</span>-norm Batch Normalization on ResNets (showing FP16 stability where <span class="arithmatex">\(L_2\)</span>-BN diverges, Fig. 3) and <span class="arithmatex">\(L_1\)</span> Layer Normalization on WMT14 Transformers, retaining explicit mean subtraction <span class="arithmatex">\((x - \mu)\)</span> and the Gaussian half-normal factor <span class="arithmatex">\(C _ {L_1} = \sqrt{\pi/2} \approx 1.2533\)</span>; <strong>Wu et al. (IEEE TNNLS 2019, Sec. IV–V)</strong> studied <span class="arithmatex">\(L_1\)</span>-norm Batch Normalization on CNNs and GANs with explicit mean subtraction, derived <span class="arithmatex">\(\sqrt{\pi/2}\)</span> theoretically, and explicitly omitted it whenever a learnable scale <span class="arithmatex">\(\gamma\)</span> is enabled (Alg. 1).</li>
@@ -3310,7 +3337,7 @@
 <p>Preserves positive scale homogeneity in the <span class="arithmatex">\(\epsilon \to 0\)</span> limit (<span class="arithmatex">\(\mathrm{RaNorm}(c x) \to \mathrm{RaNorm}(x)\)</span> for <span class="arithmatex">\(c &gt; 0\)</span> when <span class="arithmatex">\(\mu _ {|x|} \gg \epsilon\)</span>) without <code>MUFU.RSQ</code> or <span class="arithmatex">\(\tanh\)</span> / <span class="arithmatex">\(\mathrm{erf}\)</span> instructions, directly realizing the <span class="arithmatex">\(L_1\)</span>-norm direction noted by Zhang &amp; Sennrich (2019, Sec. 7) while avoiding the per-block <span class="arithmatex">\(\alpha_0\)</span> tuning of <code>DyT</code>/<code>Derf</code>. Its Triton backward uses a 2-stage atomic-free reduction (<code>_ra_norm_bwd_kernel</code> -&gt; <code>_ra_norm_bwd_reduce_kernel</code>). For pointwise bounded activations without reductions, <code>RaTanh</code> replaces <span class="arithmatex">\(\tanh\)</span> with a pole-free rational form.</p>
 </li>
 <li>
-<p><code>RaBatchNorm2d</code> retains cross-batch Mean Absolute Deviation (MAD) with batch-mean centering and provides <code>fold_into_conv(conv)</code> to fold running statistics directly into preceding <code>Conv2d</code> weights and biases for inference:</p>
+<p><code>L1BatchNorm2d</code> (previously <code>RaBatchNorm2d</code>, retained as a deprecated alias until <code>2.5.0</code>) implements cross-batch Mean Absolute Deviation (MAD) with batch-mean centering (matching Wu et al. 2019, Alg. 1) and provides <code>fold_into_conv(conv)</code> to fold running statistics directly into preceding <code>Conv2d</code> weights and biases for inference:</p>
 <div class="arithmatex">\[\mu_B = \frac{1}{m} \sum _ {i=1}^m x_i, \quad \mathrm{MAD} _ B = \frac{1}{m} \sum _ {i=1}^m |x_i - \mu_B|, \quad y = \frac{x - \mu_B}{\mathrm{MAD} _ B + \epsilon} \odot \gamma + \beta\]</div>
 </li>
 </ul>
@@ -3392,7 +3419,7 @@
 </ul>
 </li>
 </ul>
-<h3 id="35-luminav-optimizer-clm-td-clm-and-triangle-family">3.5 LuminaV Optimizer: CLM, TD-CLM, and Triangle Family<a class="headerlink" href="#35-luminav-optimizer-clm-td-clm-and-triangle-family" title="Permanent link">&para;</a></h3>
+<h3 id="35-luminav-optimizer-clm-td-clm-and-buffer-t-t1-t2">3.5 LuminaV Optimizer: CLM, TD-CLM, and Buffer T (<code>T1</code> / <code>T2</code>)<a class="headerlink" href="#35-luminav-optimizer-clm-td-clm-and-buffer-t-t1-t2" title="Permanent link">&para;</a></h3>
 <p><em>Components: <code>LuminaV</code> (<code>buffer=2</code>, <code>1</code>, <code>"T1"</code>, <code>"T2"</code>) · Compared works: Boyd &amp; Vandenberghe (2004), Dozat (2016), Zhang et al. (2019), Zhuang et al. (2020), Taniguchi et al. (2024), Jiang et al. (2024), Liang et al. (2026), Chen et al. (2026), Dettmers et al. (2022), Zhao et al. (2024), Yu et al. (2024), Ozkara et al. (2025), Topollai &amp; Choromanska (2026), Nikdan et al. (2026), Zhao et al. (2023), Liang et al. (2025 / TorchTitan).</em></p>
 <ul>
 <li><strong>Literature Baseline</strong>:<ul>
@@ -3409,7 +3436,7 @@
 <li><strong>One-Step Convex Lookahead (<code>buffer=2</code>) &amp; RTV</strong>: Replaces separate Lookahead slow weights with an in-place one-step convex lookahead numerator <span class="arithmatex">\(\tilde{m}_t = \beta_1^2 m _ {t-1} + (1 - \beta_1^2) g_t\)</span>, normalized by gradient-momentum residual variance <span class="arithmatex">\(d_t^{(\text{B2})} = g_t - m_t\)</span> and projected into <span class="arithmatex">\((-1, 1)\)</span> via a degree-(13, 6) minimax rational <span class="arithmatex">\(\tanh\)</span> approximation (<code>tanh_minimax_f32</code>, adapted from LLVM/MLIR <code>TanhApproximation</code> with coefficients originating from Eigen <code>generic_fast_tanh_float</code>; see <code>NOTICE</code>). Optional <strong>Rational-Tempered Variance (<code>variance_type="rtv"</code>)</strong> smoothly caps <span class="arithmatex">\(|d_t|\)</span> against an adaptive reference scale <span class="arithmatex">\(s _ {\text{ref}} = \max(\sigma _ {\text{prev}}, |m _ {\text{prev}}|)\)</span> before squaring into <span class="arithmatex">\(v_t\)</span> (<span class="arithmatex">\(t &gt; 1\)</span>), mitigating heavy-tailed gradient spikes where AdaBelief's Gaussian prior breaks down (Zhuang et al., 2020, App. E).</li>
 <li><strong>Triangle-Damped CLM (<code>buffer=1</code> / TD-CLM)</strong>: Uses the convexity of the scalar absolute-value norm—following directly from the triangle inequality and homogeneity on convex combinations, <span class="arithmatex">\(|w_1 m _ {t-1} + w_2 g_t| \le w_1 |m _ {t-1}| + w_2 |g_t|\)</span> for <span class="arithmatex">\(w_1, w_2 \ge 0, w_1 + w_2 = 1\)</span> (Boyd &amp; Vandenberghe, 2004, Sec. 2.1.4 p. 24, Sec. 3.1.5 p. 73, App. A.1.2–A.1.3 pp. 634–635)—as an algebraic upper-bound denominator plus an <span class="arithmatex">\(L_1\)</span> residual damping penalty <span class="arithmatex">\(\lambda |d_t|\)</span> (<span class="arithmatex">\(\lambda^* \approx 0.30\)</span>) over <span class="arithmatex">\(d_t = g_t - m _ {t-1}\)</span> (formerly termed Triangle-Defect CLM in <code>v2.0.0</code>). Because <span class="arithmatex">\(|\tilde{m}_t| \le w_1 |m _ {t-1}| + w_2 |g_t| &lt; \mathcal{E}_t\)</span>, the step direction stays strictly in <span class="arithmatex">\((-1, 1)\)</span> without <span class="arithmatex">\(\tanh\)</span> in the step direction or a <span class="arithmatex">\(v_t\)</span> buffer (update bounding still uses degree-(13, 6) minimax rational <span class="arithmatex">\(\tanh\)</span>, unlike <code>T1</code>), cutting optimizer state memory by 50%. Eliminating <span class="arithmatex">\(v_t\)</span> algebraically also avoids the BF16 second-moment stalling regime analyzed by Topollai &amp; Choromanska (EMNLP 2026, Sec. 3 &amp; App. A.8), keeping only the far less stall-prone first-moment state <span class="arithmatex">\(m_t\)</span>.</li>
 <li>
-<p><strong>Triangle Family (<code>buffer="T1"</code>, <code>buffer="T2"</code>)</strong>: Uses the same triangle-inequality upper bound <span class="arithmatex">\(|w_1 m _ {t-1} + w_2 g_t| \le w_1 |m _ {t-1}| + w_2 |g_t| &lt; \mathcal{E}_t\)</span> (Boyd &amp; Vandenberghe, 2004, Sec. 3.1.5) together with <code>tanh</code>-free rational update bounds (<span class="arithmatex">\(p _ {\text{init}, i}\)</span> is the parameter coordinate, <span class="arithmatex">\(s_i = s _ {t, i}\)</span> is the scaled update coordinate before bounding, and <span class="arithmatex">\(f = \mathrm{bound} _ {\text{floor}}\)</span>, default <span class="arithmatex">\(10^{-2}\)</span>). <code>T1</code> drops both <span class="arithmatex">\(\tanh\)</span> and square roots in its step update and default coordinate bound; <code>T2</code> adds <span class="arithmatex">\(0.5\lambda|d_t| + 0.5\lambda\sigma_t \ge 0\)</span> to the upper-bound denominator while dropping <span class="arithmatex">\(\tanh\)</span> and removing the square root from <span class="arithmatex">\(b_i\)</span>:</p>
+<p><strong>Buffer T (<code>buffer="T1"</code>, <code>buffer="T2"</code>)</strong>: Uses the same triangle-inequality upper bound <span class="arithmatex">\(|w_1 m _ {t-1} + w_2 g_t| \le w_1 |m _ {t-1}| + w_2 |g_t| &lt; \mathcal{E}_t\)</span> (Boyd &amp; Vandenberghe, 2004, Sec. 3.1.5) together with <code>tanh</code>-free rational update bounds (<span class="arithmatex">\(p _ {\text{init}, i}\)</span> is the parameter coordinate, <span class="arithmatex">\(s_i = s _ {t, i}\)</span> is the scaled update coordinate before bounding, and <span class="arithmatex">\(f = \mathrm{bound} _ {\text{floor}}\)</span>, default <span class="arithmatex">\(10^{-2}\)</span>). <code>T1</code> drops both <span class="arithmatex">\(\tanh\)</span> and square roots in its step update and default coordinate bound; <code>T2</code> adds <span class="arithmatex">\(0.5\lambda|d_t| + 0.5\lambda\sigma_t \ge 0\)</span> to the upper-bound denominator while dropping <span class="arithmatex">\(\tanh\)</span> and removing the square root from <span class="arithmatex">\(b_i\)</span>:</p>
 <div class="arithmatex">\[\tilde{m} _ t = w_1 m _ {t-1} + w_2 g_t, \quad w_1 = \beta_1^2, \quad w_2 = 1 - \beta_1^2, \quad d_t = g_t - m _ {t-1}\]</div>
 <div class="arithmatex">\[\sigma _ t^{(\text{T2})} = \sqrt{\frac{\max(v_t, 0)}{\max(1 - \beta_2^t, 10^{-15})}}, \qquad \mathcal{E} _ t^{(\text{T2})} = w_1 |m _ {t-1}| + w_2 |g_t| + 0.5\lambda |d_t| + 0.5\lambda \sigma _ t^{(\text{T2})} + \epsilon _ {\text{eff}}\]</div>
 <div class="arithmatex">\[u_t^{(\text{T2})} = \frac{\tilde{m} _ t}{\mathcal{E} _ t^{(\text{T2})}} \in (-1, 1)\]</div>
@@ -3423,7 +3450,7 @@
 </li>
 </ul>
 <h3 id="36-data-engine-filtering-packing-and-checkpoints">3.6 Data Engine: Filtering, Packing, and Checkpoints<a class="headerlink" href="#36-data-engine-filtering-packing-and-checkpoints" title="Permanent link">&para;</a></h3>
-<p><em>Components: <code>DataPipeline</code>, <code>FusedPipeline</code>, <code>SequencePacker</code>, <code>StringTensor</code>, <code>StateTracker</code> · Compared works: Penedo et al. (2024), Ding et al. (2024), Broder (1997), Shrivastava (2017), Neumann &amp; Freitag (2020), Pedreira et al. (2022).</em></p>
+<p><em>Components: <code>DataPipeline</code>, <code>FusedPipeline</code>, <code>SequencePacker</code>, <code>LuneString</code>, <code>StateTracker</code> · Compared works: Penedo et al. (2024), Ding et al. (2024), Broder (1997), Shrivastava (2017), Neumann &amp; Freitag (2020), Pedreira et al. (2022).</em></p>
 <ul>
 <li><strong>Literature Baseline</strong>:<ul>
 <li><strong>Penedo et al. (NeurIPS 2024, <code>FineWeb</code>)</strong> showed LLM pretraining quality depends on heuristic document filtering combined with exact and MinHash deduplication, typically executed as multi-stage offline CPU cluster pipelines.</li>
@@ -3432,7 +3459,7 @@
 </ul>
 </li>
 <li><strong>Lumina Moon Design</strong>:<ul>
-<li><code>FusedPipeline</code> and <code>DataPipeline</code> unify SIMD whitespace/newline normalization (<code>AVX-512BW</code> / <code>AVX2</code> / <code>NEON</code>), single-pass ASCII Shannon character entropy and stack-backed streaming trigram-repetition filtering (<code>QualityFilter</code>), exact 128-bit <code>XXH3-128</code> SwissTable deduplication (<code>StreamDeduplicator</code>), Densified One-Permutation Hashing MinHash LSH with parallel per-band buckets (<code>MinHashDeduplicator</code>, <code>data/src/minhash_oph.rs</code> and <code>data/src/minhash.rs</code>), code-safe PII masking (<code>PIIMasker</code>), 16-byte Arrow <code>Utf8View</code>-aligned <code>StringTensor</code>, and streaming document-isolated Best-Fit packing (<code>SequencePacker</code> + <code>TokenBatch</code>).</li>
+<li><code>FusedPipeline</code> and <code>DataPipeline</code> unify SIMD whitespace/newline normalization (<code>AVX-512BW</code> / <code>AVX2</code> / <code>NEON</code>), single-pass ASCII Shannon character entropy and stack-backed streaming trigram-repetition filtering (<code>QualityFilter</code>), exact 128-bit <code>XXH3-128</code> SwissTable deduplication (<code>StreamDeduplicator</code>), Densified One-Permutation Hashing MinHash LSH with parallel per-band buckets (<code>MinHashDeduplicator</code>, <code>data/src/minhash_oph.rs</code> and <code>data/src/minhash.rs</code>), code-safe PII masking (<code>PIIMasker</code>), 16-byte Arrow <code>Utf8View</code>-aligned <code>LuneString</code>, and streaming document-isolated Best-Fit packing (<code>SequencePacker</code> + <code>TokenBatch</code>).</li>
 <li><code>StateTracker</code> pairs <span class="arithmatex">\(O(\Delta)\)</span> append-only <code>LMWL v2</code> <code>.dedup</code> WAL persistence (with isolated <code>LMWP v2</code> magic in the pure-Python <code>BLAKE2b-128</code> fallback) with a 256-byte Dual-Slot Ping-Pong <code>LMDL v2</code> (<code>Slot A</code> / <code>Slot B</code>) <code>.meta</code> header verified by IEEE 802.3 CRC32 and atomic commit-boundary packing markers (<code>emitted_above</code>, <code>_PackedSegment.is_final</code>), allowing interrupted streaming runs to resume from the last committed byte, row, and token coordinate.</li>
 </ul>
 </li>
@@ -3442,7 +3469,7 @@
 <p>If you use Loomy 2 (<code>luminamoon</code>) in research or engineering projects, you can cite this repository as follows (see <a href="https://github.com/cloverx-id/luminamoon/blob/main/references/bibliography.bib">references/bibliography.bib</a> for the full BibTeX database):</p>
 <div class="language-bibtex highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nc">@misc</span><span class="p">{</span><span class="nl">loomy2026</span><span class="p">,</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">  </span><span class="na">author</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s">{Silver Moon and {Lumina Moon contributors}}</span><span class="p">,</span>
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">  </span><span class="na">title</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s">{Loomy 2: Low-Precision Numerical Optimization, Rational Neural Architecture, and Data Processing Repository}</span><span class="p">,</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">  </span><span class="na">title</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s">{Loomy 2: Low-Precision Numerical Optimization, Neural Network Components, and Data Processing Repository}</span><span class="p">,</span>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">  </span><span class="na">year</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s">{2026}</span><span class="p">,</span>
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="w">  </span><span class="na">publisher</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s">{GitHub}</span><span class="p">,</span>
 </span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="w">  </span><span class="na">howpublished</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s">{\url{https://github.com/cloverx-id/luminamoon}}</span><span class="p">,</span>

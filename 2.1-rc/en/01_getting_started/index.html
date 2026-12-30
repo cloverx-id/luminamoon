@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Triangle Family), Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
+        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Buffer T), Neural Network Components (including rational Ra* primitives), SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
       
       
         <meta name="author" content="Silver Moon (@cloverxion) & Lumina Moon (@cloverx-id)">
@@ -452,7 +452,7 @@
         <a href="../../nn/" class="md-tabs__link">
           
   
-  Ra-Family
+  Neural Layers
 
         </a>
       </li>
@@ -894,10 +894,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#quickstart-lumina-moon-data-engine-datapipeline-stringtensor" class="md-nav__link">
+  <a href="#quickstart-lumina-moon-data-engine-datapipeline-lunestring" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Quickstart: Lumina Moon Data Engine (<code>DataPipeline</code> &amp; <code>StringTensor</code>)
+        Quickstart: Lumina Moon Data Engine (<code>DataPipeline</code> &amp; <code>LuneString</code>)
       </span>
     </span>
   </a>
@@ -928,10 +928,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#2-pytorch-fsdp2-dtensor-torchcompile-ra-family-layers" class="md-nav__link">
+  <a href="#2-pytorch-fsdp2-dtensor-torchcompile-luminamoonnn-layers" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        2. PyTorch <code>FSDP2</code> (<code>DTensor</code>) + <code>torch.compile</code> + <code>Ra-Family</code> Layers
+        2. PyTorch <code>FSDP2</code> (<code>DTensor</code>) + <code>torch.compile</code> + <code>luminamoon.nn</code> Layers
       </span>
     </span>
   </a>
@@ -1113,6 +1113,33 @@
     
   
   07. Migration & CLI Reference
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../08_naming_and_attribution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  08. Naming & Attribution
 
     
   </span>
@@ -1461,7 +1488,7 @@
   <span class="md-ellipsis">
     
   
-  Ra-Family
+  Neural Layers
 
     
   </span>
@@ -1477,7 +1504,7 @@
               <span class="md-nav__icon md-icon"></span>
               
   
-  Ra-Family
+  Neural Layers
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
@@ -1688,7 +1715,7 @@
   <span class="md-ellipsis">
     
   
-  StringTensor: Concept & Benchmarks
+  LuneString: Concept & Benchmarks
 
     
   </span>
@@ -1823,7 +1850,7 @@
   <span class="md-ellipsis">
     
   
-  05. StringTensor, Packing & Pipelines
+  05. LuneString, Packing & Pipelines
 
     
   </span>
@@ -2860,10 +2887,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#quickstart-lumina-moon-data-engine-datapipeline-stringtensor" class="md-nav__link">
+  <a href="#quickstart-lumina-moon-data-engine-datapipeline-lunestring" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Quickstart: Lumina Moon Data Engine (<code>DataPipeline</code> &amp; <code>StringTensor</code>)
+        Quickstart: Lumina Moon Data Engine (<code>DataPipeline</code> &amp; <code>LuneString</code>)
       </span>
     </span>
   </a>
@@ -2894,10 +2921,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#2-pytorch-fsdp2-dtensor-torchcompile-ra-family-layers" class="md-nav__link">
+  <a href="#2-pytorch-fsdp2-dtensor-torchcompile-luminamoonnn-layers" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        2. PyTorch <code>FSDP2</code> (<code>DTensor</code>) + <code>torch.compile</code> + <code>Ra-Family</code> Layers
+        2. PyTorch <code>FSDP2</code> (<code>DTensor</code>) + <code>torch.compile</code> + <code>luminamoon.nn</code> Layers
       </span>
     </span>
   </a>
@@ -2994,7 +3021,7 @@
 
 
 <h1 id="getting-started">Getting Started<a class="headerlink" href="#getting-started" title="Permanent link">&para;</a></h1>
-<p>Setup guide, system requirements, source compilation, hardware verification, and framework integration examples for <strong>Lumina Moon <code>v2.1.4</code></strong> (<strong>LuminaV Math <code>v2.0.0</code></strong>, <strong>Ra-Family</strong>, and <strong>Data Engine</strong>).</p>
+<p>Setup guide, system requirements, source compilation, hardware verification, and framework integration examples for <strong>Lumina Moon <code>v2.1.4</code></strong> (<strong>LuminaV Math <code>v2.0.0</code></strong>, <strong><code>luminamoon.nn</code></strong>, and <strong>Data Engine</strong>).</p>
 <h2 id="system-requirements">System Requirements<a class="headerlink" href="#system-requirements" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Python</strong>: Version 3.10 or later (compatible with Python 3.10 through 3.15+, including free-threaded builds). Python 3.10 support is deprecated and scheduled to end in <code>2.2.0</code> (supported through <code>2.0.x</code> and <code>2.1.x</code>).</li>
@@ -3157,7 +3184,7 @@
 </span><span id="__span-6-40"><a id="__codelineno-6-40" name="__codelineno-6-40" href="#__codelineno-6-40"></a>
 </span><span id="__span-6-41"><a id="__codelineno-6-41" name="__codelineno-6-41" href="#__codelineno-6-41"></a>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Step </span><span class="si">{</span><span class="n">step</span><span class="si">:</span><span class="s2">02d</span><span class="si">}</span><span class="s2"> | Loss: </span><span class="si">{</span><span class="n">loss</span><span class="o">.</span><span class="n">item</span><span class="p">()</span><span class="si">:</span><span class="s2">.6f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 </span></code></pre></div>
-<h2 id="quickstart-lumina-moon-data-engine-datapipeline-stringtensor">Quickstart: Lumina Moon Data Engine (<code>DataPipeline</code> &amp; <code>StringTensor</code>)<a class="headerlink" href="#quickstart-lumina-moon-data-engine-datapipeline-stringtensor" title="Permanent link">&para;</a></h2>
+<h2 id="quickstart-lumina-moon-data-engine-datapipeline-lunestring">Quickstart: Lumina Moon Data Engine (<code>DataPipeline</code> &amp; <code>LuneString</code>)<a class="headerlink" href="#quickstart-lumina-moon-data-engine-datapipeline-lunestring" title="Permanent link">&para;</a></h2>
 <p>Use <code>DataPipeline</code> as the main <code>v2.x</code> entrypoint for streaming curation, <code>XXH3-128</code> deduplication, document-isolated Best-Fit sequence packing (<code>TokenBatch</code>), and resumable checkpointing:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">DataPipeline</span><span class="p">,</span> <span class="n">FusedPipeline</span>
 </span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>
@@ -3183,7 +3210,7 @@
 </span><span id="__span-7-22"><a id="__codelineno-7-22" name="__codelineno-7-22" href="#__codelineno-7-22"></a>    <span class="c1"># Forward / backward / optimizer.step() ...</span>
 </span><span id="__span-7-23"><a id="__codelineno-7-23" name="__codelineno-7-23" href="#__codelineno-7-23"></a>    <span class="n">pipe</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>  <span class="c1"># Atomically persists consumed boundaries and O(delta) .dedup WAL</span>
 </span><span id="__span-7-24"><a id="__codelineno-7-24" name="__codelineno-7-24" href="#__codelineno-7-24"></a>
-</span><span id="__span-7-25"><a id="__codelineno-7-25" name="__codelineno-7-25" href="#__codelineno-7-25"></a><span class="c1"># 2. Low-level fused SIMD preprocessing into StringTensor (Arrow PyCapsule + GPU buffers)</span>
+</span><span id="__span-7-25"><a id="__codelineno-7-25" name="__codelineno-7-25" href="#__codelineno-7-25"></a><span class="c1"># 2. Low-level fused SIMD preprocessing into LuneString (Arrow PyCapsule + GPU buffers)</span>
 </span><span id="__span-7-26"><a id="__codelineno-7-26" name="__codelineno-7-26" href="#__codelineno-7-26"></a><span class="n">fused</span> <span class="o">=</span> <span class="n">FusedPipeline</span><span class="p">(</span>
 </span><span id="__span-7-27"><a id="__codelineno-7-27" name="__codelineno-7-27" href="#__codelineno-7-27"></a>    <span class="n">trim_whitespace</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
 </span><span id="__span-7-28"><a id="__codelineno-7-28" name="__codelineno-7-28" href="#__codelineno-7-28"></a>    <span class="n">normalize_newlines</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
@@ -3223,7 +3250,7 @@
 </span><span id="__span-8-22"><a id="__codelineno-8-22" name="__codelineno-8-22" href="#__codelineno-8-22"></a><span class="p">)</span>
 </span><span id="__span-8-23"><a id="__codelineno-8-23" name="__codelineno-8-23" href="#__codelineno-8-23"></a><span class="n">trainer</span><span class="o">.</span><span class="n">train</span><span class="p">()</span>
 </span></code></pre></div>
-<h3 id="2-pytorch-fsdp2-dtensor-torchcompile-ra-family-layers">2. PyTorch <code>FSDP2</code> (<code>DTensor</code>) + <code>torch.compile</code> + <code>Ra-Family</code> Layers<a class="headerlink" href="#2-pytorch-fsdp2-dtensor-torchcompile-ra-family-layers" title="Permanent link">&para;</a></h3>
+<h3 id="2-pytorch-fsdp2-dtensor-torchcompile-luminamoonnn-layers">2. PyTorch <code>FSDP2</code> (<code>DTensor</code>) + <code>torch.compile</code> + <code>luminamoon.nn</code> Layers<a class="headerlink" href="#2-pytorch-fsdp2-dtensor-torchcompile-luminamoonnn-layers" title="Permanent link">&para;</a></h3>
 <p>Mix <code>luminamoon.nn</code> layers selectively inside an existing PyTorch <code>nn.Module</code> alongside standard <code>nn.Linear</code> / <code>nn.Embedding</code>, compile with <code>torch.compile</code>, and shard with PyTorch FSDP2 (<code>fully_shard</code>):</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
 </span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch.nn</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">nn</span>

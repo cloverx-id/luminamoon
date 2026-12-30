@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Triangle Family), Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
+        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Buffer T), Neural Network Components (including rational Ra* primitives), SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
       
       
         <meta name="author" content="Silver Moon (@cloverxion) & Lumina Moon (@cloverx-id)">
@@ -452,7 +452,7 @@
         <a href="../../nn/" class="md-tabs__link">
           
   
-  Ra-Family
+  Neural Layers
 
         </a>
       </li>
@@ -1073,6 +1073,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#35-fp16-fused-grad-scale-optimizer-mixed-precision-modes-luminavfp16fusedexperimental-fusedfp16gradscaler" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3.5 FP16 Fused Grad-Scale Optimizer &amp; Mixed-Precision Modes (<code>LuminaVFP16FusedExperimental</code>, <code>FusedFP16GradScaler</code>)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1113,6 +1124,33 @@
     
   
   07. Migration & CLI Reference
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../08_naming_and_attribution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  08. Naming & Attribution
 
     
   </span>
@@ -1461,7 +1499,7 @@
   <span class="md-ellipsis">
     
   
-  Ra-Family
+  Neural Layers
 
     
   </span>
@@ -1477,7 +1515,7 @@
               <span class="md-nav__icon md-icon"></span>
               
   
-  Ra-Family
+  Neural Layers
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
@@ -1688,7 +1726,7 @@
   <span class="md-ellipsis">
     
   
-  StringTensor: Concept & Benchmarks
+  LuneString: Concept & Benchmarks
 
     
   </span>
@@ -1823,7 +1861,7 @@
   <span class="md-ellipsis">
     
   
-  05. StringTensor, Packing & Pipelines
+  05. LuneString, Packing & Pipelines
 
     
   </span>
@@ -2904,6 +2942,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#35-fp16-fused-grad-scale-optimizer-mixed-precision-modes-luminavfp16fusedexperimental-fusedfp16gradscaler" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3.5 FP16 Fused Grad-Scale Optimizer &amp; Mixed-Precision Modes (<code>LuminaVFP16FusedExperimental</code>, <code>FusedFP16GradScaler</code>)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -2997,7 +3046,7 @@
 <p><code>luminamoon.experimental</code> hosts opt-in research modules for low-bit precision wrappers (FP4 / E8M0 / 2-bit LUT), Hadamard transforms, quaternion projections, rational <code>erf</code> normalization, experimental low-bit, spectral, and <code>v2.2+</code> candidate optimizers, lossless BF16 compression, and adaptive text filtering. Experimental modules reuse production primitives (one-way <code>experimental -&gt; production</code>) without changing stable production APIs.</p>
 <div class="admonition warning">
 <p class="admonition-title">Stability &amp; Warning Policy</p>
-<p>Unlike the core <code>luminamoon</code> API (<code>2.x</code> compatibility policy with 5–8 minor-release deprecation windows), <code>luminamoon.experimental</code> is <strong>unstable</strong>. Signatures, defaults, and checkpoint formats may change across minor releases. Accessing experimental APIs emits a one-time <code>LuminaExperimentalWarning</code> unless <code>warn=False</code> is passed.</p>
+<p>Unlike the core <code>luminamoon</code> API (<code>2.x</code> compatibility policy with at least 3 minor releases of deprecation warnings), <code>luminamoon.experimental</code> is <strong>unstable</strong>. Signatures, defaults, and checkpoint formats may change across minor releases. Accessing experimental APIs emits a one-time <code>LuminaExperimentalWarning</code> unless <code>warn=False</code> is passed.</p>
 </div>
 <hr />
 <h2 id="1-capability-detection-warning-controls">1. Capability Detection &amp; Warning Controls<a class="headerlink" href="#1-capability-detection-warning-controls" title="Permanent link">&para;</a></h2>
@@ -3158,6 +3207,34 @@
 </span><span id="__span-9-9"><a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a>    <span class="n">eco_feedback</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
 </span><span id="__span-9-10"><a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a><span class="p">)</span>
 </span></code></pre></div>
+<h3 id="35-fp16-fused-grad-scale-optimizer-mixed-precision-modes-luminavfp16fusedexperimental-fusedfp16gradscaler">3.5 FP16 Fused Grad-Scale Optimizer &amp; Mixed-Precision Modes (<code>LuminaVFP16FusedExperimental</code>, <code>FusedFP16GradScaler</code>)<a class="headerlink" href="#35-fp16-fused-grad-scale-optimizer-mixed-precision-modes-luminavfp16fusedexperimental-fusedfp16gradscaler" title="Permanent link">&para;</a></h3>
+<p>Designed for two low-precision training setups without modifying stable <code>LuminaV</code>:</p>
+<ol>
+<li><strong>Pure <code>FP16</code> on pre-Ampere GPUs (<code>sm_70</code> / <code>sm_75</code>, such as Tesla T4)</strong>: Standard <code>torch.amp.GradScaler.unscale_()</code> does not accept <code>float16</code> gradients, and in-place <code>p.grad.div_(scale)</code> rounds small gradients into FP16 subnormals or zero. <code>LuminaVFP16FusedExperimental</code> divides by <code>grad_scale</code> inside FP32 registers inside the fused Triton kernel before updating Bitwise-BF16 moment states (<code>6.00 bytes/param</code>), paired with <code>FusedFP16GradScaler</code> for finiteness checks and dynamic scale backoff/growth.</li>
+<li><strong><code>FP16</code> weights + <code>torch.amp.autocast("cuda", dtype=torch.bfloat16)</code> on <code>sm_80+</code> GPUs (no <code>GradScaler</code> needed)</strong>: Keeping parameters in <code>float16</code> provides 10 mantissa bits (versus 7 in <code>bfloat16</code>), while running forward and backward under <code>autocast(BF16)</code> provides 8 exponent bits so activations and gradients avoid typical FP16 overflow/underflow without a dynamic grad scaler, and Bitwise-BF16 state promotion keeps optimizer state compact. Note that this <code>sm_80+</code> mixed-precision pattern is experimental and its FP16-to-BF16 matmul casting overhead has not yet been benchmarked on GPU.</li>
+</ol>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.experimental.optimizer</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+</span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>    <span class="n">FusedFP16GradScaler</span><span class="p">,</span>
+</span><span id="__span-10-4"><a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>    <span class="n">LuminaVFP16FusedExperimental</span><span class="p">,</span>
+</span><span id="__span-10-5"><a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="p">)</span>
+</span><span id="__span-10-6"><a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>
+</span><span id="__span-10-7"><a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a><span class="c1"># Mode A: Pure FP16 on sm_75 (Tesla T4) with fused FP32-register unscaling</span>
+</span><span id="__span-10-8"><a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a><span class="n">opt</span> <span class="o">=</span> <span class="n">LuminaVFP16FusedExperimental</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">parameters</span><span class="p">(),</span> <span class="n">lr</span><span class="o">=</span><span class="mf">3e-4</span><span class="p">,</span> <span class="n">weight_decay</span><span class="o">=</span><span class="mf">0.01</span><span class="p">)</span>
+</span><span id="__span-10-9"><a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a><span class="n">scaler</span> <span class="o">=</span> <span class="n">FusedFP16GradScaler</span><span class="p">(</span><span class="n">init_scale</span><span class="o">=</span><span class="mf">4096.0</span><span class="p">)</span>
+</span><span id="__span-10-10"><a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a>
+</span><span id="__span-10-11"><a id="__codelineno-10-11" name="__codelineno-10-11" href="#__codelineno-10-11"></a><span class="n">opt</span><span class="o">.</span><span class="n">zero_grad</span><span class="p">(</span><span class="n">set_to_none</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="__span-10-12"><a id="__codelineno-10-12" name="__codelineno-10-12" href="#__codelineno-10-12"></a><span class="n">loss</span> <span class="o">=</span> <span class="n">compute_loss</span><span class="p">(</span><span class="n">model</span><span class="p">(</span><span class="n">x</span><span class="p">),</span> <span class="n">y</span><span class="p">)</span>
+</span><span id="__span-10-13"><a id="__codelineno-10-13" name="__codelineno-10-13" href="#__codelineno-10-13"></a><span class="n">scaler</span><span class="o">.</span><span class="n">scale</span><span class="p">(</span><span class="n">loss</span><span class="p">)</span><span class="o">.</span><span class="n">backward</span><span class="p">()</span>
+</span><span id="__span-10-14"><a id="__codelineno-10-14" name="__codelineno-10-14" href="#__codelineno-10-14"></a><span class="n">scaler</span><span class="o">.</span><span class="n">step</span><span class="p">(</span><span class="n">opt</span><span class="p">)</span>
+</span><span id="__span-10-15"><a id="__codelineno-10-15" name="__codelineno-10-15" href="#__codelineno-10-15"></a><span class="n">scaler</span><span class="o">.</span><span class="n">update</span><span class="p">()</span>
+</span><span id="__span-10-16"><a id="__codelineno-10-16" name="__codelineno-10-16" href="#__codelineno-10-16"></a>
+</span><span id="__span-10-17"><a id="__codelineno-10-17" name="__codelineno-10-17" href="#__codelineno-10-17"></a><span class="c1"># Mode B: FP16 weights + autocast(BF16) on sm_80+ (no GradScaler needed)</span>
+</span><span id="__span-10-18"><a id="__codelineno-10-18" name="__codelineno-10-18" href="#__codelineno-10-18"></a><span class="k">with</span> <span class="n">torch</span><span class="o">.</span><span class="n">amp</span><span class="o">.</span><span class="n">autocast</span><span class="p">(</span><span class="s2">"cuda"</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">bfloat16</span><span class="p">):</span>
+</span><span id="__span-10-19"><a id="__codelineno-10-19" name="__codelineno-10-19" href="#__codelineno-10-19"></a>    <span class="n">loss</span> <span class="o">=</span> <span class="n">compute_loss</span><span class="p">(</span><span class="n">model</span><span class="p">(</span><span class="n">x</span><span class="p">),</span> <span class="n">y</span><span class="p">)</span>
+</span><span id="__span-10-20"><a id="__codelineno-10-20" name="__codelineno-10-20" href="#__codelineno-10-20"></a><span class="n">loss</span><span class="o">.</span><span class="n">backward</span><span class="p">()</span>
+</span><span id="__span-10-21"><a id="__codelineno-10-21" name="__codelineno-10-21" href="#__codelineno-10-21"></a><span class="n">opt</span><span class="o">.</span><span class="n">step</span><span class="p">(</span><span class="n">grad_scale</span><span class="o">=</span><span class="mf">1.0</span><span class="p">)</span>
+</span></code></pre></div>
 <hr />
 <h2 id="4-experimental-data-utilities-luminamoonexperimentaldata">4. Experimental Data Utilities (<code>luminamoon.experimental.data</code>)<a class="headerlink" href="#4-experimental-data-utilities-luminamoonexperimentaldata" title="Permanent link">&para;</a></h2>
 <ul>
@@ -3165,29 +3242,29 @@
 <li><strong><code>compress_bf16_lossless</code> / <code>decompress_bf16_lossless</code></strong>: Byte-plane lossless compression for BF16 tensors (<code>codec="zlib"</code> or <code>"rle"</code>) for smaller checkpoint transfers.</li>
 <li><strong><code>AdaptiveQualityFilter(predicates=None, *, quality_filter=None, reorder_every=256)</code></strong>: Cost-and-selectivity adaptive conjunction reordering (Velox Sec. 4.3.1 / 4.5.1) wrapping production <code>luminamoon.data.quality.QualityFilter</code> with drop-in <code>is_high_quality</code>, <code>filter_flags</code>, <code>filter_batch</code>, <code>__call__</code>, and <code>filter_stats()</code> methods:</li>
 </ul>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
-</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.data.quality</span><span class="w"> </span><span class="kn">import</span> <span class="n">QualityFilter</span>
-</span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.experimental.data</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
-</span><span id="__span-10-4"><a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>    <span class="n">AdaptiveQualityFilter</span><span class="p">,</span>
-</span><span id="__span-10-5"><a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>    <span class="n">F2LinearHashPartitioner</span><span class="p">,</span>
-</span><span id="__span-10-6"><a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>    <span class="n">compress_bf16_lossless</span><span class="p">,</span>
-</span><span id="__span-10-7"><a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>    <span class="n">decompress_bf16_lossless</span><span class="p">,</span>
-</span><span id="__span-10-8"><a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a><span class="p">)</span>
-</span><span id="__span-10-9"><a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a>
-</span><span id="__span-10-10"><a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a><span class="n">partitioner</span> <span class="o">=</span> <span class="n">F2LinearHashPartitioner</span><span class="p">(</span><span class="n">num_shards</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">42</span><span class="p">)</span>
-</span><span id="__span-10-11"><a id="__codelineno-10-11" name="__codelineno-10-11" href="#__codelineno-10-11"></a><span class="n">shard_ids</span> <span class="o">=</span> <span class="n">partitioner</span><span class="o">.</span><span class="n">partition_batch</span><span class="p">([</span><span class="mi">101</span><span class="p">,</span> <span class="mi">202</span><span class="p">,</span> <span class="mi">303</span><span class="p">])</span>
-</span><span id="__span-10-12"><a id="__codelineno-10-12" name="__codelineno-10-12" href="#__codelineno-10-12"></a>
-</span><span id="__span-10-13"><a id="__codelineno-10-13" name="__codelineno-10-13" href="#__codelineno-10-13"></a><span class="n">w</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">randn</span><span class="p">(</span><span class="mi">256</span><span class="p">,</span> <span class="mi">256</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">bfloat16</span><span class="p">)</span>
-</span><span id="__span-10-14"><a id="__codelineno-10-14" name="__codelineno-10-14" href="#__codelineno-10-14"></a><span class="n">blob</span> <span class="o">=</span> <span class="n">compress_bf16_lossless</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">level</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span> <span class="n">codec</span><span class="o">=</span><span class="s2">"zlib"</span><span class="p">)</span>
-</span><span id="__span-10-15"><a id="__codelineno-10-15" name="__codelineno-10-15" href="#__codelineno-10-15"></a><span class="n">w_restored</span> <span class="o">=</span> <span class="n">decompress_bf16_lossless</span><span class="p">(</span><span class="n">blob</span><span class="p">)</span>
-</span><span id="__span-10-16"><a id="__codelineno-10-16" name="__codelineno-10-16" href="#__codelineno-10-16"></a><span class="k">assert</span> <span class="n">torch</span><span class="o">.</span><span class="n">equal</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">w_restored</span><span class="p">)</span>
-</span><span id="__span-10-17"><a id="__codelineno-10-17" name="__codelineno-10-17" href="#__codelineno-10-17"></a>
-</span><span id="__span-10-18"><a id="__codelineno-10-18" name="__codelineno-10-18" href="#__codelineno-10-18"></a><span class="n">af</span> <span class="o">=</span> <span class="n">AdaptiveQualityFilter</span><span class="p">(</span>
-</span><span id="__span-10-19"><a id="__codelineno-10-19" name="__codelineno-10-19" href="#__codelineno-10-19"></a>    <span class="n">predicates</span><span class="o">=</span><span class="p">[(</span><span class="s2">"no_spam"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">s</span><span class="p">:</span> <span class="ow">not</span> <span class="n">s</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"SPAM:"</span><span class="p">))],</span>
-</span><span id="__span-10-20"><a id="__codelineno-10-20" name="__codelineno-10-20" href="#__codelineno-10-20"></a>    <span class="n">quality_filter</span><span class="o">=</span><span class="n">QualityFilter</span><span class="p">(</span><span class="n">min_chars</span><span class="o">=</span><span class="mi">16</span><span class="p">),</span>
-</span><span id="__span-10-21"><a id="__codelineno-10-21" name="__codelineno-10-21" href="#__codelineno-10-21"></a>    <span class="n">reorder_every</span><span class="o">=</span><span class="mi">128</span><span class="p">,</span>
-</span><span id="__span-10-22"><a id="__codelineno-10-22" name="__codelineno-10-22" href="#__codelineno-10-22"></a><span class="p">)</span>
-</span><span id="__span-10-23"><a id="__codelineno-10-23" name="__codelineno-10-23" href="#__codelineno-10-23"></a><span class="n">kept</span> <span class="o">=</span> <span class="n">af</span><span class="p">([</span><span class="s2">"SPAM: junk"</span><span class="p">,</span> <span class="s2">"Clean technical documentation paragraph."</span><span class="p">])</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.data.quality</span><span class="w"> </span><span class="kn">import</span> <span class="n">QualityFilter</span>
+</span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.experimental.data</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+</span><span id="__span-11-4"><a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a>    <span class="n">AdaptiveQualityFilter</span><span class="p">,</span>
+</span><span id="__span-11-5"><a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a>    <span class="n">F2LinearHashPartitioner</span><span class="p">,</span>
+</span><span id="__span-11-6"><a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a>    <span class="n">compress_bf16_lossless</span><span class="p">,</span>
+</span><span id="__span-11-7"><a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a>    <span class="n">decompress_bf16_lossless</span><span class="p">,</span>
+</span><span id="__span-11-8"><a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a><span class="p">)</span>
+</span><span id="__span-11-9"><a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a>
+</span><span id="__span-11-10"><a id="__codelineno-11-10" name="__codelineno-11-10" href="#__codelineno-11-10"></a><span class="n">partitioner</span> <span class="o">=</span> <span class="n">F2LinearHashPartitioner</span><span class="p">(</span><span class="n">num_shards</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">42</span><span class="p">)</span>
+</span><span id="__span-11-11"><a id="__codelineno-11-11" name="__codelineno-11-11" href="#__codelineno-11-11"></a><span class="n">shard_ids</span> <span class="o">=</span> <span class="n">partitioner</span><span class="o">.</span><span class="n">partition_batch</span><span class="p">([</span><span class="mi">101</span><span class="p">,</span> <span class="mi">202</span><span class="p">,</span> <span class="mi">303</span><span class="p">])</span>
+</span><span id="__span-11-12"><a id="__codelineno-11-12" name="__codelineno-11-12" href="#__codelineno-11-12"></a>
+</span><span id="__span-11-13"><a id="__codelineno-11-13" name="__codelineno-11-13" href="#__codelineno-11-13"></a><span class="n">w</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">randn</span><span class="p">(</span><span class="mi">256</span><span class="p">,</span> <span class="mi">256</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">bfloat16</span><span class="p">)</span>
+</span><span id="__span-11-14"><a id="__codelineno-11-14" name="__codelineno-11-14" href="#__codelineno-11-14"></a><span class="n">blob</span> <span class="o">=</span> <span class="n">compress_bf16_lossless</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">level</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span> <span class="n">codec</span><span class="o">=</span><span class="s2">"zlib"</span><span class="p">)</span>
+</span><span id="__span-11-15"><a id="__codelineno-11-15" name="__codelineno-11-15" href="#__codelineno-11-15"></a><span class="n">w_restored</span> <span class="o">=</span> <span class="n">decompress_bf16_lossless</span><span class="p">(</span><span class="n">blob</span><span class="p">)</span>
+</span><span id="__span-11-16"><a id="__codelineno-11-16" name="__codelineno-11-16" href="#__codelineno-11-16"></a><span class="k">assert</span> <span class="n">torch</span><span class="o">.</span><span class="n">equal</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">w_restored</span><span class="p">)</span>
+</span><span id="__span-11-17"><a id="__codelineno-11-17" name="__codelineno-11-17" href="#__codelineno-11-17"></a>
+</span><span id="__span-11-18"><a id="__codelineno-11-18" name="__codelineno-11-18" href="#__codelineno-11-18"></a><span class="n">af</span> <span class="o">=</span> <span class="n">AdaptiveQualityFilter</span><span class="p">(</span>
+</span><span id="__span-11-19"><a id="__codelineno-11-19" name="__codelineno-11-19" href="#__codelineno-11-19"></a>    <span class="n">predicates</span><span class="o">=</span><span class="p">[(</span><span class="s2">"no_spam"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">s</span><span class="p">:</span> <span class="ow">not</span> <span class="n">s</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"SPAM:"</span><span class="p">))],</span>
+</span><span id="__span-11-20"><a id="__codelineno-11-20" name="__codelineno-11-20" href="#__codelineno-11-20"></a>    <span class="n">quality_filter</span><span class="o">=</span><span class="n">QualityFilter</span><span class="p">(</span><span class="n">min_chars</span><span class="o">=</span><span class="mi">16</span><span class="p">),</span>
+</span><span id="__span-11-21"><a id="__codelineno-11-21" name="__codelineno-11-21" href="#__codelineno-11-21"></a>    <span class="n">reorder_every</span><span class="o">=</span><span class="mi">128</span><span class="p">,</span>
+</span><span id="__span-11-22"><a id="__codelineno-11-22" name="__codelineno-11-22" href="#__codelineno-11-22"></a><span class="p">)</span>
+</span><span id="__span-11-23"><a id="__codelineno-11-23" name="__codelineno-11-23" href="#__codelineno-11-23"></a><span class="n">kept</span> <span class="o">=</span> <span class="n">af</span><span class="p">([</span><span class="s2">"SPAM: junk"</span><span class="p">,</span> <span class="s2">"Clean technical documentation paragraph."</span><span class="p">])</span>
 </span></code></pre></div>
 
 

@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Triangle Family), Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
+        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Buffer T), Neural Network Components (including rational Ra* primitives), SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
       
       
         <meta name="author" content="Silver Moon (@cloverxion) & Lumina Moon (@cloverx-id)">
@@ -452,7 +452,7 @@
         <a href="../" class="md-tabs__link">
           
   
-  Ra-Family
+  Neural Layers
 
         </a>
       </li>
@@ -918,6 +918,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../en/08_naming_and_attribution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  08. Naming & Attribution
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -1259,7 +1286,7 @@
   <span class="md-ellipsis">
     
   
-  Ra-Family
+  Neural Layers
 
     
   </span>
@@ -1275,7 +1302,7 @@
               <span class="md-nav__icon md-icon"></span>
               
   
-  Ra-Family
+  Neural Layers
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
@@ -1411,10 +1438,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#2-convnet-parameter-folding-with-rabatchnorm2d" class="md-nav__link">
+  <a href="#2-convnet-parameter-folding-with-l1batchnorm2d" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        2. ConvNet Parameter Folding with <code>RaBatchNorm2d</code>
+        2. ConvNet Parameter Folding with <code>L1BatchNorm2d</code>
       </span>
     </span>
   </a>
@@ -1566,7 +1593,7 @@
   <span class="md-ellipsis">
     
   
-  StringTensor: Concept & Benchmarks
+  LuneString: Concept & Benchmarks
 
     
   </span>
@@ -1701,7 +1728,7 @@
   <span class="md-ellipsis">
     
   
-  05. StringTensor, Packing & Pipelines
+  05. LuneString, Packing & Pipelines
 
     
   </span>
@@ -2655,10 +2682,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#2-convnet-parameter-folding-with-rabatchnorm2d" class="md-nav__link">
+  <a href="#2-convnet-parameter-folding-with-l1batchnorm2d" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        2. ConvNet Parameter Folding with <code>RaBatchNorm2d</code>
+        2. ConvNet Parameter Folding with <code>L1BatchNorm2d</code>
       </span>
     </span>
   </a>
@@ -2727,7 +2754,7 @@
           
   
   <span class="md-ellipsis">
-    Ra-Family
+    Neural Layers
   </span>
 
         </a>
@@ -2749,8 +2776,8 @@
   
 
 
-<h1 id="ra-family-standalone-guide">Ra-Family Standalone Guide<a class="headerlink" href="#ra-family-standalone-guide" title="Permanent link">&para;</a></h1>
-<p>This guide provides practical examples for integrating <strong>Ra-Family (<code>luminamoon.nn</code>)</strong> modules in training and inference pipelines.</p>
+<h1 id="neural-network-components-standalone-guide">Neural Network Components Standalone Guide<a class="headerlink" href="#neural-network-components-standalone-guide" title="Permanent link">&para;</a></h1>
+<p>This guide provides practical examples for integrating <strong><code>luminamoon.nn</code></strong> modules in training and inference pipelines.</p>
 <hr />
 <h2 id="1-replacing-standard-transformer-layers">1. Replacing Standard Transformer Layers<a class="headerlink" href="#1-replacing-standard-transformer-layers" title="Permanent link">&para;</a></h2>
 <p>You can replace conventional normalization, activation, and attention blocks with their rational counterparts:</p>
@@ -2795,17 +2822,17 @@
 </span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="n">out</span> <span class="o">=</span> <span class="n">ra_attention</span><span class="p">(</span><span class="n">q</span><span class="p">,</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span><span class="p">,</span> <span class="n">is_causal</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </span></code></pre></div>
 <hr />
-<h2 id="2-convnet-parameter-folding-with-rabatchnorm2d">2. ConvNet Parameter Folding with <code>RaBatchNorm2d</code><a class="headerlink" href="#2-convnet-parameter-folding-with-rabatchnorm2d" title="Permanent link">&para;</a></h2>
+<h2 id="2-convnet-parameter-folding-with-l1batchnorm2d">2. ConvNet Parameter Folding with <code>L1BatchNorm2d</code><a class="headerlink" href="#2-convnet-parameter-folding-with-l1batchnorm2d" title="Permanent link">&para;</a></h2>
 <p>In vision models, folding batch normalization into preceding convolutional weights removes the memory and compute cost of normalization during inference:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch.nn</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">nn</span>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.nn</span><span class="w"> </span><span class="kn">import</span> <span class="n">RaBatchNorm2d</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.nn</span><span class="w"> </span><span class="kn">import</span> <span class="n">L1BatchNorm2d</span>
 </span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>
 </span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="k">class</span><span class="w"> </span><span class="nc">SimpleVisionBlock</span><span class="p">(</span><span class="n">nn</span><span class="o">.</span><span class="n">Module</span><span class="p">):</span>
 </span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">in_channels</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">out_channels</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
 </span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">()</span>
 </span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">conv</span> <span class="o">=</span> <span class="n">nn</span><span class="o">.</span><span class="n">Conv2d</span><span class="p">(</span><span class="n">in_channels</span><span class="p">,</span> <span class="n">out_channels</span><span class="p">,</span> <span class="n">kernel_size</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span> <span class="n">padding</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">bias</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">bn</span> <span class="o">=</span> <span class="n">RaBatchNorm2d</span><span class="p">(</span><span class="n">out_channels</span><span class="p">)</span>
+</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">bn</span> <span class="o">=</span> <span class="n">L1BatchNorm2d</span><span class="p">(</span><span class="n">out_channels</span><span class="p">)</span>
 </span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>
 </span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">forward</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">x</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">:</span>
 </span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">bn</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">conv</span><span class="p">(</span><span class="n">x</span><span class="p">))</span>
@@ -2861,7 +2888,7 @@
 </span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Rust SIMD CPU:       </span><span class="si">{</span><span class="n">is_rust_simd_available</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 </span><span id="__span-3-13"><a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"CubeCL GPU:          </span><span class="si">{</span><span class="n">is_cubecl_available</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 </span></code></pre></div>
-<p>If PyTorch is absent, <code>RaNorm</code>, <code>RaBatchNorm2d</code>, <code>DynamicRaTanh</code>, <code>RaTanh</code>, <code>RaGELU</code>, <code>ra_tanh</code>, <code>ra_gelu</code>, <code>pos_ra_gate</code>, <code>ra_swiglu</code>, <code>RaSwiGLU</code>, <code>ra_glu</code>, <code>RaGLU</code>, <code>ra_softmax</code>, <code>ra_attention</code>, <code>RaAttention</code>, <code>LinearCrossEntropy</code>, <code>linear_cross_entropy</code>, and <code>RaMoE</code> run using standard NumPy arrays without import errors.</p>
+<p>If PyTorch is absent, <code>RaNorm</code>, <code>L1BatchNorm2d</code>, <code>DynamicRaTanh</code>, <code>RaTanh</code>, <code>RaGELU</code>, <code>ra_tanh</code>, <code>ra_gelu</code>, <code>pos_ra_gate</code>, <code>ra_swiglu</code>, <code>RaSwiGLU</code>, <code>ra_glu</code>, <code>RaGLU</code>, <code>ra_softmax</code>, <code>ra_attention</code>, <code>RaAttention</code>, <code>LinearCrossEntropy</code>, <code>linear_cross_entropy</code>, and <code>RaMoE</code> run using standard NumPy arrays without import errors.</p>
 
 
 

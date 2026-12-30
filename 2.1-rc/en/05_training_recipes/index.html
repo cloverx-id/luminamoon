@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Triangle Family), Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
+        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Buffer T), Neural Network Components (including rational Ra* primitives), SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
       
       
         <meta name="author" content="Silver Moon (@cloverxion) & Lumina Moon (@cloverx-id)">
@@ -452,7 +452,7 @@
         <a href="../../nn/" class="md-tabs__link">
           
   
-  Ra-Family
+  Neural Layers
 
         </a>
       </li>
@@ -1125,6 +1125,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../08_naming_and_attribution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  08. Naming & Attribution
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -1461,7 +1488,7 @@
   <span class="md-ellipsis">
     
   
-  Ra-Family
+  Neural Layers
 
     
   </span>
@@ -1477,7 +1504,7 @@
               <span class="md-nav__icon md-icon"></span>
               
   
-  Ra-Family
+  Neural Layers
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
@@ -1688,7 +1715,7 @@
   <span class="md-ellipsis">
     
   
-  StringTensor: Concept & Benchmarks
+  LuneString: Concept & Benchmarks
 
     
   </span>
@@ -1823,7 +1850,7 @@
   <span class="md-ellipsis">
     
   
-  05. StringTensor, Packing & Pipelines
+  05. LuneString, Packing & Pipelines
 
     
   </span>
@@ -2994,7 +3021,7 @@
 
 
 <h1 id="practical-training-data-recipes">Practical Training &amp; Data Recipes<a class="headerlink" href="#practical-training-data-recipes" title="Permanent link">&para;</a></h1>
-<p>Copy-ready usage patterns for common training workflows in <strong>Loomy 2 (<code>luminamoon</code> v2.1.1)</strong>: skipping already-trained tokens on resume, preventing duplicate training across runs, masking prompt/padding tokens in SFT loss, long-context chunk continuation, and end-to-end training loops.</p>
+<p>Copy-ready usage patterns for common training workflows in <strong>Loomy 2 (<code>luminamoon</code> v2.1.4)</strong>: skipping already-trained tokens on resume, preventing duplicate training across runs, masking prompt/padding tokens in SFT loss, long-context chunk continuation, and end-to-end training loops.</p>
 <hr />
 <h2 id="1-skip-already-trained-tokens-on-crash-or-resume">1. Skip Already-Trained Tokens on Crash or Resume<a class="headerlink" href="#1-skip-already-trained-tokens-on-crash-or-resume" title="Permanent link">&para;</a></h2>
 <p>When a training run stops mid-epoch, you do not want to re-train on tokens already processed before the last saved step. <code>DataPipeline</code> tracks committed source cursors, out-of-order Best-Fit packed document indices, and deduplication WAL counts so resuming skips every committed batch automatically.</p>
@@ -3421,7 +3448,7 @@
 </span><span id="__span-9-12"><a id="__codelineno-9-12" name="__codelineno-9-12" href="#__codelineno-9-12"></a>
 </span><span id="__span-9-13"><a id="__codelineno-9-13" name="__codelineno-9-13" href="#__codelineno-9-13"></a><span class="n">params</span> <span class="o">=</span> <span class="p">[</span><span class="o">*</span><span class="n">model</span><span class="o">.</span><span class="n">parameters</span><span class="p">(),</span> <span class="o">*</span><span class="n">loss_fn</span><span class="o">.</span><span class="n">parameters</span><span class="p">()]</span>
 </span><span id="__span-9-14"><a id="__codelineno-9-14" name="__codelineno-9-14" href="#__codelineno-9-14"></a>
-</span><span id="__span-9-15"><a id="__codelineno-9-15" name="__codelineno-9-15" href="#__codelineno-9-15"></a><span class="c1"># 1-buffer Triangle mode (50% lower optimizer state memory)</span>
+</span><span id="__span-9-15"><a id="__codelineno-9-15" name="__codelineno-9-15" href="#__codelineno-9-15"></a><span class="c1"># Buffer T1 (1-buffer, 50% lower optimizer state memory)</span>
 </span><span id="__span-9-16"><a id="__codelineno-9-16" name="__codelineno-9-16" href="#__codelineno-9-16"></a><span class="n">opt</span> <span class="o">=</span> <span class="n">LuminaV</span><span class="p">(</span>
 </span><span id="__span-9-17"><a id="__codelineno-9-17" name="__codelineno-9-17" href="#__codelineno-9-17"></a>    <span class="n">params</span><span class="p">,</span>
 </span><span id="__span-9-18"><a id="__codelineno-9-18" name="__codelineno-9-18" href="#__codelineno-9-18"></a>    <span class="n">lr</span><span class="o">=</span><span class="mf">3e-4</span><span class="p">,</span>

@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Triangle Family), Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
+        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Buffer T), Neural Network Components (including rational Ra* primitives), SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
       
       
         <meta name="author" content="Silver Moon (@cloverxion) & Lumina Moon (@cloverx-id)">
@@ -450,7 +450,7 @@
         <a href="../../nn/" class="md-tabs__link">
           
   
-  Ra-Family
+  Neural Layers
 
         </a>
       </li>
@@ -918,6 +918,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../en/08_naming_and_attribution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  08. Naming & Attribution
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -1254,7 +1281,7 @@
   <span class="md-ellipsis">
     
   
-  Ra-Family
+  Neural Layers
 
     
   </span>
@@ -1270,7 +1297,7 @@
               <span class="md-nav__icon md-icon"></span>
               
   
-  Ra-Family
+  Neural Layers
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
@@ -1573,10 +1600,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#35-dual-layout-stringtensor-cpu-stringview-gpu-buffers" class="md-nav__link">
+  <a href="#35-dual-layout-lunestring-cpu-stringview-gpu-buffers" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        3.5. Dual-Layout StringTensor (CPU StringView &amp; GPU Buffers)
+        3.5. Dual-Layout <code>LuneString</code> (CPU StringView &amp; GPU Buffers)
       </span>
     </span>
   </a>
@@ -1599,6 +1626,17 @@
     <span class="md-ellipsis">
       <span class="md-typeset">
         3.7. PyTorch Collate &amp; Async Prefetch Pipeline
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#38-lune-containers-luneimage-tokenizers-distributed-prefetching" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3.8. <code>.lune</code> Containers, <code>LuneImage</code>, Tokenizers &amp; Distributed Prefetching
       </span>
     </span>
   </a>
@@ -1682,7 +1720,7 @@
   <span class="md-ellipsis">
     
   
-  StringTensor: Concept & Benchmarks
+  LuneString: Concept & Benchmarks
 
     
   </span>
@@ -1817,7 +1855,7 @@
   <span class="md-ellipsis">
     
   
-  05. StringTensor, Packing & Pipelines
+  05. LuneString, Packing & Pipelines
 
     
   </span>
@@ -2849,10 +2887,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#35-dual-layout-stringtensor-cpu-stringview-gpu-buffers" class="md-nav__link">
+  <a href="#35-dual-layout-lunestring-cpu-stringview-gpu-buffers" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        3.5. Dual-Layout StringTensor (CPU StringView &amp; GPU Buffers)
+        3.5. Dual-Layout <code>LuneString</code> (CPU StringView &amp; GPU Buffers)
       </span>
     </span>
   </a>
@@ -2875,6 +2913,17 @@
     <span class="md-ellipsis">
       <span class="md-typeset">
         3.7. PyTorch Collate &amp; Async Prefetch Pipeline
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#38-lune-containers-luneimage-tokenizers-distributed-prefetching" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3.8. <code>.lune</code> Containers, <code>LuneImage</code>, Tokenizers &amp; Distributed Prefetching
       </span>
     </span>
   </a>
@@ -2981,7 +3030,7 @@
   
 
 
-<h1 id="lumina-moon-data-engine-v211">Lumina Moon Data Engine v2.1.1<a class="headerlink" href="#lumina-moon-data-engine-v211" title="Permanent link">&para;</a></h1>
+<h1 id="lumina-moon-data-engine-v214">Lumina Moon Data Engine v2.1.4<a class="headerlink" href="#lumina-moon-data-engine-v214" title="Permanent link">&para;</a></h1>
 <p>Lumina Moon Data (<code>luminamoon.data</code>) provides text cleaning, SIMD normalization, heuristic quality filtering, exact and fuzzy deduplication, and crash-resilient checkpointing for Python and Rust data pipelines, including PyTorch, Hugging Face datasets, Ray, and WebDataset.</p>
 <hr />
 <h2 id="1-modular-architecture-responsibilities">1. Modular Architecture &amp; Responsibilities<a class="headerlink" href="#1-modular-architecture-responsibilities" title="Permanent link">&para;</a></h2>
@@ -3020,8 +3069,8 @@
 </tr>
 <tr>
 <td style="text-align: left;"><strong><code>luminamoon.data.minhash</code></strong></td>
-<td style="text-align: left;">Fuzzy near-duplicate detection via single-pass XXH3-128 double-hashed MinHash LSH (adapted from Kirsch-Mitzenmacher) and Jaccard similarity.</td>
-<td style="text-align: left;"><code>minhash.rs</code> (Auto-tuned LSH bands + Rayon parallel <code>filter_batch</code>)</td>
+<td style="text-align: left;">Fuzzy near-duplicate detection via Densified One-Permutation Hashing MinHash LSH (Shrivastava, ICML 2017; Broder, 1997) and Jaccard similarity.</td>
+<td style="text-align: left;"><code>minhash.rs</code>, <code>minhash_oph.rs</code> (Auto-tuned LSH bands + Rayon parallel <code>filter_batch</code>)</td>
 </tr>
 <tr>
 <td style="text-align: left;"><strong><code>luminamoon.data.masker</code></strong></td>
@@ -3034,13 +3083,23 @@
 <td style="text-align: left;"><code>metadata.rs</code>, <code>coord.rs</code> (256-byte <code>LMDL v2</code> Ping-Pong Slot A/B CRC32)</td>
 </tr>
 <tr>
-<td style="text-align: left;"><strong><code>luminamoon.data.string_tensor</code></strong></td>
-<td style="text-align: left;">Columnar string container with Arrow <code>Utf8View</code>-aligned <code>StringView16</code>, <code>__arrow_c_array__</code> PyCapsule, and GPU contiguous offset/payload buffers.</td>
-<td style="text-align: left;"><code>string_tensor.rs</code> (16-byte <code>StringView16</code>, 4-byte inline prefix filter, contiguous u32 offsets + u8 payload)</td>
+<td style="text-align: left;"><strong><code>luminamoon.data.lune_string</code></strong>, <strong><code>lune</code></strong>, <strong><code>lune_image</code></strong></td>
+<td style="text-align: left;"><code>LuneString</code> (Arrow <code>Utf8View</code>-aligned 16-byte <code>StringView16</code>, <code>__arrow_c_array__</code> PyCapsule, GPU offset/payload buffers; <code>StringTensor</code> deprecated alias until <code>2.5.0</code>), <code>LuneImage</code>, and seekable <code>.lune</code> containers (<code>LuneWriter</code>, <code>LuneReader</code>, <code>is_lune_file</code>).</td>
+<td style="text-align: left;"><code>string_tensor.rs</code>, <code>image_tensor.rs</code>, <code>lune_*.rs</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>luminamoon.data.tokenizer</code></strong>, <strong><code>unigram</code></strong></td>
+<td style="text-align: left;"><code>FastBPETokenizer</code> (SuperBPE + linear-time <code>BacktrackBpe</code>, <code>.tiktoken</code> &amp; HF JSON) and <code>UnigramTokenizer</code> (Double-Array Viterbi, FFBS, SentencePiece <code>.model</code> &amp; HF JSON).</td>
+<td style="text-align: left;"><code>bpe_*.rs</code>, <code>unigram_*.rs</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>luminamoon.data.packed_bytes</code></strong>, <strong><code>prefetcher</code></strong>, <strong><code>sharded</code></strong></td>
+<td style="text-align: left;"><code>PackedByteTensor</code> (with Triton CUDA kernels), dual-stage RAM-to-GPU <code>PreTensorPrefetcher</code>, <code>DistributedShardPlanner</code>, <code>RemoteRangeReader</code>, and <code>PartitionedHashDeduplicator</code>.</td>
+<td style="text-align: left;"><code>packed_bytes.rs</code>, <code>packed_bytes_triton.py</code>, <code>prefetcher.py</code>, <code>sharded.py</code>, <code>global_dedup.py</code></td>
 </tr>
 <tr>
 <td style="text-align: left;"><strong><code>luminamoon.data.collate</code></strong>, <strong><code>pipeline</code></strong>, <strong><code>ring_buffer</code></strong></td>
-<td style="text-align: left;">PyTorch <code>collate_fn</code> factory (<code>create_resumable_collate</code>), <code>ResumablePipeline</code>, and <code>TokenRingBuffer</code> circular token buffer.</td>
+<td style="text-align: left;">PyTorch <code>collate_fn</code> factory (<code>create_resumable_collate</code>), <code>ResumablePipeline</code>, and <code>TokenRingBuffer</code> (<code>int64</code>, <code>int32</code>, <code>uint16</code>, EOD masking, <code>doc_ids</code>).</td>
 <td style="text-align: left;"><code>collate.py</code>, <code>pipeline.py</code>, <code>ring_buffer.py</code></td>
 </tr>
 <tr>
@@ -3117,12 +3176,12 @@
 </span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="n">safe_text</span> <span class="o">=</span> <span class="n">masker</span><span class="o">.</span><span class="n">mask</span><span class="p">(</span><span class="s2">"Contact support@example.com with key Bearer sk-1234567890abcdef1234567890abcdef"</span><span class="p">)</span>
 </span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="c1"># Result: "Contact [EMAIL] with key [API_KEY]"</span>
 </span></code></pre></div>
-<h3 id="35-dual-layout-stringtensor-cpu-stringview-gpu-buffers">3.5. Dual-Layout StringTensor (CPU StringView &amp; GPU Buffers)<a class="headerlink" href="#35-dual-layout-stringtensor-cpu-stringview-gpu-buffers" title="Permanent link">&para;</a></h3>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">StringTensor</span>
+<h3 id="35-dual-layout-lunestring-cpu-stringview-gpu-buffers">3.5. Dual-Layout <code>LuneString</code> (CPU StringView &amp; GPU Buffers)<a class="headerlink" href="#35-dual-layout-lunestring-cpu-stringview-gpu-buffers" title="Permanent link">&para;</a></h3>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">LuneString</span>
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="c1"># 1. CPU Layout (Pattern 2 - Umbra / DuckDB / Arrow 2.0 StringView)</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="c1"># 1. CPU Layout (Umbra / DuckDB / Arrow Utf8View)</span>
 </span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="c1"># Strings &lt;= 12 bytes are stored inline in a 16-byte struct</span>
-</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="n">st</span> <span class="o">=</span> <span class="n">StringTensor</span><span class="p">([</span><span class="s2">"short"</span><span class="p">,</span> <span class="s2">"this is a longer sample exceeding 12 bytes"</span><span class="p">,</span> <span class="s2">"pref_sample"</span><span class="p">])</span>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="n">st</span> <span class="o">=</span> <span class="n">LuneString</span><span class="p">([</span><span class="s2">"short"</span><span class="p">,</span> <span class="s2">"this is a longer sample exceeding 12 bytes"</span><span class="p">,</span> <span class="s2">"pref_sample"</span><span class="p">])</span>
 </span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="nb">print</span><span class="p">(</span><span class="n">st</span><span class="o">.</span><span class="n">is_inlined_mask</span><span class="p">())</span>  <span class="c1"># [True, False, True]</span>
 </span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>
 </span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="c1"># 4-byte inline prefix and length filtering</span>
@@ -3149,7 +3208,7 @@
 </span><span id="__span-6-10"><a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a><span class="p">)</span>
 </span><span id="__span-6-11"><a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a>
 </span><span id="__span-6-12"><a id="__codelineno-6-12" name="__codelineno-6-12" href="#__codelineno-6-12"></a><span class="c1"># Process a batch in a single multi-threaded Rayon pass</span>
-</span><span id="__span-6-13"><a id="__codelineno-6-13" name="__codelineno-6-13" href="#__codelineno-6-13"></a><span class="n">string_tensor</span> <span class="o">=</span> <span class="n">pipeline</span><span class="p">(</span><span class="n">raw_records</span><span class="p">)</span>
+</span><span id="__span-6-13"><a id="__codelineno-6-13" name="__codelineno-6-13" href="#__codelineno-6-13"></a><span class="n">lune_str</span> <span class="o">=</span> <span class="n">pipeline</span><span class="p">(</span><span class="n">raw_records</span><span class="p">)</span>
 </span></code></pre></div>
 <h3 id="37-pytorch-collate-async-prefetch-pipeline">3.7. PyTorch Collate &amp; Async Prefetch Pipeline<a class="headerlink" href="#37-pytorch-collate-async-prefetch-pipeline" title="Permanent link">&para;</a></h3>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">torch.utils.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">DataLoader</span>
@@ -3158,7 +3217,7 @@
 </span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="c1"># 1. As PyTorch collate_fn</span>
 </span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="n">collate_fn</span> <span class="o">=</span> <span class="n">create_resumable_collate</span><span class="p">(</span>
 </span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>    <span class="n">fused_pipeline</span><span class="o">=</span><span class="n">FusedPipeline</span><span class="p">(),</span>
-</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>    <span class="n">return_string_tensor</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>    <span class="n">return_lune_string</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
 </span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a>    <span class="n">tokenizer</span><span class="o">=</span><span class="n">my_tokenizer</span><span class="p">,</span>
 </span><span id="__span-7-9"><a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a>    <span class="n">max_length</span><span class="o">=</span><span class="mi">512</span><span class="p">,</span>
 </span><span id="__span-7-10"><a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a><span class="p">)</span>
@@ -3170,25 +3229,60 @@
 </span><span id="__span-7-16"><a id="__codelineno-7-16" name="__codelineno-7-16" href="#__codelineno-7-16"></a>    <span class="n">fused_pipeline</span><span class="o">=</span><span class="n">FusedPipeline</span><span class="p">(),</span>
 </span><span id="__span-7-17"><a id="__codelineno-7-17" name="__codelineno-7-17" href="#__codelineno-7-17"></a>    <span class="n">batch_size</span><span class="o">=</span><span class="mi">64</span><span class="p">,</span>
 </span><span id="__span-7-18"><a id="__codelineno-7-18" name="__codelineno-7-18" href="#__codelineno-7-18"></a>    <span class="n">prefetch_batches</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>  <span class="c1"># Background prefetch worker for processed batches</span>
-</span><span id="__span-7-19"><a id="__codelineno-7-19" name="__codelineno-7-19" href="#__codelineno-7-19"></a>    <span class="n">return_string_tensor</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="__span-7-19"><a id="__codelineno-7-19" name="__codelineno-7-19" href="#__codelineno-7-19"></a>    <span class="n">return_lune_string</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
 </span><span id="__span-7-20"><a id="__codelineno-7-20" name="__codelineno-7-20" href="#__codelineno-7-20"></a><span class="p">)</span>
 </span><span id="__span-7-21"><a id="__codelineno-7-21" name="__codelineno-7-21" href="#__codelineno-7-21"></a><span class="k">for</span> <span class="n">batch</span> <span class="ow">in</span> <span class="n">resumable_pipe</span><span class="p">:</span>
 </span><span id="__span-7-22"><a id="__codelineno-7-22" name="__codelineno-7-22" href="#__codelineno-7-22"></a>    <span class="o">...</span>
 </span></code></pre></div>
+<h3 id="38-lune-containers-luneimage-tokenizers-distributed-prefetching">3.8. <code>.lune</code> Containers, <code>LuneImage</code>, Tokenizers &amp; Distributed Prefetching<a class="headerlink" href="#38-lune-containers-luneimage-tokenizers-distributed-prefetching" title="Permanent link">&para;</a></h3>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.data</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>    <span class="n">DistributedShardPlanner</span><span class="p">,</span>
+</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>    <span class="n">FastBPETokenizer</span><span class="p">,</span>
+</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>    <span class="n">LuneImage</span><span class="p">,</span>
+</span><span id="__span-8-6"><a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>    <span class="n">LuneReader</span><span class="p">,</span>
+</span><span id="__span-8-7"><a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>    <span class="n">LuneString</span><span class="p">,</span>
+</span><span id="__span-8-8"><a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a>    <span class="n">LuneWriter</span><span class="p">,</span>
+</span><span id="__span-8-9"><a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a>    <span class="n">PackedByteTensor</span><span class="p">,</span>
+</span><span id="__span-8-10"><a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a>    <span class="n">PreTensorPrefetcher</span><span class="p">,</span>
+</span><span id="__span-8-11"><a id="__codelineno-8-11" name="__codelineno-8-11" href="#__codelineno-8-11"></a>    <span class="n">ShardDescriptor</span><span class="p">,</span>
+</span><span id="__span-8-12"><a id="__codelineno-8-12" name="__codelineno-8-12" href="#__codelineno-8-12"></a>    <span class="n">UnigramTokenizer</span><span class="p">,</span>
+</span><span id="__span-8-13"><a id="__codelineno-8-13" name="__codelineno-8-13" href="#__codelineno-8-13"></a><span class="p">)</span>
+</span><span id="__span-8-14"><a id="__codelineno-8-14" name="__codelineno-8-14" href="#__codelineno-8-14"></a>
+</span><span id="__span-8-15"><a id="__codelineno-8-15" name="__codelineno-8-15" href="#__codelineno-8-15"></a><span class="c1"># 1. Seekable .lune container (text, tokens, images, raw RGB, or multimodal)</span>
+</span><span id="__span-8-16"><a id="__codelineno-8-16" name="__codelineno-8-16" href="#__codelineno-8-16"></a><span class="n">ls</span> <span class="o">=</span> <span class="n">LuneString</span><span class="o">.</span><span class="n">from_list</span><span class="p">([</span><span class="s2">"sample document one"</span><span class="p">,</span> <span class="s2">"sample document two"</span><span class="p">])</span>
+</span><span id="__span-8-17"><a id="__codelineno-8-17" name="__codelineno-8-17" href="#__codelineno-8-17"></a><span class="k">with</span> <span class="n">LuneWriter</span><span class="p">(</span><span class="s2">"corpus.lune"</span><span class="p">,</span> <span class="n">modality</span><span class="o">=</span><span class="s2">"text"</span><span class="p">,</span> <span class="n">codec</span><span class="o">=</span><span class="s2">"lz4"</span><span class="p">)</span> <span class="k">as</span> <span class="n">writer</span><span class="p">:</span>
+</span><span id="__span-8-18"><a id="__codelineno-8-18" name="__codelineno-8-18" href="#__codelineno-8-18"></a>    <span class="n">writer</span><span class="o">.</span><span class="n">write_text_block</span><span class="p">(</span><span class="n">ls</span><span class="p">)</span>
+</span><span id="__span-8-19"><a id="__codelineno-8-19" name="__codelineno-8-19" href="#__codelineno-8-19"></a><span class="n">reader</span> <span class="o">=</span> <span class="n">LuneReader</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="s2">"corpus.lune"</span><span class="p">)</span>
+</span><span id="__span-8-20"><a id="__codelineno-8-20" name="__codelineno-8-20" href="#__codelineno-8-20"></a><span class="n">restored</span> <span class="o">=</span> <span class="n">reader</span><span class="o">.</span><span class="n">read_text_block</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+</span><span id="__span-8-21"><a id="__codelineno-8-21" name="__codelineno-8-21" href="#__codelineno-8-21"></a>
+</span><span id="__span-8-22"><a id="__codelineno-8-22" name="__codelineno-8-22" href="#__codelineno-8-22"></a><span class="c1"># 2. Contiguous RGB image batch (LuneImage) and device-ready PackedByteTensor</span>
+</span><span id="__span-8-23"><a id="__codelineno-8-23" name="__codelineno-8-23" href="#__codelineno-8-23"></a><span class="n">images</span> <span class="o">=</span> <span class="n">LuneImage</span><span class="o">.</span><span class="n">from_numpy</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">4</span><span class="p">,</span> <span class="mi">64</span><span class="p">,</span> <span class="mi">64</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">uint8</span><span class="p">))</span>
+</span><span id="__span-8-24"><a id="__codelineno-8-24" name="__codelineno-8-24" href="#__codelineno-8-24"></a><span class="n">pbt</span> <span class="o">=</span> <span class="n">PackedByteTensor</span><span class="o">.</span><span class="n">from_lune_string</span><span class="p">(</span><span class="n">ls</span><span class="p">)</span>
+</span><span id="__span-8-25"><a id="__codelineno-8-25" name="__codelineno-8-25" href="#__codelineno-8-25"></a>
+</span><span id="__span-8-26"><a id="__codelineno-8-26" name="__codelineno-8-26" href="#__codelineno-8-26"></a><span class="c1"># 3. Rust/Python tokenizers operating directly over LuneString</span>
+</span><span id="__span-8-27"><a id="__codelineno-8-27" name="__codelineno-8-27" href="#__codelineno-8-27"></a><span class="n">bpe</span> <span class="o">=</span> <span class="n">FastBPETokenizer</span><span class="o">.</span><span class="n">train</span><span class="p">(</span><span class="n">ls</span><span class="p">,</span> <span class="n">vocab_size</span><span class="o">=</span><span class="mi">512</span><span class="p">,</span> <span class="n">min_frequency</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+</span><span id="__span-8-28"><a id="__codelineno-8-28" name="__codelineno-8-28" href="#__codelineno-8-28"></a><span class="n">flat_ids</span><span class="p">,</span> <span class="n">offsets</span> <span class="o">=</span> <span class="n">bpe</span><span class="o">.</span><span class="n">encode_batch_to_numpy</span><span class="p">(</span><span class="n">ls</span><span class="p">)</span>
+</span><span id="__span-8-29"><a id="__codelineno-8-29" name="__codelineno-8-29" href="#__codelineno-8-29"></a><span class="n">uni</span> <span class="o">=</span> <span class="n">UnigramTokenizer</span><span class="o">.</span><span class="n">train</span><span class="p">(</span><span class="n">ls</span><span class="p">,</span> <span class="n">vocab_size</span><span class="o">=</span><span class="mi">300</span><span class="p">)</span>
+</span><span id="__span-8-30"><a id="__codelineno-8-30" name="__codelineno-8-30" href="#__codelineno-8-30"></a>
+</span><span id="__span-8-31"><a id="__codelineno-8-31" name="__codelineno-8-31" href="#__codelineno-8-31"></a><span class="c1"># 4. Distributed shard planning &amp; dual-stage RAM-to-GPU prefetcher</span>
+</span><span id="__span-8-32"><a id="__codelineno-8-32" name="__codelineno-8-32" href="#__codelineno-8-32"></a><span class="n">planner</span> <span class="o">=</span> <span class="n">DistributedShardPlanner</span><span class="p">([</span><span class="n">ShardDescriptor</span><span class="p">(</span><span class="n">uri</span><span class="o">=</span><span class="s2">"corpus.lune"</span><span class="p">,</span> <span class="n">num_blocks</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">total_rows</span><span class="o">=</span><span class="mi">2</span><span class="p">)],</span> <span class="n">rank</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">world_size</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+</span><span id="__span-8-33"><a id="__codelineno-8-33" name="__codelineno-8-33" href="#__codelineno-8-33"></a><span class="n">prefetcher</span> <span class="o">=</span> <span class="n">PreTensorPrefetcher</span><span class="p">(</span><span class="nb">iter</span><span class="p">([{</span><span class="s2">"tokens"</span><span class="p">:</span> <span class="n">flat_ids</span><span class="p">}]),</span> <span class="n">device</span><span class="o">=</span><span class="s2">"cpu"</span><span class="p">,</span> <span class="n">prefetch_ram</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">prefetch_gpu</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+</span></code></pre></div>
 <hr />
 <h2 id="4-verification-testing">4. Verification &amp; Testing<a class="headerlink" href="#4-verification-testing" title="Permanent link">&para;</a></h2>
 <p>Run Rust tests:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>cargo<span class="w"> </span><span class="nb">test</span><span class="w"> </span>-p<span class="w"> </span>luminamoon-dataloader
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>cargo<span class="w"> </span><span class="nb">test</span><span class="w"> </span>-p<span class="w"> </span>luminamoon-dataloader
 </span></code></pre></div>
 <p>Run Python tests:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>pytest<span class="w"> </span>-q<span class="w"> </span>tests/test_data_core.py<span class="w"> </span>tests/test_data_pipeline.py
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>pytest<span class="w"> </span>-q<span class="w"> </span>tests/test_data_core.py<span class="w"> </span>tests/test_data_pipeline.py
 </span></code></pre></div>
 <hr />
 <h2 id="5-version-inspection">5. Version Inspection<a class="headerlink" href="#5-version-inspection" title="Permanent link">&para;</a></h2>
 <p>Query the installed package version:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">luminamoon</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">lm</span>
-</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>
-</span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="nb">print</span><span class="p">(</span><span class="n">lm</span><span class="o">.</span><span class="n">get_version</span><span class="p">())</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">luminamoon</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">lm</span>
+</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>
+</span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="nb">print</span><span class="p">(</span><span class="n">lm</span><span class="o">.</span><span class="n">get_version</span><span class="p">())</span>
 </span></code></pre></div>
 <blockquote>
 <p><strong>Note</strong>: Lumina Moon Data uses a Rust SIMD engine. Package releases follow <code>luminamoon.__version__</code>.</p>

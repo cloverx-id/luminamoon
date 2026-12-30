@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Triangle Family), Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
+        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Buffer T), Neural Network Components (including rational Ra* primitives), SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
       
       
         <meta name="author" content="Silver Moon (@cloverxion) & Lumina Moon (@cloverx-id)">
@@ -450,7 +450,7 @@
         <a href="./nn/" class="md-tabs__link">
           
   
-  Ra-Family
+  Neural Layers
 
         </a>
       </li>
@@ -928,6 +928,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./en/08_naming_and_attribution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  08. Naming & Attribution
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -1264,7 +1291,7 @@
   <span class="md-ellipsis">
     
   
-  Ra-Family
+  Neural Layers
 
     
   </span>
@@ -1280,7 +1307,7 @@
               <span class="md-nav__icon md-icon"></span>
               
   
-  Ra-Family
+  Neural Layers
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
@@ -1491,7 +1518,7 @@
   <span class="md-ellipsis">
     
   
-  StringTensor: Concept & Benchmarks
+  LuneString: Concept & Benchmarks
 
     
   </span>
@@ -1626,7 +1653,7 @@
   <span class="md-ellipsis">
     
   
-  05. StringTensor, Packing & Pipelines
+  05. LuneString, Packing & Pipelines
 
     
   </span>
@@ -2588,7 +2615,7 @@
     <div class="lm-container lm-hero-inner">
       <a class="lm-status-pill lm-enter lm-enter-1" href="en/03_configuration_api/#api-20-stability-and-deprecation-policy">
         <span class="lm-status-dot" aria-hidden="true"></span>
-        <span data-release-pill>v2.1.4rc1 &middot; Pre-Release (API 2.0)</span>
+        <span data-release-pill>v2.1.4rc2 &middot; Pre-Release (API 2.0)</span>
       </a>
 
       <h1 class="lm-hero-title lm-enter lm-enter-1">
@@ -2596,7 +2623,7 @@
       </h1>
 
       <p class="lm-hero-subtitle lm-enter lm-enter-2">
-        Low-precision numerical optimization (<strong>LuminaV</strong>), rational neural layers (<strong>Ra-Family</strong>), and streaming text dataset preprocessing (<strong>Data Engine</strong>) in Rust and Python&mdash;designed to fit directly into PyTorch, HuggingFace, Arrow, and Polars workflows.
+        Low-precision numerical optimization (<strong>LuminaV</strong>), neural network components (<strong>luminamoon.nn</strong>), and streaming dataset processing (<strong>Data Engine</strong>) in Rust and Python&mdash;designed to fit directly into PyTorch, HuggingFace, Arrow, and Polars workflows.
       </p>
 
       <div class="lm-hero-actions lm-enter lm-enter-3">
@@ -2663,7 +2690,7 @@
             <span class="lm-pillar-index">01</span>
           </div>
           <h3>LuminaV Optimizer</h3>
-          <p>Drop-in low-precision optimizer supporting 1-buffer TD-CLM, 2-buffer CLM, Triangle Family modes, 3D Weyl-Kronecker stochastic rounding, and FSDP2/HSDP sync.</p>
+          <p>Drop-in low-precision optimizer supporting 1-buffer TD-CLM, 2-buffer CLM, Buffer T (T1/T2) modes, 3D Weyl-Kronecker stochastic rounding, and FSDP2/HSDP sync.</p>
           <div class="lm-pillar-foot">
             <span class="lm-pillar-tag">BF16 / FP16 &middot; FSDP2</span>
             <span class="lm-arrow">Explore &rarr;</span>
@@ -2680,7 +2707,7 @@
             </div>
             <span class="lm-pillar-index">02</span>
           </div>
-          <h3>Ra-Family Layers</h3>
+          <h3>Neural Layers</h3>
           <p>Algebraic rational normalization, gated FFNs, compact-support attention, and sparse MoE layers without per-element exp or sqrt, alongside VRAM-bounded chunked cross-entropy.</p>
           <div class="lm-pillar-foot">
             <span class="lm-pillar-tag">PyTorch / Triton</span>
@@ -2848,7 +2875,7 @@ pipe <span class="tok-op">=</span> <span class="tok-cls">DataPipeline</span>(
           <span class="lm-eyebrow">API 2.0 Policy</span>
           <h3>Compatibility &amp; Deprecation Policy</h3>
           <p>
-            Starting with <code>v2.0.0</code>, documented public APIs stay backward-compatible across <code>2.x.y</code> and carry a <code>DeprecationWarning</code> for <strong>5&ndash;8 minor releases (<code>2.&lt;minor&gt;.x</code>)</strong> before removal.
+            Starting with <code>v2.0.0</code>, documented public APIs stay backward-compatible across <code>2.x.y</code> and carry a <code>DeprecationWarning</code> for <strong>at least 3 minor releases (<code>2.&lt;minor&gt;.x</code>)</strong> before removal.
           </p>
           <div class="lm-card-links">
             <a href="en/03_configuration_api/#api-20-stability-and-deprecation-policy">API 2.0 Policy &rarr;</a>
@@ -2876,7 +2903,7 @@ pipe <span class="tok-op">=</span> <span class="tok-cls">DataPipeline</span>(
         <div class="lm-dir-col">
           <h4>Subsystems</h4>
           <a href="optimize/standalone_guide/">LuminaV Optimizer</a>
-          <a href="nn/">Ra-Family Architecture</a>
+          <a href="nn/">Neural Network Components</a>
           <a href="dataloader/standalone_guide/">Streaming Data Engine</a>
           <a href="overview/">Monorepo Overview</a>
         </div>

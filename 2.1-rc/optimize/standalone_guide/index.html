@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Triangle Family), Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
+        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Buffer T), Neural Network Components (including rational Ra* primitives), SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
       
       
         <meta name="author" content="Silver Moon (@cloverxion) & Lumina Moon (@cloverx-id)">
@@ -19,7 +19,7 @@
       
       
       
-        <link rel="prev" href="../../en/07_migration_and_cli/">
+        <link rel="prev" href="../../en/08_naming_and_attribution/">
       
       
         <link rel="next" href="../">
@@ -452,7 +452,7 @@
         <a href="../../nn/" class="md-tabs__link">
           
   
-  Ra-Family
+  Neural Layers
 
         </a>
       </li>
@@ -906,6 +906,33 @@
     
   
   07. Migration & CLI Reference
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../en/08_naming_and_attribution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  08. Naming & Attribution
 
     
   </span>
@@ -1483,7 +1510,7 @@
   <span class="md-ellipsis">
     
   
-  Ra-Family
+  Neural Layers
 
     
   </span>
@@ -1499,7 +1526,7 @@
               <span class="md-nav__icon md-icon"></span>
               
   
-  Ra-Family
+  Neural Layers
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
@@ -1710,7 +1737,7 @@
   <span class="md-ellipsis">
     
   
-  StringTensor: Concept & Benchmarks
+  LuneString: Concept & Benchmarks
 
     
   </span>
@@ -1845,7 +1872,7 @@
   <span class="md-ellipsis">
     
   
-  05. StringTensor, Packing & Pipelines
+  05. LuneString, Packing & Pipelines
 
     
   </span>
@@ -3043,7 +3070,7 @@
 <ul>
 <li><strong>Contiguous Bucket Fusion &amp; JIT Pre-Warmup</strong>: Optionally coalesces parameter groups into 1D contiguous allocations (<code>fuse_tensors=True</code>) partitioned into bounded chunks (<code>bucket_cap_mb=500.0</code>) to improve memory/TLB locality on models with many small tensors (on GPU, updates still dispatch per-slice via the multi-tensor kernel), and pre-warms Triton JIT kernels during initialization (<code>prewarm_jit=True</code>).</li>
 <li><strong>Opt-In In-Backward Stepping (<code>attach_in_backward</code>)</strong>: For PyTorch &gt;= 2.1 autograd models, <code>opt.attach_in_backward()</code> (<code>InBackwardController</code>) registers <code>Tensor.register_post_accumulate_grad_hook</code> callbacks to step each parameter as soon as its gradient finishes accumulating and clear <code>param.grad = None</code> when <code>clear_grad=True</code>, preserving <code>MATH_VERSION = "2.0.0"</code> update math.</li>
-<li><strong>Dual-Buffer CLM, Single-Buffer TD-CLM &amp; Triangle Family (T-Family, <code>T1</code> / <code>T2</code>)</strong>: Implements <strong>Convex Lookahead Momentum (CLM)</strong> (<code>buffer=2</code>), <strong>Triangle-Damped Convex Lookahead Momentum (TD-CLM)</strong> (<code>buffer=1</code>), and the <code>tanh</code>-free <strong>Triangle Family</strong> (<code>buffer="T2"</code> 2-Buffer Triangle Family Mode and <code>buffer="T1"</code> 1-Buffer Triangle Family Mode using the triangle-inequality upper bound <span class="arithmatex">\(\lvert w_1 m _ {t-1} + w_2 g_t \rvert \le w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert\)</span>, <span class="arithmatex">\(L_1\)</span> gradient-momentum residual damping penalty, and rational update bounds). Single-buffer modes (<code>1</code> and <code>"T1"</code>) reduce optimizer state memory by 50% compared to two-buffer modes (<code>2</code> and <code>"T2"</code>).</li>
+<li><strong>Dual-Buffer CLM, Single-Buffer TD-CLM &amp; Buffer T (<code>T1</code> / <code>T2</code>)</strong>: Implements <strong>Convex Lookahead Momentum (CLM)</strong> (<code>buffer=2</code>), <strong>Triangle-Damped Convex Lookahead Momentum (TD-CLM)</strong> (<code>buffer=1</code>), and the <code>tanh</code>-free <strong>Buffer T</strong> modes (<code>buffer="T2"</code> 2-Buffer <code>T2</code> and <code>buffer="T1"</code> 1-Buffer <code>T1</code> using the triangle-inequality upper bound <span class="arithmatex">\(\lvert w_1 m _ {t-1} + w_2 g_t \rvert \le w_1\lvert m _ {t-1}\rvert + w_2\lvert g_t\rvert\)</span>, <span class="arithmatex">\(L_1\)</span> gradient-momentum residual damping penalty, and rational update bounds). Single-buffer modes (<code>1</code> and <code>"T1"</code>) reduce optimizer state memory by 50% compared to two-buffer modes (<code>2</code> and <code>"T2"</code>).</li>
 <li><strong>Cautious Weight Decay, RTV, RPM &amp; Configurable Bound Floor</strong>: Supports optional <code>cautious_weight_decay=True</code>, Rational-Tempered Variance (<code>variance_type="rtv"</code>, <code>variance_temper=3.0</code>) for 2-buffer modes, Rotational Pre-Conditioned Momentum (<code>momentum_type="rpm"</code>, pairwise Cayley rotation on adjacent coordinates with no extra state), and configurable coordinate (element-wise) <code>bound_floor=1e-2</code>.</li>
 <li><strong>Optional Framework Dependencies</strong>: The core package ships with <code>dependencies = []</code>; PyTorch, NumPy, and Triton are optional extras.</li>
 <li><strong>Hardware Acceleration</strong>:</li>
@@ -3236,7 +3263,7 @@
       <nav class="md-footer__inner md-grid" aria-label="Footer" >
         
           
-          <a href="../../en/07_migration_and_cli/" class="md-footer__link md-footer__link--prev" aria-label="Previous: 07. Migration &amp; CLI Reference">
+          <a href="../../en/08_naming_and_attribution/" class="md-footer__link md-footer__link--prev" aria-label="Previous: 08. Naming &amp; Attribution">
             <div class="md-footer__button md-icon">
               
               <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></svg>
@@ -3246,7 +3273,7 @@
                 Previous
               </span>
               <div class="md-ellipsis">
-                07. Migration & CLI Reference
+                08. Naming & Attribution
               </div>
             </div>
           </a>

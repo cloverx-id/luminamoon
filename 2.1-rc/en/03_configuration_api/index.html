@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Triangle Family), Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
+        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Buffer T), Neural Network Components (including rational Ra* primitives), SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
       
       
         <meta name="author" content="Silver Moon (@cloverxion) & Lumina Moon (@cloverx-id)">
@@ -452,7 +452,7 @@
         <a href="../../nn/" class="md-tabs__link">
           
   
-  Ra-Family
+  Neural Layers
 
         </a>
       </li>
@@ -866,10 +866,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#deprecation-window-58-minor-releases" class="md-nav__link">
+  <a href="#deprecation-window-at-least-3-minor-releases" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Deprecation Window (<code>5–8</code> Minor Releases)
+        Deprecation Window (At Least <code>3</code> Minor Releases)
       </span>
     </span>
   </a>
@@ -1166,10 +1166,21 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#3-stringtensor" class="md-nav__link">
+  <a href="#3-lunestring-deprecated-alias-stringtensor" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        3. <code>StringTensor</code>
+        3. <code>LuneString</code> (Deprecated Alias: <code>StringTensor</code>)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#31-lune-containers-luneimage-tokenizers-distributed-prefetching" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3.1. <code>.lune</code> Containers, <code>LuneImage</code>, Tokenizers &amp; Distributed Prefetching
       </span>
     </span>
   </a>
@@ -1332,22 +1343,22 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#part-iii-ra-family-neural-modules-luminamoonnn-cli-luminamooncli" class="md-nav__link">
+  <a href="#part-iii-neural-network-components-luminamoonnn-cli-luminamooncli" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Part III: Ra-Family Neural Modules (<code>luminamoon.nn</code>) &amp; CLI (<code>luminamoon.cli</code>)
+        Part III: Neural Network Components (<code>luminamoon.nn</code>) &amp; CLI (<code>luminamoon.cli</code>)
       </span>
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Part III: Ra-Family Neural Modules (luminamoon.nn) &amp; CLI (luminamoon.cli)">
+    <nav class="md-nav" aria-label="Part III: Neural Network Components (luminamoon.nn) &amp; CLI (luminamoon.cli)">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#1-core-ra-family-exports-pytorch-standalone-numpy" class="md-nav__link">
+  <a href="#1-core-luminamoonnn-exports-pytorch-standalone-numpy" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        1. Core Ra-Family Exports (PyTorch &amp; Standalone NumPy)
+        1. Core <code>luminamoon.nn</code> Exports (PyTorch &amp; Standalone NumPy)
       </span>
     </span>
   </a>
@@ -1547,6 +1558,33 @@
     
   
   07. Migration & CLI Reference
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../08_naming_and_attribution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  08. Naming & Attribution
 
     
   </span>
@@ -1895,7 +1933,7 @@
   <span class="md-ellipsis">
     
   
-  Ra-Family
+  Neural Layers
 
     
   </span>
@@ -1911,7 +1949,7 @@
               <span class="md-nav__icon md-icon"></span>
               
   
-  Ra-Family
+  Neural Layers
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
@@ -2122,7 +2160,7 @@
   <span class="md-ellipsis">
     
   
-  StringTensor: Concept & Benchmarks
+  LuneString: Concept & Benchmarks
 
     
   </span>
@@ -2257,7 +2295,7 @@
   <span class="md-ellipsis">
     
   
-  05. StringTensor, Packing & Pipelines
+  05. LuneString, Packing & Pipelines
 
     
   </span>
@@ -3212,10 +3250,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#deprecation-window-58-minor-releases" class="md-nav__link">
+  <a href="#deprecation-window-at-least-3-minor-releases" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Deprecation Window (<code>5–8</code> Minor Releases)
+        Deprecation Window (At Least <code>3</code> Minor Releases)
       </span>
     </span>
   </a>
@@ -3512,10 +3550,21 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#3-stringtensor" class="md-nav__link">
+  <a href="#3-lunestring-deprecated-alias-stringtensor" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        3. <code>StringTensor</code>
+        3. <code>LuneString</code> (Deprecated Alias: <code>StringTensor</code>)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#31-lune-containers-luneimage-tokenizers-distributed-prefetching" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3.1. <code>.lune</code> Containers, <code>LuneImage</code>, Tokenizers &amp; Distributed Prefetching
       </span>
     </span>
   </a>
@@ -3678,22 +3727,22 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#part-iii-ra-family-neural-modules-luminamoonnn-cli-luminamooncli" class="md-nav__link">
+  <a href="#part-iii-neural-network-components-luminamoonnn-cli-luminamooncli" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Part III: Ra-Family Neural Modules (<code>luminamoon.nn</code>) &amp; CLI (<code>luminamoon.cli</code>)
+        Part III: Neural Network Components (<code>luminamoon.nn</code>) &amp; CLI (<code>luminamoon.cli</code>)
       </span>
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Part III: Ra-Family Neural Modules (luminamoon.nn) &amp; CLI (luminamoon.cli)">
+    <nav class="md-nav" aria-label="Part III: Neural Network Components (luminamoon.nn) &amp; CLI (luminamoon.cli)">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#1-core-ra-family-exports-pytorch-standalone-numpy" class="md-nav__link">
+  <a href="#1-core-luminamoonnn-exports-pytorch-standalone-numpy" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        1. Core Ra-Family Exports (PyTorch &amp; Standalone NumPy)
+        1. Core <code>luminamoon.nn</code> Exports (PyTorch &amp; Standalone NumPy)
       </span>
     </span>
   </a>
@@ -3862,15 +3911,15 @@
 
 
 <h1 id="configuration-api-reference">Configuration &amp; API Reference<a class="headerlink" href="#configuration-api-reference" title="Permanent link">&para;</a></h1>
-<p>Class and function signatures, parameter tables, public methods, and validation rules for <strong>LuminaV (<code>luminamoon.optimizer</code>)</strong>, <strong>Lumina Moon Data Engine (<code>luminamoon.data</code>)</strong>, <strong>Ra-Family (<code>luminamoon.nn</code>)</strong>, and the <strong>CLI (<code>luminamoon.cli</code>)</strong>.</p>
+<p>Class and function signatures, parameter tables, public methods, and validation rules for <strong>LuminaV (<code>luminamoon.optimizer</code>)</strong>, <strong>Lumina Moon Data Engine (<code>luminamoon.data</code>)</strong>, <strong>Neural Network Components (<code>luminamoon.nn</code>)</strong>, and the <strong>CLI (<code>luminamoon.cli</code>)</strong>.</p>
 <hr />
 <h2 id="api-20-stability-and-deprecation-policy">API 2.0 Stability and Deprecation Policy<a class="headerlink" href="#api-20-stability-and-deprecation-policy" title="Permanent link">&para;</a></h2>
 <p>The <strong>Lumina Moon 2.0</strong> public API is stable across the <code>2.x.y</code> release line starting with <code>2.0.0</code>. Breaking changes to documented public signatures or return contracts are avoided across minor and patch updates; parameter default updates follow the rules in <a href="../../updates_and_security/#11-default-and-behavior-change-policy-within-2x">Updates &amp; Security Lifecycle</a>.</p>
-<h3 id="deprecation-window-58-minor-releases">Deprecation Window (<code>5–8</code> Minor Releases)<a class="headerlink" href="#deprecation-window-58-minor-releases" title="Permanent link">&para;</a></h3>
+<h3 id="deprecation-window-at-least-3-minor-releases">Deprecation Window (At Least <code>3</code> Minor Releases)<a class="headerlink" href="#deprecation-window-at-least-3-minor-releases" title="Permanent link">&para;</a></h3>
 <p>Whenever a documented public class, function, keyword argument, or option value needs to be retired or replaced during the stable <code>2.x</code> series:</p>
 <ol>
 <li><strong>Explicit <code>DeprecationWarning</code></strong>: The deprecated interface emits a standard Python <code>DeprecationWarning</code> stating which version deprecated it, what replaces it, and the earliest target minor version for removal.</li>
-<li><strong>Compatibility Window</strong>: Deprecated public APIs remain functional for <strong>5 to 8 minor releases (<code>2.&lt;minor&gt;.x</code>)</strong> before removal (for example, an argument deprecated in <code>2.1.0</code> remains supported at least through <code>2.6.0</code>–<code>2.9.0</code>), giving users time to migrate.</li>
+<li><strong>Compatibility Window</strong>: Deprecated public APIs remain functional for <strong>at least 3 minor releases (<code>2.&lt;minor&gt;.x</code>)</strong> before removal (for example, a symbol deprecated in <code>2.2.0</code> remains supported through <code>2.2.x</code>, <code>2.3.x</code>, and <code>2.4.x</code>, and is eligible for removal starting in <code>2.5.0</code>), giving users time to migrate.</li>
 <li><strong>Documented Migration Notes</strong>: Every deprecation and its replacement are recorded in <a href="../../changelogs/SOFTWARE_CHANGELOG/"><code>changelogs/SOFTWARE_CHANGELOG.md</code></a> alongside a concrete before/after migration snippet.</li>
 </ol>
 <h3 id="stability-tiers">Stability Tiers<a class="headerlink" href="#stability-tiers" title="Permanent link">&para;</a></h3>
@@ -3885,8 +3934,8 @@
 <tbody>
 <tr>
 <td style="text-align: left;"><strong>Stable Public API (<code>2.0.0+</code>)</strong></td>
-<td style="text-align: left;">Top-level exports in <code>luminamoon</code>, <code>luminamoon.optimizer</code> (<code>LuminaV</code>, <code>AutoTune</code>, <code>ModelProfile</code>, <code>InBackwardController</code>, <code>attach_in_backward</code>), <code>luminamoon.nn</code> (<code>RaNorm</code>, <code>RaBatchNorm2d</code>, <code>DynamicRaTanh</code>, <code>RaTanh</code>, <code>RaGELU</code>, <code>RaSwiGLU</code>, <code>RaGLU</code>, <code>ra_softmax</code>, <code>RaAttention</code>, <code>LinearCrossEntropy</code>, <code>RaMoE</code>, functional counterparts, and PyTorch position/latent-attention/reversible-block/memory modules such as <code>QRoPE</code>, <code>LatentKVAttention</code>, <code>SlotCrossAttention</code>, <code>ReversibleDKDBlock</code>, <code>ReversibleDKDStack</code>, <code>OrthogonalHub</code>, <code>DirectiveGate</code>, <code>TwoTierMemory</code>, <code>CausalMemoryTap</code>, <code>use_attention_backend</code>), <code>luminamoon.data</code> (<code>DataPipeline</code>, <code>TokenBatch</code>, <code>SequencePacker</code>, <code>HashPinFilter</code>, <code>verify_causal_label_alignment</code>, <code>FusedPipeline</code>, <code>StringTensor</code>, <code>StateTracker</code>, <code>StreamCoordinate</code>, <code>ResumablePipeline</code>, <code>TokenRingBuffer</code>, filters, deduplicators), and <code>luminamoon.cli</code>.</td>
-<td style="text-align: left;">Backward compatibility across <code>2.x.y</code>; any removal requires a <code>DeprecationWarning</code> kept active for <strong>5–8 minor releases (<code>2.&lt;minor&gt;.x</code>)</strong>.</td>
+<td style="text-align: left;">Top-level exports in <code>luminamoon</code>, <code>luminamoon.optimizer</code> (<code>LuminaV</code>, <code>AutoTune</code>, <code>ModelProfile</code>, <code>InBackwardController</code>, <code>attach_in_backward</code>), <code>luminamoon.nn</code> (<code>L1BatchNorm2d</code>, <code>RaNorm</code>, <code>DynamicRaTanh</code>, <code>RaTanh</code>, <code>RaGELU</code>, <code>RaSwiGLU</code>, <code>RaGLU</code>, <code>ra_softmax</code>, <code>RaAttention</code>, <code>LinearCrossEntropy</code>, <code>RaMoE</code>, functional counterparts, and PyTorch position/latent-attention/reversible-block/memory modules such as <code>QRoPE</code>, <code>LatentKVAttention</code>, <code>SlotCrossAttention</code>, <code>ReversibleDKDBlock</code>, <code>ReversibleDKDStack</code>, <code>OrthogonalHub</code>, <code>DirectiveGate</code>, <code>TwoTierMemory</code>, <code>CausalMemoryTap</code>, <code>use_attention_backend</code>), <code>luminamoon.data</code> (<code>DataPipeline</code>, <code>TokenBatch</code>, <code>SequencePacker</code>, <code>HashPinFilter</code>, <code>verify_causal_label_alignment</code>, <code>FusedPipeline</code>, <code>LuneString</code>, <code>StateTracker</code>, <code>StreamCoordinate</code>, <code>ResumablePipeline</code>, <code>TokenRingBuffer</code>, filters, deduplicators), and <code>luminamoon.cli</code>.</td>
+<td style="text-align: left;">Backward compatibility across <code>2.x.y</code>; any removal requires a <code>DeprecationWarning</code> kept active for <strong>at least 3 minor releases (<code>2.&lt;minor&gt;.x</code>)</strong>.</td>
 </tr>
 <tr>
 <td style="text-align: left;"><strong>Opt-in &amp; Hardware-Gated Backends</strong></td>
@@ -4029,7 +4078,7 @@
 <td style="text-align: left;"><code>float</code></td>
 <td style="text-align: left;"><code>0.3</code></td>
 <td style="text-align: left;"><span class="arithmatex">\(\ge 0.0\)</span></td>
-<td style="text-align: left;"><span class="arithmatex">\(L_1\)</span> gradient-momentum residual damping weight (<span class="arithmatex">\(\lambda\)</span>, practical tuning range <code>0.1</code>–<code>0.3</code>) on <span class="arithmatex">\(\lvert d_t \rvert = \lvert g_t - m _ {t-1} \rvert\)</span> in 1-Buffer TD-CLM (<code>buffer=1</code>) and Triangle Family (<code>buffer="T1"</code>, <code>"T2"</code>).</td>
+<td style="text-align: left;"><span class="arithmatex">\(L_1\)</span> gradient-momentum residual damping weight (<span class="arithmatex">\(\lambda\)</span>, practical tuning range <code>0.1</code>–<code>0.3</code>) on <span class="arithmatex">\(\lvert d_t \rvert = \lvert g_t - m _ {t-1} \rvert\)</span> in 1-Buffer TD-CLM (<code>buffer=1</code>) and Buffer T (<code>buffer="T1"</code>, <code>"T2"</code>).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>cautious</code></td>
@@ -4050,7 +4099,7 @@
 <td style="text-align: left;"><code>int \| str</code></td>
 <td style="text-align: left;"><code>2</code></td>
 <td style="text-align: left;"><code>2</code>, <code>1</code>, <code>"T2"</code>, <code>"T1"</code> (<code>"t2"</code>, <code>"t1"</code>)</td>
-<td style="text-align: left;">Momentum buffer mode: <code>2</code> (2-Buffer CLM), <code>1</code> (1-Buffer Triangle-Damped CLM / TD-CLM), <code>"T2"</code> (2-Buffer Triangle Family <code>tanh</code>-free), or <code>"T1"</code> (1-Buffer Triangle Family <code>tanh</code>-free).</td>
+<td style="text-align: left;">Momentum buffer mode: <code>2</code> (2-Buffer CLM), <code>1</code> (1-Buffer Triangle-Damped CLM / TD-CLM), <code>"T2"</code> (Buffer T2, 2-buffer <code>tanh</code>-free), or <code>"T1"</code> (Buffer T1, 1-buffer <code>tanh</code>-free, <code>sqrt</code>-free).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>stochastic_rounding</code></td>
@@ -4926,7 +4975,7 @@
 <td style="text-align: left;"><code>Any \| None</code></td>
 <td style="text-align: left;"><code>None</code></td>
 <td style="text-align: left;">Callable / HF tokenizer or <code>None</code></td>
-<td style="text-align: left;">Tokenizer encoding cleaned text into token IDs (<code>None</code> yields raw text / <code>StringTensor</code> batches).</td>
+<td style="text-align: left;">Tokenizer encoding cleaned text into token IDs (<code>None</code> yields raw text / <code>LuneString</code> batches).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>batch_size</code></td>
@@ -5076,11 +5125,11 @@
 <td style="text-align: left;">Uses asynchronous host-to-device tensor copies when <code>device</code> is set.</td>
 </tr>
 <tr>
-<td style="text-align: left;"><code>return_string_tensor</code></td>
+<td style="text-align: left;"><code>return_lune_string</code></td>
 <td style="text-align: left;"><code>bool</code></td>
 <td style="text-align: left;"><code>False</code></td>
 <td style="text-align: left;"><code>True</code>, <code>False</code></td>
-<td style="text-align: left;">Returns a <code>StringTensor</code> instead of <code>list[str]</code> when running without a tokenizer.</td>
+<td style="text-align: left;">Returns a <code>LuneString</code> instead of <code>list[str]</code> when running without a tokenizer (<code>return_string_tensor</code> is kept as a deprecated alias until <code>2.5.0</code>).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>prefetch_batches</code></td>
@@ -5507,7 +5556,7 @@
 <hr />
 <h3 id="2-fusedpipeline">2. <code>FusedPipeline</code><a class="headerlink" href="#2-fusedpipeline" title="Permanent link">&para;</a></h3>
 <p>Fused multi-stage text normalization, heuristic filtering, and exact deduplication executed in parallel via Rayon and SIMD kernels (use <code>PIIMasker</code>, <code>DataPipeline</code>, or <code>ResumablePipeline</code> for PII masking):</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">FusedPipeline</span><span class="p">,</span> <span class="n">StringTensor</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">luminamoon.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">FusedPipeline</span><span class="p">,</span> <span class="n">LuneString</span>
 </span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
 </span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="c1"># Standard Instantiation:</span>
 </span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="n">pipeline</span> <span class="o">=</span> <span class="n">FusedPipeline</span><span class="p">(</span>
@@ -5520,8 +5569,8 @@
 </span><span id="__span-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a>    <span class="n">max_symbol_ratio</span><span class="o">=</span><span class="mf">0.2</span><span class="p">,</span>
 </span><span id="__span-4-12"><a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a><span class="p">)</span>
 </span><span id="__span-4-13"><a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a>
-</span><span id="__span-4-14"><a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a><span class="c1"># Process batch -&gt; returns dual-layout StringTensor</span>
-</span><span id="__span-4-15"><a id="__codelineno-4-15" name="__codelineno-4-15" href="#__codelineno-4-15"></a><span class="n">tensor</span><span class="p">:</span> <span class="n">StringTensor</span> <span class="o">=</span> <span class="n">pipeline</span><span class="p">([</span><span class="s2">"Sample text line 1"</span><span class="p">,</span> <span class="s2">"Sample text line 2"</span><span class="p">])</span>
+</span><span id="__span-4-14"><a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a><span class="c1"># Process batch -&gt; returns dual-layout LuneString</span>
+</span><span id="__span-4-15"><a id="__codelineno-4-15" name="__codelineno-4-15" href="#__codelineno-4-15"></a><span class="n">tensor</span><span class="p">:</span> <span class="n">LuneString</span> <span class="o">=</span> <span class="n">pipeline</span><span class="p">([</span><span class="s2">"Sample text line 1"</span><span class="p">,</span> <span class="s2">"Sample text line 2"</span><span class="p">])</span>
 </span></code></pre></div>
 <table>
 <thead>
@@ -5625,10 +5674,10 @@
 </tr>
 </tbody>
 </table>
-<p><code>FusedPipeline</code> also provides <code>process_indexed(records, *, include_dedup=True, batch_id=1) -&gt; tuple[StringTensor, list[int]]</code> to return surviving strings alongside their original input indices, and a functional wrapper <code>fused_process_batch(records, ...)</code>.</p>
+<p><code>FusedPipeline</code> also provides <code>process_indexed(records, *, include_dedup=True, batch_id=1) -&gt; tuple[LuneString, list[int]]</code> to return surviving strings alongside their original input indices, and a functional wrapper <code>fused_process_batch(records, ...)</code>.</p>
 <hr />
-<h3 id="3-stringtensor">3. <code>StringTensor</code><a class="headerlink" href="#3-stringtensor" title="Permanent link">&para;</a></h3>
-<p>Dual-layout string container bridging 16-byte <code>StringView16</code> CPU processing, Apache Arrow C-Data Interface (<code>__arrow_c_array__</code>), and flat GPU offset/payload buffers:</p>
+<h3 id="3-lunestring-deprecated-alias-stringtensor">3. <code>LuneString</code> (Deprecated Alias: <code>StringTensor</code>)<a class="headerlink" href="#3-lunestring-deprecated-alias-stringtensor" title="Permanent link">&para;</a></h3>
+<p>Dual-layout string container bridging 16-byte <code>StringView16</code> CPU processing, Apache Arrow C-Data Interface (<code>__arrow_c_array__</code>), and flat GPU offset/payload buffers (<code>StringTensor</code> remains available as a deprecated alias until <code>2.5.0</code>):</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">tensor</span> <span class="o">=</span> <span class="n">pipeline</span><span class="p">([</span><span class="s2">"Sample text line 1"</span><span class="p">,</span> <span class="s2">"Sample text line 2"</span><span class="p">])</span>
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
 </span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">length</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">tensor</span><span class="p">)</span>
@@ -5649,19 +5698,19 @@
 </thead>
 <tbody>
 <tr>
-<td style="text-align: left;"><code>StringTensor(items=None)</code></td>
-<td style="text-align: left;"><code>StringTensor</code></td>
+<td style="text-align: left;"><code>LuneString(items=None)</code></td>
+<td style="text-align: left;"><code>LuneString</code></td>
 <td style="text-align: left;">Constructs a dual-layout string container from <code>Sequence[str]</code>, raw FFI buffer, or empty (<code>None</code>).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>from_list(strings)</code> / <code>from_numpy(array)</code> / <code>from_arrow(array)</code></td>
-<td style="text-align: left;"><code>StringTensor</code></td>
-<td style="text-align: left;">Class methods constructing a <code>StringTensor</code> from Python lists, NumPy string arrays, or Arrow arrays.</td>
+<td style="text-align: left;"><code>LuneString</code></td>
+<td style="text-align: left;">Class methods constructing a <code>LuneString</code> from Python lists, NumPy string arrays, or Arrow arrays.</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>from_gpu_buffers(offsets, payload)</code></td>
-<td style="text-align: left;"><code>StringTensor</code></td>
-<td style="text-align: left;">Class method reconstructing a <code>StringTensor</code> from contiguous offset and UTF-8 byte buffers.</td>
+<td style="text-align: left;"><code>LuneString</code></td>
+<td style="text-align: left;">Class method reconstructing a <code>LuneString</code> from contiguous offset and UTF-8 byte buffers.</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>__arrow_c_array__(requested_schema=None)</code></td>
@@ -5710,18 +5759,66 @@
 </tr>
 <tr>
 <td style="text-align: left;"><code>filter_by_length(min_len=None, max_len=None)</code></td>
-<td style="text-align: left;"><code>StringTensor</code></td>
-<td style="text-align: left;">Returns a filtered <code>StringTensor</code> keeping strings within the given byte-length bounds.</td>
+<td style="text-align: left;"><code>LuneString</code></td>
+<td style="text-align: left;">Returns a filtered <code>LuneString</code> keeping strings within the given byte-length bounds.</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>filter_by_prefix(prefix)</code></td>
-<td style="text-align: left;"><code>StringTensor</code></td>
-<td style="text-align: left;">Returns a filtered <code>StringTensor</code> matching the given UTF-8 prefix.</td>
+<td style="text-align: left;"><code>LuneString</code></td>
+<td style="text-align: left;">Returns a filtered <code>LuneString</code> matching the given UTF-8 prefix.</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>hash_all()</code></td>
 <td style="text-align: left;"><code>list[int]</code></td>
 <td style="text-align: left;">Computes 64-bit hashes across all entries in parallel.</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h3 id="31-lune-containers-luneimage-tokenizers-distributed-prefetching">3.1. <code>.lune</code> Containers, <code>LuneImage</code>, Tokenizers &amp; Distributed Prefetching<a class="headerlink" href="#31-lune-containers-luneimage-tokenizers-distributed-prefetching" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Component</th>
+<th style="text-align: left;">Key Methods / Parameters</th>
+<th style="text-align: left;">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>LuneWriter</code> / <code>LuneReader</code> / <code>is_lune_file</code></td>
+<td style="text-align: left;"><code>modality="text"\|"tokens"\|"image"\|"raw_rgb"\|"multimodal"</code>, <code>codec="lz4"\|"zstd"\|"none"</code>, <code>write_text_block</code>, <code>write_text_blocks_parallel</code>, <code>finish()</code>, <code>read_text_block</code>, <code>read_text_blocks_parallel</code></td>
+<td style="text-align: left;">Seekable binary <code>.lune</code> container with CRC32-checked block index, atomic rename on commit, and automatic temp-file cleanup on exception inside <code>__exit__</code>.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>LuneImage</code></td>
+<td style="text-align: left;"><code>from_numpy(arr)</code>, <code>to_numpy()</code>, <code>from_torch(tensor)</code>, <code>to_torch(layout="nhwc", pin_memory=False)</code>, <code>nbytes</code></td>
+<td style="text-align: left;">Contiguous RGB image batch backed by Rust storage.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>PackedByteTensor</code></td>
+<td style="text-align: left;"><code>from_lune_string(ls)</code>, <code>from_strings(items)</code>, <code>to_dense(pad_value=0, max_len=None)</code>, <code>to(device)</code>, <code>to_lune_string()</code>, <code>ascii_lower()</code>, <code>byte_histogram()</code>, <code>hash64()</code></td>
+<td style="text-align: left;">Flat variable-length <code>uint8</code> byte tensor with optional Triton CUDA kernels.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>FastBPETokenizer</code></td>
+<td style="text-align: left;"><code>train(texts, vocab_size, *, superbpe_transition_vocab=None)</code>, <code>from_tiktoken_file</code>, <code>from_json</code>, <code>to_json</code>, <code>encode_batch_to_numpy</code>, <code>encode_with_offsets</code></td>
+<td style="text-align: left;">Rust BPE/SuperBPE tokenizer over <code>LuneString</code> using linear-time <code>BacktrackBpe</code> with <span class="arithmatex">\(O(N \log N)\)</span> fallback.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>UnigramTokenizer</code></td>
+<td style="text-align: left;"><code>train(texts, vocab_size=8000, *, lowercase=False, remove_extra_whitespaces=False)</code>, <code>from_spm_model</code>, <code>from_json</code>, <code>to_json</code>, <code>sample_encode</code></td>
+<td style="text-align: left;">Rust SentencePiece / Unigram LM tokenizer with Double-Array Viterbi and Kudo (2018) FFBS subword regularization.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>PreTensorPrefetcher</code></td>
+<td style="text-align: left;"><code>PreTensorPrefetcher(source, *, device=None, prefetch_ram=8, prefetch_gpu=2, transform=None, pin_memory=None)</code>, <code>close()</code></td>
+<td style="text-align: left;">Dual-stage background RAM-to-GPU prefetcher (<code>device=None</code> auto-selects CUDA if available, else CPU) with shutdown wake-up sentinel.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>DistributedShardPlanner</code> &amp; <code>ShardDescriptor</code></td>
+<td style="text-align: left;"><code>ShardDescriptor(uri, num_blocks, total_rows=0)</code>, <code>rank</code>, <code>world_size</code>, <code>state_dict()</code>, <code>load_state_dict()</code></td>
+<td style="text-align: left;"><span class="arithmatex">\(O(1)\)</span>-memory Feistel-permuted distributed shard planner with topology-checked checkpoints.</td>
 </tr>
 </tbody>
 </table>
@@ -6199,7 +6296,7 @@
 </span><span id="__span-8-12"><a id="__codelineno-8-12" name="__codelineno-8-12" href="#__codelineno-8-12"></a>
 </span><span id="__span-8-13"><a id="__codelineno-8-13" name="__codelineno-8-13" href="#__codelineno-8-13"></a><span class="n">collate_fn</span> <span class="o">=</span> <span class="n">create_resumable_collate</span><span class="p">(</span>
 </span><span id="__span-8-14"><a id="__codelineno-8-14" name="__codelineno-8-14" href="#__codelineno-8-14"></a>    <span class="n">fused_pipeline</span><span class="o">=</span><span class="n">pipeline</span><span class="p">,</span>
-</span><span id="__span-8-15"><a id="__codelineno-8-15" name="__codelineno-8-15" href="#__codelineno-8-15"></a>    <span class="n">return_string_tensor</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="__span-8-15"><a id="__codelineno-8-15" name="__codelineno-8-15" href="#__codelineno-8-15"></a>    <span class="n">return_lune_string</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
 </span><span id="__span-8-16"><a id="__codelineno-8-16" name="__codelineno-8-16" href="#__codelineno-8-16"></a><span class="p">)</span>
 </span><span id="__span-8-17"><a id="__codelineno-8-17" name="__codelineno-8-17" href="#__codelineno-8-17"></a>
 </span><span id="__span-8-18"><a id="__codelineno-8-18" name="__codelineno-8-18" href="#__codelineno-8-18"></a><span class="n">ring</span> <span class="o">=</span> <span class="n">TokenRingBuffer</span><span class="p">(</span>
@@ -6208,7 +6305,7 @@
 </span><span id="__span-8-21"><a id="__codelineno-8-21" name="__codelineno-8-21" href="#__codelineno-8-21"></a>    <span class="n">batch_size</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span>
 </span><span id="__span-8-22"><a id="__codelineno-8-22" name="__codelineno-8-22" href="#__codelineno-8-22"></a>    <span class="n">seq_len</span><span class="o">=</span><span class="mi">1024</span><span class="p">,</span>
 </span><span id="__span-8-23"><a id="__codelineno-8-23" name="__codelineno-8-23" href="#__codelineno-8-23"></a>    <span class="n">tokenizer_batch_size</span><span class="o">=</span><span class="mi">256</span><span class="p">,</span>
-</span><span id="__span-8-24"><a id="__codelineno-8-24" name="__codelineno-8-24" href="#__codelineno-8-24"></a>    <span class="n">token_dtype</span><span class="o">=</span><span class="s2">"int32"</span><span class="p">,</span>  <span class="c1"># or "int64" (default)</span>
+</span><span id="__span-8-24"><a id="__codelineno-8-24" name="__codelineno-8-24" href="#__codelineno-8-24"></a>    <span class="n">token_dtype</span><span class="o">=</span><span class="s2">"int32"</span><span class="p">,</span>  <span class="c1"># "int64" (default), "int32", or "uint16"</span>
 </span><span id="__span-8-25"><a id="__codelineno-8-25" name="__codelineno-8-25" href="#__codelineno-8-25"></a><span class="p">)</span>
 </span></code></pre></div>
 <h4 id="resumablepipeline-constructor-parameters"><code>ResumablePipeline</code> Constructor Parameters<a class="headerlink" href="#resumablepipeline-constructor-parameters" title="Permanent link">&para;</a></h4>
@@ -6289,10 +6386,10 @@
 <td style="text-align: left;">Background prefetch queue depth (<code>0</code> runs synchronously).</td>
 </tr>
 <tr>
-<td style="text-align: left;"><code>return_string_tensor</code></td>
+<td style="text-align: left;"><code>return_lune_string</code></td>
 <td style="text-align: left;"><code>bool</code></td>
 <td style="text-align: left;"><code>False</code></td>
-<td style="text-align: left;">Yields <code>StringTensor</code> instead of <code>list[str]</code>.</td>
+<td style="text-align: left;">Yields <code>LuneString</code> instead of <code>list[str]</code> (<code>return_string_tensor</code> is kept as a deprecated alias until <code>2.5.0</code>).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>rank</code></td>
@@ -6396,7 +6493,7 @@
 <td style="text-align: left;"><code>token_dtype</code></td>
 <td style="text-align: left;"><code>str \| np.dtype</code></td>
 <td style="text-align: left;"><code>"int64"</code></td>
-<td style="text-align: left;">Host ring storage dtype: <code>"int64"</code> or <code>"int32"</code> (halves host RAM and PCIe transfer volume).</td>
+<td style="text-align: left;">Host ring storage dtype: <code>"int64"</code>, <code>"int32"</code>, or <code>"uint16"</code> (reduces host RAM and PCIe transfer volume).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>prefill_timeout</code></td>
@@ -6491,10 +6588,10 @@
 <td style="text-align: left;">Tensor format forwarded to <code>tokenizer</code> (<code>"pt"</code>, <code>"np"</code>, etc.).</td>
 </tr>
 <tr>
-<td style="text-align: left;"><code>return_string_tensor</code></td>
+<td style="text-align: left;"><code>return_lune_string</code></td>
 <td style="text-align: left;"><code>bool</code></td>
 <td style="text-align: left;"><code>False</code></td>
-<td style="text-align: left;">Returns a <code>StringTensor</code> instead of <code>list[str]</code> when <code>tokenizer=None</code>.</td>
+<td style="text-align: left;">Returns a <code>LuneString</code> instead of <code>list[str]</code> when <code>tokenizer=None</code> (<code>return_string_tensor</code> is kept as a deprecated alias until <code>2.5.0</code>).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>filter_fn</code></td>
@@ -6505,8 +6602,8 @@
 </tbody>
 </table>
 <hr />
-<h2 id="part-iii-ra-family-neural-modules-luminamoonnn-cli-luminamooncli">Part III: Ra-Family Neural Modules (<code>luminamoon.nn</code>) &amp; CLI (<code>luminamoon.cli</code>)<a class="headerlink" href="#part-iii-ra-family-neural-modules-luminamoonnn-cli-luminamooncli" title="Permanent link">&para;</a></h2>
-<h3 id="1-core-ra-family-exports-pytorch-standalone-numpy">1. Core Ra-Family Exports (PyTorch &amp; Standalone NumPy)<a class="headerlink" href="#1-core-ra-family-exports-pytorch-standalone-numpy" title="Permanent link">&para;</a></h3>
+<h2 id="part-iii-neural-network-components-luminamoonnn-cli-luminamooncli">Part III: Neural Network Components (<code>luminamoon.nn</code>) &amp; CLI (<code>luminamoon.cli</code>)<a class="headerlink" href="#part-iii-neural-network-components-luminamoonnn-cli-luminamooncli" title="Permanent link">&para;</a></h2>
+<h3 id="1-core-luminamoonnn-exports-pytorch-standalone-numpy">1. Core <code>luminamoon.nn</code> Exports (PyTorch &amp; Standalone NumPy)<a class="headerlink" href="#1-core-luminamoonnn-exports-pytorch-standalone-numpy" title="Permanent link">&para;</a></h3>
 <p>Stateful modules below also accept optional <code>device=None, dtype=None</code> keyword arguments when PyTorch is installed (except parameterless <code>RaTanh</code> and <code>RaGELU</code>).</p>
 <table>
 <thead>
@@ -6523,9 +6620,9 @@
 <td style="text-align: left;">Square-root-free <span class="arithmatex">\(L_1\)</span> token normalization (<span class="arithmatex">\(x / (\mathrm{mean}(\lvert x \rvert) + \epsilon)\)</span>).</td>
 </tr>
 <tr>
-<td style="text-align: left;"><code>RaBatchNorm2d</code></td>
-<td style="text-align: left;"><code>RaBatchNorm2d(num_features, eps=1e-5, momentum=0.1, affine=True, track_running_stats=True, device=None, dtype=None)</code></td>
-<td style="text-align: left;">2D MAD batch normalization with <code>fold_into_conv(conv)</code>.</td>
+<td style="text-align: left;"><code>L1BatchNorm2d</code></td>
+<td style="text-align: left;"><code>L1BatchNorm2d(num_features, eps=1e-5, momentum=0.1, affine=True, track_running_stats=True, device=None, dtype=None)</code></td>
+<td style="text-align: left;">2D L1-Norm (MAD) batch normalization (Wu et al. 2019, Alg. 1) with <code>fold_into_conv(conv)</code>. (<code>RaBatchNorm2d</code> remains as a deprecated alias until <code>2.5.0</code>.)</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>DynamicRaTanh</code></td>
@@ -7040,7 +7137,7 @@
 </tr>
 </tbody>
 </table>
-<p>See <a href="../../nn/">Ra-Family Neural Architecture</a> for architecture diagrams, standalone NumPy behavior, and PyTorch pipeline examples.</p>
+<p>See <a href="../../nn/">Neural Network Components</a> for architecture diagrams, standalone NumPy behavior, and PyTorch pipeline examples.</p>
 <h3 id="4-command-line-interface-luminamoon-luminamooncli">4. Command-Line Interface (<code>luminamoon</code> / <code>luminamoon.cli</code>)<a class="headerlink" href="#4-command-line-interface-luminamoon-luminamooncli" title="Permanent link">&para;</a></h3>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>luminamoon<span class="w"> </span>--help<span class="w">                                  </span><span class="c1"># Full API, parameter, and hardware reference</span>
 </span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>luminamoon<span class="w"> </span>--topic<span class="o">=</span>optimizer<span class="w"> </span>--output<span class="o">=</span>help.txt<span class="w">     </span><span class="c1"># Save a specific section (all|optimizer|luminav|nn|data|migration|hardware)</span>

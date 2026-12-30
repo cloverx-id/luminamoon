@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Triangle Family), Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
+        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Buffer T), Neural Network Components (including rational Ra* primitives), SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
       
       
         <meta name="author" content="Silver Moon (@cloverxion) & Lumina Moon (@cloverx-id)">
@@ -452,7 +452,7 @@
         <a href="../../nn/" class="md-tabs__link">
           
   
-  Ra-Family
+  Neural Layers
 
         </a>
       </li>
@@ -918,6 +918,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../en/08_naming_and_attribution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  08. Naming & Attribution
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -1328,7 +1355,7 @@
   <span class="md-ellipsis">
     
   
-  Ra-Family
+  Neural Layers
 
     
   </span>
@@ -1344,7 +1371,7 @@
               <span class="md-nav__icon md-icon"></span>
               
   
-  Ra-Family
+  Neural Layers
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
@@ -1555,7 +1582,7 @@
   <span class="md-ellipsis">
     
   
-  StringTensor: Concept & Benchmarks
+  LuneString: Concept & Benchmarks
 
     
   </span>
@@ -1690,7 +1717,7 @@
   <span class="md-ellipsis">
     
   
-  05. StringTensor, Packing & Pipelines
+  05. LuneString, Packing & Pipelines
 
     
   </span>
@@ -2779,11 +2806,11 @@
 <h2 id="2-supported-kernels-parity">2. Supported Kernels &amp; Parity<a class="headerlink" href="#2-supported-kernels-parity" title="Permanent link">&para;</a></h2>
 <ol>
 <li><strong>Optimizer Kernels (<code>src/engine_step.rs</code>, <code>src/kernels/</code>)</strong>:<ul>
-<li>Executes all four <code>LuminaV</code> buffer modes: Dual-Buffer CLM (<code>buffer=2</code>), Single-Buffer TD-CLM (<code>buffer=1</code>), and Triangle Family (<code>buffer="T1"</code>, <code>"T2"</code>).</li>
+<li>Executes all four <code>LuminaV</code> buffer modes: Dual-Buffer CLM (<code>buffer=2</code>), Single-Buffer TD-CLM (<code>buffer=1</code>), and Buffer T (<code>buffer="T1"</code>, <code>"T2"</code>).</li>
 <li>Supports Cautious Weight Decay (<code>cautious_weight_decay</code>), Rational-Tempered Variance (<code>variance_type="rtv"</code>), configurable <code>bound_floor</code>, and MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding (<code>FP32</code>, <code>BF16</code>, <code>FP16</code>).</li>
 </ul>
 </li>
-<li><strong>Ra-Family Neural Network Kernels (<code>src/engine_nn.rs</code>)</strong>:<ul>
+<li><strong>Neural Network Kernels (<code>src/engine_nn.rs</code>)</strong>:<ul>
 <li>Accelerates FP32 forward ops for <code>RaNorm</code>, <code>ra_tanh</code>, <code>ra_swiglu</code>, <code>ra_glu</code>, and <code>ra_softmax</code> when <code>luminamoon.nn.is_cubecl_available()</code> is <code>True</code> (gated at <span class="arithmatex">\(\ge 65{,}536\)</span> elements in Python).</li>
 <li>Validates affine <code>weight</code>/<code>bias</code> lengths and caps 1D dispatch grids at <code>MAX_GRID_X = 65_535</code> (falling back to CPU SIMD / eager when limits are exceeded).</li>
 </ul>

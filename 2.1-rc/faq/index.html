@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Triangle Family), Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
+        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Buffer T), Neural Network Components (including rational Ra* primitives), SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
       
       
         <meta name="author" content="Silver Moon (@cloverxion) & Lumina Moon (@cloverx-id)">
@@ -450,7 +450,7 @@
         <a href="../nn/" class="md-tabs__link">
           
   
-  Ra-Family
+  Neural Layers
 
         </a>
       </li>
@@ -918,6 +918,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/08_naming_and_attribution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  08. Naming & Attribution
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -1254,7 +1281,7 @@
   <span class="md-ellipsis">
     
   
-  Ra-Family
+  Neural Layers
 
     
   </span>
@@ -1270,7 +1297,7 @@
               <span class="md-nav__icon md-icon"></span>
               
   
-  Ra-Family
+  Neural Layers
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
@@ -1481,7 +1508,7 @@
   <span class="md-ellipsis">
     
   
-  StringTensor: Concept & Benchmarks
+  LuneString: Concept & Benchmarks
 
     
   </span>
@@ -1616,7 +1643,7 @@
   <span class="md-ellipsis">
     
   
-  05. StringTensor, Packing & Pipelines
+  05. LuneString, Packing & Pipelines
 
     
   </span>
@@ -3115,7 +3142,7 @@
 </ul>
 <p>And what about bigger multi-node clusters? Haha, no... where on earth would I even get the money to rent a cluster that expensive? Maybe someday, if luck is feeling generous...</p>
 <h3 id="how-stable-is-the-2x-series-v211-and-why-is-luminamoonexperimental-there">How stable is the <code>2.x</code> series (<code>v2.1.1</code>), and why is <code>luminamoon.experimental</code> there?<a class="headerlink" href="#how-stable-is-the-2x-series-v211-and-why-is-luminamoonexperimental-there" title="Permanent link">&para;</a></h3>
-<p>Starting with <code>2.0.0</code>, the public API across <code>LuminaV</code>, <code>luminamoon.nn</code>, <code>luminamoon.data</code>, and <code>luminamoon.cli</code> follows our <code>2.x</code> compatibility policy (<code>5–8</code> minor releases with a <code>DeprecationWarning</code> before any removal).</p>
+<p>Starting with <code>2.0.0</code>, the public API across <code>LuminaV</code>, <code>luminamoon.nn</code>, <code>luminamoon.data</code>, and <code>luminamoon.cli</code> follows our <code>2.x</code> compatibility policy (at least <code>3</code> minor releases with a <code>DeprecationWarning</code> before any removal).</p>
 <p>As for <code>luminamoon.experimental</code>, it stays separate from the main modules, and it ships alongside the current releases mostly so testing is easier and faster without messing up the core API.</p>
 <h3 id="is-there-a-paper-and-how-do-i-cite-this-repo">Is there a paper, and how do I cite this repo?<a class="headerlink" href="#is-there-a-paper-and-how-do-i-cite-this-repo" title="Permanent link">&para;</a></h3>
 <p>Maybe someday in the future, who knows...? Writing a proper paper takes time, and right now there's no published paper yet. If you'd like to cite the repository anyway, grab the BibTeX in <a href="../overview/"><code>README.md</code></a> or visit Zenodo at <a href="https://doi.org/10.5281/zenodo.23973325"><code>10.5281/zenodo.23973325</code></a>. You can pick either the concept DOI or the exact release DOI you used.</p>

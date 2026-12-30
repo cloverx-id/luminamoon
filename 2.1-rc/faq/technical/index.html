@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Triangle Family), Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
+        <meta name="description" content="Documentation for Loomy 2 (luminamoon): Low-Precision BF16&#x2f;FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM &amp; Buffer T), Neural Network Components (including rational Ra* primitives), SIMD Data Engine, and LSE-Methodology in Rust &amp; Python.">
       
       
         <meta name="author" content="Silver Moon (@cloverxion) & Lumina Moon (@cloverx-id)">
@@ -448,7 +448,7 @@
         <a href="../../nn/" class="md-tabs__link">
           
   
-  Ra-Family
+  Neural Layers
 
         </a>
       </li>
@@ -916,6 +916,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../en/08_naming_and_attribution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  08. Naming & Attribution
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -1252,7 +1279,7 @@
   <span class="md-ellipsis">
     
   
-  Ra-Family
+  Neural Layers
 
     
   </span>
@@ -1268,7 +1295,7 @@
               <span class="md-nav__icon md-icon"></span>
               
   
-  Ra-Family
+  Neural Layers
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
@@ -1479,7 +1506,7 @@
   <span class="md-ellipsis">
     
   
-  StringTensor: Concept & Benchmarks
+  LuneString: Concept & Benchmarks
 
     
   </span>
@@ -1614,7 +1641,7 @@
   <span class="md-ellipsis">
     
   
-  05. StringTensor, Packing & Pipelines
+  05. LuneString, Packing & Pipelines
 
     
   </span>
@@ -2857,15 +2884,15 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#luminamoonnn-ra-family-and-hardware" class="md-nav__link">
+  <a href="#luminamoonnn-and-hardware" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        <code>luminamoon.nn</code> (Ra-Family) and Hardware
+        <code>luminamoon.nn</code> and Hardware
       </span>
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="luminamoon.nn (Ra-Family) and Hardware">
+    <nav class="md-nav" aria-label="luminamoon.nn and Hardware">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -3280,15 +3307,15 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#luminamoonnn-ra-family-and-hardware" class="md-nav__link">
+  <a href="#luminamoonnn-and-hardware" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        <code>luminamoon.nn</code> (Ra-Family) and Hardware
+        <code>luminamoon.nn</code> and Hardware
       </span>
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="luminamoon.nn (Ra-Family) and Hardware">
+    <nav class="md-nav" aria-label="luminamoon.nn and Hardware">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -3423,7 +3450,7 @@
 <li><a href="#day-1-troubleshooting">Day-1 Troubleshooting</a></li>
 <li><a href="#memory-distributed-training-and-ecosystem">Memory, Distributed Training, and Ecosystem</a></li>
 <li><a href="#data-engine-datapipeline-labels-and-hashpinfilter">Data Engine (<code>DataPipeline</code>, Labels, and <code>HashPinFilter</code>)</a></li>
-<li><a href="#luminamoonnn-ra-family-and-hardware"><code>luminamoon.nn</code> (Ra-Family) and Hardware</a></li>
+<li><a href="#luminamoonnn-and-hardware"><code>luminamoon.nn</code> and Hardware</a></li>
 </ul>
 <hr />
 <h2 id="drop-in-buffer-modes-and-precision-luminav">Drop-In, Buffer Modes, and Precision (<code>LuminaV</code>)<a class="headerlink" href="#drop-in-buffer-modes-and-precision-luminav" title="Permanent link">&para;</a></h2>
@@ -3468,7 +3495,7 @@
 </tr>
 <tr>
 <td style="text-align: left;"><strong><code>buffer="T2"</code></strong></td>
-<td style="text-align: left;">2-Buffer Triangle Family</td>
+<td style="text-align: left;">Buffer T2 (2-buffer)</td>
 <td style="text-align: left;"><code>exp_avg</code> (<span class="arithmatex">\(m\)</span>), <code>exp_avg_sq</code> (<span class="arithmatex">\(v\)</span>)</td>
 <td style="text-align: left;"><code>4 B/param</code></td>
 <td style="text-align: left;"><code>tanh</code>-free (keeps <code>sqrt</code> on <span class="arithmatex">\(v\)</span>)</td>
@@ -3476,7 +3503,7 @@
 </tr>
 <tr>
 <td style="text-align: left;"><strong><code>buffer="T1"</code></strong></td>
-<td style="text-align: left;">1-Buffer Triangle Family</td>
+<td style="text-align: left;">Buffer T1 (1-buffer)</td>
 <td style="text-align: left;"><code>exp_avg</code> (<span class="arithmatex">\(m\)</span>) only</td>
 <td style="text-align: left;"><code>2 B/param</code> (-50%)</td>
 <td style="text-align: left;"><code>tanh</code>-free and <code>sqrt</code>-free</td>
@@ -3753,17 +3780,17 @@
 </tbody>
 </table>
 <hr />
-<h2 id="luminamoonnn-ra-family-and-hardware"><code>luminamoon.nn</code> (Ra-Family) and Hardware<a class="headerlink" href="#luminamoonnn-ra-family-and-hardware" title="Permanent link">&para;</a></h2>
+<h2 id="luminamoonnn-and-hardware"><code>luminamoon.nn</code> and Hardware<a class="headerlink" href="#luminamoonnn-and-hardware" title="Permanent link">&para;</a></h2>
 <h3 id="can-i-drop-just-one-luminamoonnn-layer-into-an-existing-pytorch-model">Can I drop just one <code>luminamoon.nn</code> layer into an existing PyTorch model?<a class="headerlink" href="#can-i-drop-just-one-luminamoonnn-layer-into-an-existing-pytorch-model" title="Permanent link">&para;</a></h3>
 <p>Of course! You don't have to adopt the whole stack:</p>
 <ul>
-<li><strong>Core Ra-Family (PyTorch + lightweight <code>StandaloneModule</code> / NumPy fallback):</strong> <code>RaNorm</code>, <code>RaBatchNorm2d</code>, <code>DynamicRaTanh</code>, <code>RaTanh</code>, <code>RaGELU</code>, <code>RaSwiGLU</code>, <code>RaGLU</code>, <code>RaAttention</code>, <code>RaMoE</code>, and <code>LinearCrossEntropy</code>.</li>
+<li><strong>Core <code>luminamoon.nn</code> (PyTorch + lightweight <code>StandaloneModule</code> / NumPy fallback):</strong> <code>RaNorm</code>, <code>L1BatchNorm2d</code> (deprecated alias: <code>RaBatchNorm2d</code>), <code>DynamicRaTanh</code>, <code>RaTanh</code>, <code>RaGELU</code>, <code>RaSwiGLU</code>, <code>RaGLU</code>, <code>RaAttention</code>, <code>RaMoE</code>, and <code>LinearCrossEntropy</code>.</li>
 <li><strong>Extended modules (PyTorch-only):</strong> <code>QRoPE</code>, <code>LatentKVAttention</code>, <code>SlotCrossAttention</code>, <code>ReversibleDKDBlock</code>/<code>ReversibleDKDStack</code>, and <code>CausalMemoryTap</code>.</li>
 </ul>
 <p>Swap in just <code>RaNorm</code> for <code>nn.RMSNorm</code>, or just chunked <code>LinearCrossEntropy</code> for full-vocab cross-entropy, with no all-or-nothing commitment required.</p>
 <h3 id="why-avoid-exp-tanh-or-sqrt-and-whats-the-catch">Why avoid <code>exp()</code>, <code>tanh</code>, or <code>sqrt()</code>, and what's the catch?<a class="headerlink" href="#why-avoid-exp-tanh-or-sqrt-and-whats-the-catch" title="Permanent link">&para;</a></h3>
 <p>Short version: GPUs fly through fused multiply-adds (<code>FMA</code>), while special math functions (<code>MUFU</code>: <code>exp</code>, <code>tanh</code>, <code>sqrt</code>) run much slower and can create sharp numerical extremes in 16-bit precision.</p>
-<p>The <code>luminamoon.nn</code> modules (<code>RaNorm</code>, <code>ra_softmax</code>, <code>RaSwiGLU</code>, <code>RaTanh</code>) and Triangle Family optimizer modes (<code>"T2"</code> <code>tanh</code>-free; <code>"T1"</code> <code>tanh</code>-free and <code>sqrt</code>-free) rely on bounded algebraic ratios, compact support in <code>ra_softmax</code> (<span class="arithmatex">\(\Delta &lt; 1 / \mathrm{scale}\)</span>), and cancellation-free backward formulas.</p>
+<p>The <code>luminamoon.nn</code> modules (<code>RaNorm</code>, <code>ra_softmax</code>, <code>RaSwiGLU</code>, <code>RaTanh</code>) and Buffer T optimizer modes (<code>"T2"</code> <code>tanh</code>-free; <code>"T1"</code> <code>tanh</code>-free and <code>sqrt</code>-free) rely on bounded algebraic ratios, compact support in <code>ra_softmax</code> (<span class="arithmatex">\(\Delta &lt; 1 / \mathrm{scale}\)</span>), and cancellation-free backward formulas.</p>
 <p>And the honest catch:</p>
 <ul>
 <li>Because rational activations and attention have slightly different curvature and tail behavior than <code>exp</code>-based layers, you cannot swap pretrained <code>softmax</code>/<code>RMSNorm</code>/<code>SiLU</code> weights zero-shot without finetuning or training from scratch.</li>
