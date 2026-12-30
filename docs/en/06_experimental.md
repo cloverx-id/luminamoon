@@ -3,7 +3,7 @@
 `luminamoon.experimental` hosts opt-in research modules for low-bit precision wrappers (FP4 / E8M0 / 2-bit LUT), Hadamard transforms, quaternion projections, rational `erf` normalization, experimental low-bit, spectral, and `v2.2+` candidate optimizers, lossless BF16 compression, and adaptive text filtering. Experimental modules reuse production primitives (one-way `experimental -> production`) without changing stable production APIs.
 
 !!! warning "Stability & Warning Policy"
-    Unlike the core `luminamoon` API (`2.x` compatibility policy with 5–8 minor-release deprecation windows), `luminamoon.experimental` is **unstable**. Signatures, defaults, and checkpoint formats may change across minor releases. Accessing experimental APIs emits a one-time `LuminaExperimentalWarning` unless `warn=False` is passed.
+    Unlike the core `luminamoon` API (`2.x` compatibility policy with at least 3 minor releases of deprecation warnings), `luminamoon.experimental` is **unstable**. Signatures, defaults, and checkpoint formats may change across minor releases. Accessing experimental APIs emits a one-time `LuminaExperimentalWarning` unless `warn=False` is passed.
 
 ---
 

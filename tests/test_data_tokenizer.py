@@ -5,7 +5,7 @@ import pytest
 import torch
 
 import luminamoon.data as lm_data
-from luminamoon.data import FastBPETokenizer, StringTensor
+from luminamoon.data import FastBPETokenizer, LuneString
 
 
 def test_fast_bpe_exact_parity_with_hf_tokenizers() -> None:
@@ -49,8 +49,8 @@ def test_fast_bpe_exact_parity_with_hf_tokenizers() -> None:
         assert got == expected, f"Mismatch on {s!r}: got={got}, expected={expected}"
         assert fast.decode(got) == s
 
-    # Zero-copy StringTensor batch encoding & flat NumPy / PyTorch export.
-    st = StringTensor.from_list(test_cases)
+    # Zero-copy LuneString batch encoding & flat NumPy / PyTorch export.
+    st = LuneString.from_list(test_cases)
     batch_ids = fast.encode_batch(st)
     assert batch_ids == [hf.encode(s).ids for s in test_cases]
     assert fast.decode_batch(batch_ids) == test_cases
@@ -66,8 +66,10 @@ def test_fast_bpe_exact_parity_with_hf_tokenizers() -> None:
     assert th_offs.tolist() == np_offs.tolist()
     assert th_toks.tolist() == np_toks.tolist()
 
-    # Zero-copy flat decode directly into StringTensor (both NumPy & PyTorch).
+    # Zero-copy flat decode directly into LuneString (both NumPy & PyTorch).
     dec_st_np = fast.decode_flat(np_toks, np_offs)
+    assert isinstance(dec_st_np, LuneString)
     assert dec_st_np.to_list() == test_cases
     dec_st_th = fast.decode_flat(th_toks, th_offs)
+    assert isinstance(dec_st_th, LuneString)
     assert dec_st_th.to_list() == test_cases
