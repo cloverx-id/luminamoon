@@ -1,4 +1,4 @@
-//! Extended CPU SIMD kernels for Ra-Family activations, Hadamard RaNorm, and E8M0/FP4 quantization.
+//! Extended CPU SIMD kernels for rational Ra* activations, Hadamard RaNorm, and E8M0/FP4 quantization.
 
 mod activations;
 mod dynamic;

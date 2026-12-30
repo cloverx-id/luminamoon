@@ -399,7 +399,7 @@ class TestRaStandaloneFallback:
     """Tests for zero-dependency standalone NumPy fallback when torch is absent."""
 
     def test_standalone_fallback_subprocess(self) -> None:
-        """Verify Ra-Family imports and executes on NumPy when PyTorch is blocked."""
+        """Verify luminamoon.nn imports and executes on NumPy when PyTorch is blocked."""
         sub_code = (
             "import sys\n"
             "sys.modules['torch'] = None\n"
@@ -579,7 +579,7 @@ class TestNnApiContract:
         expected = {
             "activation", "attention", "blocks", "dynamic_tanh", "loss", "memory", "moe", "norm", "position", "softmax",
             "BaseModule", "is_torch_available", "is_numpy_available", "is_triton_available",
-            "is_rust_simd_available", "is_cubecl_available", "RaNorm", "RaBatchNorm2d", "DynamicRaTanh",
+            "is_rust_simd_available", "is_cubecl_available", "L1BatchNorm2d", "RaNorm", "RaBatchNorm2d", "DynamicRaTanh",
             "ra_tanh", "RaTanh", "ra_gelu", "RaGELU", "pos_ra_gate", "ra_swiglu", "RaSwiGLU",
             "ra_glu", "RaGLU", "qrope", "QRoPE", "DistanceDecayBias", "Sinusoidal3DEmbedding",
             "ra_softmax", "ra_attention", "RaAttention", "LatentKVAttention", "SlotCrossAttention", "use_attention_backend",
@@ -592,7 +592,7 @@ class TestNnApiContract:
             assert hasattr(nn_mod, sym), f"Missing nn symbol: {sym}"
 
         removed = (
-            "L1Norm", "L1LayerNorm", "L1BatchNorm2d",
+            "L1Norm", "L1LayerNorm",
             "RationalTanh", "rational_tanh", "RationalGELU", "rational_gelu",
             "RationalGLU", "BoundedRationalGLU", "PosRaGLU", "pos_ra_glu", "TriGLU",
             "RaAttn", "RaGQA", "RationalGQA", "RationalAttention", "PadeAttention",

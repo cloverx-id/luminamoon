@@ -73,6 +73,7 @@ if TYPE_CHECKING:
     )
     from .nn import (
         DynamicRaTanh,
+        L1BatchNorm2d,
         LinearCrossEntropy,
         RaAttention,
         RaBatchNorm2d,
@@ -103,6 +104,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "help": (".cli", "help"),
     "format_help": (".cli", "format_help"),
     # Neural network components
+    "L1BatchNorm2d": (".nn", "L1BatchNorm2d"),
     "RaNorm": (".nn", "RaNorm"),
     "RaBatchNorm2d": (".nn", "RaBatchNorm2d"),
     "DynamicRaTanh": (".nn", "DynamicRaTanh"),
@@ -172,6 +174,7 @@ __all__ = [
     "optimizer",
     "AutoTune",
     "LuminaV",
+    "L1BatchNorm2d",
     "RaNorm",
     "RaBatchNorm2d",
     "DynamicRaTanh",

@@ -1,6 +1,6 @@
 [project]
 site_name = "Loomy 2 (luminamoon)"
-site_description = "Documentation for Loomy 2 (luminamoon): Low-Precision BF16/FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM & Buffer T), Ra-Family Rational Neural Architecture, SIMD Data Engine, and LSE-Methodology in Rust & Python."
+site_description = "Documentation for Loomy 2 (luminamoon): Low-Precision BF16/FP16 Deep Learning Optimizer (LuminaV CLM, TD-CLM & Buffer T), Neural Network Components (including rational Ra* primitives), SIMD Data Engine, and LSE-Methodology in Rust & Python."
 site_author = "Silver Moon (@cloverxion) & Lumina Moon (@cloverx-id)"
 site_url = "https://cloverx-id.github.io/luminamoon/"
 repo_url = "https://github.com/cloverx-id/luminamoon"
@@ -36,6 +36,7 @@ nav = [
     { "05. Training & Data Recipes" = "en/05_training_recipes.md" },
     { "06. Experimental Modules" = "en/06_experimental.md" },
     { "07. Migration & CLI Reference" = "en/07_migration_and_cli.md" },
+    { "08. Naming & Attribution" = "en/08_naming_and_attribution.md" },
   ] },
   { "Optimizer" = [
     { "Standalone Guide" = "optimize/standalone_guide.md" },
@@ -48,7 +49,7 @@ nav = [
     { "06. Python FFI & PyO3 Bridge" = "optimize/python_ffi/README.md" },
     { "07. Python Runtime & GPU Mixin" = "optimize/python_runtime/README.md" },
   ] },
-  { "Ra-Family" = [
+  { "Neural Layers" = [
     { "Architecture Overview" = "nn/README.md" },
     { "Interactive Architecture" = "nn/architecture.md" },
     { "Standalone Guide" = "nn/standalone_guide.md" },

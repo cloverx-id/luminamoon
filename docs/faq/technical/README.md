@@ -11,7 +11,7 @@ Oh, look who came back for the technical cards... Alright then, let's lay everyt
 - [Day-1 Troubleshooting](#day-1-troubleshooting)
 - [Memory, Distributed Training, and Ecosystem](#memory-distributed-training-and-ecosystem)
 - [Data Engine (`DataPipeline`, Labels, and `HashPinFilter`)](#data-engine-datapipeline-labels-and-hashpinfilter)
-- [`luminamoon.nn` (Ra-Family) and Hardware](#luminamoonnn-ra-family-and-hardware)
+- [`luminamoon.nn` and Hardware](#luminamoonnn-and-hardware)
 
 ---
 
@@ -275,13 +275,13 @@ Pick based on whether you care more about zero padding waste or keeping long doc
 
 ---
 
-## `luminamoon.nn` (Ra-Family) and Hardware
+## `luminamoon.nn` and Hardware
 
 ### Can I drop just one `luminamoon.nn` layer into an existing PyTorch model?
 
 Of course! You don't have to adopt the whole stack:
 
-- **Core Ra-Family (PyTorch + lightweight `StandaloneModule` / NumPy fallback):** `RaNorm`, `RaBatchNorm2d`, `DynamicRaTanh`, `RaTanh`, `RaGELU`, `RaSwiGLU`, `RaGLU`, `RaAttention`, `RaMoE`, and `LinearCrossEntropy`.
+- **Core `luminamoon.nn` (PyTorch + lightweight `StandaloneModule` / NumPy fallback):** `RaNorm`, `L1BatchNorm2d` (deprecated alias: `RaBatchNorm2d`), `DynamicRaTanh`, `RaTanh`, `RaGELU`, `RaSwiGLU`, `RaGLU`, `RaAttention`, `RaMoE`, and `LinearCrossEntropy`.
 - **Extended modules (PyTorch-only):** `QRoPE`, `LatentKVAttention`, `SlotCrossAttention`, `ReversibleDKDBlock`/`ReversibleDKDStack`, and `CausalMemoryTap`.
 
 Swap in just `RaNorm` for `nn.RMSNorm`, or just chunked `LinearCrossEntropy` for full-vocab cross-entropy, with no all-or-nothing commitment required.

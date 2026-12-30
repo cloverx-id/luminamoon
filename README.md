@@ -5,14 +5,13 @@
   <a href="https://pypi.org/project/luminamoon/"><img src="https://img.shields.io/pypi/v/luminamoon.svg?color=4f46e5" alt="PyPI version"></a>
   <a href="https://github.com/cloverx-id/luminamoon/releases"><img src="https://img.shields.io/badge/pre--release-v2.1.4rc1-f59e0b" alt="Pre-release"></a>
   <a href="https://github.com/cloverx-id/luminamoon/actions/workflows/ci.yml"><img src="https://github.com/cloverx-id/luminamoon/actions/workflows/ci.yml/badge.svg" alt="CI Status"></a>
-  <a href="eval/LSE_Methodology.pdf"><img src="https://img.shields.io/badge/Eval_Methodology-PDF-b31b1b" alt="Eval Methodology"></a>
   <a href="https://cloverx-id.github.io/luminamoon/"><img src="https://img.shields.io/badge/docs-GitHub_Pages-06b6d4" alt="Documentation"></a>
   <a href="docs/faq/README.md"><img src="https://img.shields.io/badge/Q%26A-FAQ-f59e0b" alt="Q&amp;A (FAQ)"></a>
   <a href="https://pypi.org/project/luminamoon/"><img src="https://img.shields.io/badge/python-3.10%20%E2%86%92%203.15t%20(free--threaded)-10b981" alt="Python Versions"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License"></a>
 </p>
 
-**Loomy 2 (`luminamoon`)** provides low-precision numerical optimization, rational neural network layers, and dataset text preprocessing utilities developed by **Silver Moon ([@cloverxion](https://github.com/cloverxion))** and **Lumina Moon ([@cloverx-id](https://github.com/cloverx-id)) contributors**.
+**Loomy 2 (`luminamoon`)** provides low-precision numerical optimization, neural network components, and dataset processing utilities developed by **Silver Moon ([@cloverxion](https://github.com/cloverxion))** and **Lumina Moon ([@cloverx-id](https://github.com/cloverx-id)) contributors**.
 
 > **Documentation & Branch Notice:** The `main` branch tracks the latest release-line snapshot and may include an active release candidate (`rc`). For versioned documentation matching a specific release (such as `2.0`, `2.1`, or a temporary `2.x-rc` pre-release slot that folds into `2.x` once the stable release ships), open the [GitHub Pages documentation](https://cloverx-id.github.io/luminamoon/) and select your version.
 
@@ -23,13 +22,13 @@ Written in Rust and Python, it includes:
 | Project / Component | Path | Status | Description | Documentation |
 | :--- | :--- | :--- | :--- | :--- |
 | **LuminaV Optimizer** | [`optimizer/`](optimizer/README.md) | `Active` (`v2.1.4` / Math `v2.0.0`) | LuminaV v2.0.0 optimizer with CPU SIMD (AVX-512/AVX2/NEON), optional CubeCL GPU backend, Triton AOT (266 ELF64 GPU binaries) / JIT kernels, Dual-Buffer CLM, Single-Buffer Triangle-Damped CLM (`buffer=1`), Buffer T (`buffer="T1"`, `"T2"`), CWD, RTV, opt-in RPM (`momentum_type="rpm"`, pairwise Cayley rotation), configurable `bound_floor`, FSDP2/DTensor/HSDP sync, and MurmurHash3-style + 3D Weyl-Kronecker stochastic rounding. | [Optimizer Guide](optimizer/README.md) |
-| **Lumina Moon Data Engine** | [`data/`](data/README.md) | `Active` (`v2.1.4`) | Data pipeline and text preprocessing library: `DataPipeline`, `TokenBatch`, `SequencePacker`, AVX-512/AVX2/NEON SIMD normalization, `StringTensor` (Arrow PyCapsule + GPU buffers), Shannon entropy filtering, XXH3-128 WAL & MinHash LSH deduplication, PII masking, `TokenRingBuffer`, and 256B `LMDL v2` Ping-Pong checkpoint recovery. | [Data Engine Guide](data/README.md) |
+| **Lumina Moon Data Engine** | [`data/`](data/README.md) | `Active` (`v2.1.4`) | Data pipeline and text preprocessing library: `DataPipeline`, `TokenBatch`, `SequencePacker`, AVX-512/AVX2/NEON SIMD normalization, `LuneString` (Arrow PyCapsule + GPU buffers), Shannon entropy filtering, XXH3-128 WAL & MinHash LSH deduplication, PII masking, `TokenRingBuffer`, and 256B `LMDL v2` Ping-Pong checkpoint recovery. | [Data Engine Guide](data/README.md) |
 | **LSE-Methodology (`v2.0.0`)** | [`eval/`](eval/README.md) | `Active` | Lumina Moon Standard Evaluation Methodology across optimizer, neural layers, data engine, runtime packaging, and experimental low-bit modules: Z3 SMT, numerical parity, three-tier distributed (`fake`/`gloo`/`nccl`), hash/kernel/data checks, and empirical protocols. | [Eval Methodology](eval/README.md) |
 | **Changelogs** | [`changelogs/`](changelogs/README.md) | `Active` | Version histories separating Software Package releases (`v1.0.0`–`v2.1.4`) and LuminaV Algorithm Math versions (`v1.0.0`–`v2.0.0`). | [Changelogs](changelogs/README.md) |
 | **Documentation** | [`docs/`](docs/README.md) | `Active` | Documentation index, developer guides (`docs/optimize/`, `docs/dataloader/`), and dependency compatibility notes (`docs/dependencies/`). | [Docs Index](docs/README.md) |
-| **Ra-Family Architecture** | [`python/luminamoon/nn/`](python/luminamoon/nn/) | `Active` (`v2.1.4`) | Rational, `tanh`-free & square-root-free neural layers (`RaNorm`, `RaBatchNorm2d`, `DynamicRaTanh`, `RaSwiGLU`, `RaAttention`, `LinearCrossEntropy`, `RaMoE`, and functional counterparts), plus PyTorch position, latent/slot attention, reversible blocks, and memory modules (`QRoPE`, `LatentKVAttention`, `ReversibleDKDBlock`, `ReversibleDKDStack`, `OrthogonalHub`, `TwoTierMemory`, `CausalMemoryTap`). | [Ra-Family Guide](docs/nn/README.md) |
+| **Neural Network Components** | [`python/luminamoon/nn/`](python/luminamoon/nn/) | `Active` (`v2.1.4`) | Rational `Ra*` primitives (`RaNorm`, `DynamicRaTanh`, `RaSwiGLU`, `RaAttention`, `RaMoE`, and functional counterparts), `L1BatchNorm2d` (Wu et al. 2019), `LinearCrossEntropy`, plus PyTorch position, latent/slot attention, reversible blocks, and memory modules (`QRoPE`, `LatentKVAttention`, `ReversibleDKDBlock`, `ReversibleDKDStack`, `OrthogonalHub`, `TwoTierMemory`, `CausalMemoryTap`). | [Neural Layers Guide](docs/nn/README.md) |
 | **Python Package & CLI** | [`python/luminamoon/`](python/luminamoon/__init__.py) | `Active` (`v2.1.4`) | Lazy-loaded free-threaded (`abi3t`) Python namespace exposing `optimizer`, `nn`, `data`, opt-in PyTorch `experimental`, and interactive CLI (`luminamoon --help` / `lm.help()`). | [API Reference](docs/en/03_configuration_api.md) |
-| **Theoretical References** | [`references/`](references/README.md) | `Active` | Comparison with prior work, mathematical formulas, component mapping, literature notes, and BibTeX citations for LuminaV, Ra-Family, and Data Engine. | [References Guide](references/README.md) |
+| **Theoretical References** | [`references/`](references/README.md) | `Active` | Comparison with prior work, mathematical formulas, component mapping, literature notes, and BibTeX citations for LuminaV, `luminamoon.nn`, and Data Engine. | [References Guide](references/README.md) |
 
 ## Quickstart
 
@@ -43,7 +42,7 @@ Install the latest `2.1.x` release from PyPI. Python 3.10 remains supported thro
 
 ```bash
 pip install luminamoon               # Core Rust/Python package (no mandatory deps)
-pip install "luminamoon[torch]"      # PyTorch optimizer & Ra-Family layers
+pip install "luminamoon[torch]"      # PyTorch optimizer & neural network layers
 pip install "luminamoon[numpy]"      # Standalone NumPy & DataPipeline packing
 pip install "luminamoon[all]"        # All optional extras (NumPy, PyTorch, Triton GPU, Arrow, Polars)
 ```
@@ -185,9 +184,9 @@ for batch in pipe:
     pipe.commit()                         # Saves consumed document positions atomically
 ```
 
-For lower-level `FusedPipeline`, `StringTensor` (Arrow PyCapsule + GPU buffers), `SequencePacker`, `TokenRingBuffer`, and `ResumablePipeline`, see the [Data Engine Guide](data/README.md).
+For lower-level `FusedPipeline`, `LuneString` (Arrow PyCapsule + GPU buffers), `SequencePacker`, `TokenRingBuffer`, and `ResumablePipeline`, see the [Data Engine Guide](data/README.md).
 
-### Basic Usage (Ra-Family Rational Neural Architecture)
+### Basic Usage (Neural Network Components)
 
 ```python
 import torch
@@ -207,7 +206,7 @@ attn = RaAttention(dim=512, num_heads=8, qk_norm=True, is_causal=True)
 out = attn(x_norm)
 ```
 
-For architecture details, `Conv2d` parameter folding, reversible/latent/memory modules, and standalone NumPy usage, see the [Ra-Family Guide](docs/nn/README.md).
+For architecture details, `Conv2d` parameter folding, reversible/latent/memory modules, and standalone NumPy usage, see the [Neural Layers Guide](docs/nn/README.md).
 
 ## Verification & CI/CD
 
@@ -256,7 +255,7 @@ To cite this repository in academic work:
 ```bibtex
 @misc{loomy2026,
   author = {Silver Moon and {Lumina Moon contributors}},
-  title = {Loomy 2: Low-Precision Numerical Optimization, Rational Neural Architecture, and Data Processing Repository},
+  title = {Loomy 2: Low-Precision Numerical Optimization, Neural Network Components, and Data Processing Repository},
   year = {2026},
   publisher = {GitHub},
   howpublished = {\url{https://github.com/cloverx-id/luminamoon}},
