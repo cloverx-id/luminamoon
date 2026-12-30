@@ -187,8 +187,9 @@ def triton_fp8_scaled_linear_fwd(
     x_fp8 = (x2d / sx).clamp(-448.0, 448.0).to(torch.float8_e4m3fn).contiguous()
     w_fp8 = (w_rot / sw).clamp(-448.0, 448.0).to(torch.float8_e4m3fn).contiguous()
     b_tc = bias.to(orig_dtype).contiguous() if bias is not None else None
+    scaled_mm = getattr(torch, "_scaled_mm")
     try:
-        out = torch._scaled_mm(
+        out = scaled_mm(
             x_fp8, w_fp8.t(), scale_a=sx, scale_b=sw, bias=b_tc, out_dtype=orig_dtype,
         )
     except Exception:
