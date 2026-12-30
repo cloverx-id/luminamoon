@@ -382,8 +382,18 @@ impl PyLuneImage {
         if dst_ptr == 0 {
             return Err(PyValueError::new_err("dst_ptr must not be null"));
         }
+        let src_ptr = src.as_ptr() as usize;
+        let dst_end = dst_ptr
+            .checked_add(dst_len)
+            .ok_or_else(|| PyValueError::new_err("dst_ptr + dst_len overflow"))?;
+        let src_end = src_ptr.saturating_add(src.len());
+        if dst_ptr < src_end && src_ptr < dst_end {
+            return Err(PyValueError::new_err(
+                "copy_into_ptr destination overlaps source LuneImage buffer",
+            ));
+        }
         py.detach(|| {
-            // SAFETY: Caller guarantees `dst_ptr` points to a valid writable buffer of `dst_len` bytes.
+            // SAFETY: Caller guarantees `dst_ptr` points to a valid writable non-overlapping buffer of `dst_len` bytes.
             let dst = unsafe { std::slice::from_raw_parts_mut(dst_ptr as *mut u8, dst_len) };
             dst.copy_from_slice(src);
         });

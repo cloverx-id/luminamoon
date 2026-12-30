@@ -233,7 +233,7 @@ These PyTorch modules are exported from `luminamoon.nn` alongside the rational `
 
 **Example Pipeline**
 
-![Ra-Family backbone reversible DKD and causal memory architecture](../assets/diagrams/nn_reversible_dkd_pipeline.svg)
+![luminamoon.nn backbone reversible DKD and causal memory architecture](../assets/diagrams/nn_reversible_dkd_pipeline.svg)
 
 **Single `ReversibleDKDBlock` Step (Drift-Kick-Drift; total length $L = H + S$ when prefixed by `OrthogonalHub`)**
 

@@ -3,7 +3,7 @@
 <p align="left">
   <a href="https://doi.org/10.5281/zenodo.23973325"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.23973325.svg" alt="DOI"></a>
   <a href="https://pypi.org/project/luminamoon/"><img src="https://img.shields.io/pypi/v/luminamoon.svg?color=4f46e5" alt="PyPI version"></a>
-  <a href="https://github.com/cloverx-id/luminamoon/releases"><img src="https://img.shields.io/badge/pre--release-v2.1.4rc1-f59e0b" alt="Pre-release"></a>
+  <a href="https://github.com/cloverx-id/luminamoon/releases"><img src="https://img.shields.io/badge/pre--release-v2.1.4rc2-f59e0b" alt="Pre-release"></a>
   <a href="https://github.com/cloverx-id/luminamoon/actions/workflows/ci.yml"><img src="https://github.com/cloverx-id/luminamoon/actions/workflows/ci.yml/badge.svg" alt="CI Status"></a>
   <a href="https://cloverx-id.github.io/luminamoon/"><img src="https://img.shields.io/badge/docs-GitHub_Pages-06b6d4" alt="Documentation"></a>
   <a href="docs/faq/README.md"><img src="https://img.shields.io/badge/Q%26A-FAQ-f59e0b" alt="Q&amp;A (FAQ)"></a>
@@ -38,7 +38,7 @@ Install the latest `2.1.x` release from PyPI. Python 3.10 remains supported thro
 
 > **Full-Feature Dependencies:** The base `luminamoon` package declares `dependencies = []` (Rust/Python core only). To use the full feature set (GPU Triton kernels, `torch.compile`, all `luminamoon.nn` layers, and `SequencePacker` in `luminamoon.data`), install with `numpy`, `torch`, and `triton` (`triton-windows` on Windows), for example via `pip install "luminamoon[all]"`.
 
-> **Pre-Release (`2.1.4rc1`):** To test the `2.1.4rc1` release candidate explicitly, run `pip install --pre --upgrade luminamoon==2.1.4rc1`.
+> **Pre-Release (`2.1.4rc2`):** To test the `2.1.4rc2` release candidate explicitly, run `pip install --pre --upgrade luminamoon==2.1.4rc2`.
 
 ```bash
 pip install luminamoon               # Core Rust/Python package (no mandatory deps)

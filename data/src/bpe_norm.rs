@@ -131,6 +131,8 @@ pub struct ParsedHfTokenizer {
     pub split_digits: bool,
     pub split_punctuation: bool,
     pub unk_id: Option<u32>,
+    pub bos_id: Option<u32>,
+    pub eos_id: Option<u32>,
 }
 
 impl ParsedHfTokenizer {
@@ -144,8 +146,8 @@ impl ParsedHfTokenizer {
             split_digits: self.split_digits,
             split_punctuation: self.split_punctuation,
             unk_id: self.unk_id,
-            bos_id: None,
-            eos_id: None,
+            bos_id: self.bos_id,
+            eos_id: self.eos_id,
         }
     }
 }
@@ -240,6 +242,35 @@ pub fn parse_hf_tokenizer_json(
         .get("unk_token")
         .and_then(Value::as_str)
         .and_then(|u| str_to_id.get(u).copied());
+    let mut bos_id = None;
+    let mut eos_id = None;
+    if let Some(pp) = root.get("post_processor")
+        && pp.get("type").and_then(Value::as_str) == Some("TemplateProcessing")
+        && let Some(single) = pp.get("single").and_then(Value::as_array)
+        && let Some(st_map) = pp.get("special_tokens").and_then(Value::as_object)
+    {
+        let seq_pos = single.iter().position(|e| e.get("Sequence").is_some());
+        for (idx, item) in single.iter().enumerate() {
+            if let Some(key) = item
+                .get("SpecialToken")
+                .and_then(|s| s.get("id"))
+                .and_then(Value::as_str)
+                && let Some(id_u64) = st_map
+                    .get(key)
+                    .and_then(|v| v.get("ids"))
+                    .and_then(Value::as_array)
+                    .and_then(|a| a.first())
+                    .and_then(Value::as_u64)
+                && let Ok(id) = u32::try_from(id_u64)
+            {
+                if seq_pos.is_some_and(|sp| idx < sp) && bos_id.is_none() {
+                    bos_id = Some(id);
+                } else if seq_pos.is_some_and(|sp| idx > sp) && eos_id.is_none() {
+                    eos_id = Some(id);
+                }
+            }
+        }
+    }
     let json_fb = model
         .get("byte_fallback")
         .and_then(Value::as_bool)
@@ -258,6 +289,8 @@ pub fn parse_hf_tokenizer_json(
         split_digits: split_digits_override.unwrap_or(det_digits),
         split_punctuation: split_punctuation_override.unwrap_or(det_punct),
         unk_id,
+        bos_id,
+        eos_id,
     })
 }
 

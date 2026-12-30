@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import math
+import os
+import warnings
 from typing import Any, Optional
 
 from ._attention_dispatch import get_attention_backend, use_attention_backend
@@ -24,6 +26,25 @@ from ._custom_ops import _HAS_CUSTOM_OP, compiled_ra_attention
 from ._latent_attention import LatentKVAttention, SlotCrossAttention
 from .norm import RaNorm
 from .softmax import ra_softmax
+
+_WARNED_CUDA_Q_CHUNK_SIZE = False
+
+
+def _warn_cuda_q_chunk_size() -> None:
+    global _WARNED_CUDA_Q_CHUNK_SIZE
+    if _WARNED_CUDA_Q_CHUNK_SIZE:
+        return
+    if os.environ.get("LUMINAMOON_SUPPRESS_WARNINGS", "").strip().lower() in ("1", "true", "yes", "on"):
+        return
+    _WARNED_CUDA_Q_CHUNK_SIZE = True
+    warnings.warn(
+        "ra_attention received an explicit q_chunk_size on CUDA; the fused Triton SRAM kernel manages "
+        "its own internal tiling and explicit q_chunk_size disables the torch.compile custom-op path. "
+        "Pass q_chunk_size=None for default Triton and torch.compile dispatch, or set "
+        "LUMINAMOON_SUPPRESS_WARNINGS=1 to silence this warning.",
+        UserWarning,
+        stacklevel=3,
+    )
 
 
 def _normalize_doc_ids_torch(doc_ids: Any, B: int, N_Q: int, N_K: int, device: Any) -> Any:
@@ -96,6 +117,16 @@ def ra_attention(
                 zero_ref = q.reshape(-1)[:0].sum() + k.reshape(-1)[:0].sum() + v.reshape(-1)[:0].sum()
                 out = out + zero_ref.to(dtype=q.dtype)
             return out.squeeze(1) if squeeze_head else out
+
+        if (
+            q_chunk_size is not None
+            and q.is_cuda
+            and _HAS_TRITON
+            and attn_mask is None
+            and dropout_p <= 0.0
+            and not _is_torch_compiling()
+        ):
+            _warn_cuda_q_chunk_size()
 
         if (
             _is_torch_compiling()

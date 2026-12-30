@@ -193,6 +193,17 @@ class DistributedShardPlanner:
         """Restores planner state to resume remaining blocks after a crash."""
         if int(state.get("version", 0)) != 1:
             raise ValueError(f"Unsupported shard planner state version: {state.get('version')}")
+        for field_name, current_val in (
+            ("rank", self.rank),
+            ("world_size", self.world_size),
+            ("worker_id", self.worker_id),
+            ("num_workers", self.num_workers),
+        ):
+            if field_name in state and int(state[field_name]) != current_val:
+                raise ValueError(
+                    f"Shard planner topology mismatch for '{field_name}': "
+                    f"checkpoint has {state[field_name]}, planner has {current_val}."
+                )
         self.epoch = int(state["epoch"])
         self.seed = int(state["seed"])
         if "shuffle" in state:

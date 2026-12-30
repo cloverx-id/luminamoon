@@ -205,6 +205,37 @@ opt = LuminaVExperimentalV21(
 )
 ```
 
+### 3.5 FP16 Fused Grad-Scale Optimizer & Mixed-Precision Modes (`LuminaVFP16FusedExperimental`, `FusedFP16GradScaler`)
+
+Designed for two low-precision training setups without modifying stable `LuminaV`:
+
+1. **Pure `FP16` on pre-Ampere GPUs (`sm_70` / `sm_75`, such as Tesla T4)**: Standard `torch.amp.GradScaler.unscale_()` does not accept `float16` gradients, and in-place `p.grad.div_(scale)` rounds small gradients into FP16 subnormals or zero. `LuminaVFP16FusedExperimental` divides by `grad_scale` inside FP32 registers inside the fused Triton kernel before updating Bitwise-BF16 moment states (`6.00 bytes/param`), paired with `FusedFP16GradScaler` for finiteness checks and dynamic scale backoff/growth.
+2. **`FP16` weights + `torch.amp.autocast("cuda", dtype=torch.bfloat16)` on `sm_80+` GPUs (no `GradScaler` needed)**: Keeping parameters in `float16` provides 10 mantissa bits (versus 7 in `bfloat16`), while running forward and backward under `autocast(BF16)` provides 8 exponent bits so activations and gradients avoid typical FP16 overflow/underflow without a dynamic grad scaler, and Bitwise-BF16 state promotion keeps optimizer state compact. Note that this `sm_80+` mixed-precision pattern is experimental and its FP16-to-BF16 matmul casting overhead has not yet been benchmarked on GPU.
+
+```python
+import torch
+from luminamoon.experimental.optimizer import (
+    FusedFP16GradScaler,
+    LuminaVFP16FusedExperimental,
+)
+
+# Mode A: Pure FP16 on sm_75 (Tesla T4) with fused FP32-register unscaling
+opt = LuminaVFP16FusedExperimental(model.parameters(), lr=3e-4, weight_decay=0.01)
+scaler = FusedFP16GradScaler(init_scale=4096.0)
+
+opt.zero_grad(set_to_none=True)
+loss = compute_loss(model(x), y)
+scaler.scale(loss).backward()
+scaler.step(opt)
+scaler.update()
+
+# Mode B: FP16 weights + autocast(BF16) on sm_80+ (no GradScaler needed)
+with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+    loss = compute_loss(model(x), y)
+loss.backward()
+opt.step(grad_scale=1.0)
+```
+
 ---
 
 ## 4. Experimental Data Utilities (`luminamoon.experimental.data`)

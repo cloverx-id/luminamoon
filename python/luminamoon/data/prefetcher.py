@@ -167,6 +167,7 @@ class PreTensorPrefetcher:
         return False
 
     def _produce_loop(self) -> None:
+        sent_terminal = False
         try:
             for raw_batch in self._source:
                 if self._stop_event.is_set():
@@ -175,15 +176,21 @@ class PreTensorPrefetcher:
                 host_item = _to_host_tensors(item, pin_memory=self._pin_memory, torch_mod=self._torch)
                 if not self._put_bounded(("ok", host_item)):
                     return
-            self._put_bounded(("done", _SENTINEL))
+            sent_terminal = self._put_bounded(("done", _SENTINEL))
         except BaseException as exc:  # noqa: BLE001
-            self._put_bounded(("err", exc))
+            sent_terminal = self._put_bounded(("err", exc))
+        finally:
+            if not sent_terminal:
+                try:
+                    self._ram_queue.put_nowait(("done", _SENTINEL))
+                except queue.Full:
+                    pass
 
     def _stage_one_to_gpu(self) -> bool:
         if self._exhausted:
             return False
         tag, payload = self._ram_queue.get()
-        if tag == "done":
+        if tag == "done" or (self._stop_event.is_set() and tag != "err"):
             self._exhausted = True
             return False
         if tag == "err":
@@ -232,6 +239,10 @@ class PreTensorPrefetcher:
                 self._ram_queue.get_nowait()
             except queue.Empty:
                 break
+        try:
+            self._ram_queue.put_nowait(("done", _SENTINEL))
+        except queue.Full:
+            pass
         if self._producer is not None and self._producer.is_alive():
             self._producer.join(timeout=1.0)
         self._gpu_queue.clear()

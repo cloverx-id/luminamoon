@@ -367,6 +367,8 @@ class LuneImage:
             raise ValueError(f"copy_into_ptr length mismatch: got {dst_len}, expected {len(self._data)}")
         if dst_len == 0:
             return
+        if dst_ptr == 0:
+            raise ValueError("dst_ptr must not be null")
         ctypes.memmove(dst_ptr, self._data, dst_len)
 
 

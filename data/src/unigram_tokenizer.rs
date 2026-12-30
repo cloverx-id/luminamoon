@@ -40,20 +40,20 @@ impl UnigramTokenizer {
                 "UnigramTokenizer requires a non-empty vocabulary".into(),
             ));
         }
-        for (name, opt_id) in [
-            ("unk_id", cfg.unk_id),
-            ("bos_id", cfg.bos_id),
-            ("eos_id", cfg.eos_id),
-            ("pad_id", cfg.pad_id),
-        ] {
-            if let Some(id) = opt_id
-                && (id as usize) >= pieces.len()
-            {
-                return Err(DataLoaderError::InvalidConfig(format!(
-                    "UnigramTokenizer {name} ({id}) out of range for vocab size {}",
-                    pieces.len()
-                )));
-            }
+        if pieces.iter().any(|p| !p.score.is_finite()) {
+            return Err(DataLoaderError::InvalidConfig(
+                "UnigramTokenizer piece has non-finite score".into(),
+            ));
+        }
+        let n = pieces.len();
+        if [cfg.unk_id, cfg.bos_id, cfg.eos_id, cfg.pad_id]
+            .into_iter()
+            .flatten()
+            .any(|id| id as usize >= n)
+        {
+            return Err(DataLoaderError::InvalidConfig(format!(
+                "UnigramTokenizer control id out of range for vocab size {n}"
+            )));
         }
         let trie = Arc::new(UnigramTrie::build(&pieces));
         let mut token_to_id = HashMap::with_capacity(pieces.len());
@@ -98,28 +98,24 @@ impl UnigramTokenizer {
     }
 
     pub fn from_spm_model_file(path: &str) -> Result<Self> {
-        let bytes = fs::read(path).map_err(|e| {
+        let b = fs::read(path).map_err(|e| {
             DataLoaderError::InvalidConfig(format!("Failed to read .model '{path}': {e}"))
         })?;
-        Self::from_spm_model_bytes(&bytes)
+        Self::from_spm_model_bytes(&b)
     }
-
     pub fn to_spm_model_bytes(&self) -> Vec<u8> {
         encode_spm_model_bytes(&self.pieces, self.cfg)
     }
-
     pub fn from_hf_json_str(json: &str) -> Result<Self> {
         let parsed = parse_hf_unigram_json(json)?;
         Self::from_parts(parsed.pieces, parsed.cfg)
     }
-
     pub fn from_hf_json_file(path: &str) -> Result<Self> {
         let s = fs::read_to_string(path).map_err(|e| {
             DataLoaderError::InvalidConfig(format!("Failed to read tokenizer JSON '{path}': {e}"))
         })?;
         Self::from_hf_json_str(&s)
     }
-
     pub fn to_hf_json_str(&self) -> Result<String> {
         export_hf_unigram_json(&self.pieces, self.cfg)
     }

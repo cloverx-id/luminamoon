@@ -302,6 +302,7 @@ from ._tokenizer_stubs import (
 )
 
 __all__ = [
+    "EncodedTokenBuffer",
     "FastBPETokenizer",
     "ImageShardReader",
     "LuneImage",

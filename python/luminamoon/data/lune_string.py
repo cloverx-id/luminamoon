@@ -344,12 +344,17 @@ class LuneString:
 
 
 class _DeprecatedStringTensorMeta(type):
-    # Preserve isinstance/issubclass compatibility with LuneString across the 3-minor deprecation window.
+    # Preserve isinstance/issubclass compatibility with LuneString across the 3-minor deprecation window
+    # without matching unrelated user subclasses of StringTensor.
     def __instancecheck__(cls, instance: Any) -> bool:
-        return isinstance(instance, LuneString)
+        if cls is StringTensor:
+            return isinstance(instance, LuneString)
+        return super().__instancecheck__(instance)
 
     def __subclasscheck__(cls, subclass: type) -> bool:
-        return issubclass(subclass, LuneString)
+        if cls is StringTensor:
+            return issubclass(subclass, LuneString)
+        return super().__subclasscheck__(subclass)
 
 
 class StringTensor(LuneString, metaclass=_DeprecatedStringTensorMeta):
@@ -357,7 +362,9 @@ class StringTensor(LuneString, metaclass=_DeprecatedStringTensorMeta):
 
     def __new__(cls, items: Sequence[str] | _RawLuneString | None = None) -> LuneString:  # type: ignore[misc]
         _warn_string_tensor_deprecated(stacklevel=3)
-        return LuneString(items)
+        if cls is StringTensor:
+            return LuneString(items)
+        return super().__new__(cls)
 
     @classmethod
     def from_list(cls, strings: Sequence[str]) -> LuneString:
