@@ -4,8 +4,9 @@ use pyo3::prelude::*;
 use luminav_core::DTypeMode;
 use luminav_simd::{
     dynamic_ra_erf_batch_f32, dynamic_ra_tanh_batch_f32, hadamard_h16_batch_f32,
-    hadamard_ranorm_h16_batch_f32, pos_ra_gate_slice, quantize_e8m0_f32, quantize_fp4_2d_f32,
-    ra_erf_slice, ra_gelu_bwd_slice, ra_gelu_slice, tmac_2bit_gemv_batch_f32,
+    hadamard_ranorm_h16_batch_f32, hnet_ema_scan_bwd_f32, hnet_ema_scan_fwd_f32, pos_ra_gate_slice,
+    quantize_e8m0_f32, quantize_fp4_2d_f32, ra_erf_slice, ra_gelu_bwd_slice, ra_gelu_slice,
+    tmac_2bit_gemv_batch_f32,
 };
 
 use super::extract::{extract_tensor_info, extract_tensor_info_mut};
@@ -544,6 +545,118 @@ pub fn tmac_2bit_gemv_batch_f32_pyo3<'py>(
         let bi = b_info.map(|(p, l)| unsafe { std::slice::from_raw_parts(p as *const f32, l) });
         let out = unsafe { std::slice::from_raw_parts_mut(o_ptr as *mut f32, o_len) };
         tmac_2bit_gemv_batch_f32(xs, pw, sc, bi, out, batch, in_features, out_features);
+    });
+    Ok(())
+}
+
+#[pyfunction]
+pub fn hnet_ema_scan_fwd_f32_pyo3<'py>(
+    py: Python<'py>,
+    z: Bound<'py, PyAny>,
+    p: Bound<'py, PyAny>,
+    output: Bound<'py, PyAny>,
+    batch: usize,
+    m: usize,
+    d: usize,
+) -> PyResult<()> {
+    let (z_ptr, z_len, z_dt) = extract_tensor_info(&z, "z")?;
+    let (p_ptr, p_len, p_dt) = extract_tensor_info(&p, "p")?;
+    let (o_ptr, o_len, o_dt) = extract_tensor_info_mut(&output, "output")?;
+    if z_dt != DTypeMode::Float32 || p_dt != DTypeMode::Float32 || o_dt != DTypeMode::Float32 {
+        return Err(PyValueError::new_err(
+            "hnet_ema_scan_fwd_f32_pyo3 requires float32 tensors.",
+        ));
+    }
+    let bmd = batch
+        .checked_mul(m)
+        .and_then(|v| v.checked_mul(d))
+        .ok_or_else(|| PyValueError::new_err("size overflow"))?;
+    let bm = batch
+        .checked_mul(m)
+        .ok_or_else(|| PyValueError::new_err("size overflow"))?;
+    if z_len != bmd || o_len != bmd || p_len != bm {
+        return Err(PyValueError::new_err(
+            "Shape mismatch in hnet_ema_scan_fwd_f32_pyo3.",
+        ));
+    }
+    let bytes = bmd.saturating_mul(std::mem::size_of::<f32>());
+    check_non_null(z_ptr, z_len, "z")?;
+    check_non_null(p_ptr, p_len, "p")?;
+    check_non_null(o_ptr, o_len, "output")?;
+    check_disjoint_bytes(z_ptr, bytes, "z", o_ptr, bytes, "output")?;
+    py.detach(|| {
+        let zs = unsafe { std::slice::from_raw_parts(z_ptr as *const f32, z_len) };
+        let ps = unsafe { std::slice::from_raw_parts(p_ptr as *const f32, p_len) };
+        let os = unsafe { std::slice::from_raw_parts_mut(o_ptr as *mut f32, o_len) };
+        hnet_ema_scan_fwd_f32(zs, ps, os, batch, m, d);
+    });
+    Ok(())
+}
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+pub fn hnet_ema_scan_bwd_f32_pyo3<'py>(
+    py: Python<'py>,
+    grad_out: Bound<'py, PyAny>,
+    z: Bound<'py, PyAny>,
+    p: Bound<'py, PyAny>,
+    out: Bound<'py, PyAny>,
+    dz: Bound<'py, PyAny>,
+    dp: Bound<'py, PyAny>,
+    batch: usize,
+    m: usize,
+    d: usize,
+) -> PyResult<()> {
+    let (go_ptr, go_len, go_dt) = extract_tensor_info(&grad_out, "grad_out")?;
+    let (z_ptr, z_len, z_dt) = extract_tensor_info(&z, "z")?;
+    let (p_ptr, p_len, p_dt) = extract_tensor_info(&p, "p")?;
+    let (o_ptr, o_len, o_dt) = extract_tensor_info(&out, "out")?;
+    let (dz_ptr, dz_len, dz_dt) = extract_tensor_info_mut(&dz, "dz")?;
+    let (dp_ptr, dp_len, dp_dt) = extract_tensor_info_mut(&dp, "dp")?;
+    if go_dt != DTypeMode::Float32
+        || z_dt != DTypeMode::Float32
+        || p_dt != DTypeMode::Float32
+        || o_dt != DTypeMode::Float32
+        || dz_dt != DTypeMode::Float32
+        || dp_dt != DTypeMode::Float32
+    {
+        return Err(PyValueError::new_err(
+            "hnet_ema_scan_bwd_f32_pyo3 requires float32 tensors.",
+        ));
+    }
+    let bmd = batch
+        .checked_mul(m)
+        .and_then(|v| v.checked_mul(d))
+        .ok_or_else(|| PyValueError::new_err("size overflow"))?;
+    let bm = batch
+        .checked_mul(m)
+        .ok_or_else(|| PyValueError::new_err("size overflow"))?;
+    if go_len != bmd || z_len != bmd || o_len != bmd || dz_len != bmd || p_len != bm || dp_len != bm
+    {
+        return Err(PyValueError::new_err(
+            "Shape mismatch in hnet_ema_scan_bwd_f32_pyo3.",
+        ));
+    }
+    let bytes = bmd.saturating_mul(std::mem::size_of::<f32>());
+    let p_bytes = bm.saturating_mul(std::mem::size_of::<f32>());
+    check_non_null(go_ptr, go_len, "grad_out")?;
+    check_non_null(z_ptr, z_len, "z")?;
+    check_non_null(p_ptr, p_len, "p")?;
+    check_non_null(o_ptr, o_len, "out")?;
+    check_non_null(dz_ptr, dz_len, "dz")?;
+    check_non_null(dp_ptr, dp_len, "dp")?;
+    check_disjoint_bytes(go_ptr, bytes, "grad_out", dz_ptr, bytes, "dz")?;
+    check_disjoint_bytes(z_ptr, bytes, "z", dz_ptr, bytes, "dz")?;
+    check_disjoint_bytes(o_ptr, bytes, "out", dz_ptr, bytes, "dz")?;
+    check_disjoint_bytes(p_ptr, p_bytes, "p", dp_ptr, p_bytes, "dp")?;
+    py.detach(|| {
+        let gos = unsafe { std::slice::from_raw_parts(go_ptr as *const f32, go_len) };
+        let zs = unsafe { std::slice::from_raw_parts(z_ptr as *const f32, z_len) };
+        let ps = unsafe { std::slice::from_raw_parts(p_ptr as *const f32, p_len) };
+        let os = unsafe { std::slice::from_raw_parts(o_ptr as *const f32, o_len) };
+        let dzs = unsafe { std::slice::from_raw_parts_mut(dz_ptr as *mut f32, dz_len) };
+        let dps = unsafe { std::slice::from_raw_parts_mut(dp_ptr as *mut f32, dp_len) };
+        hnet_ema_scan_bwd_f32(gos, zs, ps, os, dzs, dps, batch, m, d);
     });
     Ok(())
 }
