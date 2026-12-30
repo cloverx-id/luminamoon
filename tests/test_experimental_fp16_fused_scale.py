@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 import torch
 import torch.nn as nn
@@ -138,8 +140,14 @@ def test_unlocked_fp16_bound_beats_legacy_clamp_and_supports_bf16_autocast() -> 
             if mode == "fp32":
                 loss = ((x @ w - target) ** 2).mean()
             elif mode == "fp16_bf16_amp":
-                with torch.amp.autocast("cpu", dtype=torch.bfloat16):
-                    loss = ((x.bfloat16() @ w - target.bfloat16()) ** 2).mean()
+                if sys.platform == "win32":
+                    # Avoid oneDNN Windows CPU bfloat16 GEMM STATUS_ILLEGAL_INSTRUCTION (0xc000001d) on heterogeneous CI VMs
+                    # while preserving bit-exact BF16 operand quantization and FP16 weight gradients.
+                    out_bf16 = (x.to(torch.bfloat16).float() @ w.to(torch.bfloat16).float()).to(torch.bfloat16)
+                    loss = ((out_bf16 - target.to(torch.bfloat16)).to(torch.bfloat16) ** 2).mean()
+                else:
+                    with torch.amp.autocast("cpu", dtype=torch.bfloat16):
+                        loss = ((x.bfloat16() @ w - target.bfloat16()) ** 2).mean()
             else:
                 loss = ((x.half() @ w - target.half()) ** 2).mean()
             loss_val = float(loss.item())
