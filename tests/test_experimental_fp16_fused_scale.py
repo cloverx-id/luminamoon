@@ -243,6 +243,9 @@ def test_state_dict_no_tensor_aliasing_and_scaler_bounds() -> None:
     opt1.step(grad_scale=1.0)
 
     sd = opt1.state_dict()
+    sd_exp_avg_before = sd["state"][0]["exp_avg"].clone()
+    assert sd["state"][0]["exp_avg"].data_ptr() != opt1.state[p1]["exp_avg"].data_ptr()
+    assert "_fp16_state_format" not in opt1.state[p1]
     p2 = nn.Parameter(p1.detach().clone())
     opt2 = LuminaVFP16FusedExperimental([p2], lr=1e-3, warn=False)
     opt2.load_state_dict(sd)
@@ -254,6 +257,7 @@ def test_state_dict_no_tensor_aliasing_and_scaler_bounds() -> None:
     g_next = torch.randn_like(w0) * 0.02
     p1.grad = g_next.clone()
     opt1.step(grad_scale=1.0)
+    assert torch.equal(sd["state"][0]["exp_avg"], sd_exp_avg_before)
     p2.grad = g_next.clone()
     opt2.step(grad_scale=1.0)
     assert torch.allclose(p1.detach(), p2.detach(), atol=1e-7, rtol=1e-6)

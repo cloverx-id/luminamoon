@@ -152,15 +152,20 @@ class LuminaVFP16FusedExperimental(Optimizer):
 
     def state_dict(self) -> Dict[str, Any]:
         sd = super().state_dict()
-        for entry in sd.get("state", {}).values():
+        cloned_state: Dict[Any, Any] = {}
+        for pid, entry in sd.get("state", {}).items():
             if not isinstance(entry, dict):
+                cloned_state[pid] = entry
                 continue
-            for key, val in list(entry.items()):
-                if isinstance(val, Tensor):
-                    entry[key] = val.detach().clone()
-            m_buf = entry.get("exp_avg")
+            new_entry: Dict[str, Any] = {
+                key: (val.detach().clone() if isinstance(val, Tensor) else val)
+                for key, val in entry.items()
+            }
+            m_buf = new_entry.get("exp_avg")
             if isinstance(m_buf, Tensor) and m_buf.dtype == torch.float16:
-                entry["_fp16_state_format"] = "bf16_bits"
+                new_entry["_fp16_state_format"] = "bf16_bits"
+            cloned_state[pid] = new_entry
+        sd["state"] = cloned_state
         return sd
 
     def load_state_dict(self, state_dict: Dict[str, Any]) -> None:
