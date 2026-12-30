@@ -155,3 +155,61 @@ def test_partitioned_hash_deduplicator_cross_node_and_val_lockout(tmp_path: Path
 
     mask = dedup.filter_unique_mask([10, 999, 999, 20, 888], all_unique)
     assert mask == [False, True, False, False, True]
+    assert 999 not in all_unique
+    assert 888 not in all_unique
+
+
+def test_distributed_shard_planner_load_state_dict_restores_flags() -> None:
+    shards = [ShardDescriptor(uri="shard_0.st", num_blocks=25)]
+    src = DistributedShardPlanner(
+        shards, rank=0, world_size=2, seed=42, epoch=1, shuffle=True, drop_last=True
+    )
+    first_two = [src.next_block(), src.next_block()]
+    assert all(item is not None for item in first_two)
+    ckpt = src.state_dict()
+    expected_rest = src.remaining_blocks()
+
+    # Restore into a planner initialized with opposite shuffle/drop_last defaults.
+    dst = DistributedShardPlanner(
+        shards, rank=0, world_size=2, seed=0, epoch=0, shuffle=False, drop_last=False
+    )
+    dst.load_state_dict(ckpt)
+    assert dst.shuffle is True
+    assert dst.drop_last is True
+    assert dst.remaining_blocks() == expected_rest
+
+
+def test_remote_range_reader_file_uri_and_http_200_rejection(tmp_path: Path) -> None:
+    spaced_dir = tmp_path / "dir with spaces"
+    spaced_dir.mkdir()
+    local_file = spaced_dir / "sample shard.bin"
+    payload = b"0123456789abcdefghijklmnopqrstuvwxyz"
+    local_file.write_bytes(payload)
+
+    with RemoteRangeReader(local_file.as_uri()) as rdr:
+        assert rdr.read_range(10, 8) == payload[10:18]
+
+    class _IgnoreRangeHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _IgnoreRangeHandler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with RemoteRangeReader(f"http://127.0.0.1:{port}/sample.bin") as http_rdr:
+            with pytest.raises(IOError, match="Range"):
+                http_rdr.read_range(5, 10)
+            with pytest.raises(IOError, match="Unexpected HTTP range read"):
+                http_rdr.read_range(0, 10)
+            assert http_rdr.read_range(0, len(payload)) == payload
+    finally:
+        server.shutdown()
+        server.server_close()

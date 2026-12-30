@@ -20,7 +20,7 @@ class BucketMergeStats:
 
 
 class PartitionedHashDeduplicator:
-    """Radix-partitioned 64-bit hash deduplicator for multi-node, multi-trillion corpora.
+    """Radix-partitioned 64-bit hash deduplicator for large multi-node corpora.
 
     Splits 64-bit hashes (such as `PackedByteTensor.hash64()` or `LuneString.hash_all()`)
     into `num_buckets` (`2^k`) compact binary bucket files using `hash & (num_buckets - 1)`.
@@ -145,8 +145,11 @@ class PartitionedHashDeduplicator:
         hashes: Iterable[int] | Any,
         seen_hashes: set[int] | Sequence[int],
     ) -> list[bool]:
-        """Returns a boolean keep-mask marking hashes not already present in `seen_hashes`."""
-        seen_set = seen_hashes if isinstance(seen_hashes, set) else set(seen_hashes)
+        """Returns a boolean keep-mask marking hashes not already present in `seen_hashes`.
+
+        Copies `seen_hashes` internally so caller-owned sets are never mutated in place.
+        """
+        seen_set = set(seen_hashes)
         out: list[bool] = []
         for h in PartitionedHashDeduplicator._normalize_u64_hashes(hashes):
             if h in seen_set:

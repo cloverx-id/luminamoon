@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+import urllib.parse
 import urllib.request
 
 
@@ -28,8 +29,8 @@ class ShardDescriptor:
 class FeistelPermuter:
     """O(1)-memory bijective permutation over `0..size-1` using a 4-round Feistel network.
 
-    Allows deterministic global shuffling of millions of blocks across multi-trillion-token
-    corpora without materializing an `O(N)` index array in host RAM.
+    Allows deterministic global shuffling of millions of blocks across large corpora
+    without materializing an `O(N)` index array in host RAM.
     """
 
     def __init__(self, size: int, seed: int = 0, epoch: int = 0) -> None:
@@ -194,6 +195,10 @@ class DistributedShardPlanner:
             raise ValueError(f"Unsupported shard planner state version: {state.get('version')}")
         self.epoch = int(state["epoch"])
         self.seed = int(state["seed"])
+        if "shuffle" in state:
+            self.shuffle = bool(state["shuffle"])
+        if "drop_last" in state:
+            self.drop_last = bool(state["drop_last"])
         self._permuter = FeistelPermuter(self.total_blocks, seed=self.seed, epoch=self.epoch)
         cursor = int(state["cursor"])
         if cursor < 0 or cursor > self.num_assigned_blocks():
@@ -230,10 +235,19 @@ class RemoteRangeReader:
                 headers={"Range": f"bytes={offset}-{end_inclusive}"},
             )
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                data = resp.read()
+                status = getattr(resp, "status", None)
+                if status is None and hasattr(resp, "getcode"):
+                    status = resp.getcode()
+                if status != 206 and not (status == 200 and offset == 0):
+                    raise IOError(
+                        f"HTTP server for {self.uri} did not honor Range request "
+                        f"(status={status}, offset={offset}, length={length})"
+                    )
+                # Read at most length + 1 bytes so servers ignoring Range cannot cause unbounded reads.
+                data = resp.read(length + 1)
             if len(data) != length:
                 raise IOError(
-                    f"Short HTTP range read from {self.uri}: expected {length} bytes, got {len(data)}"
+                    f"Unexpected HTTP range read from {self.uri}: expected {length} bytes, got {len(data)}"
                 )
             return data
 
@@ -253,7 +267,16 @@ class RemoteRangeReader:
                 raise IOError(f"Short remote read from {self.uri}: expected {length} bytes, got {len(data)}")
             return bytes(data)
 
-        local_path = Path(self.uri[7:]) if self.uri.startswith("file://") else Path(self.uri)
+        if self.uri.startswith("file://"):
+            parsed = urllib.parse.urlparse(self.uri)
+            raw_path = (
+                f"//{parsed.netloc}{parsed.path}"
+                if parsed.netloc and parsed.netloc != "localhost"
+                else parsed.path
+            )
+            local_path = Path(urllib.request.url2pathname(raw_path))
+        else:
+            local_path = Path(self.uri)
         with local_path.open("rb") as fh:
             fh.seek(offset)
             data = fh.read(length)
