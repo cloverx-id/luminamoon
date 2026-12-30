@@ -4,8 +4,8 @@ from collections.abc import Sequence
 from typing import Any, overload
 
 from ._ffi import MinHashDeduplicator as _RawMinHashDeduplicator
-from ._ffi import StringTensor as _RawStringTensor
-from .string_tensor import StringTensor
+from ._ffi import LuneString as _RawLuneString
+from .lune_string import LuneString
 
 
 class MinHashDeduplicator:
@@ -41,22 +41,22 @@ class MinHashDeduplicator:
         return self._raw.similarity(text_a, text_b)
 
     @overload
-    def filter_batch(self, texts: StringTensor) -> StringTensor: ...
+    def filter_batch(self, texts: LuneString) -> LuneString: ...
 
     @overload
     def filter_batch(self, texts: Sequence[str]) -> list[str]: ...
 
-    def filter_batch(self, texts: Sequence[str] | StringTensor) -> list[str] | StringTensor:
-        """Filters a sequence of texts or StringTensor in parallel using Rust Rayon + LSH."""
-        if isinstance(texts, StringTensor):
+    def filter_batch(self, texts: Sequence[str] | LuneString) -> list[str] | LuneString:
+        """Filters a sequence of texts or LuneString in parallel using Rust Rayon + LSH."""
+        if isinstance(texts, LuneString):
             if len(texts) == 0:
-                return StringTensor()
+                return LuneString()
             if hasattr(self._raw, "filter_batch"):
                 res: Any = self._raw.filter_batch(texts._raw)
-                if isinstance(res, _RawStringTensor):
-                    return StringTensor(res)
-                return StringTensor.from_list(res)
-            return StringTensor.from_list([t for t in texts if self.is_unique(t)])
+                if isinstance(res, _RawLuneString):
+                    return LuneString(res)
+                return LuneString.from_list(res)
+            return LuneString.from_list([t for t in texts if self.is_unique(t)])
         if not texts:
             return []
         if hasattr(self._raw, "filter_batch"):
@@ -88,12 +88,12 @@ class MinHashDeduplicator:
     def __call__(self, target: str) -> bool: ...  # pyright: ignore[reportOverlappingOverload]
 
     @overload
-    def __call__(self, target: StringTensor) -> StringTensor: ...
+    def __call__(self, target: LuneString) -> LuneString: ...
 
     @overload
     def __call__(self, target: Sequence[str]) -> list[str]: ...
 
-    def __call__(self, target: str | Sequence[str] | StringTensor) -> bool | list[str] | StringTensor:
+    def __call__(self, target: str | Sequence[str] | LuneString) -> bool | list[str] | LuneString:
         if isinstance(target, str):
             return self.is_unique(target)
         return self.filter_batch(target)

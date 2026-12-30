@@ -102,7 +102,7 @@ Import:
       DataPipeline, TokenBatch, SequencePacker,
       FusedPipeline, ResumablePipeline, TokenRingBuffer, create_resumable_collate,
       TextCleaner, QualityFilter, PIIMasker,
-      StreamDeduplicator, MinHashDeduplicator, StringTensor, HashPinFilter,
+      StreamDeduplicator, MinHashDeduplicator, LuneString, HashPinFilter,
       StateTracker, StreamCoordinate,
       clean_text, clean_batch, filter_quality, is_high_quality, mask_pii,
       hash_record, jaccard_similarity, fused_process_batch,
@@ -118,7 +118,7 @@ Core Classes & Functions:
                text_key="text", clean=True, quality=None, dedup=None,        `overlap`/`position_mode`/`cont_token_id`/`carry_boundary_label`,
                mask_pii=False, filter_fn=None, rank=None, world_size=None,   optional `prefetch_batches`, `commit()`, and PyTorch `state_dict()`.
                seed=None, shuffle_buffer=0, checkpoint=None, device=None,
-               non_blocking=True, return_string_tensor=False,
+               non_blocking=True, return_lune_string=False,
                prefetch_batches=0, overlap=0, position_mode="global",
                cont_token_id=None, carry_boundary_label=None,
                shift_labels=True)
@@ -136,7 +136,7 @@ Core Classes & Functions:
   verify_causal_label_alignment(input_ids, labels, *, ignore_index=-100,     Step-0 check returning `"shifted"`, `"unshifted"`, `"double_shifted"`,
                                 min_match_ratio=0.95)                        `"ambiguous"`, `"empty"`, or `"unknown"`.
   FusedPipeline(*, trim_whitespace=True, normalize_newlines=True,            Single-pass Rust Rayon text cleaning, quality filtering, and
-                min_byte_len=None, max_byte_len=None,                        128-bit exact deduplication returning `StringTensor`.
+                min_byte_len=None, max_byte_len=None,                        128-bit exact deduplication returning `LuneString`.
                 truncate_over_max=False, json_extract_key=None,
                 filter_quality=None, min_chars=None, max_chars=None,
                 min_words=None, min_entropy=None, max_repetition_ratio=None,
@@ -153,7 +153,7 @@ Core Classes & Functions:
             mask_cards=True, mask_phones=False, *, validate_luhn=True)       (`[EMAIL]`, `[IP]`, `[API_KEY]`, `[CARD]`, `[PHONE]`).
   StreamDeduplicator(wal_path=None, initial_hashes=None, max_capacity=None)  128-bit XXH3 two-stage deduplicator with O(delta) append-only WAL.
   MinHashDeduplicator(threshold=0.85, k_shingle=5, num_perm=64)              Single-pass XXH3-128 double-hashed MinHash LSH + Rayon `filter_batch`.
-  StringTensor(items=None)                                                   Arrow `Utf8View`-aligned 16-byte string views + `__arrow_c_array__` PyCapsule.
+  LuneString(items=None)                                                     Arrow `Utf8View`-aligned 16-byte string views + `__arrow_c_array__` PyCapsule (`StringTensor` deprecated alias).
   StateTracker(meta_path)                                                    256B dual-slot LMDL v2 CRC32 checkpoint (`commit_up_to`, `consumed_tokens`).
   ResumablePipeline(source, checkpoint_path=None, ..., batch_size=64,        Low-level resumable streaming text pipeline with `commit()` & sharding.
                     prefetch_batches=0, rank=0, world_size=1)

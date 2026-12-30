@@ -4,7 +4,7 @@ use hashbrown::HashMap;
 use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
 
-use crate::bpe_pretok::{PreTokenizerMode, detect_hf_pretokenizer, gpt2_token_to_bytes};
+use crate::bpe_pretok::{PreTokenizerMode, gpt2_token_to_bytes};
 use crate::error::{DataLoaderError, Result};
 
 /// Optional Unicode normalization applied before pre-tokenization.
@@ -133,6 +133,23 @@ pub struct ParsedHfTokenizer {
     pub unk_id: Option<u32>,
 }
 
+impl ParsedHfTokenizer {
+    pub fn to_config(&self) -> crate::bpe_cache::TokenizerConfig {
+        crate::bpe_cache::TokenizerConfig {
+            pretokenizer: self.pretokenizer,
+            normalizer: self.normalizer,
+            lowercase: self.lowercase,
+            add_prefix_space: self.add_prefix_space,
+            byte_fallback: self.byte_fallback,
+            split_digits: self.split_digits,
+            split_punctuation: self.split_punctuation,
+            unk_id: self.unk_id,
+            bos_id: None,
+            eos_id: None,
+        }
+    }
+}
+
 /// Parses a Hugging Face `tokenizer.json` string into vocabulary, merges, specials, and config.
 pub fn parse_hf_tokenizer_json(
     json: &str,
@@ -157,9 +174,14 @@ pub fn parse_hf_tokenizer_json(
     let mut vocab = Vec::with_capacity(vocab_obj.len());
     let mut str_to_id: HashMap<String, u32> = HashMap::with_capacity(vocab_obj.len());
     for (tok_str, id_val) in vocab_obj {
-        let id = id_val.as_u64().ok_or_else(|| {
+        let id_u64 = id_val.as_u64().ok_or_else(|| {
             DataLoaderError::InvalidConfig(format!("Non-integer vocab id for '{tok_str}'"))
-        })? as u32;
+        })?;
+        let id = u32::try_from(id_u64).map_err(|_| {
+            DataLoaderError::InvalidConfig(format!(
+                "Vocab id {id_u64} out of u32 range for '{tok_str}'"
+            ))
+        })?;
         str_to_id.insert(tok_str.clone(), id);
         let bytes = if is_byte_level && parse_hex_byte_token(tok_str).is_none() {
             gpt2_token_to_bytes(tok_str).unwrap_or_else(|| tok_str.as_bytes().to_vec())
@@ -197,11 +219,19 @@ pub fn parse_hf_tokenizer_json(
     let mut special_tokens = Vec::new();
     if let Some(added) = root.get("added_tokens").and_then(Value::as_array) {
         for item in added {
-            if let (Some(c), Some(id)) = (
+            if let (Some(c), Some(id_u64)) = (
                 item.get("content").and_then(Value::as_str),
                 item.get("id").and_then(Value::as_u64),
             ) {
-                special_tokens.push((c.to_owned(), id as u32));
+                if c.is_empty() {
+                    continue;
+                }
+                let id = u32::try_from(id_u64).map_err(|_| {
+                    DataLoaderError::InvalidConfig(format!(
+                        "Added token id {id_u64} out of u32 range for '{c}'"
+                    ))
+                })?;
+                special_tokens.push((c.to_owned(), id));
             }
         }
     }
@@ -231,6 +261,59 @@ pub fn parse_hf_tokenizer_json(
     })
 }
 
+/// Detects pre-tokenizer mode, `add_prefix_space`, and ByteLevel encoding from HF `tokenizer.json`.
+pub fn detect_hf_pretokenizer(root: &Value) -> (PreTokenizerMode, bool, bool) {
+    let Some(pt) = root.get("pre_tokenizer") else {
+        return (PreTokenizerMode::ByteLevel, false, true);
+    };
+    let pt_type = pt.get("type").and_then(Value::as_str).unwrap_or("");
+    if pt_type == "ByteLevel" {
+        let add_prefix = pt
+            .get("add_prefix_space")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let use_regex = pt.get("use_regex").and_then(Value::as_bool).unwrap_or(true);
+        let mode = if use_regex {
+            PreTokenizerMode::ByteLevel
+        } else {
+            PreTokenizerMode::None
+        };
+        return (mode, add_prefix, true);
+    }
+    if pt_type == "Sequence"
+        && let Some(items) = pt.get("pretokenizers").and_then(Value::as_array)
+    {
+        let mut is_byte_level = false;
+        let mut add_prefix = false;
+        let mut mode = PreTokenizerMode::ByteLevel;
+        for sub in items {
+            let st = sub.get("type").and_then(Value::as_str).unwrap_or("");
+            if st == "ByteLevel" {
+                is_byte_level = true;
+                add_prefix = sub
+                    .get("add_prefix_space")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if sub.get("use_regex").and_then(Value::as_bool) == Some(false)
+                    && mode != PreTokenizerMode::Digit3
+                {
+                    mode = PreTokenizerMode::None;
+                }
+            } else if st == "Split"
+                && let Some(pat) = sub
+                    .get("pattern")
+                    .and_then(|p| p.get("Regex"))
+                    .and_then(Value::as_str)
+                && pat.contains("{1,3}")
+            {
+                mode = PreTokenizerMode::Digit3;
+            }
+        }
+        return (mode, add_prefix, is_byte_level);
+    }
+    (PreTokenizerMode::ByteLevel, false, true)
+}
+
 fn detect_hf_split_flags(root: &Value) -> (bool, bool) {
     let mut digits = false;
     let mut punct = false;
@@ -257,4 +340,35 @@ fn detect_hf_split_flags(root: &Value) -> (bool, bool) {
         }
     }
     (digits, punct)
+}
+
+/// Validates special tokens (non-empty) and dense vocab span allocation bounds.
+pub fn validate_vocab_span_slots(
+    vocab: &[(Vec<u8>, u32)],
+    special_tokens: &[(String, u32)],
+) -> Result<usize> {
+    for (st, _) in special_tokens {
+        if st.is_empty() {
+            return Err(DataLoaderError::InvalidConfig(
+                "Special token string must not be empty".to_owned(),
+            ));
+        }
+    }
+    let total_entries = vocab.len().saturating_add(special_tokens.len());
+    if total_entries == 0 {
+        return Ok(0);
+    }
+    let max_id = vocab
+        .iter()
+        .map(|(_, id)| *id)
+        .chain(special_tokens.iter().map(|(_, id)| *id))
+        .max()
+        .unwrap_or(0) as usize;
+    let max_allowed = total_entries.saturating_mul(4).clamp(65_536, 2_000_000);
+    if max_id >= max_allowed {
+        return Err(DataLoaderError::InvalidConfig(format!(
+            "Vocab token id {max_id} exceeds dense span limit ({max_allowed}) for {total_entries} entries"
+        )));
+    }
+    Ok(max_id + 1)
 }

@@ -1,5 +1,5 @@
-//! Linear-time Backtrack BPE encoder using a Double-Array Trie, L1 pair cache,
-//! and L2-resident u64 bitset.
+//! Linear-time Backtrack BPE encoder using a Double-Array Trie, direct-mapped pair cache,
+//! and compact u64 bitset.
 //!
 //! For proper byte-level BPE vocabularies (verified at load time), `BacktrackBpe`
 //! encodes arbitrarily long pieces in O(N) time using 1-index-per-byte Double-Array
@@ -48,7 +48,7 @@ impl BacktrackBpe {
             return None;
         }
 
-        let mut is_canon = vec![false; vocab_size];
+        let mut is_reachable = vec![false; vocab_size];
         let mut rank = vec![0u32; vocab_size];
         let mut split_left = vec![NONE; vocab_size];
         let mut split_right = vec![NONE; vocab_size];
@@ -62,7 +62,7 @@ impl BacktrackBpe {
             if bs.len() != 1 || bs[0] != b as u8 {
                 return None;
             }
-            is_canon[tid] = true;
+            is_reachable[tid] = true;
             rank[tid] = 0;
         }
 
@@ -78,7 +78,7 @@ impl BacktrackBpe {
             if pair_rank.insert(pair_key(l, r), rk).is_some() {
                 return None;
             }
-            if !is_canon[lu] || !is_canon[ru] {
+            if !is_reachable[lu] || !is_reachable[ru] {
                 continue;
             }
             if rank[lu] >= rk || rank[ru] >= rk {
@@ -87,7 +87,7 @@ impl BacktrackBpe {
             if !is_valid_pair_with_limit(&pair_rank, &rank, &split_left, &split_right, l, r, rk) {
                 continue;
             }
-            if is_canon[mu] {
+            if is_reachable[mu] {
                 return None;
             }
             let lb = span_bytes(vocab_pool, vocab_spans[lu]);
@@ -96,7 +96,7 @@ impl BacktrackBpe {
             if mb.len() != lb.len() + rb.len() || &mb[..lb.len()] != lb || &mb[lb.len()..] != rb {
                 return None;
             }
-            is_canon[mu] = true;
+            is_reachable[mu] = true;
             rank[mu] = rk;
             split_left[mu] = l;
             split_right[mu] = r;
@@ -106,15 +106,15 @@ impl BacktrackBpe {
         for (idx, &(l, r, _)) in merges_list.iter().enumerate() {
             let rk = (idx + 1) as u32;
             let (lu, ru) = (l as usize, r as usize);
-            if is_canon[lu] && is_canon[ru] && (rank[lu] >= rk || rank[ru] >= rk) {
+            if is_reachable[lu] && is_reachable[ru] && (rank[lu] >= rk || rank[ru] >= rk) {
                 return None;
             }
         }
 
         // Verify unique byte strings among reachable tokens.
         let mut seen_bytes: HashMap<&[u8], u32> = HashMap::with_capacity(vocab_size);
-        for (tid, &canon) in is_canon.iter().enumerate() {
-            if canon {
+        for (tid, &reachable) in is_reachable.iter().enumerate() {
+            if reachable {
                 let bs = span_bytes(vocab_pool, vocab_spans[tid]);
                 if seen_bytes.insert(bs, tid as u32).is_some() {
                     return None;
@@ -128,8 +128,8 @@ impl BacktrackBpe {
             edges: Vec::new(),
         }];
         let mut root_children = [NONE; 256];
-        for (tid, &canon) in is_canon.iter().enumerate() {
-            let bs = if canon {
+        for (tid, &reachable) in is_reachable.iter().enumerate() {
+            let bs = if reachable {
                 span_bytes(vocab_pool, vocab_spans[tid])
             } else {
                 &[]
@@ -180,8 +180,8 @@ impl BacktrackBpe {
         };
 
         // Precompute next_prefix[tid]: longest proper reachable prefix token of bytes(tid).
-        for (tid, &canon) in is_canon.iter().enumerate() {
-            if !canon {
+        for (tid, &reachable) in is_reachable.iter().enumerate() {
+            if !reachable {
                 continue;
             }
             let bs = span_bytes(vocab_pool, vocab_spans[tid]);

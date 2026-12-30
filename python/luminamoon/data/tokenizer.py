@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ._ffi import FastBPETokenizer as _RawFastBPETokenizer
-from .string_tensor import StringTensor
+from .lune_string import LuneString
 
 if TYPE_CHECKING:
     import numpy as np
@@ -13,15 +13,15 @@ if TYPE_CHECKING:
 
 
 class FastBPETokenizer:
-    """High-throughput Rust Byte-Level BPE tokenizer operating directly over `StringTensor` or `str`.
+    """Rust Byte-Level BPE tokenizer operating directly over `LuneString` or `str`.
 
     Supports optional Unicode normalization (`nfc`, `nfkc`, `nfd`, `nfkd`, `lowercase`) with a
     zero-allocation ASCII fast path, hex byte fallback (`<0x00>..<0xFF>`), special-token filtering
     on decode, and flat contiguous NumPy/PyTorch token export.
     """
 
-    def __init__(self, raw: _RawFastBPETokenizer) -> None:
-        self._raw = raw
+    def __init__(self, raw: Any) -> None:
+        self._raw: Any = raw
 
     @classmethod
     def from_file(
@@ -197,7 +197,7 @@ class FastBPETokenizer:
     @classmethod
     def train(
         cls,
-        texts: Sequence[str] | StringTensor,
+        texts: Sequence[str] | LuneString,
         vocab_size: int,
         *,
         min_frequency: int = 2,
@@ -210,10 +210,10 @@ class FastBPETokenizer:
         split_punctuation: bool = True,
         superbpe_transition_vocab: int | None = None,
     ) -> FastBPETokenizer:
-        """Trains a Byte-Level BPE (or two-stage SuperBPE) tokenizer in Rust + Rayon."""
+        """Trains a Byte-Level BPE (or two-stage SuperBPE) tokenizer in Rust + Rayon from a `LuneString` or strings."""
         if _RawFastBPETokenizer is None:
             raise RuntimeError("FastBPETokenizer requires the native Rust extension.")
-        target = texts._raw if isinstance(texts, StringTensor) else texts
+        target = texts._raw if isinstance(texts, LuneString) else texts
         return cls(
             _RawFastBPETokenizer.train(
                 target,
@@ -251,26 +251,26 @@ class FastBPETokenizer:
     def encode(self, text: str) -> list[int]:
         return self._raw.encode(text)
 
-    def encode_batch(self, texts: Sequence[str] | StringTensor) -> list[list[int]]:
-        """Tokenizes a `StringTensor` (zero-copy in Rust Rayon) or sequence of strings."""
-        target = texts._raw if isinstance(texts, StringTensor) else texts
+    def encode_batch(self, texts: Sequence[str] | LuneString) -> list[list[int]]:
+        """Tokenizes a `LuneString` (zero-copy in Rust Rayon) or sequence of strings."""
+        target = texts._raw if isinstance(texts, LuneString) else texts
         return self._raw.encode_batch(target)
 
-    def encode_batch_flat(self, texts: Sequence[str] | StringTensor) -> tuple[bytes, list[int]]:
+    def encode_batch_flat(self, texts: Sequence[str] | LuneString) -> tuple[bytes, list[int]]:
         """Tokenizes directly into `(raw_uint32_bytes, offsets)` with zero Python `int` allocation per token."""
-        target = texts._raw if isinstance(texts, StringTensor) else texts
+        target = texts._raw if isinstance(texts, LuneString) else texts
         return self._raw.encode_batch_flat(target)
 
     def encode_batch_to_numpy(
         self,
-        texts: Sequence[str] | StringTensor,
+        texts: Sequence[str] | LuneString,
         *,
         copy: bool = False,
     ) -> tuple[np.ndarray, np.ndarray]:
         """Tokenizes directly into flat `(tokens_u32, offsets_i64)` NumPy arrays (zero-copy when `copy=False`)."""
         import numpy as np
 
-        target = texts._raw if isinstance(texts, StringTensor) else texts
+        target = texts._raw if isinstance(texts, LuneString) else texts
         if hasattr(self._raw, "encode_batch_buffer"):
             buf = self._raw.encode_batch_buffer(target)
             tokens = np.asarray(buf)
@@ -283,7 +283,7 @@ class FastBPETokenizer:
 
     def encode_batch_to_torch(
         self,
-        texts: Sequence[str] | StringTensor,
+        texts: Sequence[str] | LuneString,
         *,
         dtype: Any | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -292,7 +292,7 @@ class FastBPETokenizer:
 
         if dtype is None:
             dtype = torch.int32
-        target = texts._raw if isinstance(texts, StringTensor) else texts
+        target = texts._raw if isinstance(texts, LuneString) else texts
         if hasattr(self._raw, "encode_batch_buffer"):
             import numpy as np
 
@@ -329,27 +329,26 @@ class FastBPETokenizer:
         offsets: Sequence[int] | Any,
         *,
         skip_special_tokens: bool = False,
-    ) -> StringTensor:
-        """Zero-copy parallel decode from flat `uint32`/`int32` NumPy or PyTorch tokens into a `StringTensor`."""
+    ) -> LuneString:
+        """Parallel decode from flat `uint32`/`int32` NumPy or PyTorch tokens into a `LuneString`."""
+        import numpy as np
         off_list = [int(x) for x in offsets]
-        if hasattr(tokens, "data_ptr"):
+        if hasattr(tokens, "detach") and hasattr(tokens, "cpu"):
             import torch
 
             t = tokens.detach().cpu()
             if t.dtype not in (torch.int32, torch.uint32):
                 t = t.to(torch.int32)
-            t = t.contiguous()
-            return StringTensor(
-                self._raw.decode_flat_ptr(
-                    t.data_ptr(), t.numel(), off_list, skip_special_tokens=skip_special_tokens
+            raw_bytes = np.ascontiguousarray(t.contiguous().numpy()).astype("<u4", copy=False).tobytes()
+            return LuneString(
+                self._raw.decode_flat_bytes(
+                    raw_bytes, off_list, skip_special_tokens=skip_special_tokens
                 )
             )
-        import numpy as np
-
-        arr = np.ascontiguousarray(tokens, dtype=np.uint32)
-        return StringTensor(
-            self._raw.decode_flat_ptr(
-                arr.ctypes.data, arr.size, off_list, skip_special_tokens=skip_special_tokens
+        raw_bytes = np.ascontiguousarray(tokens, dtype="<u4").tobytes()
+        return LuneString(
+            self._raw.decode_flat_bytes(
+                raw_bytes, off_list, skip_special_tokens=skip_special_tokens
             )
         )
 

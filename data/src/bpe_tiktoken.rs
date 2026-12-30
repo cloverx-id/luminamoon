@@ -4,7 +4,7 @@ use hashbrown::HashMap;
 use serde_json::json;
 
 use crate::bpe_cache::TokenizerConfig;
-use crate::bpe_norm::NormalizerMode;
+use crate::bpe_norm::{NormalizerMode, normalize_text};
 use crate::bpe_pretok::{PreTokenizerMode, bytes_to_gpt2_token, for_each_piece};
 use crate::bpe_tokenizer::FastBPETokenizer;
 use crate::error::{DataLoaderError, Result};
@@ -86,13 +86,13 @@ pub fn from_tiktoken_str(
         bytes_to_rank.insert(raw.clone(), *rank);
     }
 
-    // Reconstruct BPE merges in rank order from valid lower-rank prefix/suffix splits.
-    let mut merges: Vec<(u32, u32, u32)> = Vec::with_capacity(entries.len());
+    // Reconstruct all valid lower-rank prefix/suffix splits with identical priority `*rank`
+    // so merge order matches OpenAI tiktoken `_byte_pair_merge` exactly.
+    let mut ranked_merges: Vec<(u32, u32, u32, u32)> = Vec::with_capacity(entries.len() * 2);
     for (raw, rank) in &entries {
         if raw.len() < 2 {
             continue;
         }
-        let mut best_split: Option<(u32, u32, u32)> = None;
         for split in 1..raw.len() {
             if let (Some(&lr), Some(&rr)) = (
                 bytes_to_rank.get(&raw[..split]),
@@ -100,34 +100,27 @@ pub fn from_tiktoken_str(
             ) && lr < *rank
                 && rr < *rank
             {
-                let max_child = lr.max(rr);
-                if best_split.is_none_or(|(best_m, _, _)| max_child < best_m) {
-                    best_split = Some((max_child, lr, rr));
-                }
+                ranked_merges.push((lr, rr, *rank, *rank));
             }
-        }
-        if let Some((_, lr, rr)) = best_split {
-            merges.push((lr, rr, *rank));
         }
     }
 
-    FastBPETokenizer::from_parts(entries, merges, special_tokens, cfg)
+    FastBPETokenizer::from_parts_ranked(entries, ranked_merges, special_tokens, cfg)
 }
 
-/// Encodes `text` and returns `(token_ids, byte_offsets)` where each offset is `(start_byte, end_byte)`
-/// into the input UTF-8 string.
+/// Encodes `text` and returns `(token_ids, byte_offsets)` over the normalized UTF-8 stream.
 pub fn encode_with_offsets(tok: &FastBPETokenizer, text: &str) -> (Vec<u32>, Vec<(usize, usize)>) {
     let mut ids = Vec::with_capacity((text.len() / 4).max(8));
     let mut offsets = Vec::with_capacity((text.len() / 4).max(8));
-    if let Some(bos) = tok.config().bos_id {
+    let cfg = tok.config();
+    if let Some(bos) = cfg.bos_id {
         ids.push(bos);
         offsets.push((0, 0));
     }
 
-    let base_ptr = text.as_ptr() as usize;
     let specials = tok.special_tokens_slice();
-    let cfg = tok.config();
-    let mut cursor = 0;
+    let mut cursor = 0usize;
+    let mut norm_cursor = 0usize;
 
     while cursor < text.len() {
         let mut next_match: Option<(usize, usize, u32)> = None;
@@ -145,18 +138,36 @@ pub fn encode_with_offsets(tok: &FastBPETokenizer, text: &str) -> (Vec<u32>, Vec
         };
         if seg_end > cursor {
             let seg = &text[cursor..seg_end];
+            let norm = normalize_text(seg, cfg.normalizer, cfg.lowercase);
+            let prefixed;
+            let effective: &str = if cfg.add_prefix_space && !norm.starts_with(' ') {
+                prefixed = format!(" {norm}");
+                &prefixed
+            } else {
+                &norm
+            };
+            let eff_base = effective.as_ptr() as usize;
             for_each_piece(
-                seg,
+                effective,
                 cfg.pretokenizer,
                 cfg.split_digits,
                 cfg.split_punctuation,
                 |piece| {
-                    let piece_start = (piece.as_ptr() as usize).saturating_sub(base_ptr);
+                    let piece_rel = (piece.as_ptr() as usize).saturating_sub(eff_base);
+                    let piece_start = norm_cursor + piece_rel;
                     let mut local_ids = Vec::new();
                     tok.encode_piece_standalone(piece, &mut local_ids);
                     let mut byte_pos = piece_start;
                     for tid in local_ids {
-                        let tlen = tok.token_byte_len(tid);
+                        let rel = byte_pos - piece_start;
+                        let tok_bytes = tok.token_bytes_pub(tid);
+                        let tlen = if Some(tid) == cfg.unk_id
+                            && piece.get(rel..rel + tok_bytes.len()) != Some(tok_bytes)
+                        {
+                            1
+                        } else {
+                            tok_bytes.len()
+                        };
                         let end = (byte_pos + tlen).min(piece_start + piece.len());
                         ids.push(tid);
                         offsets.push((byte_pos, end));
@@ -164,10 +175,13 @@ pub fn encode_with_offsets(tok: &FastBPETokenizer, text: &str) -> (Vec<u32>, Vec
                     }
                 },
             );
+            norm_cursor += effective.len();
         }
         if let Some((s, e, sid)) = special_hit {
+            let sp_len = e - s;
             ids.push(sid);
-            offsets.push((s, e));
+            offsets.push((norm_cursor, norm_cursor + sp_len));
+            norm_cursor += sp_len;
             cursor = e;
         } else {
             break;
@@ -176,7 +190,7 @@ pub fn encode_with_offsets(tok: &FastBPETokenizer, text: &str) -> (Vec<u32>, Vec
 
     if let Some(eos) = cfg.eos_id {
         ids.push(eos);
-        offsets.push((text.len(), text.len()));
+        offsets.push((norm_cursor, norm_cursor));
     }
     (ids, offsets)
 }
@@ -188,9 +202,11 @@ pub fn export_hf_tokenizer_json(
     special_tokens: &[(String, u32)],
     cfg: TokenizerConfig,
 ) -> Result<String> {
+    let special_id_set: hashbrown::HashSet<u32> =
+        special_tokens.iter().map(|(_, id)| *id).collect();
     let mut vocab_map = serde_json::Map::with_capacity(vocab_bytes.len());
     for (id, raw) in vocab_bytes.iter().enumerate() {
-        if !raw.is_empty() {
+        if !raw.is_empty() && !special_id_set.contains(&(id as u32)) {
             vocab_map.insert(bytes_to_gpt2_token(raw), json!(id));
         }
     }
@@ -240,6 +256,14 @@ pub fn export_hf_tokenizer_json(
     };
 
     let mut pretoks = Vec::new();
+    if cfg.pretokenizer == PreTokenizerMode::Digit3 {
+        pretoks.push(json!({
+            "type": "Split",
+            "pattern": {"Regex": "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}{1,3}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+"},
+            "behavior": "Isolated",
+            "invert": false
+        }));
+    }
     if cfg.split_digits {
         pretoks.push(json!({"type": "Digits", "individual_digits": true}));
     }
@@ -266,7 +290,7 @@ pub fn export_hf_tokenizer_json(
         "model": {
             "type": "BPE", "dropout": null, "unk_token": null,
             "continuing_subword_prefix": "", "end_of_word_suffix": "",
-            "fuse_unk": false, "byte_fallback": false,
+            "fuse_unk": false, "byte_fallback": cfg.byte_fallback,
             "vocab": vocab_map, "merges": merge_list
         }
     });
