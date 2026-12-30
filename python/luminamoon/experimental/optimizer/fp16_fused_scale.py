@@ -155,6 +155,9 @@ class LuminaVFP16FusedExperimental(Optimizer):
         for entry in sd.get("state", {}).values():
             if not isinstance(entry, dict):
                 continue
+            for key, val in list(entry.items()):
+                if isinstance(val, Tensor):
+                    entry[key] = val.detach().clone()
             m_buf = entry.get("exp_avg")
             if isinstance(m_buf, Tensor) and m_buf.dtype == torch.float16:
                 entry["_fp16_state_format"] = "bf16_bits"
@@ -208,7 +211,9 @@ class LuminaVFP16FusedExperimental(Optimizer):
                 for key in ("exp_avg", "exp_avg_sq"):
                     src = raw_st.get(key, st.get(key))
                     if isinstance(src, Tensor):
-                        st[key] = convert_torch_state_buffer(src, p.device, target_dt, fp16_is_bf16_bits=fp16_is_bf16)
+                        st[key] = convert_torch_state_buffer(
+                            src, p.device, target_dt, fp16_is_bf16_bits=fp16_is_bf16
+                        ).detach().clone()
                     else:
                         st[key] = torch.zeros_like(p, dtype=target_dt, memory_format=torch.contiguous_format)
 

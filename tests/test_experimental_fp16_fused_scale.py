@@ -232,3 +232,38 @@ def test_triton_vs_eager_parity_on_cuda() -> None:
     assert torch.allclose(p_tr.float(), p_eg.float(), atol=1e-4, rtol=1e-3)
     assert torch.allclose(_decode_state_f32(m_tr), _decode_state_f32(m_eg), atol=1e-5, rtol=1e-3)
     assert torch.allclose(sc_tr, sc_eg, atol=1e-4, rtol=1e-4)
+
+
+def test_state_dict_no_tensor_aliasing_and_scaler_bounds() -> None:
+    torch.manual_seed(7)
+    w0 = torch.randn(64, dtype=torch.float32) * 0.05
+    p1 = nn.Parameter(w0.clone())
+    opt1 = LuminaVFP16FusedExperimental([p1], lr=1e-3, warn=False)
+    p1.grad = torch.randn_like(w0) * 0.01
+    opt1.step(grad_scale=1.0)
+
+    sd = opt1.state_dict()
+    p2 = nn.Parameter(p1.detach().clone())
+    opt2 = LuminaVFP16FusedExperimental([p2], lr=1e-3, warn=False)
+    opt2.load_state_dict(sd)
+
+    assert opt1.state[p1]["exp_avg"].data_ptr() != opt2.state[p2]["exp_avg"].data_ptr()
+    assert opt1.state[p1]["exp_avg_sq"].data_ptr() != opt2.state[p2]["exp_avg_sq"].data_ptr()
+    assert opt1.state[p1]["scratch"].data_ptr() != opt2.state[p2]["scratch"].data_ptr()
+
+    g_next = torch.randn_like(w0) * 0.02
+    p1.grad = g_next.clone()
+    opt1.step(grad_scale=1.0)
+    p2.grad = g_next.clone()
+    opt2.step(grad_scale=1.0)
+    assert torch.allclose(p1.detach(), p2.detach(), atol=1e-7, rtol=1e-6)
+
+    scaler = FusedFP16GradScaler(init_scale=1024.0, min_scale=1.0, max_scale=4096.0, warn=False)
+    bad = scaler.state_dict()
+    bad["growth_factor"] = 1.0
+    with pytest.raises(ValueError, match="growth_factor"):
+        scaler.load_state_dict(bad)
+    clamped = scaler.state_dict()
+    clamped["scale"] = 99999.0
+    scaler.load_state_dict(clamped)
+    assert scaler.get_scale() == 4096.0

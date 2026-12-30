@@ -146,7 +146,20 @@ class FusedFP16GradScaler:
             and torch.distributed.is_initialized()
             and torch.distributed.get_world_size() > 1
         ):
-            flag_dev = sync_dev if sync_dev is not None else torch.device("cpu")
+            flag_dev = sync_dev
+            if flag_dev is None:
+                for grp in optimizer.param_groups:
+                    for p in grp.get("params", ()):
+                        if isinstance(p, Tensor):
+                            flag_dev = p.device
+                            break
+                    if flag_dev is not None:
+                        break
+            if flag_dev is None:
+                if torch.cuda.is_available() and str(torch.distributed.get_backend()).lower() == "nccl":
+                    flag_dev = torch.device("cuda", torch.cuda.current_device())
+                else:
+                    flag_dev = torch.device("cpu")
             flag = torch.tensor([1 if found_inf else 0], dtype=torch.int32, device=flag_dev)
             torch.distributed.all_reduce(flag, op=torch.distributed.ReduceOp.MAX)
             found_inf = bool(int(flag.item()) > 0)
@@ -202,13 +215,27 @@ class FusedFP16GradScaler:
     def load_state_dict(self, state_dict: Dict[str, Any]) -> None:
         if not self._enabled:
             return
-        self._scale = _validate_grad_scale(state_dict["scale"])
-        self._growth_factor = _as_finite_float(state_dict["growth_factor"], "growth_factor")
-        self._backoff_factor = _as_finite_float(state_dict["backoff_factor"], "backoff_factor")
-        self._growth_interval = int(state_dict["growth_interval"])
-        self._min_scale = _as_finite_float(state_dict.get("min_scale", self._min_scale), "min_scale")
-        self._max_scale = _as_finite_float(state_dict.get("max_scale", self._max_scale), "max_scale")
-        self._growth_tracker = int(state_dict.get("growth_tracker", 0))
-        self._total_skipped = int(state_dict.get("total_skipped", 0))
+        scale = _validate_grad_scale(state_dict["scale"])
+        gf = _as_finite_float(state_dict["growth_factor"], "growth_factor")
+        bf = _as_finite_float(state_dict["backoff_factor"], "backoff_factor")
+        gi = int(state_dict["growth_interval"])
+        min_s = _as_finite_float(state_dict.get("min_scale", self._min_scale), "min_scale")
+        max_s = _as_finite_float(state_dict.get("max_scale", self._max_scale), "max_scale")
+        if gf <= 1.0:
+            raise ValueError(f"growth_factor must be > 1.0, got {gf}")
+        if not (0.0 < bf < 1.0):
+            raise ValueError(f"backoff_factor must be in (0, 1), got {bf}")
+        if gi < 1:
+            raise ValueError(f"growth_interval must be >= 1, got {gi}")
+        if min_s <= 0.0 or max_s < min_s:
+            raise ValueError(f"Require 0 < min_scale <= max_scale, got ({min_s}, {max_s})")
+        self._scale = min(max(scale, min_s), max_s)
+        self._growth_factor = gf
+        self._backoff_factor = bf
+        self._growth_interval = gi
+        self._min_scale = min_s
+        self._max_scale = max_s
+        self._growth_tracker = max(0, int(state_dict.get("growth_tracker", 0)))
+        self._total_skipped = max(0, int(state_dict.get("total_skipped", 0)))
         self._last_step_skipped = False
         self._pending_update = False
