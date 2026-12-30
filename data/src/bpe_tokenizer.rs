@@ -1,4 +1,5 @@
 use std::fs;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use hashbrown::HashMap;
@@ -7,8 +8,10 @@ use rayon::prelude::*;
 pub use crate::bpe_cache::TokenizerConfig;
 use crate::bpe_cache::{
     FastMap, INLINE_KEY_CAP, INLINE_VAL_CAP, InlinePieceKey, TLS_BPE, TlsBpeScratch,
-    bpe_merge_into_work, cache_insert, find_next_special, merge_chunks, pair_key,
+    adaptive_chunk, bpe_merge_into_work, cache_insert, find_next_special, heap_bpe_merge_into_work,
+    merge_chunks, pair_key,
 };
+use crate::bpe_linear::BacktrackBpe;
 use crate::bpe_norm::{
     NormalizerMode, normalize_text, parse_hex_byte_token, parse_hf_tokenizer_json,
     validate_vocab_span_slots,
@@ -18,7 +21,6 @@ use crate::error::{DataLoaderError, Result};
 use crate::string_tensor::StringTensor;
 
 static NEXT_TOKENIZER_ID: AtomicU64 = AtomicU64::new(1);
-const MAX_MERGE_PIECE_BYTES: usize = 2048;
 
 /// High-throughput Rust Byte-Level BPE tokenizer compatible with
 /// Hugging Face `tokenizer.json` and explicit byte-level vocabularies.
@@ -34,6 +36,7 @@ pub struct FastBPETokenizer {
     token_to_id: HashMap<String, u32>,
     special_tokens: Vec<(String, u32)>,
     special_ids: FastMap<u32, ()>,
+    linear_bpe: Option<Arc<BacktrackBpe>>,
     cfg: TokenizerConfig,
 }
 
@@ -98,30 +101,39 @@ impl FastBPETokenizer {
             }
         }
 
-        let mut total_pool = 0usize;
-        for tok in &tmp_bytes {
-            total_pool += tok.len();
-        }
-        let (mut vocab_pool, mut vocab_spans) = (
-            Vec::with_capacity(total_pool),
-            Vec::with_capacity(tmp_bytes.len()),
-        );
+        let total_pool: usize = tmp_bytes.iter().map(Vec::len).sum();
+        let mut vocab_pool = Vec::with_capacity(total_pool);
+        let mut vocab_spans = Vec::with_capacity(tmp_bytes.len());
         for tok in tmp_bytes {
-            let (off, len) = (
-                vocab_pool.len() as u32,
-                tok.len().min(u16::MAX as usize) as u16,
-            );
+            let len = tok.len().min(u16::MAX as usize) as u16;
+            vocab_spans.push((vocab_pool.len() as u32, len));
             vocab_pool.extend_from_slice(&tok[..len as usize]);
-            vocab_spans.push((off, len));
         }
 
         let mut pair_ranks =
             FastMap::with_capacity_and_hasher(ranked_merges.len(), Default::default());
         let mut merges_list = Vec::with_capacity(ranked_merges.len());
-        for (l, r, rank, merged) in ranked_merges {
+        let mut standard_ranks = true;
+        for (idx, (l, r, rank, merged)) in ranked_merges.into_iter().enumerate() {
+            if rank as usize != idx {
+                standard_ranks = false;
+            }
             pair_ranks.entry(pair_key(l, r)).or_insert((rank, merged));
             merges_list.push((l, r, merged));
         }
+
+        let linear_bpe = standard_ranks
+            .then(|| {
+                BacktrackBpe::try_build(
+                    &vocab_pool,
+                    &vocab_spans,
+                    &byte_to_id,
+                    &has_byte,
+                    &merges_list,
+                )
+            })
+            .flatten()
+            .map(Arc::new);
 
         let mut sorted_specials = special_tokens;
         sorted_specials.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
@@ -136,6 +148,7 @@ impl FastBPETokenizer {
             token_to_id,
             special_tokens: sorted_specials,
             special_ids,
+            linear_bpe,
             cfg,
         })
     }
@@ -171,19 +184,16 @@ impl FastBPETokenizer {
     pub fn vocab_size(&self) -> usize {
         self.vocab_spans.len()
     }
-
     #[inline]
     pub fn token_to_id(&self, token: &str) -> Option<u32> {
         self.token_to_id.get(token).copied()
     }
-
     #[inline]
     fn token_bytes(&self, id: u32) -> &[u8] {
         self.vocab_spans.get(id as usize).map_or(&[], |&(o, l)| {
             &self.vocab_pool[o as usize..o as usize + l as usize]
         })
     }
-
     pub fn id_to_token(&self, id: u32) -> Option<String> {
         let b = self.token_bytes(id);
         (!b.is_empty()).then(|| String::from_utf8_lossy(b).into_owned())
@@ -200,13 +210,13 @@ impl FastBPETokenizer {
     pub fn token_bytes_pub(&self, id: u32) -> &[u8] {
         self.token_bytes(id)
     }
+    pub fn uses_linear_bpe(&self) -> bool {
+        self.linear_bpe.is_some()
+    }
     pub fn encode_piece_standalone(&self, piece: &[u8], out: &mut Vec<u32>) {
         TLS_BPE.with(|cell| {
             let mut s = cell.borrow_mut();
-            if s.tok_id != self.id {
-                s.cache.clear();
-                s.tok_id = self.id;
-            }
+            s.reset_for(self.id);
             self.encode_piece(piece, &mut s, out);
         });
     }
@@ -218,10 +228,7 @@ impl FastBPETokenizer {
         if !text.is_empty() {
             TLS_BPE.with(|cell| {
                 let mut scratch = cell.borrow_mut();
-                if scratch.tok_id != self.id {
-                    scratch.cache.clear();
-                    scratch.tok_id = self.id;
-                }
+                scratch.reset_for(self.id);
                 if self.special_tokens.is_empty() {
                     self.encode_segment(text, &mut scratch, out_ids);
                 } else {
@@ -244,26 +251,24 @@ impl FastBPETokenizer {
         texts.par_iter().map(|t| self.encode(t)).collect()
     }
 
-    fn encode_indexed_flat<'a>(
-        &self,
-        n: usize,
-        get: impl Fn(usize) -> &'a str + Sync,
-    ) -> (Vec<u32>, Vec<u64>) {
+    fn encode_range_flat<'a, F>(&self, n: usize, avg: usize, get: F) -> (Vec<u32>, Vec<u64>)
+    where
+        F: Fn(usize) -> &'a str + Sync,
+    {
         if n == 0 {
             return (Vec::new(), vec![0]);
         }
-        let chunk_size = (n / (rayon::current_num_threads() * 4).max(1)).max(16);
-        let chunks: Vec<(Vec<u32>, Vec<u32>)> = (0..n.div_ceil(chunk_size))
+        let chunk = adaptive_chunk(n, avg);
+        let chunks = (0..n.div_ceil(chunk))
             .into_par_iter()
             .map(|c| {
-                let start = c * chunk_size;
-                let end = (start + chunk_size).min(n);
-                let mut ids = Vec::with_capacity((end - start) * 64);
-                let mut lens = Vec::with_capacity(end - start);
-                for i in start..end {
-                    let before = ids.len();
+                let (s, e) = (c * chunk, ((c + 1) * chunk).min(n));
+                let (mut ids, mut lens) =
+                    (Vec::with_capacity((e - s) * 64), Vec::with_capacity(e - s));
+                for i in s..e {
+                    let b = ids.len();
                     self.encode_into(get(i), &mut ids);
-                    lens.push((ids.len() - before) as u32);
+                    lens.push((ids.len() - b) as u32);
                 }
                 (ids, lens)
             })
@@ -272,11 +277,21 @@ impl FastBPETokenizer {
     }
 
     pub fn encode_batch_flat(&self, texts: &[&str]) -> (Vec<u32>, Vec<u64>) {
-        self.encode_indexed_flat(texts.len(), |i| texts[i])
+        let s_n = texts.len().clamp(1, 8);
+        let avg = texts.iter().take(s_n).map(|s| s.len()).sum::<usize>() / s_n;
+        self.encode_range_flat(texts.len(), avg, |i| texts[i])
     }
 
     pub fn encode_string_tensor_flat(&self, st: &StringTensor) -> (Vec<u32>, Vec<u64>) {
-        self.encode_indexed_flat(st.len(), |i| st.get(i).unwrap_or(""))
+        let s_n = st.len().clamp(1, 8);
+        let avg = st
+            .views()
+            .iter()
+            .take(s_n)
+            .map(|v| v.len() as usize)
+            .sum::<usize>()
+            / s_n;
+        self.encode_range_flat(st.len(), avg, |i| st.get(i).unwrap_or(""))
     }
 
     pub fn encode_string_tensor(&self, st: &StringTensor) -> Vec<Vec<u32>> {
@@ -313,16 +328,17 @@ impl FastBPETokenizer {
         if offsets.is_empty() {
             return StringTensor::try_from_strings(Vec::<String>::new());
         }
-        let n_docs = offsets.len() - 1;
-        let docs: Vec<String> = (0..n_docs)
+        let docs: Vec<String> = (0..offsets.len() - 1)
             .into_par_iter()
             .map(|i| {
-                let start = (offsets[i] as usize).min(flat_ids.len());
-                let end = (offsets[i + 1] as usize).min(flat_ids.len());
-                if start >= end {
+                let (s, e) = (
+                    (offsets[i] as usize).min(flat_ids.len()),
+                    (offsets[i + 1] as usize).min(flat_ids.len()),
+                );
+                if s >= e {
                     String::new()
                 } else {
-                    self.decode(&flat_ids[start..end], skip_special_tokens)
+                    self.decode(&flat_ids[s..e], skip_special_tokens)
                 }
             })
             .collect();
@@ -348,26 +364,32 @@ impl FastBPETokenizer {
     fn encode_segment(&self, text: &str, scratch: &mut TlsBpeScratch, out: &mut Vec<u32>) {
         let norm = normalize_text(text, self.cfg.normalizer, self.cfg.lowercase);
         let seg = norm.as_ref();
-        if self.cfg.add_prefix_space && !seg.starts_with(' ') {
-            let mut prefixed = String::with_capacity(seg.len() + 1);
-            prefixed.push(' ');
-            prefixed.push_str(seg);
-            for_each_piece(
-                &prefixed,
-                self.cfg.pretokenizer,
-                self.cfg.split_digits,
-                self.cfg.split_punctuation,
-                |piece| self.encode_piece(piece, scratch, out),
-            );
+        let owned = (self.cfg.add_prefix_space && !seg.starts_with(' ')).then(|| format!(" {seg}"));
+        let target = owned.as_deref().unwrap_or(seg);
+        for_each_piece(
+            target,
+            self.cfg.pretokenizer,
+            self.cfg.split_digits,
+            self.cfg.split_punctuation,
+            |piece| self.encode_piece(piece, scratch, out),
+        );
+    }
+
+    #[inline]
+    fn merge_into(&self, piece: &[u8], work: &mut Vec<u32>, use_short: bool) {
+        let f = if use_short && self.linear_bpe.is_some() {
+            bpe_merge_into_work
         } else {
-            for_each_piece(
-                seg,
-                self.cfg.pretokenizer,
-                self.cfg.split_digits,
-                self.cfg.split_punctuation,
-                |piece| self.encode_piece(piece, scratch, out),
-            );
-        }
+            heap_bpe_merge_into_work
+        };
+        f(
+            piece,
+            &self.has_byte,
+            &self.byte_to_id,
+            self.cfg.unk_id,
+            &self.pair_ranks,
+            work,
+        );
     }
 
     #[inline]
@@ -392,42 +414,37 @@ impl FastBPETokenizer {
                 return;
             }
             if plen == 2 && self.has_byte[piece[0] as usize] && self.has_byte[piece[1] as usize] {
-                let l = self.byte_to_id[piece[0] as usize];
-                let r = self.byte_to_id[piece[1] as usize];
-                if let Some(&(_, merged)) = self.pair_ranks.get(&pair_key(l, r)) {
-                    out.push(merged);
-                    cache_insert(&mut scratch.cache, key, &[merged]);
-                } else {
-                    out.push(l);
-                    out.push(r);
-                    cache_insert(&mut scratch.cache, key, &[l, r]);
-                }
+                let (l, r) = (
+                    self.byte_to_id[piece[0] as usize],
+                    self.byte_to_id[piece[1] as usize],
+                );
+                let toks: &[u32] = match self.pair_ranks.get(&pair_key(l, r)) {
+                    Some(&(_, m)) => &[m],
+                    None => &[l, r],
+                };
+                out.extend_from_slice(toks);
+                cache_insert(&mut scratch.cache, key, toks);
                 return;
             }
-            bpe_merge_into_work(
-                piece,
-                &self.has_byte,
-                &self.byte_to_id,
-                self.cfg.unk_id,
-                &self.pair_ranks,
-                &mut scratch.work,
-            );
+            self.merge_into(piece, &mut scratch.work, true);
             out.extend_from_slice(&scratch.work);
             if scratch.work.len() <= INLINE_VAL_CAP {
                 cache_insert(&mut scratch.cache, key, &scratch.work);
             }
             return;
         }
-        for chunk in piece.chunks(MAX_MERGE_PIECE_BYTES) {
-            bpe_merge_into_work(
-                chunk,
-                &self.has_byte,
-                &self.byte_to_id,
-                self.cfg.unk_id,
-                &self.pair_ranks,
+        if let Some(ref lin) = self.linear_bpe
+            && lin.encode_into(
+                piece,
+                &mut scratch.valid_bits,
+                &mut scratch.pair_cache,
                 &mut scratch.work,
-            );
+            )
+        {
             out.extend_from_slice(&scratch.work);
+            return;
         }
+        self.merge_into(piece, &mut scratch.work, false);
+        out.extend_from_slice(&scratch.work);
     }
 }
