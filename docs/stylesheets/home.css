@@ -283,6 +283,66 @@
   }
 }
 
+/* Quick-Jump Module Shortcut Chips */
+.lm-quick-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.48rem;
+  margin-bottom: 1.45rem;
+  max-width: 58rem;
+}
+
+.lm-shortcut-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2rem;
+  padding: 0.26rem 0.78rem;
+  border-radius: 8px;
+  font-size: 0.76rem;
+  font-weight: 520;
+  color: var(--md-default-fg-color--light) !important;
+  background-color: var(--l-glass-bg);
+  border: 1px solid var(--l-border-color);
+  text-decoration: none !important;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease, transform 0.18s ease;
+}
+
+.lm-shortcut-chip:hover,
+.lm-shortcut-chip:focus-visible {
+  color: var(--md-default-fg-color) !important;
+  border-color: var(--l-border-strong);
+  background-color: var(--l-surface-elevated);
+  transform: translateY(-1px);
+}
+
+.lm-shortcut-chip--accent {
+  color: var(--l-active-pill-fg) !important;
+  background-color: var(--l-active-pill-bg);
+  border-color: color-mix(in srgb, var(--md-accent-fg-color) 32%, transparent);
+}
+
+.lm-shortcut-chip--accent:hover,
+.lm-shortcut-chip--accent:focus-visible {
+  border-color: var(--md-accent-fg-color);
+  color: var(--l-active-pill-fg) !important;
+}
+
+@media screen and (max-width: 30em) {
+  .lm-quick-shortcuts {
+    gap: 0.4rem;
+    margin-bottom: 1.2rem;
+  }
+
+  .lm-shortcut-chip {
+    min-height: 2.15rem;
+    padding: 0.22rem 0.66rem;
+    font-size: 0.72rem;
+  }
+}
+
 .lm-spec-line {
   display: flex;
   flex-wrap: wrap;
@@ -1023,6 +1083,7 @@
 /* Keyboard Focus Accessibility */
 .lm-btn:focus-visible,
 .lm-status-pill:focus-visible,
+.lm-shortcut-chip:focus-visible,
 .lm-copy-btn:focus-visible,
 .lm-code-tab:focus-visible,
 .lm-pillar-card:focus-visible,
@@ -1059,6 +1120,7 @@
 
   .lm-btn,
   .lm-status-pill,
+  .lm-shortcut-chip,
   .lm-copy-btn,
   .lm-code-tab,
   .lm-code-indicator,
