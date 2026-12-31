@@ -1,14 +1,18 @@
 """Experimental FP16 fused-grad-scale optimizer (``LuminaVFP16FusedExperimental``).
 
+One-way subclass of stable ``luminamoon.optimizer.LuminaV``: reuses the stable
+``LuminaV`` validation, buffer modes (``buffer=1``, ``2``, ``"t1"``, ``"t2"``),
+``momentum_type``, ``bound_type``, ``fsdp_sync``, and checkpoint infrastructure without
+modifying ``luminamoon.optimizer``.
+
 Unifies two 6-byte/parameter training workflows (FP16 weights + Bitwise-BF16 optimizer states,
-zero FP32 master weights) without modifying stable ``LuminaV``:
+zero FP32 master weights):
 
 1. **Pure FP16 (sm_70 / sm_75, e.g. Tesla T4 / V100)**: ``model.half()`` +
    ``LuminaVFP16FusedExperimental`` + ``FusedFP16GradScaler``.
 2. **FP16 Weights + BF16 Autocast (sm_80+, e.g. A100 / H100 / RTX 4090)**: ``model.half()`` +
    ``torch.amp.autocast("cuda", dtype=torch.bfloat16)`` + ``LuminaVFP16FusedExperimental`` +
-   ``FusedFP16GradScaler`` (BF16's 8-bit exponent reduces forward activation overflow risk
-   relative to FP16, while FP16's 10-bit mantissa preserves finer weight updates than BF16).
+   ``FusedFP16GradScaler``.
 """
 
 from __future__ import annotations
@@ -18,8 +22,16 @@ from typing import Any, Callable, Dict, Iterable, Literal, Optional, Tuple, Unio
 
 import torch
 from torch import Tensor
-from torch.optim import Optimizer
 
+from luminamoon.optimizer import LuminaV
+from luminamoon.optimizer.autotune import _UNSET
+from luminamoon.optimizer.config import (
+    BoundType,
+    BufferMode,
+    ExecutionMode,
+    MomentumType,
+    validate_and_normalize_group,
+)
 from luminamoon.optimizer.state import convert_torch_state_buffer
 
 from .._warnings import warn_experimental
@@ -36,42 +48,13 @@ VarianceType = Literal["rtv", "standard"]
 __all__ = ["FusedFP16GradScaler", "LuminaVFP16FusedExperimental", "MasterWeightsMode", "VarianceType"]
 
 
-def _validate_group(group: Dict[str, Any]) -> None:
-    if _as_finite_float(group["lr"], "lr") < 0.0:
-        raise ValueError(f"Invalid learning rate: {group['lr']}")
-    betas = group["betas"]
-    if len(betas) != 2:
-        raise ValueError(f"Invalid betas: {betas}")
-    b1 = _as_finite_float(betas[0], "betas[0]")
-    b2 = _as_finite_float(betas[1], "betas[1]")
-    if not (0.0 <= b1 < 1.0 and 0.0 <= b2 < 1.0):
-        raise ValueError(f"Invalid betas: {betas}")
-    if _as_finite_float(group["eps"], "eps") <= 0.0:
-        raise ValueError(f"Invalid eps: {group['eps']}")
-    if _as_finite_float(group["weight_decay"], "weight_decay") < 0.0:
-        raise ValueError(f"Invalid weight_decay: {group['weight_decay']}")
-    if _as_finite_float(group["bound_ratio"], "bound_ratio") < 0.0:
-        raise ValueError(f"Invalid bound_ratio: {group['bound_ratio']}")
-    if _as_finite_float(group["bound_floor"], "bound_floor") <= 0.0:
-        raise ValueError(f"Invalid bound_floor: {group['bound_floor']}")
-    vt = str(group["variance_type"]).strip().lower()
-    if vt not in ("rtv", "standard"):
-        raise ValueError(f"variance_type must be 'rtv' or 'standard', got {group['variance_type']!r}.")
-    group["variance_type"] = vt
-    if _as_finite_float(group["variance_temper"], "variance_temper") < 0.0:
-        raise ValueError(f"Invalid variance_temper: {group['variance_temper']}")
-    if _as_finite_float(group["tau"], "tau") <= 0.0:
-        raise ValueError(f"Invalid tau: {group['tau']}")
+def _validate_experimental_fields(group: Dict[str, Any]) -> None:
     ema_b = _as_finite_float(group["cautious_ema_beta"], "cautious_ema_beta")
     if not (0.0 <= ema_b < 1.0):
         raise ValueError(f"cautious_ema_beta must be in [0, 1), got {ema_b}.")
     c_min = _as_finite_float(group["cautious_clamp_min"], "cautious_clamp_min")
     if not (0.0 < c_min <= 1.0):
         raise ValueError(f"cautious_clamp_min must be in (0, 1], got {c_min}.")
-    mw = str(group["master_weights"]).strip().lower()
-    if mw not in ("none", "semi", "full"):
-        raise ValueError(f"master_weights must be 'none', 'semi', or 'full', got {group['master_weights']!r}.")
-    group["master_weights"] = mw
     cap_r = group.get("fp16_b_safe_ratio")
     cap_f = group.get("fp16_b_safe_floor")
     if (cap_r is None) != (cap_f is None):
@@ -87,12 +70,24 @@ def _target_state_dtype(p_dtype: torch.dtype, master_weights: str) -> torch.dtyp
     return p_dtype
 
 
-class LuminaVFP16FusedExperimental(Optimizer):
-    """Experimental LuminaV variant with fused FP32-register ``grad_scale`` and unlocked FP16 bounds.
+def _uses_fused_fp16_kernel(group: Dict[str, Any]) -> bool:
+    return (
+        group.get("buffer", 2) == 2
+        and group.get("momentum_type", "standard") == "standard"
+        and group.get("bound_type", "coordinate") == "coordinate"
+        and not bool(group.get("fsdp_sync", False))
+    )
 
-    Preserves Bitwise-BF16 state promotion (6 bytes/param total for FP16 weights + ``m`` + ``v``)
-    and dispatches to a fused Triton CUDA kernel when available, with a numerically matched eager
-    PyTorch fallback on CPU or non-contiguous tensors.
+
+class LuminaVFP16FusedExperimental(LuminaV):
+    """Experimental one-way subclass of stable ``LuminaV`` with fused FP16 ``grad_scale``.
+
+    Inherits stable ``LuminaV`` parameter validation, buffer modes (``1``, ``2``, ``"t1"``,
+    ``"t2"``), ``momentum_type``, ``bound_type``, and ``fsdp_sync`` without modifying
+    ``luminamoon.optimizer``. Uses the fused FP32-register Triton/eager ``grad_scale`` kernel
+    for standard dual-buffer CLM coordinate-bounded groups, and delegates other stable
+    ``LuminaV`` modes (such as ``buffer=1``, ``"t1"``, ``"t2"``, or ``"rpm"``) to
+    ``LuminaV.step()`` without mutating ``p.grad``.
     """
 
     def __init__(
@@ -103,7 +98,11 @@ class LuminaVFP16FusedExperimental(Optimizer):
         eps: float = 1e-8,
         weight_decay: float = 8e-2,
         *,
+        buffer: BufferMode = 2,
+        momentum_type: MomentumType = "standard",
+        lam: float = 0.30,
         bound: bool = True,
+        bound_type: BoundType = "coordinate",
         bound_ratio: float = 0.05,
         bound_floor: float = 1e-2,
         variance_type: VarianceType = "rtv",
@@ -117,41 +116,73 @@ class LuminaVFP16FusedExperimental(Optimizer):
         fp16_b_safe_ratio: Optional[float] = None,
         fp16_b_safe_floor: Optional[float] = None,
         stochastic_rounding: bool = True,
+        execution: ExecutionMode = "auto",
+        fused_single_pass: bool = True,
+        fuse_tensors: bool = False,
+        bucket_cap_mb: Optional[float] = None,
+        prewarm_jit: bool = False,
+        ema_decay: Optional[Union[float, str]] = "auto",
+        fsdp_sync: bool = False,
         seed: int = 1337,
+        tuning: Optional[Any] = None,
         warn: bool = True,
     ) -> None:
         warn_experimental("luminamoon.experimental.optimizer.LuminaVFP16FusedExperimental", warn=warn, stacklevel=3)
-        defaults: Dict[str, Any] = dict(
+        exp_fields: Dict[str, Any] = {
+            "cautious_ema_beta": _as_finite_float(cautious_ema_beta, "cautious_ema_beta"),
+            "cautious_clamp_min": _as_finite_float(cautious_clamp_min, "cautious_clamp_min"),
+            "fp16_b_safe_ratio": None if fp16_b_safe_ratio is None else _as_finite_float(fp16_b_safe_ratio, "fp16_b_safe_ratio"),
+            "fp16_b_safe_floor": None if fp16_b_safe_floor is None else _as_finite_float(fp16_b_safe_floor, "fp16_b_safe_floor"),
+        }
+        _validate_experimental_fields(exp_fields)
+        self._exp_defaults = exp_fields
+
+        super().__init__(
+            params,
             lr=_as_finite_float(lr, "lr"),
             betas=(_as_finite_float(betas[0], "betas[0]"), _as_finite_float(betas[1], "betas[1]")),
             eps=_as_finite_float(eps, "eps"),
             weight_decay=_as_finite_float(weight_decay, "weight_decay"),
-            bound=bool(bound),
-            bound_ratio=_as_finite_float(bound_ratio, "bound_ratio"),
-            bound_floor=_as_finite_float(bound_floor, "bound_floor"),
+            cautious_weight_decay=bool(cautious_weight_decay),
             variance_type=variance_type,
             variance_temper=_as_finite_float(variance_temper, "variance_temper"),
+            momentum_type=momentum_type,
             tau=_as_finite_float(tau, "tau"),
+            lam=_as_finite_float(lam, "lam"),
             cautious=bool(cautious),
-            cautious_ema_beta=_as_finite_float(cautious_ema_beta, "cautious_ema_beta"),
-            cautious_clamp_min=_as_finite_float(cautious_clamp_min, "cautious_clamp_min"),
-            cautious_weight_decay=bool(cautious_weight_decay),
-            master_weights=master_weights,
-            fp16_b_safe_ratio=None if fp16_b_safe_ratio is None else _as_finite_float(fp16_b_safe_ratio, "fp16_b_safe_ratio"),
-            fp16_b_safe_floor=None if fp16_b_safe_floor is None else _as_finite_float(fp16_b_safe_floor, "fp16_b_safe_floor"),
+            cautious_clamp_min=exp_fields["cautious_clamp_min"],
+            buffer=buffer,
             stochastic_rounding=bool(stochastic_rounding),
+            bound=bool(bound),
+            bound_type=bound_type,
+            bound_ratio=_as_finite_float(bound_ratio, "bound_ratio"),
+            bound_floor=_as_finite_float(bound_floor, "bound_floor"),
+            master_weights=master_weights,
+            execution=execution,
+            fused_single_pass=bool(fused_single_pass),
+            fuse_tensors=bool(fuse_tensors),
+            bucket_cap_mb=_UNSET if bucket_cap_mb is None else float(bucket_cap_mb),
+            prewarm_jit=bool(prewarm_jit),
+            ema_decay=ema_decay,
+            fsdp_sync=bool(fsdp_sync),
             seed=int(seed),
+            tuning=tuning,
         )
-        _validate_group(defaults)
-        super().__init__(params, defaults)
+        for k, v in exp_fields.items():
+            self.defaults[k] = v
 
     def add_param_group(self, param_group: Dict[str, Any]) -> None:
-        merged = {**self.defaults, **param_group}
-        _validate_group(merged)
+        exp_defs = getattr(self, "_exp_defaults", {})
+        merged = {**self.defaults, **exp_defs, **param_group}
+        _validate_experimental_fields(merged)
         super().add_param_group(param_group)
+        added = self.param_groups[-1]
+        for k, v in exp_defs.items():
+            added.setdefault(k, v)
+        _validate_experimental_fields(added)
 
-    def state_dict(self) -> Dict[str, Any]:
-        sd = super().state_dict()
+    def state_dict(self, *, to_cpu: bool = False) -> Dict[str, Any]:
+        sd = super().state_dict(to_cpu=to_cpu)
         cloned_state: Dict[Any, Any] = {}
         for pid, entry in sd.get("state", {}).items():
             if not isinstance(entry, dict):
@@ -178,7 +209,10 @@ class LuminaVFP16FusedExperimental(Optimizer):
         for group in self.param_groups:
             for k, v in self.defaults.items():
                 group.setdefault(k, v)
-            _validate_group(group)
+            validate_and_normalize_group(group)
+            _validate_experimental_fields(group)
+            if not _uses_fused_fp16_kernel(group):
+                continue
             mw = str(group["master_weights"])
             for p in group["params"]:
                 if p not in self.state:
@@ -235,11 +269,33 @@ class LuminaVFP16FusedExperimental(Optimizer):
                 loss = closure()
 
         inv_grad_scale = 1.0 / _validate_grad_scale(grad_scale)
+
+        if not all(_uses_fused_fp16_kernel(g) for g in self.param_groups):
+            # One-way delegation to stable LuminaV.step() for buffer=1/t1/t2, RPM, radial, or FSDP2.
+            # Swap p.grad with temporary unscaled copies so caller-owned p.grad is never mutated in place.
+            saved_grads: list[Tuple[Tensor, Tensor]] = []
+            try:
+                if inv_grad_scale != 1.0:
+                    for group in self.param_groups:
+                        for p in group["params"]:
+                            if p.grad is None or p.numel() == 0:
+                                continue
+                            if p.grad.is_sparse:
+                                raise RuntimeError("LuminaVFP16FusedExperimental does not support sparse gradients.")
+                            saved_grads.append((p, p.grad))
+                            p.grad = (p.grad.detach().float() * inv_grad_scale).to(p.grad.dtype)
+                super().step()
+            finally:
+                for p, orig_grad in saved_grads:
+                    p.grad = orig_grad
+            return loss
+
         use_triton_gpu = is_triton_fp16_fused_scale_available()
 
         param_idx = 0
         for group in self.param_groups:
-            _validate_group(group)
+            validate_and_normalize_group(group)
+            _validate_experimental_fields(group)
             lr = float(group["lr"])
             beta1, beta2 = float(group["betas"][0]), float(group["betas"][1])
             eps = float(group["eps"])
