@@ -443,6 +443,81 @@ body {
   opacity: 1;
 }
 
+/* Global version-switch navigation shortcut (desktop header + mobile sub-header bar) */
+.lm-header-version-shortcut {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: 0.45rem;
+  margin-right: 0.5rem;
+  padding: 0.2rem 0.72rem;
+  border-radius: 9999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--l-active-pill-fg) !important;
+  background-color: var(--l-active-pill-bg);
+  border: 1px solid color-mix(in srgb, var(--md-accent-fg-color) 42%, transparent);
+  box-shadow: var(--l-card-shadow);
+  text-decoration: none !important;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.lm-header-version-shortcut:hover,
+.lm-header-version-shortcut:focus-visible {
+  transform: translateY(-1px);
+  border-color: var(--md-accent-fg-color);
+  background-color: color-mix(in srgb, var(--md-accent-fg-color) 16%, transparent);
+}
+
+.lm-version-shortcut__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.06rem 0.4rem;
+  border-radius: 9999px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  background-color: var(--md-accent-fg-color);
+  color: var(--md-primary-bg-color);
+  flex-shrink: 0;
+}
+
+.lm-mobile-version-bar {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.46rem;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.42rem 0.85rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--l-active-pill-fg) !important;
+  background-color: var(--l-active-pill-bg);
+  border-bottom: 1px solid color-mix(in srgb, var(--md-accent-fg-color) 30%, transparent);
+  text-decoration: none !important;
+  transition: background-color 0.15s ease;
+}
+
+.lm-mobile-version-bar:hover,
+.lm-mobile-version-bar:focus-visible {
+  background-color: color-mix(in srgb, var(--md-accent-fg-color) 16%, transparent);
+}
+
+@media screen and (max-width: 59.9375em) {
+  .lm-header-version-shortcut {
+    display: none !important;
+  }
+
+  .lm-mobile-version-bar {
+    display: flex;
+  }
+}
+
 /* Search bar, overlay, and results panel */
 .md-search__form {
   background-color: var(--l-glass-bg) !important;
@@ -1539,6 +1614,8 @@ html.lm-loading .md-content__inner:not(:has(.lm-home)) {
   .md-nav__link,
   .md-version__current,
   .md-version__list,
+  .lm-header-version-shortcut,
+  .lm-mobile-version-bar,
   .md-search__form,
   .md-top,
   .md-typeset table:not([class]) tbody tr,

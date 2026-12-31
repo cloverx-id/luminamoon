@@ -20,6 +20,10 @@ RAW_VERSION_RE = re.compile(
 )
 SLOT_RE = re.compile(r"^(?P<major>\d+)\.(?P<minor>\d+)(?P<rc>-rc)?$")
 TITLE_VERSION_RE = re.compile(r"^(?P<major>\d+)\.(?P<minor>\d+)(?:\.(?P<patch>\d+))?\b")
+SHARED_UI_ASSETS: tuple[tuple[str, ...], ...] = (
+    ("javascripts", "home.js"),
+    ("stylesheets", "extra.css"),
+)
 
 
 def _parse_version_tuple(raw_version: str | None) -> tuple[int, int, int] | None:
@@ -134,6 +138,47 @@ def _remove_subdir_if_exists(pages_dir: Path, name: str) -> None:
     shutil.rmtree(target)
 
 
+def _slot_minor_key(slot: str) -> tuple[int, int]:
+    match = SLOT_RE.match(slot)
+    if not match:
+        return (-1, -1)
+    return (int(match.group("major")), int(match.group("minor")))
+
+
+def _sync_shared_ui_assets(
+    site_dir: Path,
+    pages_dir: Path,
+    active_slot: str,
+    all_slots: list[str],
+) -> None:
+    """Propagate shared global header JS/CSS to previously staged slots without overwriting page content."""
+    if not all_slots:
+        return
+    # Avoid overwriting newer minor slots with older assets during maintenance backports.
+    if _slot_minor_key(active_slot) < max(_slot_minor_key(s) for s in all_slots):
+        return
+
+    for slot in all_slots:
+        if slot == active_slot or not SLOT_RE.match(slot):
+            continue
+        slot_dir = pages_dir / slot
+        if _is_link_or_junction(slot_dir) or not slot_dir.is_dir():
+            continue
+        for rel_parts in SHARED_UI_ASSETS:
+            src_file = site_dir.joinpath(*rel_parts)
+            if _is_link_or_junction(src_file) or not src_file.is_file():
+                continue
+            dst_file = slot_dir.joinpath(*rel_parts)
+            if _is_link_or_junction(dst_file.parent) or _is_link_or_junction(dst_file):
+                continue
+            if not dst_file.is_file():
+                continue
+            resolved_dst = dst_file.resolve()
+            if not resolved_dst.is_relative_to(pages_dir):
+                raise ValueError(f"Refusing to write outside --pages-dir: {resolved_dst}")
+            shutil.copyfile(src_file, dst_file)
+
+
 def _render_redirect_html(relative_target: str, label: str) -> str:
     escaped_target = html.escape(relative_target, quote=True)
     escaped_label = html.escape(label, quote=False)
@@ -240,6 +285,13 @@ def stage_versioned_site(
             by_slot[highest_stable]["aliases"].insert(0, "latest")
 
     ordered = sorted(by_slot.values(), key=lambda e: _slot_sort_key(e["version"]), reverse=True)
+
+    _sync_shared_ui_assets(
+        resolved_site,
+        resolved_pages,
+        version_slot,
+        [str(e["version"]) for e in ordered],
+    )
 
     (resolved_pages / "versions.json").write_text(
         json.dumps(ordered, indent=2) + "\n",
