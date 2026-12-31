@@ -22,6 +22,7 @@ from luminamoon.optimizer.backends.triton.common import (
     _lumina_post_step_ema_kernel,
     _store_param,
     _store_state_buffer,
+    _triton_apply_rpm,
     _triton_apply_wd,
     _triton_rational_bound,
     _triton_tanh_fast,
@@ -32,6 +33,7 @@ from luminamoon.optimizer.backends.triton.common import (
 from luminamoon.optimizer.constants import EAGER_ELEM_CHUNK_SIZE
 from luminamoon.optimizer.torch_ops import (
     _apply_master_update,
+    _apply_rpm_torch,
     _decode_state_f32,
     _encode_state_from_f32,
     _rational_bound_torch,
@@ -62,7 +64,7 @@ if HAS_TRITON:
         variance_temper, inv_sqrt_bc2_prev, seed, step_i32, shard_offset,
         buf_mode: tl.constexpr, dtype_mode: tl.constexpr, state_dtype_mode: tl.constexpr,
         use_sr: tl.constexpr, cautious: tl.constexpr, has_master: tl.constexpr,
-        use_rtv: tl.constexpr, use_bound: tl.constexpr, has_fp16_cap: tl.constexpr,
+        use_rtv: tl.constexpr, use_rpm: tl.constexpr, use_bound: tl.constexpr, has_fp16_cap: tl.constexpr,
         cautious_wd: tl.constexpr, BLOCK_SIZE: tl.constexpr,
     ):
         pid = tl.program_id(axis=0)
@@ -95,6 +97,8 @@ if HAS_TRITON:
         g = tl.where(is_finite_g, tl.maximum(tl.minimum(g_unscaled, 1e18), -1e18), 0.0)
 
         m = _load_state_buffer(exp_avg_ptr, offsets, mask, state_dtype_mode)
+        if use_rpm:
+            m = _triton_apply_rpm(m, g, beta1, eps, BLOCK_SIZE)
         m_new = beta1 * m + (1.0 - beta1) * g
 
         if buf_mode == 0:
@@ -188,7 +192,7 @@ def launch_triton_fp16_fused_scale_step(
     fp16_b_safe_ratio: Optional[float], fp16_b_safe_floor: Optional[float],
     use_rtv: bool, variance_temper: float, inv_sqrt_bc2_prev: float, use_sr: bool,
     cautious: bool, cautious_ema_beta: float, cautious_clamp_min: float, cautious_wd: bool,
-    seed: int, step_num: int, shard_offset: int = 0, buffer: Any = 2, lam: float = 0.30,
+    seed: int, step_num: int, shard_offset: int = 0, buffer: Any = 2, lam: float = 0.30, use_rpm: bool = False,
 ) -> None:
     if not HAS_TRITON or _lumina_fp16_fused_scale_kernel is None:
         raise RuntimeError("Triton CUDA backend is unavailable for launch_triton_fp16_fused_scale_step.")
@@ -214,7 +218,7 @@ def launch_triton_fp16_fused_scale_step(
         bound_ratio, bound_floor, cap_ratio, cap_floor, variance_temper, inv_sqrt_bc2_prev,
         seed, step_num, shard_offset,
         buf_mode=buf_mode, dtype_mode=dtype_mode, state_dtype_mode=state_dtype_mode, use_sr=use_sr,
-        cautious=cautious, has_master=has_master, use_rtv=use_rtv,
+        cautious=cautious, has_master=has_master, use_rtv=use_rtv, use_rpm=use_rpm,
         use_bound=use_bound, has_fp16_cap=has_fp16_cap, cautious_wd=cautious_wd,
         BLOCK_SIZE=block_size,
     )
@@ -233,12 +237,14 @@ def step_eager_fp16_fused_scale(
     fp16_b_safe_ratio: Optional[float], fp16_b_safe_floor: Optional[float],
     use_rtv: bool, variance_temper: float, inv_sqrt_bc2_prev: float, use_sr: bool,
     cautious: bool, cautious_ema_beta: float, cautious_clamp_min: float, cautious_wd: bool,
-    seed: int, step_num: int, chunk_size: int = EAGER_ELEM_CHUNK_SIZE, buffer: Any = 2, lam: float = 0.30,
+    seed: int, step_num: int, chunk_size: int = EAGER_ELEM_CHUNK_SIZE, buffer: Any = 2, lam: float = 0.30, use_rpm: bool = False,
 ) -> None:
     buf_mode = _buffer_mode_code(buffer)
     is_dual = buf_mode in (0, 3)
     is_triangle = buf_mode in (2, 3)
     n_elem = p.numel()
+    if n_elem == 0:
+        return
     has_master = master_p is not None
     p_work = p if p.is_contiguous() else p.contiguous()
     g_work = grad if grad.is_contiguous() else grad.contiguous()
@@ -262,8 +268,9 @@ def step_eager_fp16_fused_scale(
     has_fp16_cap = bool(p.dtype == torch.float16 and fp16_b_safe_ratio is not None and fp16_b_safe_floor is not None)
     mask_sum_acc = 0.0
 
-    for offset in range(0, n_elem, chunk_size):
-        end = min(offset + chunk_size, n_elem)
+    step_chunk = max(2, chunk_size & ~1) if use_rpm else max(1, chunk_size)
+    for offset in range(0, n_elem, step_chunk):
+        end = min(offset + step_chunk, n_elem)
         p_c, g_c = flat_p[offset:end], flat_g[offset:end]
         m_c, ref_c = flat_m[offset:end], flat_ref[offset:end]
 
@@ -272,6 +279,8 @@ def step_eager_fp16_fused_scale(
         g_clean = torch.where(valid_g, g_unscaled.clamp(-1e18, 1e18), torch.zeros_like(g_unscaled))
 
         m_f32 = _decode_state_f32(m_c)
+        if use_rpm:
+            m_f32 = _apply_rpm_torch(m_f32, g_clean, beta1, eps)
         m_new = m_f32.mul(beta1).add(g_clean, alpha=1.0 - beta1)
 
         if buf_mode == 0:

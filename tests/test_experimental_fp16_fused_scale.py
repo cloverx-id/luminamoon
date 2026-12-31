@@ -356,19 +356,40 @@ def test_cautious_ema_inheritance_mixed_groups_reconciliation_and_dtype_guards()
         assert torch.allclose(opt_f.state[p_f]["scratch"][3], opt_s.state[p_s]["scratch"][3], atol=1e-5, rtol=1e-4)
         assert torch.allclose(p_f.detach(), p_s.detach(), atol=1e-5, rtol=1e-4)
 
-    # 2. Mixed param_groups: standard group keeps fused FP32-register subnormal survival while RPM group delegates
+    # 2. Mixed param_groups: coordinate group keeps fused FP32-register subnormal survival while radial group delegates
     p_std = nn.Parameter(torch.full((32,), 0.02, dtype=torch.float16))
-    p_rpm = nn.Parameter(torch.full((32,), 0.02, dtype=torch.float32))
+    p_rad = nn.Parameter(torch.full((32,), 0.02, dtype=torch.float32))
     opt_mix = LuminaVFP16FusedExperimental(
-        [{"params": [p_std], "buffer": 2, "momentum_type": "standard"}, {"params": [p_rpm], "buffer": 2, "momentum_type": "rpm"}],
+        [{"params": [p_std], "buffer": 2, "bound_type": "coordinate"}, {"params": [p_rad], "buffer": 2, "bound_type": "radial"}],
         lr=1e-3,
         warn=False,
     )
     p_std.grad = torch.full((32,), 1.024e-5, dtype=torch.float16)
-    p_rpm.grad = torch.full((32,), 1.024e-2, dtype=torch.float32)
+    p_rad.grad = torch.full((32,), 1.024e-2, dtype=torch.float32)
     opt_mix.step(grad_scale=1024.0)
     assert (_decode_state_f32(opt_mix.state[p_std]["exp_avg"]) > 0.0).all()
     assert opt_mix.last_backend == "eager"
+
+    # 2b. Fused RPM parity across all 4 buffers (2, 1, t1, t2) + FP16 subnormal survival
+    torch.manual_seed(41)
+    for buf in (2, 1, "t1", "t2"):
+        w0 = torch.randn(65, dtype=torch.float32) * 0.05  # odd length exercises tail pair guard
+        p_s, p_f = nn.Parameter(w0.clone()), nn.Parameter(w0.clone())
+        opt_s = LuminaV([p_s], lr=1e-3, weight_decay=0.05, buffer=buf, momentum_type="rpm", variance_type="rtv", cautious=False, stochastic_rounding=False)
+        opt_f = LuminaVFP16FusedExperimental([p_f], lr=1e-3, weight_decay=0.05, buffer=buf, momentum_type="rpm", variance_type="rtv", cautious=False, stochastic_rounding=False, warn=False)
+        for sc in (1024.0, 2048.0, 512.0):
+            g = torch.randn_like(w0) * 1e-2
+            p_s.grad = g.clone()
+            p_f.grad = g * sc
+            opt_s.step()
+            opt_f.step(grad_scale=sc)
+        assert torch.allclose(p_f.detach(), p_s.detach(), atol=1e-6, rtol=1e-5)
+
+        p_h = nn.Parameter(torch.full((32,), 0.02, dtype=torch.float16))
+        opt_h = LuminaVFP16FusedExperimental([p_h], lr=1e-3, buffer=buf, momentum_type="rpm", master_weights="none", warn=False)
+        p_h.grad = torch.full((32,), 1.024e-5, dtype=torch.float16)
+        opt_h.step(grad_scale=1024.0)
+        assert (_decode_state_f32(opt_h.state[p_h]["exp_avg"]) > 0.0).all()
 
     # 3. Runtime state reconciliation (buffer 1 -> 2, master_weights none -> semi, cautious True -> False)
     p_rec = nn.Parameter(torch.full((32,), 0.05, dtype=torch.float16))
