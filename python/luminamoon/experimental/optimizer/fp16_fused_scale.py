@@ -79,7 +79,7 @@ def _uses_fused_fp16_kernel(group: Dict[str, Any]) -> bool:
     buf_norm = buf.strip().lower() if isinstance(buf, str) else buf
     return (
         buf_norm in (2, 1, "t1", "t2")
-        and group.get("momentum_type", "standard") == "standard"
+        and group.get("momentum_type", "standard") in ("standard", "rpm")
         and group.get("bound_type", "coordinate") == "coordinate"
         and not bool(group.get("fsdp_sync", False))
     )
@@ -96,10 +96,10 @@ class LuminaVFP16FusedExperimental(LuminaV):
     Inherits stable ``LuminaV`` parameter validation, buffer modes (``1``, ``2``, ``"t1"``,
     ``"t2"``), ``momentum_type``, ``bound_type``, and ``fsdp_sync`` without modifying
     ``luminamoon.optimizer``. Uses the fused FP32-register Triton/eager ``grad_scale`` kernel
-    for all four standard coordinate-bounded buffer modes (``2``, ``1``, ``"t1"``, ``"t2"``),
-    and delegates other stable ``LuminaV`` modes (such as ``momentum_type="rpm"``,
-    ``bound_type="radial"``, or ``fsdp_sync=True``) to ``LuminaV.step()`` without mutating
-    ``p.grad``.
+    for all four coordinate-bounded buffer modes (``2``, ``1``, ``"t1"``, ``"t2"``) with
+    both ``momentum_type="standard"`` and ``momentum_type="rpm"``, and delegates other stable
+    ``LuminaV`` modes (such as ``bound_type="radial"`` or ``fsdp_sync=True``) to
+    ``LuminaV.step()`` without mutating ``p.grad``.
     """
 
     def __init__(
@@ -299,7 +299,7 @@ class LuminaVFP16FusedExperimental(LuminaV):
                 delegated_groups.append(group)
 
         if delegated_groups:
-            # One-way per-group delegation to stable LuminaV.step() for RPM, radial bounds, or FSDP2.
+            # One-way per-group delegation to stable LuminaV.step() for radial bounds or FSDP2.
             # Swap p.grad with temporary unscaled copies so caller-owned p.grad is never mutated in place.
             orig_groups = self.param_groups
             saved_grads: list[Tuple[Tensor, Tensor]] = []
@@ -347,6 +347,7 @@ class LuminaVFP16FusedExperimental(LuminaV):
             cap_r = group["fp16_b_safe_ratio"]
             cap_f = group["fp16_b_safe_floor"]
             use_sr = bool(group["stochastic_rounding"])
+            use_rpm = str(group.get("momentum_type", "standard")) == "rpm"
             exec_mode = str(group.get("execution", "auto")).lower()
             base_seed = int(group["seed"])
 
@@ -398,10 +399,10 @@ class LuminaVFP16FusedExperimental(LuminaV):
                     if not triton_eligible:
                         raise RuntimeError("execution='triton' requested, but Triton fused FP16 kernel is unavailable for this parameter.")
                     can_triton = True
-                elif exec_mode == "eager":
-                    can_triton = False
-                else:
+                elif exec_mode == "auto":
                     can_triton = triton_eligible
+                else:
+                    can_triton = False
                 self._last_backend = "triton" if can_triton else "eager"
                 step_fn = launch_triton_fp16_fused_scale_step if can_triton else step_eager_fp16_fused_scale
                 step_fn(
@@ -411,6 +412,6 @@ class LuminaVFP16FusedExperimental(LuminaV):
                     bound_floor=bound_floor, fp16_b_safe_ratio=cap_r, fp16_b_safe_floor=cap_f,
                     use_rtv=use_rtv, variance_temper=temper, inv_sqrt_bc2_prev=inv_sqrt_bc2_prev,
                     use_sr=use_sr, cautious=cautious, cautious_ema_beta=c_ema, cautious_clamp_min=c_min,
-                    cautious_wd=c_wd, seed=p_seed, step_num=step_num, buffer=buf, lam=lam,
+                    cautious_wd=c_wd, seed=p_seed, step_num=step_num, buffer=buf, lam=lam, use_rpm=use_rpm,
                 )
         return loss
