@@ -208,3 +208,56 @@ def test_older_stable_patch_preserves_newer_patch_rc_slot(tmp_path: Path) -> Non
     )
     assert versions_ga == [{"version": "2.1", "title": "2.1", "aliases": ["latest"]}]
     assert not (pages_dir / "2.1-rc").exists()
+
+
+def test_sync_shared_ui_assets_propagates_to_older_slots_without_backport_downgrade(tmp_path: Path) -> None:
+    mod = _load_stage_module()
+    pages_dir = tmp_path / "pages"
+
+    def make_site(marker: str, js_body: str, css_body: str) -> Path:
+        s = tmp_path / f"site_{marker}"
+        (s / "javascripts").mkdir(parents=True, exist_ok=True)
+        (s / "stylesheets").mkdir(parents=True, exist_ok=True)
+        (s / "index.html").write_text(f"<h1>{marker}</h1>\n", encoding="utf-8")
+        (s / "javascripts" / "home.js").write_text(js_body, encoding="utf-8")
+        (s / "stylesheets" / "extra.css").write_text(css_body, encoding="utf-8")
+        return s
+
+    # 1. Stage 2.1 stable with older JS/CSS
+    slot, title, stable = mod.parse_docs_slot("2.1.3")
+    mod.stage_versioned_site(
+        make_site("2.1.3", "// old-js\n", "/* old-css */\n"),
+        pages_dir,
+        version_slot=slot,
+        title=title,
+        is_stable=stable,
+        raw_version="2.1.3",
+    )
+
+    # 2. Stage 2.1.4rc2 -> should sync new home.js & extra.css into 2.1 without overwriting 2.1/index.html
+    slot, title, stable = mod.parse_docs_slot("2.1.4rc2")
+    mod.stage_versioned_site(
+        make_site("2.1.4rc2", "// new-shortcut-js\n", "/* new-shortcut-css */\n"),
+        pages_dir,
+        version_slot=slot,
+        title=title,
+        is_stable=stable,
+        raw_version="2.1.4rc2",
+    )
+    assert (pages_dir / "2.1" / "index.html").read_text(encoding="utf-8") == "<h1>2.1.3</h1>\n"
+    assert (pages_dir / "2.1" / "javascripts" / "home.js").read_text(encoding="utf-8") == "// new-shortcut-js\n"
+    assert (pages_dir / "2.1" / "stylesheets" / "extra.css").read_text(encoding="utf-8") == "/* new-shortcut-css */\n"
+
+    # 3. Backporting older minor 2.0.2 must NOT downgrade 2.1 or 2.1-rc shared JS/CSS
+    slot, title, stable = mod.parse_docs_slot("2.0.2")
+    mod.stage_versioned_site(
+        make_site("2.0.2", "// legacy-20-js\n", "/* legacy-20-css */\n"),
+        pages_dir,
+        version_slot=slot,
+        title=title,
+        is_stable=stable,
+        raw_version="2.0.2",
+    )
+    assert (pages_dir / "2.1" / "javascripts" / "home.js").read_text(encoding="utf-8") == "// new-shortcut-js\n"
+    assert (pages_dir / "2.1-rc" / "javascripts" / "home.js").read_text(encoding="utf-8") == "// new-shortcut-js\n"
+
