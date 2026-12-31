@@ -39,6 +39,29 @@ def _compute_qrope_trig_direct(
     return cos_l, sin_l, cos_r, sin_r
 
 
+def _compute_qrope_2d_trig(
+    y_coords: Any,
+    x_coords: Any,
+    num_quaternions: int,
+    base: float,
+    freq_ratio: float,
+    out_dtype: Any,
+) -> tuple[Any, Any, Any, Any]:
+    """Compute 2D QRoPE trig tables mapping `y` to left rotation and `x` to right rotation."""
+    device = y_coords.device
+    calc_dtype = torch.float32 if device.type == "mps" else torch.float64
+    q_idx = torch.arange(0, num_quaternions, device=device, dtype=calc_dtype)
+    theta_y = 1.0 / (base ** (q_idx / float(num_quaternions)))
+    theta_x = theta_y * float(freq_ratio)
+    half_y = y_coords.to(dtype=calc_dtype).unsqueeze(-1) * (theta_y * 0.5)
+    half_x = x_coords.to(dtype=calc_dtype).unsqueeze(-1) * (theta_x * 0.5)
+    cos_l = torch.cos(half_y).to(dtype=out_dtype)
+    sin_l = (torch.sin(half_y) * _INV_SQRT3).to(dtype=out_dtype)
+    cos_r = torch.cos(half_x).to(dtype=out_dtype)
+    sin_r = (torch.sin(half_x) * _INV_SQRT2).to(dtype=out_dtype)
+    return cos_l, sin_l, cos_r, sin_r
+
+
 def _qrope_eager(x: Any, cos_l: Any, sin_l: Any, cos_r: Any, sin_r: Any, sign: float = 1.0) -> Any:
     batch, heads, seq_len, d_head = x.shape
     num_quaternions, input_dtype = d_head // 4, x.dtype
