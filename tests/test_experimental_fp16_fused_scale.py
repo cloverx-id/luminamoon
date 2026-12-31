@@ -279,3 +279,34 @@ def test_state_dict_no_tensor_aliasing_and_scaler_bounds() -> None:
     clamped["scale"] = 99999.0
     scaler.load_state_dict(clamped)
     assert scaler.get_scale() == 4096.0
+
+
+def test_oneway_stable_luminav_subclass_and_buffer_modes() -> None:
+    from luminamoon.optimizer import LuminaV
+
+    torch.manual_seed(23)
+    for buf in (1, "t1", "t2"):
+        p = nn.Parameter(torch.randn(64, dtype=torch.float32) * 0.05)
+        opt = LuminaVFP16FusedExperimental([p], lr=1e-3, buffer=buf, warn=False)
+        assert isinstance(opt, LuminaV)
+
+        g_scaled = torch.randn_like(p) * 1.024
+        g_snapshot = g_scaled.clone()
+        p.grad = g_scaled
+        opt.step(grad_scale=1024.0)
+
+        assert torch.equal(p.grad, g_snapshot)
+        assert torch.isfinite(p).all()
+
+        # Verify state_dict round-trip on delegated stable LuminaV modes.
+        sd = opt.state_dict()
+        p2 = nn.Parameter(p.detach().clone())
+        opt2 = LuminaVFP16FusedExperimental([p2], lr=1e-3, buffer=buf, warn=False)
+        opt2.load_state_dict(sd)
+        g2 = torch.randn_like(p) * 0.5
+        p.grad = g2.clone()
+        p2.grad = g2.clone()
+        opt.step(grad_scale=512.0)
+        opt2.step(grad_scale=512.0)
+        assert torch.allclose(p.detach(), p2.detach(), atol=1e-6, rtol=1e-5)
+
