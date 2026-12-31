@@ -61,3 +61,36 @@ def test_qrope2d_bfloat16_and_validation_errors() -> None:
     with pytest.raises(ValueError, match="not both"):
         yc = torch.zeros(16)
         rope(x, grid_hw=(4, 4), y_coords=yc, x_coords=yc)
+    with pytest.raises(TypeError, match="real numeric"):
+        rope(x, y_coords=torch.ones(16, dtype=torch.bool), x_coords=torch.ones(16, dtype=torch.bool))
+
+
+def test_qrope2d_inference_mode_then_autograd_and_thread_safety() -> None:
+    import concurrent.futures
+    import pickle
+
+    rope = QRoPE2D(head_dim=32)
+    x_eval = torch.randn(1, 2, 16, 32)
+    with torch.inference_mode():
+        _ = rope(x_eval, grid_hw=(4, 4))
+
+    x_train = torch.randn(1, 2, 16, 32, requires_grad=True)
+    y = rope(x_train, grid_hw=(4, 4))
+    y.sum().backward()
+    assert x_train.grad is not None and torch.isfinite(x_train.grad).all()
+
+    # Concurrent cache access across threads must not raise or corrupt LRU state.
+    def worker(i: int) -> torch.Tensor:
+        h = 2 + (i % 5)
+        w = 3 + (i % 4)
+        inp = torch.randn(1, 2, h * w, 32)
+        return rope(inp, grid_hw=(h, w))
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        results = list(pool.map(worker, range(30)))
+    assert len(results) == 30
+
+    # Pickle round-trip drops unpicklable lock and resets cache.
+    restored = pickle.loads(pickle.dumps(rope))
+    assert restored(x_eval, grid_hw=(4, 4)).shape == x_eval.shape
+
