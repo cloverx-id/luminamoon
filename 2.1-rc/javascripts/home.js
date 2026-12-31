@@ -154,10 +154,166 @@
     });
   }
 
+  var VERSION_SLOT_RE = /^[0-9]+\.[0-9]+(?:-rc)?$/;
+  var cachedVersionShortcut = null;
+  var versionShortcutPromise = null;
+
+  function resolveVersionContext() {
+    var base = ".";
+    var cfgEl = document.getElementById("__config");
+    if (cfgEl && cfgEl.textContent) {
+      try {
+        var parsed = JSON.parse(cfgEl.textContent);
+        if (parsed && typeof parsed.base === "string" && parsed.base.length > 0) {
+          base = parsed.base;
+        }
+      } catch (_) {
+        /* fall back to current directory */
+      }
+    }
+    var baseWithSlash = base.endsWith("/") ? base : base + "/";
+    var slotRoot = new URL(baseWithSlash, window.location.href);
+    var segments = slotRoot.pathname.split("/").filter(Boolean);
+    if (segments.length === 0) return null;
+    var currentSlot = segments[segments.length - 1];
+    if (!VERSION_SLOT_RE.test(currentSlot) && currentSlot !== "latest") {
+      return null;
+    }
+    var siteRoot = new URL("../", slotRoot);
+    return {
+      currentSlot: currentSlot,
+      siteRoot: siteRoot,
+      versionsUrl: new URL("versions.json", siteRoot).href
+    };
+  }
+
+  function pickVersionShortcut(versions, ctx) {
+    if (!Array.isArray(versions) || versions.length === 0) return null;
+    var valid = versions.filter(function (item) {
+      return item && typeof item.version === "string" && VERSION_SLOT_RE.test(item.version);
+    });
+    if (valid.length === 0) return null;
+
+    var currentEntry = null;
+    for (var i = 0; i < valid.length; i++) {
+      var v = valid[i];
+      var aliases = Array.isArray(v.aliases) ? v.aliases : [];
+      if (v.version === ctx.currentSlot || aliases.indexOf(ctx.currentSlot) !== -1) {
+        currentEntry = v;
+        break;
+      }
+    }
+    if (!currentEntry) return null;
+
+    var rcEntry = null;
+    var stableEntry = null;
+    for (var j = 0; j < valid.length; j++) {
+      var entry = valid[j];
+      var entryAliases = Array.isArray(entry.aliases) ? entry.aliases : [];
+      if (!rcEntry && entry.version.endsWith("-rc")) {
+        rcEntry = entry;
+      }
+      if (!stableEntry && entryAliases.indexOf("latest") !== -1 && !entry.version.endsWith("-rc")) {
+        stableEntry = entry;
+      }
+    }
+    if (!stableEntry) {
+      for (var k = 0; k < valid.length; k++) {
+        if (!valid[k].version.endsWith("-rc")) {
+          stableEntry = valid[k];
+          break;
+        }
+      }
+    }
+
+    var target = null;
+    var badge = "";
+    if (currentEntry.version.endsWith("-rc") && stableEntry) {
+      target = stableEntry;
+      badge = "Stable";
+    } else if (!currentEntry.version.endsWith("-rc") && rcEntry) {
+      target = rcEntry;
+      badge = "New RC";
+    }
+    if (!target) return null;
+
+    var title = (typeof target.title === "string" && target.title.trim()) ? target.title.trim() : target.version;
+    return {
+      badge: badge,
+      label: "Switch to " + title + " docs",
+      href: new URL(encodeURIComponent(target.version) + "/", ctx.siteRoot).href
+    };
+  }
+
+  function buildVersionShortcutLink(className, info) {
+    var link = document.createElement("a");
+    link.className = className;
+    link.href = info.href;
+    link.setAttribute("data-lm-version-shortcut", "1");
+
+    var badgeEl = document.createElement("span");
+    badgeEl.className = "lm-version-shortcut__badge";
+    badgeEl.textContent = info.badge;
+
+    var labelEl = document.createElement("span");
+    labelEl.textContent = info.label;
+
+    var arrowEl = document.createElement("span");
+    arrowEl.setAttribute("aria-hidden", "true");
+    arrowEl.textContent = "\u2192";
+
+    link.appendChild(badgeEl);
+    link.appendChild(labelEl);
+    link.appendChild(arrowEl);
+    return link;
+  }
+
+  function mountVersionShortcut(info) {
+    if (!info) return;
+    var headerInner = document.querySelector(".md-header__inner");
+    var headerTitle = document.querySelector(".md-header__title");
+    if (headerInner && headerTitle && !headerInner.querySelector(".lm-header-version-shortcut")) {
+      var desktopBtn = buildVersionShortcutLink("lm-header-version-shortcut", info);
+      headerTitle.insertAdjacentElement("afterend", desktopBtn);
+    }
+
+    var container = document.querySelector(".md-container");
+    if (container && !container.querySelector(".lm-mobile-version-bar")) {
+      var mobileBar = buildVersionShortcutLink("lm-mobile-version-bar", info);
+      container.insertAdjacentElement("afterbegin", mobileBar);
+    }
+  }
+
+  function initVersionShortcut() {
+    if (cachedVersionShortcut) {
+      mountVersionShortcut(cachedVersionShortcut);
+      return;
+    }
+    if (versionShortcutPromise) return;
+    var ctx = resolveVersionContext();
+    if (!ctx || typeof fetch !== "function") return;
+    versionShortcutPromise = fetch(ctx.versionsUrl, { credentials: "same-origin" })
+      .then(function (resp) {
+        if (!resp.ok) return null;
+        return resp.json();
+      })
+      .then(function (data) {
+        var info = pickVersionShortcut(data, ctx);
+        if (info) {
+          cachedVersionShortcut = info;
+          mountVersionShortcut(info);
+        }
+      })
+      .catch(function () {
+        /* versions.json is unavailable on unversioned local previews */
+      });
+  }
+
   function initLmHome() {
     teardown();
     bindPaletteTooltipGuard();
     bindSearchShortcuts();
+    initVersionShortcut();
 
     var home = document.querySelector(".lm-home");
     initReadingProgress(!!home);
