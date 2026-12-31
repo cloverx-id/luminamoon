@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from typing import Any
 
 import pytest
 import torch
@@ -217,29 +218,33 @@ def test_math_parity_with_luminav_buffer2_fp32() -> None:
 
 @pytest.mark.skipif(not is_triton_fp16_fused_scale_available(), reason="CUDA + Triton required")
 def test_triton_vs_eager_parity_on_cuda() -> None:
-    torch.manual_seed(123)
-    p_tr = torch.randn(4096, device="cuda", dtype=torch.float16) * 0.02
-    p_eg = p_tr.clone()
-    g = torch.randn(4096, device="cuda", dtype=torch.float16) * 0.5
-    m_tr, v_tr = torch.zeros_like(p_tr), torch.zeros_like(p_tr)
-    m_eg, v_eg = torch.zeros_like(p_eg), torch.zeros_like(p_eg)
-    sc_tr = torch.tensor([0.0, 0.0, 0.0, 1.0, 1.0, 0.0], device="cuda", dtype=torch.float32)
-    sc_eg = sc_tr.clone()
+    for buf in (2, 1, "t1", "t2"):
+        torch.manual_seed(123)
+        p_tr = torch.randn(4096, device="cuda", dtype=torch.float16) * 0.02
+        p_eg = p_tr.clone()
+        g = torch.randn(4096, device="cuda", dtype=torch.float16) * 0.5
+        is_dual = buf in (2, "t2")
+        m_tr = torch.zeros_like(p_tr)
+        m_eg = torch.zeros_like(p_eg)
+        v_tr = torch.zeros_like(p_tr) if is_dual else None
+        v_eg = torch.zeros_like(p_eg) if is_dual else None
+        sc_tr = torch.tensor([0.0, 0.0, 0.0, 1.0, 1.0, 0.0], device="cuda", dtype=torch.float32)
+        sc_eg = sc_tr.clone()
 
-    kwargs = dict(
-        master_p=None, grad=g, beta1=0.9, beta2=0.95, c1=1.0 / (0.05**0.5), c2=1e-8 * (0.05**0.5),
-        lr=6e-4, weight_decay=0.1, eps=1e-8, inv_grad_scale=1.0 / 1024.0,
-        bound=True, bound_ratio=0.05, bound_floor=0.01, fp16_b_safe_ratio=None, fp16_b_safe_floor=None,
-        use_rtv=False, variance_temper=0.1, inv_sqrt_bc2_prev=0.0, use_sr=True,
-        cautious=True, cautious_ema_beta=0.95, cautious_clamp_min=0.5, cautious_wd=False,
-        seed=1337, step_num=1,
-    )
-    launch_triton_fp16_fused_scale_step(p=p_tr, exp_avg=m_tr, exp_avg_sq=v_tr, scratch=sc_tr, **kwargs)
-    step_eager_fp16_fused_scale(p=p_eg, exp_avg=m_eg, exp_avg_sq=v_eg, scratch=sc_eg, **kwargs)
+        kwargs: dict[str, Any] = dict(
+            master_p=None, grad=g, beta1=0.9, beta2=0.95, c1=1.0 / (0.05**0.5), c2=1e-8 * (0.05**0.5),
+            lr=6e-4, weight_decay=0.1, eps=1e-8, inv_grad_scale=1.0 / 1024.0,
+            bound=True, bound_ratio=0.05, bound_floor=0.01, fp16_b_safe_ratio=None, fp16_b_safe_floor=None,
+            use_rtv=False, variance_temper=0.1, inv_sqrt_bc2_prev=0.0, use_sr=True,
+            cautious=True, cautious_ema_beta=0.95, cautious_clamp_min=0.5, cautious_wd=False,
+            seed=1337, step_num=1, buffer=buf, lam=0.30,
+        )
+        launch_triton_fp16_fused_scale_step(p=p_tr, exp_avg=m_tr, exp_avg_sq=v_tr, scratch=sc_tr, **kwargs)
+        step_eager_fp16_fused_scale(p=p_eg, exp_avg=m_eg, exp_avg_sq=v_eg, scratch=sc_eg, **kwargs)
 
-    assert torch.allclose(p_tr.float(), p_eg.float(), atol=1e-4, rtol=1e-3)
-    assert torch.allclose(_decode_state_f32(m_tr), _decode_state_f32(m_eg), atol=1e-5, rtol=1e-3)
-    assert torch.allclose(sc_tr, sc_eg, atol=1e-4, rtol=1e-4)
+        assert torch.allclose(p_tr.float(), p_eg.float(), atol=1e-4, rtol=1e-3)
+        assert torch.allclose(_decode_state_f32(m_tr), _decode_state_f32(m_eg), atol=1e-5, rtol=1e-3)
+        assert torch.allclose(sc_tr, sc_eg, atol=1e-4, rtol=1e-4)
 
 
 def test_state_dict_no_tensor_aliasing_and_scaler_bounds() -> None:
@@ -286,27 +291,116 @@ def test_oneway_stable_luminav_subclass_and_buffer_modes() -> None:
 
     torch.manual_seed(23)
     for buf in (1, "t1", "t2"):
-        p = nn.Parameter(torch.randn(64, dtype=torch.float32) * 0.05)
-        opt = LuminaVFP16FusedExperimental([p], lr=1e-3, buffer=buf, warn=False)
-        assert isinstance(opt, LuminaV)
+        # 1. FP32 math parity with stable LuminaV (cautious=False, sr=False) + dynamic grad_scale invariance
+        w0 = torch.randn(64, dtype=torch.float32) * 0.05
+        p_stable = nn.Parameter(w0.clone())
+        p_fused = nn.Parameter(w0.clone())
+        opt_stable = LuminaV([p_stable], lr=1e-3, weight_decay=0.05, buffer=buf, variance_type="rtv", cautious=False, stochastic_rounding=False)
+        opt_fused = LuminaVFP16FusedExperimental([p_fused], lr=1e-3, weight_decay=0.05, buffer=buf, variance_type="rtv", cautious=False, stochastic_rounding=False, warn=False)
+        assert isinstance(opt_fused, LuminaV)
 
-        g_scaled = torch.randn_like(p) * 1.024
-        g_snapshot = g_scaled.clone()
-        p.grad = g_scaled
-        opt.step(grad_scale=1024.0)
+        for sc in (1024.0, 2048.0, 512.0):
+            g = torch.randn_like(w0) * 1e-3
+            p_stable.grad = g.clone()
+            g_scaled = g * sc
+            g_snap = g_scaled.clone()
+            p_fused.grad = g_scaled
+            opt_stable.step()
+            opt_fused.step(grad_scale=sc)
+            assert torch.equal(p_fused.grad, g_snap)
 
-        assert torch.equal(p.grad, g_snapshot)
-        assert torch.isfinite(p).all()
+        assert torch.allclose(p_fused.detach(), p_stable.detach(), atol=1e-6, rtol=1e-5)
 
-        # Verify state_dict round-trip on delegated stable LuminaV modes.
-        sd = opt.state_dict()
-        p2 = nn.Parameter(p.detach().clone())
-        opt2 = LuminaVFP16FusedExperimental([p2], lr=1e-3, buffer=buf, warn=False)
+        # 2. Pure FP16 4-byte/param footprint for single-buffer modes (1, t1) + Bitwise-BF16 subnormal survival
+        p_fp16 = nn.Parameter(torch.full((64,), 0.02, dtype=torch.float16))
+        opt_fp16 = LuminaVFP16FusedExperimental([p_fp16], lr=1e-3, buffer=buf, master_weights="none", warn=False)
+        # Unscaled grad = 1e-8 (underflows IEEE FP16 5.96e-8, survives FP32-register fused inv_grad_scale -> Bitwise-BF16 m)
+        p_fp16.grad = torch.full((64,), 1.024e-5, dtype=torch.float16)
+        opt_fp16.step(grad_scale=1024.0)
+        st = opt_fp16.state[p_fp16]
+        assert (_decode_state_f32(st["exp_avg"]) > 0.0).all()
+        if buf in (1, "t1"):
+            assert "exp_avg_sq" not in st
+        else:
+            assert "exp_avg_sq" in st and (_decode_state_f32(st["exp_avg_sq"]) > 0.0).all()
+
+        # 3. Verify state_dict round-trip
+        sd = opt_fused.state_dict()
+        p2 = nn.Parameter(p_fused.detach().clone())
+        opt2 = LuminaVFP16FusedExperimental([p2], lr=1e-3, buffer=buf, cautious=False, stochastic_rounding=False, warn=False)
         opt2.load_state_dict(sd)
-        g2 = torch.randn_like(p) * 0.5
-        p.grad = g2.clone()
+        g2 = torch.randn_like(w0) * 0.5
+        p_fused.grad = g2.clone()
         p2.grad = g2.clone()
-        opt.step(grad_scale=512.0)
+        opt_fused.step(grad_scale=512.0)
         opt2.step(grad_scale=512.0)
-        assert torch.allclose(p.detach(), p2.detach(), atol=1e-6, rtol=1e-5)
+        assert torch.allclose(p_fused.detach(), p2.detach(), atol=1e-6, rtol=1e-5)
+
+
+def test_cautious_ema_inheritance_mixed_groups_reconciliation_and_dtype_guards() -> None:
+    from luminamoon.optimizer import LuminaV
+
+    # 1. cautious_ema_beta=None inherits stable LuminaV ema_decay="auto" (0.95 for buf=1/t1, 0.80 for buf=2/t2)
+    torch.manual_seed(31)
+    for buf in (1, "t1"):
+        w0 = torch.randn(64, dtype=torch.float32) * 0.05
+        p_s, p_f = nn.Parameter(w0.clone()), nn.Parameter(w0.clone())
+        opt_s = LuminaV([p_s], lr=1e-3, weight_decay=0.05, buffer=buf, cautious=True, stochastic_rounding=False)
+        opt_f = LuminaVFP16FusedExperimental([p_f], lr=1e-3, weight_decay=0.05, buffer=buf, cautious=True, stochastic_rounding=False, warn=False)
+        for _ in range(5):
+            g = torch.randn_like(w0) * 1e-2
+            p_s.grad = g.clone()
+            p_f.grad = g * 512.0
+            opt_s.step()
+            opt_f.step(grad_scale=512.0)
+        assert torch.allclose(opt_f.state[p_f]["scratch"][3], opt_s.state[p_s]["scratch"][3], atol=1e-5, rtol=1e-4)
+        assert torch.allclose(p_f.detach(), p_s.detach(), atol=1e-5, rtol=1e-4)
+
+    # 2. Mixed param_groups: standard group keeps fused FP32-register subnormal survival while RPM group delegates
+    p_std = nn.Parameter(torch.full((32,), 0.02, dtype=torch.float16))
+    p_rpm = nn.Parameter(torch.full((32,), 0.02, dtype=torch.float32))
+    opt_mix = LuminaVFP16FusedExperimental(
+        [{"params": [p_std], "buffer": 2, "momentum_type": "standard"}, {"params": [p_rpm], "buffer": 2, "momentum_type": "rpm"}],
+        lr=1e-3,
+        warn=False,
+    )
+    p_std.grad = torch.full((32,), 1.024e-5, dtype=torch.float16)
+    p_rpm.grad = torch.full((32,), 1.024e-2, dtype=torch.float32)
+    opt_mix.step(grad_scale=1024.0)
+    assert (_decode_state_f32(opt_mix.state[p_std]["exp_avg"]) > 0.0).all()
+    assert opt_mix.last_backend == "eager"
+
+    # 3. Runtime state reconciliation (buffer 1 -> 2, master_weights none -> semi, cautious True -> False)
+    p_rec = nn.Parameter(torch.full((32,), 0.05, dtype=torch.float16))
+    opt_rec = LuminaVFP16FusedExperimental([p_rec], lr=1e-3, buffer=1, master_weights="none", cautious=True, warn=False)
+    p_rec.grad = torch.full((32,), 1e-2, dtype=torch.float16)
+    opt_rec.step(grad_scale=64.0)
+    assert "exp_avg_sq" not in opt_rec.state[p_rec] and "master_param" not in opt_rec.state[p_rec]
+
+    opt_rec.param_groups[0]["buffer"] = 2
+    opt_rec.param_groups[0]["master_weights"] = "semi"
+    opt_rec.param_groups[0]["cautious"] = False
+    p_rec.grad = torch.full((32,), 1e-2, dtype=torch.float16)
+    opt_rec.step(grad_scale=64.0)
+    assert "exp_avg_sq" in opt_rec.state[p_rec] and "master_param" in opt_rec.state[p_rec]
+    assert float(opt_rec.state[p_rec]["scratch"][3].item()) == 1.0
+
+    # 4. load_state_dict resets stale scratch[3] when target optimizer has cautious=False
+    p_src = nn.Parameter(torch.randn(32, dtype=torch.float32) * 0.05)
+    opt_src = LuminaVFP16FusedExperimental([p_src], lr=1e-3, cautious=True, warn=False)
+    p_src.grad = torch.randn_like(p_src)
+    opt_src.step()
+    sd = opt_src.state_dict()
+    sd["param_groups"][0]["cautious"] = False
+    p_dst = nn.Parameter(p_src.detach().clone())
+    opt_dst = LuminaVFP16FusedExperimental([p_dst], lr=1e-3, cautious=False, warn=False)
+    opt_dst.load_state_dict(sd)
+    assert float(opt_dst.state[p_dst]["scratch"][3].item()) == 1.0
+
+    # 5. Unsupported float64 dtype raises ValueError cleanly
+    p_f64 = nn.Parameter(torch.randn(16, dtype=torch.float64))
+    opt_f64 = LuminaVFP16FusedExperimental([p_f64], lr=1e-3, warn=False)
+    p_f64.grad = torch.randn_like(p_f64)
+    with pytest.raises(ValueError, match="Unsupported dtype"):
+        opt_f64.step()
 
