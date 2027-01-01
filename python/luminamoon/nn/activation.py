@@ -3,7 +3,8 @@ from __future__ import annotations
 import math
 from typing import Any, Optional, Tuple
 
-from ._compat import BaseModule, _HAS_NUMPY, _HAS_RUST_SIMD, _HAS_TORCH, _HAS_TRITON, _can_use_cubecl_nn, _init_linear_np, _is_torch_compiling, _linear_np, _rs_engine, nn, np, torch
+from ._compat import BaseModule, _HAS_NUMPY, _HAS_RUST_SIMD, _HAS_TORCH, _HAS_TRITON, _can_use_cubecl_nn, _init_linear_np, _is_onnx_export, _is_torch_compiling, _linear_np, _rs_engine, nn, np, torch
+from ._onnx_ops import _onnx_pos_ra_gate, _onnx_ra_gated, _onnx_ra_gelu, _onnx_ra_tanh
 from ._simd_ops import _cpu_pos_ra_gate_fwd, _cpu_ra_gated_bwd, _cpu_ra_gated_fwd, _cpu_ra_gelu_bwd, _cpu_ra_gelu_fwd, _cpu_ra_tanh_bwd, _cpu_ra_tanh_fwd
 from .kernels._gate_kernels import triton_pos_ra_gate
 from .kernels import triton_ra_gelu, triton_ra_gelu_backward, triton_ra_glu, triton_ra_glu_backward, triton_ra_swiglu, triton_ra_swiglu_backward, triton_ra_tanh, triton_ra_tanh_backward
@@ -207,6 +208,7 @@ def ra_tanh(x: Any, b: float = 1.0) -> Any:
     b = _validate_positive_b(b)
 
     if _HAS_TORCH and isinstance(x, torch.Tensor):
+        if _is_onnx_export(): return _onnx_ra_tanh(x, b)
         if not _is_torch_compiling():
             if torch.is_grad_enabled() and x.requires_grad and _RaTanhFunction is not None:
                 return _RaTanhFunction.apply(x, b)
@@ -252,21 +254,17 @@ def ra_tanh(x: Any, b: float = 1.0) -> Any:
 
 class RaTanh(BaseModule):
     """Rational Hyperbolic Tangent module."""
-
     def __init__(self, b: float = 1.0) -> None:
         super().__init__()
         self.b = _validate_positive_b(b)
-
-    def forward(self, x: Any) -> Any:
-        return ra_tanh(x, b=self.b)
-
-    def extra_repr(self) -> str:
-        return f"b={self.b}"
+    def forward(self, x: Any) -> Any: return ra_tanh(x, b=self.b)
+    def extra_repr(self) -> str: return f"b={self.b}"
 
 
 def ra_gelu(x: Any) -> Any:
     """Rational Gaussian Error Linear Unit: x * pos_ra_gate(sqrt(2 / pi) * x, b=1.0)."""
     if _HAS_TORCH and isinstance(x, torch.Tensor):
+        if _is_onnx_export(): return _onnx_ra_gelu(x)
         if not _is_torch_compiling():
             if torch.is_grad_enabled() and x.requires_grad and _RaGELUFunction is not None:
                 return _RaGELUFunction.apply(x)
@@ -295,6 +293,7 @@ def pos_ra_gate(z: Any, b: float = 1.0) -> Any:
     """Strictly positive rational gate on (0, 1), cancellation-free across all z."""
     b_val = _validate_positive_b(b)
     if _HAS_TORCH and isinstance(z, torch.Tensor):
+        if _is_onnx_export(): return _onnx_pos_ra_gate(z, b_val)
         if not _is_torch_compiling():
             out = triton_pos_ra_gate(z, b_val) if (_HAS_TRITON and z.is_cuda) else _cpu_pos_ra_gate_fwd(z, b_val)
             if out is not None:
@@ -328,6 +327,7 @@ def _dispatch_ra_gated(gate: Any, up: Any, b_val: float, *, is_swiglu: bool) -> 
     simd_name = "ra_swiglu_f32_pyo3" if is_swiglu else "ra_glu_f32_pyo3"
 
     if _HAS_TORCH and isinstance(gate, torch.Tensor) and isinstance(up, torch.Tensor) and gate.shape == up.shape:
+        if _is_onnx_export(): return _onnx_ra_gated(gate, up, b_val, is_swiglu=is_swiglu)
         if not _is_torch_compiling():
             if torch.is_grad_enabled() and (gate.requires_grad or up.requires_grad) and autograd_cls is not None:
                 return autograd_cls.apply(gate, up, b_val)
