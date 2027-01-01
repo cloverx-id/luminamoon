@@ -59,3 +59,15 @@ def _onnx_ra_norm(
     if bias is not None:
         y = y + (bias.to(x_f32.dtype) if bias.dtype != x_f32.dtype else bias)
     return y.to(x.dtype) if x.dtype != y.dtype else y
+
+
+def _onnx_ra_softmax(scores: Any, dim: int, scale: float) -> Any:
+    s = _to_work_fp32(scores)
+    max_s = s.max(dim=dim, keepdim=True)[0]
+    u = (max_s - s) * scale
+    q = (1.0 - u).clamp(min=0.0) / (1.0 + u)
+    q2 = q * q
+    q4 = q2 * q2
+    phi = q4 * q4
+    out = phi / phi.sum(dim=dim, keepdim=True).clamp(min=1e-38)
+    return out.to(scores.dtype) if out.dtype != scores.dtype else out
