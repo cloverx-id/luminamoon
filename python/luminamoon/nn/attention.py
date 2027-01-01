@@ -16,6 +16,7 @@ from ._compat import (
     _HAS_TRITON,
     _as_numpy,
     _init_linear_np,
+    _is_onnx_export,
     _is_torch_compiling,
     _linear_np,
     nn,
@@ -130,6 +131,7 @@ def ra_attention(
 
         if (
             _is_torch_compiling()
+            and not _is_onnx_export()
             and _HAS_CUSTOM_OP
             and _HAS_TRITON
             and q.is_cuda
@@ -156,7 +158,7 @@ def ra_attention(
             and N_K <= 2048
             and (q.shape[0] * h_q * N_Q * N_K <= 33_554_432)
         )
-        if dropout_p <= 0.0 and not use_compile_graph:
+        if dropout_p <= 0.0 and not use_compile_graph and not _is_onnx_export():
             if (
                 not (torch.is_grad_enabled() and (q.requires_grad or k.requires_grad or v.requires_grad))
                 and not _is_torch_compiling()
