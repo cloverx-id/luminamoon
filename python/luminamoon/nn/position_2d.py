@@ -7,7 +7,7 @@ import math
 import threading
 from typing import Any, Optional
 
-from ._compat import BaseModule, _HAS_TORCH, _HAS_TRITON, _is_torch_compiling, torch
+from ._compat import BaseModule, _HAS_TORCH, _HAS_TRITON, _is_onnx_export, _is_torch_compiling, torch
 from ._custom_ops import _HAS_CUSTOM_OP, compiled_qrope_qk
 from ._position_ops import _compute_qrope_2d_trig
 from .kernels.position import triton_qrope_qk_forward
@@ -132,6 +132,7 @@ class QRoPE2D(BaseModule):
             and len(grid_hw) == 2
             and device.type != "meta"
             and not _is_torch_compiling()
+            and not _is_onnx_export()
         ):
             h, w = int(grid_hw[0]), int(grid_hw[1])
             s_val = float(stride)
@@ -210,6 +211,7 @@ class QRoPE2D(BaseModule):
         )
         if (
             _HAS_TRITON
+            and not _is_onnx_export()
             and q.is_cuda
             and k.is_cuda
             and q.shape[0] == k.shape[0]
