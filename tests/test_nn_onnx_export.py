@@ -1,0 +1,100 @@
+"""Tests for clean, guard-free ONNX export of Ra-family activations and RaNorm."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+import torch
+import torch.nn as nn
+
+from luminamoon.nn import (
+    RaGELU,
+    RaGLU,
+    RaNorm,
+    RaSwiGLU,
+    RaTanh,
+    pos_ra_gate,
+    ra_gelu,
+    ra_glu,
+    ra_swiglu,
+    ra_tanh,
+)
+
+
+def test_onnx_export_paths_match_eager_numerics() -> None:
+    torch.manual_seed(42)
+    x = torch.randn(4, 16, 32, dtype=torch.float32) * 3.0
+    g = torch.randn(4, 16, 32, dtype=torch.float32) * 3.0
+    u = torch.randn(4, 16, 32, dtype=torch.float32) * 2.0
+
+    norm = RaNorm(32).eval()
+
+    ref_tanh = ra_tanh(x, b=1.5)
+    ref_gelu = ra_gelu(x)
+    ref_gate = pos_ra_gate(x, b=1.25)
+    ref_swiglu = ra_swiglu(g, u, b=1.0)
+    ref_glu = ra_glu(g, u, b=1.5)
+    ref_norm = norm(x)
+
+    with patch("torch.onnx.is_in_onnx_export", return_value=True):
+        onnx_tanh = ra_tanh(x, b=1.5)
+        onnx_gelu = ra_gelu(x)
+        onnx_gate = pos_ra_gate(x, b=1.25)
+        onnx_swiglu = ra_swiglu(g, u, b=1.0)
+        onnx_glu = ra_glu(g, u, b=1.5)
+        onnx_norm = norm(x)
+
+    assert torch.allclose(onnx_tanh, ref_tanh, atol=1e-5, rtol=1e-5)
+    assert torch.allclose(onnx_gelu, ref_gelu, atol=1e-5, rtol=1e-5)
+    assert torch.allclose(onnx_gate, ref_gate, atol=1e-5, rtol=1e-5)
+    assert torch.allclose(onnx_swiglu, ref_swiglu, atol=1e-5, rtol=1e-5)
+    assert torch.allclose(onnx_glu, ref_glu, atol=1e-5, rtol=1e-5)
+    assert torch.allclose(onnx_norm, ref_norm, atol=1e-5, rtol=1e-5)
+
+
+def test_real_onnx_export_omits_isinf_and_where_guards(tmp_path: Path) -> None:
+    onnx = pytest.importorskip("onnx")
+    ort = pytest.importorskip("onnxruntime")
+
+    class _Block(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.norm = RaNorm(32)
+            self.gelu = RaGELU()
+            self.tanh = RaTanh(b=1.5)
+            self.swiglu = RaSwiGLU(32, 64, 32)
+            self.glu = RaGLU(32, 64, 32, b=1.25)
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            h = self.norm(x)
+            h = self.gelu(h) + self.tanh(h) + pos_ra_gate(h, b=1.2)
+            return self.swiglu(h) + self.glu(h)
+
+    torch.manual_seed(7)
+    model = _Block().eval()
+    x = torch.randn(2, 8, 32, dtype=torch.float32)
+    with torch.no_grad():
+        ref = model(x).numpy()
+
+    onnx_path = tmp_path / "ra_block.onnx"
+    torch.onnx.export(
+        model,
+        (x,),
+        str(onnx_path),
+        input_names=["x"],
+        output_names=["y"],
+        opset_version=18,
+        dynamo=False,
+    )
+
+    loaded = onnx.load(str(onnx_path))
+    onnx.checker.check_model(loaded)
+    op_types = {node.op_type for node in loaded.graph.node}
+    assert "IsInf" not in op_types
+    assert "Where" not in op_types
+
+    sess = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
+    got = sess.run(None, {"x": x.numpy()})[0]
+    assert torch.allclose(torch.from_numpy(got), torch.from_numpy(ref), atol=1e-4, rtol=1e-4)

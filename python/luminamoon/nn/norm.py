@@ -4,13 +4,12 @@ from typing import Any, Optional, Sequence, Tuple, Union
 
 from ._compat import (
     BaseModule, _HAS_NUMPY, _HAS_RUST_SIMD, _HAS_TORCH, _HAS_TRITON,
-    _as_numpy, _can_use_cubecl_nn, _is_torch_compiling, _rs_engine, nn, np, torch,
+    _as_numpy, _can_use_cubecl_nn, _is_onnx_export, _is_torch_compiling, _rs_engine, nn, np, torch,
 )
 from ._compile_ops import HAS_COMPILE_CUSTOM_OPS, _update_bn2d_running_stats, compiled_ra_batch_norm2d, compiled_ra_norm
+from ._onnx_ops import _onnx_ra_norm
 from ._simd_ops import _cpu_ra_norm_bwd, _cpu_ra_norm_fwd
-from .kernels import (
-    triton_ra_batch_norm2d, triton_ra_batch_norm2d_backward, triton_ra_norm, triton_ra_norm_backward,
-)
+from .kernels import triton_ra_batch_norm2d, triton_ra_batch_norm2d_backward, triton_ra_norm, triton_ra_norm_backward
 
 _RaNormFunction: Any = None
 _RaBatchNorm2dFunction: Any = None
@@ -219,6 +218,7 @@ class RaNorm(BaseModule):
                 or (self.weight is not None and self.weight.requires_grad)
                 or (self.bias is not None and self.bias.requires_grad)
             )
+            if _is_onnx_export(): return _onnx_ra_norm(x, self.weight, self.bias, _eff_eps(self.eps, x.dtype), tuple(range(-n_dims, 0)))
             if n_dims == 1 and _is_torch_compiling() and HAS_COMPILE_CUSTOM_OPS and x.is_cuda and x.dtype in (torch.float16, torch.bfloat16, torch.float32) and 0 < x.shape[-1] <= 8192:
                 return compiled_ra_norm(x, self.weight, self.bias, _eff_eps(self.eps, x.dtype))
             if n_dims == 1 and needs_grad and not _is_torch_compiling() and _RaNormFunction is not None:

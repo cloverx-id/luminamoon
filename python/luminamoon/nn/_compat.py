@@ -106,6 +106,19 @@ def _is_torch_compiling() -> bool:
     return False
 
 
+def _is_onnx_export() -> bool:
+    """Returns True when PyTorch is actively exporting an ONNX graph."""
+    if not _HAS_TORCH or torch is None:
+        return False
+    onnx_mod = getattr(torch, "onnx", None)
+    if onnx_mod is not None and hasattr(onnx_mod, "is_in_onnx_export"):
+        try:
+            return bool(onnx_mod.is_in_onnx_export())
+        except Exception:
+            return False
+    return False
+
+
 _HAS_CUSTOM_OP: bool = bool(
     _HAS_TORCH
     and torch is not None
@@ -275,6 +288,7 @@ __all__ = [
     "_CUBECL_NN_MIN_ELEMENTS",
     "_can_use_cubecl_nn",
     "_is_torch_compiling",
+    "_is_onnx_export",
     "_as_numpy",
     "_init_linear_np",
     "_linear_np",
