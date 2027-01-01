@@ -137,6 +137,7 @@ def test_qrope_and_qrope2d_bypass_custom_ops_during_onnx_export(monkeypatch: pyt
     assert torch.allclose(q2_onx, q2_ref, atol=1e-6, rtol=1e-6)
     assert torch.allclose(k2_onx, k2_ref, atol=1e-6, rtol=1e-6)
 
+    monkeypatch.undo()
     onnx = pytest.importorskip("onnx")
 
     class _QRoPE2DBlock(nn.Module):
@@ -148,9 +149,10 @@ def test_qrope_and_qrope2d_bypass_custom_ops_during_onnx_export(monkeypatch: pyt
             qr, kr = self.rope.apply_qk(q_in, k_in, grid_hw=(4, 4), stride=16.0)
             return qr + kr
 
+    block = _QRoPE2DBlock().eval()
     onnx_path = tmp_path / "qrope2d.onnx"
     torch.onnx.export(
-        _QRoPE2DBlock().eval(),
+        block,
         (q, k),
         str(onnx_path),
         input_names=["q", "k"],
@@ -158,4 +160,5 @@ def test_qrope_and_qrope2d_bypass_custom_ops_during_onnx_export(monkeypatch: pyt
         opset_version=18,
         dynamo=False,
     )
+    assert len(block.rope._trig_cache) == 0
     onnx.checker.check_model(onnx.load(str(onnx_path)))
