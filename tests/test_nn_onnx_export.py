@@ -98,3 +98,44 @@ def test_real_onnx_export_omits_isinf_and_where_guards(tmp_path: Path) -> None:
     sess = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
     got = sess.run(None, {"x": x.numpy()})[0]
     assert torch.allclose(torch.from_numpy(got), torch.from_numpy(ref), atol=1e-4, rtol=1e-4)
+
+
+def test_ra_softmax_and_ra_attention_onnx_export_omit_guards(tmp_path: Path) -> None:
+    from luminamoon.nn import ra_attention, ra_softmax
+
+    onnx = pytest.importorskip("onnx")
+    ort = pytest.importorskip("onnxruntime")
+
+    class _AttnBlock(nn.Module):
+        def forward(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+            return ra_attention(q, k, v, is_causal=False) + ra_softmax(q, dim=-1)
+
+    torch.manual_seed(17)
+    q = torch.randn(2, 4, 16, 32, dtype=torch.float32)
+    k = torch.randn(2, 4, 16, 32, dtype=torch.float32)
+    v = torch.randn(2, 4, 16, 32, dtype=torch.float32)
+    model = _AttnBlock().eval()
+    with torch.no_grad():
+        ref = model(q, k, v).numpy()
+
+    onnx_path = tmp_path / "ra_attn.onnx"
+    torch.onnx.export(
+        model,
+        (q, k, v),
+        str(onnx_path),
+        input_names=["q", "k", "v"],
+        output_names=["y"],
+        opset_version=18,
+        dynamo=False,
+    )
+
+    loaded = onnx.load(str(onnx_path))
+    onnx.checker.check_model(loaded)
+    op_types = {node.op_type for node in loaded.graph.node}
+    assert "IsInf" not in op_types
+    assert "IsNaN" not in op_types
+    assert "Where" not in op_types
+
+    sess = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
+    got = sess.run(None, {"q": q.numpy(), "k": k.numpy(), "v": v.numpy()})[0]
+    assert torch.allclose(torch.from_numpy(got), torch.from_numpy(ref), atol=1e-4, rtol=1e-4)

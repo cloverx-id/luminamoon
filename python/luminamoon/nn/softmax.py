@@ -9,11 +9,13 @@ from ._compat import (
     _HAS_TORCH,
     _HAS_TRITON,
     _can_use_cubecl_nn,
+    _is_onnx_export,
     _is_torch_compiling,
     _rs_engine,
     np,
     torch,
 )
+from ._onnx_ops import _onnx_ra_softmax
 from .kernels import triton_ra_softmax, triton_ra_softmax_backward
 
 _MAX_CHUNK_ELEMENTS: int = 4_194_304
@@ -225,6 +227,8 @@ def ra_softmax(scores: Any, dim: int = -1, scale: float = 0.0625) -> Any:
             raise ValueError("ra_softmax expects at least a 1D tensor, got 0D.")
         if scores.numel() == 0:
             return scores.clone()
+        if _is_onnx_export():
+            return _onnx_ra_softmax(scores, int(dim), scale)
         if _is_torch_compiling():
             return _ra_softmax_compile_friendly(scores, int(dim), scale)
         if scores.requires_grad and torch.is_grad_enabled():
