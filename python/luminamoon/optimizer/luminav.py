@@ -5,6 +5,7 @@ import warnings
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple, Union
 
 from . import constants as _c
+from ._fp16_fused_step import step_luminav_with_grad_scale, validate_fp16_fused_fields
 from .autotune import _UNSET, _UnsetType, apply_tuning_to_defaults
 from .backends import (
     benchmark_backends as _benchmark_backends, dispatch_cpu_batch, prewarm_all_configs,
@@ -95,7 +96,8 @@ class LuminaV(OptimizerBase, metaclass=_LuminaVMeta):
         ema_decay: Optional[Union[float, str, _UnsetType]] = _UNSET,
         fsdp_sync: bool = _c.DEFAULT_FSDP_SYNC, seed: int = _c.DEFAULT_OPTIMIZER_SEED,
         tuning: Optional[Any] = None,
-        **kwargs: Any,
+        cautious_ema_beta: Optional[float] = None, fp16_b_safe_ratio: Optional[float] = None,
+        fp16_b_safe_floor: Optional[float] = None, **kwargs: Any,
     ):
         if kwargs:
             reject_removed_kwargs(kwargs)
@@ -110,12 +112,14 @@ class LuminaV(OptimizerBase, metaclass=_LuminaVMeta):
             "fused_single_pass": fused_single_pass, "fuse_tensors": fuse_tensors,
             "bucket_cap_mb": bucket_cap_mb, "prewarm_jit": prewarm_jit,
             "ema_decay": ema_decay, "fsdp_sync": fsdp_sync, "seed": seed,
+            "cautious_ema_beta": cautious_ema_beta, "fp16_b_safe_ratio": fp16_b_safe_ratio, "fp16_b_safe_floor": fp16_b_safe_floor,
         }
         tuning_results, tuning_meta, preseeded_exec = apply_tuning_to_defaults(defaults, tuning)
 
         resolved_ema = defaults["ema_decay"]
         is_auto_ema = resolved_ema is None or (isinstance(resolved_ema, str) and resolved_ema.strip().lower() == "auto")
         validate_and_normalize_group(defaults)
+        validate_fp16_fused_fields(defaults)
         if is_auto_ema:
             defaults["ema_decay"] = "auto"
 
@@ -208,15 +212,9 @@ class LuminaV(OptimizerBase, metaclass=_LuminaVMeta):
         return probe_all_backends(force=force)
 
     @classmethod
-    def benchmark_backends(
-        cls, params: Any, *, steps: int = 7, measure_last: int = 2,
-        max_memory_mb: float = 128.0, use_cache: bool = False, **optimizer_kwargs: Any,
-    ) -> Dict[str, Any]:
+    def benchmark_backends(cls, params: Any, *, steps: int = 7, measure_last: int = 2, max_memory_mb: float = 128.0, use_cache: bool = False, **optimizer_kwargs: Any) -> Dict[str, Any]:
         """Benchmark healthy candidate backends over `steps` steps, timing only the last `measure_last` steps."""
-        return _benchmark_backends(
-            params, steps=steps, measure_last=measure_last,
-            max_memory_mb=max_memory_mb, use_cache=use_cache, **optimizer_kwargs,
-        )
+        return _benchmark_backends(params, steps=steps, measure_last=measure_last, max_memory_mb=max_memory_mb, use_cache=use_cache, **optimizer_kwargs)
 
     @classmethod
     def get_math_version(cls) -> str:
@@ -239,6 +237,7 @@ class LuminaV(OptimizerBase, metaclass=_LuminaVMeta):
         for name, default in self.defaults.items():
             param_group.setdefault(name, default)
         validate_and_normalize_group(param_group)
+        validate_fp16_fused_fields(param_group)
         raw_p = param_group["params"]
         is_single = (HAS_TORCH and torch is not None and isinstance(raw_p, torch.Tensor)) or not hasattr(raw_p, "__iter__")
         seen_ids: set[int] = set()
@@ -308,6 +307,8 @@ class LuminaV(OptimizerBase, metaclass=_LuminaVMeta):
 
     def load_state_dict(self, state_dict: Dict[str, Any]) -> None:
         import_state_dict(self, state_dict, super().load_state_dict)
+        for group in self.param_groups:
+            validate_fp16_fused_fields(group)
         if not getattr(self, "_is_torch_mode", False):
             return
         self.fuse_tensors = any(bool(g.get("fuse_tensors", False)) for g in self.param_groups)
@@ -331,16 +332,22 @@ class LuminaV(OptimizerBase, metaclass=_LuminaVMeta):
         )
 
     @_no_grad_decorator
-    def step(self, closure: Optional[Callable[[], float]] = None, grads: Optional[Any] = None) -> Optional[float]:
+    def step(self, closure: Optional[Callable[[], float]] = None, grads: Optional[Any] = None, *, grad_scale: Optional[Union[float, int, Any]] = None) -> Optional[float]:
         """Perform a single optimization step across all parameter groups."""
         loss = None
         if closure is not None:
             if HAS_TORCH and torch is not None and hasattr(torch, "enable_grad"):
-                with torch.enable_grad():
-                    loss = closure()
+                with torch.enable_grad(): loss = closure()
             else:
                 loss = closure()
+        needs_fused = grad_scale is not None or (self._is_torch_mode and any(g.get("fp16_b_safe_ratio") is not None or g.get("cautious_ema_beta") is not None for g in self.param_groups))
+        if needs_fused:
+            step_luminav_with_grad_scale(self, grad_scale=1.0 if grad_scale is None else grad_scale, grads=grads, standard_step_fn=self._step_standard)
+            return loss
+        self._step_standard(grads=grads)
+        return loss
 
+    def _step_standard(self, grads: Optional[Any] = None) -> None:
         ctrl = getattr(self, "_in_backward_controller", None)
         if ctrl is not None and grads is None and hasattr(ctrl, "warn_if_double_step"):
             ctrl.warn_if_double_step(self.param_groups)
@@ -440,5 +447,3 @@ class LuminaV(OptimizerBase, metaclass=_LuminaVMeta):
                 group_param_offset += len(group["params"])
             finally:
                 self._active_auto_exec = None
-
-        return loss
