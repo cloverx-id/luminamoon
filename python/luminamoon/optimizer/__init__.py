@@ -13,6 +13,7 @@ from .autotune import (
     TuneStrategy,
 )
 from .config import BoundType, BufferMode, ExecutionMode, MasterWeights, MomentumType, VarianceType
+from .fp16_scaler import FusedFP16GradScaler
 from .in_backward import InBackwardController, attach_in_backward
 from .luminav import LuminaV
 from .version import MATH_VERSION, get_math_version
@@ -22,6 +23,7 @@ __all__ = [
     "BoundType",
     "BufferMode",
     "ExecutionMode",
+    "FusedFP16GradScaler",
     "InBackwardController",
     "LuminaV",
     "MATH_VERSION",
