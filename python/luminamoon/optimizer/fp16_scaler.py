@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
-import torch
-from torch import Tensor
-from torch.optim import Optimizer
+from .validation import HAS_TORCH, torch
+
+if TYPE_CHECKING:
+    from torch import Tensor
+    from torch.optim import Optimizer
 
 __all__ = ["FusedFP16GradScaler"]
 
@@ -26,7 +28,7 @@ def _validate_grad_scale(grad_scale: Any) -> float:
         raise ValueError(f"grad_scale must be a positive finite number, not bool ({grad_scale!r}).")
     if isinstance(grad_scale, (int, float)):
         val = float(grad_scale)
-    elif isinstance(grad_scale, Tensor):
+    elif HAS_TORCH and torch is not None and isinstance(grad_scale, torch.Tensor):
         t_scale: Any = grad_scale
         if t_scale.numel() != 1:
             raise ValueError(f"grad_scale tensor must contain exactly 1 element, got shape {tuple(t_scale.shape)}.")
@@ -108,7 +110,7 @@ class FusedFP16GradScaler:
             return tuple(t * self._scale for t in outputs)
         if isinstance(outputs, list):
             return [t * self._scale for t in outputs]
-        if isinstance(outputs, Tensor):
+        if HAS_TORCH and torch is not None and isinstance(outputs, torch.Tensor):
             t_out: Any = outputs
             return t_out * self._scale
         raise TypeError(f"Unsupported outputs type for scale(): {type(outputs).__name__}")
@@ -122,7 +124,9 @@ class FusedFP16GradScaler:
     ) -> bool:
         if not self._enabled:
             return False
-        grads_by_dev: Dict[torch.device, List[Tensor]] = {}
+        if not (HAS_TORCH and torch is not None):
+            raise ImportError("FusedFP16GradScaler requires PyTorch.")
+        grads_by_dev: Dict[Any, List[Any]] = {}
         if grads is None:
             for group in optimizer.param_groups:
                 for p in group["params"]:
@@ -132,11 +136,11 @@ class FusedFP16GradScaler:
         else:
             raw_iter = grads.values() if isinstance(grads, dict) else grads
             for g in raw_iter:
-                if isinstance(g, Tensor) and g.numel() > 0:
+                if isinstance(g, torch.Tensor) and g.numel() > 0:
                     grads_by_dev.setdefault(g.device, []).append(g.detach())
 
         found_inf = False
-        sync_dev: Optional[torch.device] = None
+        sync_dev: Optional[Any] = None
         foreach_norm = getattr(torch, "_foreach_norm", None)
         for dev, dev_grads in grads_by_dev.items():
             sync_dev = dev
@@ -160,7 +164,7 @@ class FusedFP16GradScaler:
             if flag_dev is None:
                 for grp in optimizer.param_groups:
                     for p in grp.get("params", ()):
-                        if isinstance(p, Tensor):
+                        if isinstance(p, torch.Tensor):
                             flag_dev = p.device
                             break
                     if flag_dev is not None:
